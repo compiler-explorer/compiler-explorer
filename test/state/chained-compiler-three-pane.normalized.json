@@ -1,0 +1,84 @@
+{
+  "sessions": [
+    {
+      "id": 1,
+      "language": "c++",
+      "source": "int main() {}",
+      "conformanceview": false,
+      "compilers": [
+        {
+          "_internalid": 1,
+          "id": "clang_trunk",
+          "options": "",
+          "filters": {
+            "binary": false,
+            "binaryObject": false,
+            "commentOnly": true,
+            "demangle": true,
+            "directives": true,
+            "execute": false,
+            "intel": true,
+            "labels": true,
+            "libraryCode": false,
+            "trim": false,
+            "debugCalls": false
+          },
+          "libs": [],
+          "specialoutputs": [],
+          "tools": [],
+          "overrides": []
+        },
+        {
+          "_internalid": 2,
+          "id": "llc_trunk",
+          "options": "",
+          "filters": {
+            "binary": false,
+            "binaryObject": false,
+            "commentOnly": true,
+            "demangle": true,
+            "directives": true,
+            "execute": false,
+            "intel": true,
+            "labels": true,
+            "libraryCode": false,
+            "trim": false,
+            "debugCalls": false
+          },
+          "libs": [],
+          "specialoutputs": [],
+          "tools": [],
+          "overrides": [],
+          "inputCompiler": 1,
+          "inputLang": "llvm"
+        },
+        {
+          "_internalid": 3,
+          "id": "gas_trunk",
+          "options": "",
+          "filters": {
+            "binary": false,
+            "binaryObject": false,
+            "commentOnly": true,
+            "demangle": true,
+            "directives": true,
+            "execute": false,
+            "intel": true,
+            "labels": true,
+            "libraryCode": false,
+            "trim": false,
+            "debugCalls": false
+          },
+          "libs": [],
+          "specialoutputs": [],
+          "tools": [],
+          "overrides": [],
+          "inputCompiler": 2,
+          "inputLang": "assembly"
+        }
+      ],
+      "executors": []
+    }
+  ],
+  "trees": []
+}

@@ -130,17 +130,15 @@ export function getCompilerForTree(treeId: number, lang: string): ComponentConfi
 
 /** Get a chained compiler component that takes its source from another compiler's output. */
 export function getChainedCompiler(
-    sourceCompilerId: number,
+    inputCompilerId: number,
     lang: string,
-    rootEditorId?: number,
 ): ComponentConfig<typeof COMPILER_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: COMPILER_COMPONENT_NAME,
         componentState: {
-            sourceCompiler: sourceCompilerId,
+            inputCompiler: inputCompilerId,
             lang,
-            rootEditorId,
         },
     };
 }
@@ -169,7 +167,7 @@ export function getExecutorWith(
     treeId: number,
     overrides?: ConfiguredOverrides,
     runtimeTools?: ConfiguredRuntimeTools,
-    sourceCompilerId?: number,
+    inputCompilerId?: number,
 ): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
     return {
         type: 'component',
@@ -177,7 +175,7 @@ export function getExecutorWith(
         componentState: {
             source: editorId,
             tree: treeId,
-            sourceCompiler: sourceCompilerId,
+            inputCompiler: inputCompilerId,
             compiler: compilerId,
             libs: libraries,
             options: compilerArgs,
@@ -1266,7 +1264,7 @@ function validateComponentState(componentName: string, state: any): boolean {
                 (state.lang && state.source !== undefined) ||
                 (state.source !== undefined && state.compiler) ||
                 (state.lang && state.tree !== undefined) ||
-                (state.sourceCompiler !== undefined && state.lang)
+                (state.inputCompiler !== undefined && state.lang)
             );
 
         case EXECUTOR_COMPONENT_NAME:

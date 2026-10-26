@@ -1,0 +1,179 @@
+{
+  "settings": {
+    "hasHeaders": true,
+    "constrainDragToContainer": false,
+    "reorderEnabled": true,
+    "selectionEnabled": false,
+    "popoutWholeStack": false,
+    "blockedPopoutsThrowError": true,
+    "closePopoutsOnUnload": true,
+    "showPopoutIcon": true,
+    "showMaximiseIcon": true,
+    "showCloseIcon": true,
+    "responsiveMode": "onload",
+    "tabOverlapAllowance": 0,
+    "reorderOnTabMenuClick": true,
+    "tabControlOffset": 10,
+    "theme": "dark"
+  },
+  "dimensions": {
+    "borderWidth": 5,
+    "borderGrabWidth": 15,
+    "minItemHeight": 10,
+    "minItemWidth": 10,
+    "headerHeight": 20,
+    "dragProxyWidth": 300,
+    "dragProxyHeight": 200
+  },
+  "labels": {
+    "close": "close",
+    "maximise": "maximise",
+    "minimise": "minimise",
+    "popout": "open in new window",
+    "popin": "pop in",
+    "tabDropdown": "additional tabs"
+  },
+  "content": [
+    {
+      "type": "row",
+      "isClosable": true,
+      "reorderEnabled": true,
+      "title": "",
+      "content": [
+        {
+          "type": "stack",
+          "width": 33,
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "",
+          "activeItemIndex": 0,
+          "content": [
+            {
+              "type": "component",
+              "componentName": "codeEditor",
+              "componentState": {
+                "id": 1,
+                "source": "int main() {}",
+                "lang": "c++"
+              },
+              "isClosable": true,
+              "reorderEnabled": true,
+              "title": "C++ source #1"
+            }
+          ]
+        },
+        {
+          "type": "stack",
+          "width": 33,
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "",
+          "activeItemIndex": 0,
+          "content": [
+            {
+              "type": "component",
+              "componentName": "compiler",
+              "componentState": {
+                "id": 1,
+                "compiler": "g142",
+                "source": 1,
+                "options": "",
+                "filters": {
+                  "commentOnly": true,
+                  "directives": true,
+                  "intel": true,
+                  "labels": true,
+                  "trim": false,
+                  "execute": false,
+                  "binary": false,
+                  "binaryObject": false,
+                  "demangle": true,
+                  "debugCalls": false,
+                  "libraryCode": false
+                },
+                "libs": [],
+                "lang": "c++"
+              },
+              "isClosable": true,
+              "reorderEnabled": true,
+              "title": "x86-64 gcc 14.2 (Editor #1, Compiler #1) C++"
+            }
+          ]
+        },
+        {
+          "type": "column",
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "",
+          "width": 33,
+          "content": [
+            {
+              "type": "stack",
+              "height": 50,
+              "isClosable": true,
+              "reorderEnabled": true,
+              "title": "",
+              "activeItemIndex": 0,
+              "content": [
+                {
+                  "type": "component",
+                  "componentName": "compiler",
+                  "componentState": {
+                    "id": 2,
+                    "compiler": "g142",
+                    "inputCompiler": 1,
+                    "options": "",
+                    "filters": {
+                      "commentOnly": true,
+                      "directives": true,
+                      "intel": true,
+                      "labels": true,
+                      "trim": false,
+                      "execute": false,
+                      "binary": false,
+                      "binaryObject": false,
+                      "demangle": true,
+                      "debugCalls": false,
+                      "libraryCode": false
+                    },
+                    "libs": [],
+                    "lang": "assembly"
+                  },
+                  "isClosable": true,
+                  "reorderEnabled": true,
+                  "title": "🔗 x86-64 gcc 14.2 (Compiler #2)"
+                }
+              ]
+            },
+            {
+              "type": "stack",
+              "height": 50,
+              "isClosable": true,
+              "reorderEnabled": true,
+              "title": "",
+              "activeItemIndex": 0,
+              "content": [
+                {
+                  "type": "component",
+                  "componentName": "opt",
+                  "componentState": {
+                    "id": 2,
+                    "editorid": 1
+                  },
+                  "isClosable": true,
+                  "reorderEnabled": true,
+                  "title": "Opt Viewer (Editor #1, Compiler #2)"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "isClosable": true,
+  "reorderEnabled": true,
+  "title": "",
+  "openPopouts": [],
+  "maximisedItemId": null
+}

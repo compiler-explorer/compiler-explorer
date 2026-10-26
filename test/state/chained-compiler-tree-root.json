@@ -1,0 +1,128 @@
+{
+  "content": [
+    {
+      "type": "row",
+      "isClosable": true,
+      "reorderEnabled": true,
+      "title": "",
+      "content": [
+        {
+          "type": "component",
+          "componentName": "tree",
+          "componentState": {
+            "id": 1,
+            "cmakeArgs": "",
+            "customOutputFilename": "",
+            "isCMakeProject": false,
+            "compilerLanguageId": "c++",
+            "newFileId": 2,
+            "files": [
+              {
+                "fileId": 1,
+                "isIncluded": true,
+                "isOpen": true,
+                "isMainSource": true,
+                "filename": "example.cpp",
+                "content": "int square(int num) {\n    return num * num;\n}\n",
+                "editorId": 1,
+                "langId": "c++"
+              }
+            ]
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "Tree #1"
+        },
+        {
+          "type": "component",
+          "componentName": "codeEditor",
+          "componentState": {
+            "id": 1,
+            "source": "int square(int num) {\n    return num * num;\n}\n",
+            "lang": "c++",
+            "filename": "example.cpp"
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "example.cpp"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 4,
+            "compiler": "clangdefault",
+            "tree": 1,
+            "lang": "c++",
+            "options": "-emit-llvm",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang default (Tree #1)"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 6,
+            "compiler": "irclang",
+            "inputCompiler": 4,
+            "lang": "llvm",
+            "options": "",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang (🔗clang default, Tree #1)"
+        },
+        {
+          "type": "component",
+          "componentName": "executor",
+          "componentState": {
+            "compiler": "irclang",
+            "inputCompiler": 4,
+            "lang": "llvm",
+            "options": "",
+            "libs": [],
+            "execArgs": "",
+            "execStdin": "",
+            "compilationPanelShown": true,
+            "compilerOutShown": true,
+            "argsPanelShown": false,
+            "stdinPanelShown": false
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "Executor (🔗clang default, Tree #1)"
+        }
+      ]
+    }
+  ]
+}

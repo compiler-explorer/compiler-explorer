@@ -25,7 +25,6 @@
 import {describe, expect, it} from 'vitest';
 
 import {
-    ChainedCompilerState,
     COMPILER_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     EDITOR_COMPONENT_NAME,
@@ -103,35 +102,14 @@ describe('Components validation', () => {
             });
 
             it('should accept valid chained compiler component', () => {
-                // A chained compiler draws its source from another compiler's output rather
-                // than from an editor or a tree, so it has sourceCompiler instead of source.
                 const config = {
                     content: [
                         {
                             type: 'component',
                             componentName: COMPILER_COMPONENT_NAME,
                             componentState: {
-                                sourceCompiler: 2,
+                                inputCompiler: 2,
                                 lang: 'c++',
-                            },
-                        },
-                    ],
-                };
-                const result = fromGoldenLayoutConfig(config);
-                expect(result).toEqual(config);
-            });
-
-            it('should accept chained compiler component with chain metadata', () => {
-                const config = {
-                    content: [
-                        {
-                            type: 'component',
-                            componentName: COMPILER_COMPONENT_NAME,
-                            componentState: {
-                                sourceCompiler: 2,
-                                lang: 'c++',
-                                rootEditorId: 1,
-                                chainOutputLang: 'assembly',
                             },
                         },
                     ],
@@ -147,7 +125,7 @@ describe('Components validation', () => {
                             type: 'component',
                             componentName: EXECUTOR_COMPONENT_NAME,
                             componentState: {
-                                sourceCompiler: 2,
+                                inputCompiler: 2,
                                 lang: 'c++',
                                 compilationPanelShown: true,
                                 compilerOutShown: false,
@@ -333,15 +311,14 @@ describe('Components validation', () => {
             });
 
             it('should throw for chained compiler state missing a language', () => {
-                // A chained compiler needs a language: without one there is nothing to pick a
-                // compiler for, since it has no editor to inherit it from.
+                // The chain language is saved in the downstream's lang.
                 const config = {
                     content: [
                         {
                             type: 'component',
                             componentName: COMPILER_COMPONENT_NAME,
                             componentState: {
-                                sourceCompiler: 2,
+                                inputCompiler: 2,
                             },
                         },
                     ],
@@ -669,42 +646,33 @@ describe('Components validation', () => {
     describe('Chained compiler factories', () => {
         describe('getChainedCompiler', () => {
             it('should create a compiler drawing its source from another compiler', () => {
-                const config = getChainedCompiler(3, 'c++', 1);
+                const config = getChainedCompiler(3, 'c++');
                 expect(config).toEqual({
                     type: 'component',
                     componentName: COMPILER_COMPONENT_NAME,
                     componentState: {
-                        sourceCompiler: 3,
+                        inputCompiler: 3,
                         lang: 'c++',
-                        rootEditorId: 1,
                     },
                 });
             });
 
-            it('should leave rootEditorId unset when not supplied', () => {
-                // A chain whose root is a tree rather than an editor has no editor to name.
-                const state = getChainedCompiler(3, 'c++').componentState as ChainedCompilerState;
-                expect(state.rootEditorId).toBeUndefined();
-            });
-
             it('should produce state that passes validation', () => {
-                // Ties the factory to the validator: whatever it emits must survive a
-                // save/restore round-trip through a shared link.
-                const config = {content: [getChainedCompiler(3, 'c++', 1)]};
+                const config = {content: [getChainedCompiler(3, 'c++')]};
                 expect(() => fromGoldenLayoutConfig(config)).not.toThrow();
             });
         });
 
         describe('getExecutorWith', () => {
-            it('should carry sourceCompiler for an executor created from a chained pane', () => {
+            it('should carry inputCompiler for an executor created from a chained pane', () => {
                 const state = getExecutorWith(0, 'c++', 'g122', [], '-O2', 0, undefined, undefined, 3)
                     .componentState as PopulatedExecutorState;
-                expect(state.sourceCompiler).toEqual(3);
+                expect(state.inputCompiler).toEqual(3);
             });
 
-            it('should leave sourceCompiler unset for an editor-backed executor', () => {
+            it('should leave inputCompiler unset for an editor-backed executor', () => {
                 const state = getExecutorWith(1, 'c++', 'g122', [], '-O2', 0).componentState as PopulatedExecutorState;
-                expect(state.sourceCompiler).toBeUndefined();
+                expect(state.inputCompiler).toBeUndefined();
                 expect(state.source).toEqual(1);
             });
         });

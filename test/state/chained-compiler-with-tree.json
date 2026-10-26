@@ -1,0 +1,196 @@
+{
+  "settings": {
+    "hasHeaders": true,
+    "constrainDragToContainer": false,
+    "reorderEnabled": true,
+    "selectionEnabled": false,
+    "popoutWholeStack": false,
+    "blockedPopoutsThrowError": true,
+    "closePopoutsOnUnload": true,
+    "showPopoutIcon": true,
+    "showMaximiseIcon": true,
+    "showCloseIcon": true,
+    "responsiveMode": "onload",
+    "tabOverlapAllowance": 0,
+    "reorderOnTabMenuClick": true,
+    "tabControlOffset": 10
+  },
+  "dimensions": {
+    "borderWidth": 5,
+    "borderGrabWidth": 15,
+    "minItemHeight": 10,
+    "minItemWidth": 10,
+    "headerHeight": 20,
+    "dragProxyWidth": 300,
+    "dragProxyHeight": 200
+  },
+  "labels": {
+    "close": "close",
+    "maximise": "maximise",
+    "minimise": "minimise",
+    "popout": "open in new window",
+    "popin": "pop in",
+    "tabDropdown": "additional tabs"
+  },
+  "content": [
+    {
+      "type": "row",
+      "isClosable": true,
+      "reorderEnabled": true,
+      "title": "",
+      "content": [
+        {
+          "type": "component",
+          "componentName": "tree",
+          "componentState": {
+            "id": 1,
+            "cmakeArgs": "",
+            "customOutputFilename": "",
+            "isCMakeProject": true,
+            "compilerLanguageId": "c++",
+            "newFileId": 3,
+            "files": [
+              {
+                "fileId": 1,
+                "isIncluded": true,
+                "isOpen": true,
+                "isMainSource": false,
+                "filename": "CMakeLists.txt",
+                "content": "project(demo)\nadd_executable(output.s cube.cpp)\n",
+                "editorId": 2,
+                "langId": "cmake"
+              },
+              {
+                "fileId": 2,
+                "isIncluded": true,
+                "isOpen": false,
+                "isMainSource": true,
+                "filename": "cube.cpp",
+                "content": "int cube(int num) {\n    return num * num * num;\n}\n",
+                "editorId": -1,
+                "langId": "c++"
+              }
+            ]
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "Tree #1"
+        },
+        {
+          "type": "component",
+          "componentName": "codeEditor",
+          "componentState": {
+            "id": 1,
+            "source": "int square(int num) {\n    return num * num;\n}",
+            "lang": "c++"
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "C++ source #1"
+        },
+        {
+          "type": "component",
+          "componentName": "codeEditor",
+          "componentState": {
+            "id": 2,
+            "source": "project(demo)\nadd_executable(output.s cube.cpp)\n",
+            "lang": "cmake",
+            "filename": "CMakeLists.txt"
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "CMakeLists.txt"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 3,
+            "compiler": "gdefault",
+            "tree": 1,
+            "lang": "c++",
+            "options": "",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "g++ default (Tree #1)"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 1,
+            "compiler": "clangdefault",
+            "source": 1,
+            "lang": "c++",
+            "options": "-emit-llvm",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang default (Editor #1)"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 2,
+            "compiler": "irclang",
+            "inputCompiler": 1,
+            "lang": "llvm",
+            "options": "",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang default (chained, Editor #1)"
+        }
+      ]
+    }
+  ],
+  "isClosable": true,
+  "reorderEnabled": true,
+  "title": "",
+  "openPopouts": [],
+  "maximisedItemId": null
+}

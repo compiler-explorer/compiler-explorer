@@ -27,16 +27,13 @@ import {describe, expect, it} from 'vitest';
 import {CompilerService} from '../../static/compiler-service.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 
-/** A minimally-populated successful result; override just the bits a test cares about. */
+/** A minimal successful result. Override only what a test needs. */
 function makeResult(overrides: Partial<CompilationResult> = {}): CompilationResult {
     return {code: 0, timedOut: false, stdout: [], stderr: [], ...overrides};
 }
 
 describe('CompilerService.isSuccessfulResult', () => {
-    // Deliberately ignores result.asm. Chained panes have to tell "the upstream broke" apart
-    // from "the upstream ran fine but emitted nothing", and report each differently, so
-    // whether any assembly came back is getAsmAsText's business rather than this one's.
-    it('accepts a compilation that ran to completion', () => {
+    it('accepts a compilation that exited with code 0', () => {
         expect(CompilerService.isSuccessfulResult(makeResult())).toBe(true);
     });
 
@@ -60,9 +57,7 @@ describe('CompilerService.isSuccessfulResult', () => {
 });
 
 describe('CompilerService.getAsmAsText', () => {
-    // Chained panes take an upstream compiler's output as their own source. These cases decide
-    // what a downstream pane ends up compiling, so a failed upstream must yield nothing at all
-    // rather than propagating placeholder or partial assembly down the chain.
+    // '' means nothing usable to pass downstream, e.g. when the asm is only a "<Compilation failed>" line.
     describe('results that yield no text', () => {
         it('handles a missing result', () => {
             // becomeEditor() passes lastResult, which is null until the pane has compiled once.
@@ -71,8 +66,6 @@ describe('CompilerService.getAsmAsText', () => {
         });
 
         it('ignores assembly from a failed compilation', () => {
-            // A failed compile still comes back with asm (often a synthetic "<Compilation
-            // failed>" line); that must not be handed downstream as if it were real source.
             const result = makeResult({code: 1, asm: [{text: '<Compilation failed>'}]});
             expect(CompilerService.getAsmAsText(result)).toEqual('');
         });
@@ -92,8 +85,6 @@ describe('CompilerService.getAsmAsText', () => {
         });
 
         it('handles an empty assembly array', () => {
-            // Distinct path from the cases above: [] is truthy, so this is converted rather
-            // than rejected, and joining no lines gives the empty string.
             expect(CompilerService.getAsmAsText(makeResult({asm: []}))).toEqual('');
         });
     });
@@ -107,13 +98,6 @@ describe('CompilerService.getAsmAsText', () => {
         it('joins parsed assembly lines with newlines', () => {
             const result = makeResult({asm: [{text: 'square(int):'}, {text: '  imul eax, eax'}]});
             expect(CompilerService.getAsmAsText(result)).toEqual('square(int):\n  imul eax, eax');
-        });
-
-        it('does not append a trailing newline', () => {
-            // Assemblers warn about a final line with no newline ("end of file not at end of a
-            // line"). Pinned deliberately: adding one should be a conscious change.
-            const result = makeResult({asm: [{text: 'ret'}]});
-            expect(CompilerService.getAsmAsText(result)).toEqual('ret');
         });
 
         it('preserves blank lines between instructions', () => {

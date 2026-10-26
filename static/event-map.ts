@@ -59,10 +59,10 @@ export type EventMap = {
         treeId: number,
         sourceName?: string,
     ) => void;
-    chainedCompilerOpen: (sourceCompilerId: number, chainedCompilerId: number) => void;
-    chainedExecutorOpen: (sourceCompilerId: number, executorId: number) => void;
-    chainLanguageChange: (sourceCompilerId: number, newLangId: LanguageKey) => void;
-    chainUpstreamReplaced: (compilerId: number, editorId: number, langId: LanguageKey, source: string) => void;
+    chainedCompilerOpen: (inputCompilerId: number, compilerId: number, lang: LanguageKey | null) => void;
+    chainedExecutorOpen: (inputCompilerId: number, executorId: number, lang: LanguageKey | null) => void;
+    chainLanguageChange: (inputCompilerId: number, newLangId: LanguageKey) => void;
+    chainInputReplaced: (inputCompilerId: number, editorId: number, langId: LanguageKey, source: string) => void;
     compilerClose: (compilerId: number, treeId: boolean | number) => void;
     compileResult: (
         compilerId: number,

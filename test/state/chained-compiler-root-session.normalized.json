@@ -1,0 +1,60 @@
+{
+  "sessions": [
+    {
+      "id": 7,
+      "language": "c++",
+      "source": "int main() {}",
+      "conformanceview": false,
+      "compilers": [
+        {
+          "_internalid": 3,
+          "id": "g142",
+          "options": "",
+          "filters": {
+            "binary": false,
+            "binaryObject": false,
+            "commentOnly": true,
+            "demangle": true,
+            "directives": true,
+            "execute": false,
+            "intel": true,
+            "labels": true,
+            "libraryCode": false,
+            "trim": false,
+            "debugCalls": false
+          },
+          "libs": [],
+          "specialoutputs": [],
+          "tools": [],
+          "overrides": []
+        },
+        {
+          "_internalid": 4,
+          "id": "g142",
+          "options": "",
+          "filters": {
+            "binary": false,
+            "binaryObject": false,
+            "commentOnly": true,
+            "demangle": true,
+            "directives": true,
+            "execute": false,
+            "intel": true,
+            "labels": true,
+            "libraryCode": false,
+            "trim": false,
+            "debugCalls": false
+          },
+          "libs": [],
+          "specialoutputs": [],
+          "tools": [],
+          "overrides": [],
+          "inputCompiler": 3,
+          "inputLang": "assembly"
+        }
+      ],
+      "executors": []
+    }
+  ],
+  "trees": []
+}

@@ -1,0 +1,147 @@
+{
+  "settings": {
+    "hasHeaders": true,
+    "constrainDragToContainer": false,
+    "reorderEnabled": true,
+    "selectionEnabled": false,
+    "popoutWholeStack": false,
+    "blockedPopoutsThrowError": true,
+    "closePopoutsOnUnload": true,
+    "showPopoutIcon": true,
+    "showMaximiseIcon": true,
+    "showCloseIcon": true,
+    "responsiveMode": "onload",
+    "tabOverlapAllowance": 0,
+    "reorderOnTabMenuClick": true,
+    "tabControlOffset": 10,
+    "theme": "dark"
+  },
+  "dimensions": {
+    "borderWidth": 5,
+    "borderGrabWidth": 15,
+    "minItemHeight": 10,
+    "minItemWidth": 10,
+    "headerHeight": 20,
+    "dragProxyWidth": 300,
+    "dragProxyHeight": 200
+  },
+  "labels": {
+    "close": "close",
+    "maximise": "maximise",
+    "minimise": "minimise",
+    "popout": "open in new window",
+    "popin": "pop in",
+    "tabDropdown": "additional tabs"
+  },
+  "content": [
+    {
+      "type": "row",
+      "isClosable": true,
+      "reorderEnabled": true,
+      "title": "",
+      "content": [
+        {
+          "type": "component",
+          "componentName": "codeEditor",
+          "componentState": {
+            "id": 1,
+            "source": "int main() {}",
+            "lang": "c++"
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "C++ source #1"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 1,
+            "compiler": "clang_trunk",
+            "source": 1,
+            "lang": "c++",
+            "options": "",
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            },
+            "libs": []
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang (Editor #1, Compiler #1) C++"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 2,
+            "compiler": "llc_trunk",
+            "inputCompiler": 1,
+            "lang": "llvm",
+            "options": "",
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            },
+            "libs": []
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "llc (Compiler #2)"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 3,
+            "compiler": "gas_trunk",
+            "inputCompiler": 2,
+            "lang": "assembly",
+            "options": "",
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            },
+            "libs": []
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "gas (Compiler #3)"
+        }
+      ]
+    }
+  ],
+  "isClosable": true,
+  "reorderEnabled": true,
+  "title": "",
+  "openPopouts": [],
+  "maximisedItemId": null
+}

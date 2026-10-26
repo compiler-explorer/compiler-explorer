@@ -69,6 +69,10 @@ export class ClientStateCompiler {
     overrides: any[] = [];
     source?: number;
     tree?: number;
+    // An _internalid in this session or tree.
+    inputCompiler?: number;
+    // Only used with inputCompiler.
+    inputLang?: LanguageKey;
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -116,6 +120,9 @@ export class ClientStateCompiler {
         } else {
             this.overrides = jsondata.overrides;
         }
+
+        if (jsondata.inputCompiler !== undefined) this.inputCompiler = jsondata.inputCompiler;
+        if (jsondata.inputLang !== undefined) this.inputLang = jsondata.inputLang;
     }
 }
 

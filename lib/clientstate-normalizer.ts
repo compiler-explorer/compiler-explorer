@@ -24,6 +24,7 @@
 
 import zlib from 'node:zlib';
 
+import type {LanguageKey} from '../types/languages.interfaces.js';
 import {assert} from './assert.js';
 import {
     ClientState,
@@ -111,6 +112,37 @@ export class ClientStateNormalizer {
         return result;
     }
 
+    /**
+     * Returns the componentState whose `source` or `tree` names where a pane's source comes from.
+     * For a chained pane, that's the compiler at the root of its chain.
+     * Returns null for a broken or circular chain, e.g. in a hand-written layout.
+     */
+    resolveChainRoot(componentState: any): any | null {
+        const seen = new Set<number>();
+        let state = componentState;
+        while (state && !state.source && !state.tree) {
+            const inputCompilerId = state.inputCompiler;
+            if (!inputCompilerId || seen.has(inputCompilerId)) return null;
+            seen.add(inputCompilerId);
+            const inputCompiler = this.findCompilerInGoldenLayout(this.rootContent!, inputCompilerId);
+            if (!inputCompiler) return null;
+            state = inputCompiler.componentState;
+        }
+        return state ?? null;
+    }
+
+    private findOrCreateCompilerForPane(componentState: any, compilerId: number): ClientStateCompiler | null {
+        const root = this.resolveChainRoot(componentState);
+        if (!root) return null;
+        if (root.source) {
+            return this.normalized.findOrCreateSession(root.source).findOrCreateCompiler(compilerId);
+        }
+        if (root.tree) {
+            return this.normalized.findOrCreateTree(root.tree).findOrCreateCompiler(compilerId);
+        }
+        return null;
+    }
+
     // UNUSED. not deleting yet
     // findOrCreateSessionFromEditorOrCompiler(editorId, compilerId) {
     //     let session;
@@ -130,17 +162,8 @@ export class ClientStateNormalizer {
     addSpecialOutputToCompiler(compilerId: number, name: string, editorId: number) {
         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent!, compilerId);
         if (glCompiler) {
-            let compiler;
-            if (glCompiler.componentState.source) {
-                const session = this.normalized.findOrCreateSession(glCompiler.componentState.source);
-                compiler = session.findOrCreateCompiler(compilerId);
-            } else {
-                assert(glCompiler.componentState.tree);
-                const tree = this.normalized.findOrCreateTree(glCompiler.componentState.tree);
-                compiler = tree.findOrCreateCompiler(compilerId);
-            }
-
-            compiler.specialoutputs.push(name);
+            const compiler = this.findOrCreateCompilerForPane(glCompiler.componentState, compilerId);
+            if (compiler) compiler.specialoutputs.push(name);
         } else if (editorId) {
             const session = this.normalized.findOrCreateSession(editorId);
             const compiler = session.findOrCreateCompiler(compilerId);
@@ -151,21 +174,14 @@ export class ClientStateNormalizer {
     addToolToCompiler(compilerId: number, toolId: string, args: string[], stdin: string) {
         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent!, compilerId);
         if (glCompiler) {
-            let compiler: ClientStateCompiler;
-            if (glCompiler.componentState.source) {
-                const session = this.normalized.findOrCreateSession(glCompiler.componentState.source);
-                compiler = session.findOrCreateCompiler(compilerId);
-            } else {
-                assert(glCompiler.componentState.tree);
-                const tree = this.normalized.findOrCreateTree(glCompiler.componentState.tree);
-                compiler = tree.findOrCreateCompiler(compilerId);
+            const compiler = this.findOrCreateCompilerForPane(glCompiler.componentState, compilerId);
+            if (compiler) {
+                compiler.tools.push({
+                    id: toolId,
+                    args: args,
+                    stdin: stdin,
+                });
             }
-
-            compiler.tools.push({
-                id: toolId,
-                args: args,
-                stdin: stdin,
-            });
         }
     }
 
@@ -188,25 +204,38 @@ export class ClientStateNormalizer {
         }
         if (componentState.wrap) executor.wrap = true;
 
-        if (componentState.source) {
-            const session = this.normalized.findOrCreateSession(componentState.source);
+        if (componentState.inputCompiler) {
+            executor.compiler.inputCompiler = componentState.inputCompiler;
+            executor.compiler.inputLang = componentState.lang;
+        }
+
+        const root = this.resolveChainRoot(componentState);
+        if (!root) return;
+
+        if (root.source) {
+            const session = this.normalized.findOrCreateSession(root.source);
 
             session.executors.push(executor);
-        } else if (componentState.tree) {
-            const tree = this.normalized.findOrCreateTree(componentState.tree);
+        } else if (root.tree) {
+            const tree = this.normalized.findOrCreateTree(root.tree);
 
             tree.executors.push(executor);
         }
     }
 
-    addCompilerFromComponentState(componentState: ClientStateCompiler) {
+    // ClientState stores each compiler's language on its session or tree, except a chained pane's,
+    // which this method copies from `lang` into inputLang.
+    addCompilerFromComponentState(componentState: ClientStateCompiler & {lang?: LanguageKey}) {
+        const root = this.resolveChainRoot(componentState);
+        if (!root) return;
+
         let compiler;
         if (componentState.id) {
-            if (componentState.source) {
-                const session = this.normalized.findOrCreateSession(componentState.source);
+            if (root.source) {
+                const session = this.normalized.findOrCreateSession(root.source);
                 compiler = session.findOrCreateCompiler(componentState.id as number);
-            } else if (componentState.tree) {
-                const tree = this.normalized.findOrCreateTree(componentState.tree);
+            } else if (root.tree) {
+                const tree = this.normalized.findOrCreateTree(root.tree);
                 compiler = tree.findOrCreateCompiler(componentState.id as number);
             } else {
                 return;
@@ -215,13 +244,13 @@ export class ClientStateNormalizer {
             // Ofek: do we ever get here?
 
             compiler = new ClientStateCompiler();
-            if (componentState.source) {
-                const session = this.normalized.findOrCreateSession(componentState.source);
+            if (root.source) {
+                const session = this.normalized.findOrCreateSession(root.source);
                 session.compilers.push(compiler);
 
                 this.normalized.numberCompilersIfNeeded(session, this.normalized.getNextCompilerId());
-            } else if (componentState.tree) {
-                const tree = this.normalized.findOrCreateTree(componentState.tree);
+            } else if (root.tree) {
+                const tree = this.normalized.findOrCreateTree(root.tree);
                 tree.compilers.push(compiler);
             } else {
                 return;
@@ -234,6 +263,10 @@ export class ClientStateNormalizer {
         compiler.libs = componentState.libs;
         if (componentState.overrides) {
             compiler.overrides = componentState.overrides;
+        }
+        if (componentState.inputCompiler) {
+            compiler.inputCompiler = componentState.inputCompiler;
+            compiler.inputLang = componentState.lang;
         }
         this.setFilterSettingsFromComponentState(compiler, componentState);
     }
@@ -565,11 +598,35 @@ class GoldenLayoutComponents {
         return {...filters};
     }
 
+    /**
+     * Maps each compiler's _internalid to its id in the layout, counting up from firstId. The two
+     * differ because _internalid is only unique within one session or tree. remapInputCompiler
+     * uses the map to keep chained panes pointing at the right compilers.
+     */
+    protected compilerIdMap(container: {compilers: ClientStateCompiler[]}, firstId: number): Map<number, number> {
+        const idMap = new Map<number, number>();
+        for (const [idx, compiler] of container.compilers.entries()) {
+            if (compiler._internalid !== undefined) idMap.set(compiler._internalid, firstId + idx);
+        }
+        return idMap;
+    }
+
+    private remapInputCompiler(inputCompiler: number | undefined, idMap?: Map<number, number>) {
+        if (inputCompiler === undefined) return undefined;
+        return idMap?.get(inputCompiler) ?? inputCompiler;
+    }
+
+    private paneLang(compiler: ClientStateCompiler, containerLang: string): string {
+        if (compiler.inputCompiler === undefined) return containerLang;
+        return compiler.inputLang ?? containerLang;
+    }
+
     createSourceCompilerComponent(
         session: ClientStateSession,
         compiler,
         customSessionId?: number,
         idxCompiler?: number,
+        idMap?: Map<number, number>,
     ) {
         return {
             type: 'component',
@@ -577,11 +634,12 @@ class GoldenLayoutComponents {
             componentState: {
                 id: idxCompiler,
                 compiler: compiler.id,
-                source: customSessionId || session.id,
+                source: compiler.inputCompiler ? undefined : customSessionId || session.id,
+                inputCompiler: this.remapInputCompiler(compiler.inputCompiler, idMap),
                 options: compiler.options,
                 filters: this.copyCompilerFilters(compiler.filters),
                 libs: compiler.libs,
-                lang: session.language,
+                lang: this.paneLang(compiler, session.language),
                 overrides: compiler.overrides,
             },
             isClosable: true,
@@ -594,6 +652,7 @@ class GoldenLayoutComponents {
         compiler: ClientStateCompiler,
         customTreeId: number | null,
         idxCompiler?: number,
+        idMap?: Map<number, number>,
     ) {
         return {
             type: 'component',
@@ -602,11 +661,12 @@ class GoldenLayoutComponents {
                 id: idxCompiler,
                 compiler: compiler.id,
                 source: undefined,
-                tree: customTreeId || tree.id,
+                tree: compiler.inputCompiler ? undefined : customTreeId || tree.id,
+                inputCompiler: this.remapInputCompiler(compiler.inputCompiler, idMap),
                 options: compiler.options,
                 filters: this.copyCompilerFilters(compiler.filters),
                 libs: compiler.libs,
-                lang: tree.compilerLanguageId,
+                lang: this.paneLang(compiler, tree.compilerLanguageId),
                 overrides: compiler.overrides,
             },
             isClosable: true,
@@ -614,18 +674,25 @@ class GoldenLayoutComponents {
         };
     }
 
-    createExecutorComponent(session: ClientStateSession, executor: ClientStateExecutor, customSessionId?: number) {
+    createExecutorComponent(
+        session: ClientStateSession,
+        executor: ClientStateExecutor,
+        customSessionId?: number,
+        idMap?: Map<number, number>,
+    ) {
+        const chain = executor.compiler;
         return {
             type: 'component',
             componentName: 'executor',
             componentState: {
                 compiler: executor.compiler.id,
-                source: customSessionId || session.id,
+                source: chain.inputCompiler ? undefined : customSessionId || session.id,
+                inputCompiler: this.remapInputCompiler(chain.inputCompiler, idMap),
                 options: executor.compiler.options,
                 execArgs: executor.arguments,
                 execStdin: executor.stdin,
                 libs: executor.compiler.libs,
-                lang: session.language,
+                lang: this.paneLang(chain, session.language),
                 compilationPanelShown: executor.compilerVisible,
                 compilerOutShown: executor.compilerOutputVisible,
                 argsPanelShown: executor.argumentsVisible,
@@ -639,19 +706,26 @@ class GoldenLayoutComponents {
         };
     }
 
-    createExecutorComponentForTree(tree: ClientStateTree, executor: ClientStateExecutor, customTreeId?: number) {
+    createExecutorComponentForTree(
+        tree: ClientStateTree,
+        executor: ClientStateExecutor,
+        customTreeId?: number,
+        idMap?: Map<number, number>,
+    ) {
+        const chain = executor.compiler;
         return {
             type: 'component',
             componentName: 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: undefined,
-                tree: customTreeId || tree.id,
+                tree: chain.inputCompiler ? undefined : customTreeId || tree.id,
+                inputCompiler: this.remapInputCompiler(chain.inputCompiler, idMap),
                 options: executor.compiler.options,
                 execArgs: executor.arguments,
                 execStdin: executor.stdin,
                 libs: executor.compiler.libs,
-                lang: tree.compilerLanguageId,
+                lang: this.paneLang(chain, tree.compilerLanguageId),
                 compilationPanelShown: executor.compilerVisible,
                 compilerOutShown: executor.compilerOutputVisible,
                 argsPanelShown: executor.argumentsVisible,
@@ -996,10 +1070,13 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         ];
 
         const stack = gl.content[0].content[0].content[1].content[0];
+        const idMap = this.compilerIdMap(tree, 1);
 
         for (let idxCompiler = 0; idxCompiler < tree.compilers.length; idxCompiler++) {
             const compiler = tree.compilers[idxCompiler];
-            stack.content.push(this.createCompilerComponentForTree(tree, compiler, customTreeId, idxCompiler + 1));
+            stack.content.push(
+                this.createCompilerComponentForTree(tree, compiler, customTreeId, idxCompiler + 1, idMap),
+            );
 
             for (const viewtype of compiler.specialoutputs) {
                 stack.content.push(this.createSpecialOutputComponentForTreeCompiler(viewtype, idxCompiler));
@@ -1013,7 +1090,9 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         }
 
         for (let idxExecutor = 0; idxExecutor < tree.executors.length; idxExecutor++) {
-            stack.content.push(this.createExecutorComponentForTree(tree, tree.executors[idxExecutor], customTreeId));
+            stack.content.push(
+                this.createExecutorComponentForTree(tree, tree.executors[idxExecutor], customTreeId, idMap),
+            );
         }
 
         return gl;
@@ -1052,9 +1131,15 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             content: [this.createSourceComponent(session, customSessionId)] as any[],
         };
 
+        // The special output and tool components below refer to compilers as idxCompiler + 1,
+        // so number the compilers themselves to match.
+        const idMap = this.compilerIdMap(session, 1);
+
         for (let idxCompiler = 0; idxCompiler < session.compilers.length; idxCompiler++) {
             const compiler = session.compilers[idxCompiler];
-            stack.content.push(this.createSourceCompilerComponent(session, compiler, customSessionId));
+            stack.content.push(
+                this.createSourceCompilerComponent(session, compiler, customSessionId, idxCompiler + 1, idMap),
+            );
 
             for (const viewtype of compiler.specialoutputs) {
                 stack.content.push(this.createSpecialOutputComponent(viewtype, session, idxCompiler, customSessionId));
@@ -1068,7 +1153,9 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         }
 
         for (let idxExecutor = 0; idxExecutor < session.executors.length; idxExecutor++) {
-            stack.content.push(this.createExecutorComponent(session, session.executors[idxExecutor], customSessionId));
+            stack.content.push(
+                this.createExecutorComponent(session, session.executors[idxExecutor], customSessionId, idMap),
+            );
         }
 
         return stack;
@@ -1118,9 +1205,12 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         rightSide.content.push(contentRow);
         if (extraRow) rightSide.content.push(extraRow);
 
+        const idMap = this.compilerIdMap(firstTree, 1);
         let idxCompiler = 0;
         for (const compiler of firstTree.compilers) {
-            contentRow.content.push(this.createCompilerComponentForTree(firstTree, compiler, null, idxCompiler + 1));
+            contentRow.content.push(
+                this.createCompilerComponentForTree(firstTree, compiler, null, idxCompiler + 1, idMap),
+            );
 
             for (const specialOutput of compiler.specialoutputs) {
                 contentRow.content.push(
@@ -1132,7 +1222,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         }
 
         for (const executor of firstTree.executors) {
-            contentRow.content.push(this.createExecutorComponentForTree(firstTree, executor));
+            contentRow.content.push(this.createExecutorComponentForTree(firstTree, executor, undefined, idMap));
         }
 
         assert(this.golden.content);
@@ -1216,6 +1306,9 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
                         content: [],
                     };
                     const rightStack = this.newEmptyStack(100);
+                    // The tree's own compilers took 1..treeCompilerCount, so this session's
+                    // carry on from there.
+                    const idMap = this.compilerIdMap(session, treeCompilerCount + 1);
 
                     for (let idxCompiler = 0; idxCompiler < session.compilers.length; idxCompiler++) {
                         const compiler = session.compilers[idxCompiler];
@@ -1224,6 +1317,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
                             compiler,
                             undefined,
                             treeCompilerCount + idxCompiler + 1,
+                            idMap,
                         );
                         rightStack.content.push(compilerComponent);
 
@@ -1256,6 +1350,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
                             session,
                             executor,
                             treeExecutorCount + idxExecutor + 1,
+                            idMap,
                         );
                         rightStack.content.push(executorComponent);
                     }

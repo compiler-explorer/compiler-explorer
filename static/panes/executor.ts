@@ -36,6 +36,7 @@ import {
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import type {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
@@ -77,8 +78,12 @@ export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
     private sourceEditorId: number | null;
     private sourceTreeId: number | null;
-    private sourceCompilerId: number | null;
-    private upstreamCompilerName: string | null = null;
+    private inputCompilerId: number | null;
+    // Language from the saved state. Sent upstream on opening, before currentLangId is set.
+    private savedLangId: LanguageKey | null;
+    private inputCompilerName: string | null = null;
+    // The editor at the root of this pane's chain, as reported by the upstream.
+    private rootEditorId: number | null = null;
     private readonly id: number;
     private deferCompiles: boolean;
     private needsCompile: boolean;
@@ -133,8 +138,8 @@ export class Executor extends Pane<ExecutorState> {
         super(hub, container, state);
         if (this.sourceTreeId) {
             this.sourceEditorId = null;
-            this.sourceCompilerId = null;
-        } else if (this.sourceCompilerId) {
+            this.inputCompilerId = null;
+        } else if (this.inputCompilerId) {
             this.sourceEditorId = null;
         } else {
             this.sourceEditorId = state.source || 1;
@@ -211,7 +216,8 @@ export class Executor extends Pane<ExecutorState> {
 
     override initializeStateDependentProperties(state: PaneState & ExecutorState) {
         this.sourceTreeId = state.tree ?? null;
-        this.sourceCompilerId = state.sourceCompiler ?? null;
+        this.inputCompilerId = state.inputCompiler ?? null;
+        this.savedLangId = (state.lang as LanguageKey | undefined) ?? null;
         this.settings = Settings.getStoredSettings();
         this.options = state.options || '';
         this.executionArguments = state.execArgs || '';
@@ -911,16 +917,16 @@ export class Executor extends Pane<ExecutorState> {
         this.container.on('shown', this.resize, this);
         this.container.on('open', () => {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
-            if (this.sourceCompilerId) {
-                // Announce ourselves to the upstream compiler so it pushes its current
-                // state (compiler info + last result) to us.
-                this.eventHub.emit('chainedExecutorOpen', this.sourceCompilerId, this.id);
+            if (this.inputCompilerId) {
+                // Announce this pane to its upstream. The upstream then shows its chain output language
+                // picker, and sends this pane its latest result, plus its compiler name and root editor for the title.
+                this.eventHub.emit('chainedExecutorOpen', this.inputCompilerId, this.id, this.savedLangId);
             }
         });
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
         this.eventHub.on('chainLanguageChange', this.onChainLanguageChange, this);
-        this.eventHub.on('chainUpstreamReplaced', this.onChainUpstreamReplaced, this);
+        this.eventHub.on('chainInputReplaced', this.onChainInputReplaced, this);
         this.eventHub.on('settingsChange', this.onSettingsChange, this);
         this.eventHub.on('requestCompilation', this.onRequestCompilation, this);
         this.eventHub.on('resendExecution', this.onResendExecutionResult, this);
@@ -1116,10 +1122,12 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     getSourceName(): string {
-        if (this.sourceCompilerId) {
-            // A chained executor runs another compiler's output, so it has neither an editor
-            // nor a tree to name; without this it would fall through to "Editor #-1".
-            return '🔗' + (this.upstreamCompilerName ?? 'Compiler #' + this.sourceCompilerId);
+        if (this.inputCompilerId) {
+            // A chained executor runs another compiler's output, so it has no editor or tree to name.
+            // Without this it would show "Editor #-1".
+            const inputName = this.inputCompilerName ?? 'Compiler #' + this.inputCompilerId;
+            const editorSuffix = this.rootEditorId ? `, Editor #${this.rootEditorId}` : '';
+            return '🔗' + inputName + editorSuffix;
         }
         if (this.sourceTreeId) {
             return 'Tree #' + this.sourceTreeId;
@@ -1147,7 +1155,7 @@ export class Executor extends Pane<ExecutorState> {
             compiler: this.compiler ? this.compiler.id : '',
             source: this.sourceEditorId ?? undefined,
             tree: this.sourceTreeId ?? undefined,
-            sourceCompiler: this.sourceCompilerId ?? undefined,
+            inputCompiler: this.inputCompilerId ?? undefined,
             options: this.options,
             execArgs: this.executionArguments,
             execStdin: this.executionStdin,
@@ -1184,8 +1192,8 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     getLinkHint(): string {
-        if (this.sourceCompilerId) {
-            return '🔗' + (this.upstreamCompilerName ?? 'Compiler #' + this.sourceCompilerId);
+        if (this.inputCompilerId) {
+            return '🔗' + (this.inputCompilerName ?? 'Compiler #' + this.inputCompilerId);
         }
         if (this.sourceTreeId) {
             return 'Tree #' + this.sourceTreeId;
@@ -1250,8 +1258,8 @@ export class Executor extends Pane<ExecutorState> {
         }
     }
 
-    onChainLanguageChange(sourceCompilerId: number, newLangId: string): void {
-        if (this.sourceCompilerId !== sourceCompilerId || !this.currentLangId) return;
+    onChainLanguageChange(inputCompilerId: number, newLangId: string): void {
+        if (this.inputCompilerId !== inputCompilerId || !this.currentLangId) return;
         void this.applyLanguageChange(newLangId).then(() => {
             if (this.source) {
                 this.compile();
@@ -1259,13 +1267,13 @@ export class Executor extends Pane<ExecutorState> {
         });
     }
 
-    onChainUpstreamReplaced(compilerId: number, editorId: number, langId: string, source: string): void {
-        if (compilerId !== this.sourceCompilerId) return;
-        // Our upstream compiler is turning into an editor holding the same text it was
-        // feeding us: become a regular editor-backed executor bound to it. Nulling
-        // sourceCompilerId first means the upstream's imminent compilerClose is ignored.
-        this.sourceCompilerId = null;
-        this.upstreamCompilerName = null;
+    onChainInputReplaced(inputCompilerId: number, editorId: number, langId: string, source: string): void {
+        if (inputCompilerId !== this.inputCompilerId) return;
+        // Upstream is becoming an editor with the same contents.
+        // Bind to that editor, keeping this pane's compiler and options.
+        // Clearing inputCompilerId first makes this pane ignore the upstream's compilerClose.
+        this.inputCompilerId = null;
+        this.inputCompilerName = null;
         this.sourceEditorId = editorId;
         const sourceChanged = source !== this.source;
         this.source = source;
@@ -1332,11 +1340,10 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onCompileResult(compilerId: number, _compiler: CompilerInfo, result: CompilationResult): void {
-        if (compilerId !== this.sourceCompilerId) return;
+        if (compilerId !== this.inputCompilerId) return;
 
-        // Both of these report a local result rather than executing: there is nothing to run.
-        // They must also stay ahead of the dedup below, which assumes our last result came from
-        // actually compiling our current source -- untrue once we have reported one of these.
+        // This pane reports an upstream failure or empty output locally, without executing.
+        // Both checks go before the dedup check, which assumes lastResult came from running the current source.
         if (!CompilerService.isSuccessfulResult(result)) {
             this.source = '';
             this.onCompileResponse(this.fakeCompileRequest(), this.errorResult('<Upstream compilation failed>'), false);
@@ -1345,7 +1352,7 @@ export class Executor extends Pane<ExecutorState> {
 
         const newSource = CompilerService.getAsmAsText(result);
         if (!newSource) {
-            // Succeeding without emitting anything is an ordinary state, not a failure.
+            // Success with no output is normal (e.g. an uninstantiated template), not a failure.
             this.source = '';
             this.onCompileResponse(
                 this.fakeCompileRequest(),
@@ -1355,14 +1362,14 @@ export class Executor extends Pane<ExecutorState> {
             return;
         }
 
-        // Skip recompiling when the derived source is unchanged and our last result was for it
-        // (e.g. the upstream re-pushed an identical result during the open handshake).
+        // Skip re-running when the source is unchanged and lastResult came from it
+        // (e.g. upstream resent the same result when another downstream attached).
         if (newSource === this.source && this.lastResult?.source === newSource) return;
         this.source = newSource;
         this.compile();
     }
 
-    // A minimal request to accompany locally-generated error results (see errorResult callers).
+    // A minimal request to go with a locally generated error result. It's never sent.
     private fakeCompileRequest(): CompilationRequest {
         return {
             source: this.source,
@@ -1388,20 +1395,22 @@ export class Executor extends Pane<ExecutorState> {
         };
     }
 
-    onCompiler(compilerId: number, compiler: CompilerInfo | null, _options: string): void {
-        if (compilerId !== this.sourceCompilerId) return;
+    onCompiler(compilerId: number, compiler: CompilerInfo | null, _options: string, editorId: number): void {
+        if (compilerId !== this.inputCompilerId) return;
         const newName = compiler?.name ?? null;
-        if (newName !== this.upstreamCompilerName) {
-            this.upstreamCompilerName = newName;
-            this.updateTitle();
-        }
+        const newRootEditorId = editorId || null;
+        if (newName === this.inputCompilerName && newRootEditorId === this.rootEditorId) return;
+
+        this.inputCompilerName = newName;
+        this.rootEditorId = newRootEditorId;
+        this.updateTitle();
     }
 
     protected override onCompilerClose(compilerId: number): void {
         super.onCompilerClose(compilerId);
-        if (compilerId === this.sourceCompilerId) {
-            // Our upstream compiler closed — detach and become sourceless.
-            this.sourceCompilerId = null;
+        if (compilerId === this.inputCompilerId) {
+            // Upstream closed: detach and become sourceless.
+            this.inputCompilerId = null;
             this.source = '';
             this.updateState();
             this.updateTitle();

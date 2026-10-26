@@ -341,16 +341,15 @@ export class CompilerService {
         return [{field: '$order'}, {field: '$score'}, {field: 'name'}];
     }
 
-    // Whether a compilation ran to completion. Says nothing about how much output it produced.
+    // Whether a compilation exited with code 0 and didn't time out, whether or not it produced output.
     public static isSuccessfulResult(result: CompilationResult | null | undefined): boolean {
         return !!result && !result.timedOut && result.code === 0;
     }
 
     /**
-     * The assembly from a compilation result as plain text, or '' if the compilation failed,
-     * timed out, or produced none. Used by chained panes, which take an upstream compiler's
-     * output as their own source: a failed upstream must contribute nothing rather than pass
-     * placeholder assembly on down the chain.
+     * The result's assembly as plain text. Chained panes use this as their source.
+     * Returns '' if the compilation failed, timed out or produced no assembly. A failed result's
+     * asm can hold a "<Compilation failed>" line, which we don't want to pass on to a chained pane.
      */
     public static getAsmAsText(result: CompilationResult | null | undefined): string {
         if (!CompilerService.isSuccessfulResult(result) || !result?.asm) return '';

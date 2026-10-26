@@ -1,0 +1,110 @@
+{
+  "settings": {
+    "hasHeaders": true,
+    "constrainDragToContainer": false,
+    "reorderEnabled": true,
+    "selectionEnabled": false,
+    "popoutWholeStack": false,
+    "blockedPopoutsThrowError": true,
+    "closePopoutsOnUnload": true,
+    "showPopoutIcon": true,
+    "showMaximiseIcon": true,
+    "showCloseIcon": true,
+    "responsiveMode": "onload",
+    "tabOverlapAllowance": 0,
+    "reorderOnTabMenuClick": true,
+    "tabControlOffset": 10
+  },
+  "dimensions": {
+    "borderWidth": 5,
+    "borderGrabWidth": 15,
+    "minItemHeight": 10,
+    "minItemWidth": 10,
+    "headerHeight": 20,
+    "dragProxyWidth": 300,
+    "dragProxyHeight": 200
+  },
+  "labels": {
+    "close": "close",
+    "maximise": "maximise",
+    "minimise": "minimise",
+    "popout": "open in new window",
+    "popin": "pop in",
+    "tabDropdown": "additional tabs"
+  },
+  "content": [
+    {
+      "type": "row",
+      "isClosable": true,
+      "reorderEnabled": true,
+      "title": "",
+      "content": [
+        {
+          "type": "component",
+          "componentName": "codeEditor",
+          "componentState": {
+            "id": 1,
+            "source": "int main() { return 0; }",
+            "lang": "c++"
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "C++ source #1"
+        },
+        {
+          "type": "component",
+          "componentName": "compiler",
+          "componentState": {
+            "id": 1,
+            "compiler": "clangdefault",
+            "source": 1,
+            "lang": "c++",
+            "options": "-emit-llvm",
+            "libs": [],
+            "filters": {
+              "commentOnly": true,
+              "directives": true,
+              "intel": true,
+              "labels": true,
+              "trim": false,
+              "execute": false,
+              "binary": false,
+              "binaryObject": false,
+              "demangle": true,
+              "debugCalls": false,
+              "libraryCode": false
+            }
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "clang default (Editor #1)"
+        },
+        {
+          "type": "component",
+          "componentName": "executor",
+          "componentState": {
+            "compiler": "irclang",
+            "inputCompiler": 1,
+            "lang": "llvm",
+            "options": "",
+            "libs": [],
+            "execArgs": "",
+            "execStdin": "",
+            "compilationPanelShown": true,
+            "compilerOutShown": true,
+            "argsPanelShown": false,
+            "stdinPanelShown": false
+          },
+          "isClosable": true,
+          "reorderEnabled": true,
+          "title": "Executor (chained)"
+        }
+      ]
+    }
+  ],
+  "isClosable": true,
+  "reorderEnabled": true,
+  "title": "",
+  "openPopouts": [],
+  "maximisedItemId": null
+}

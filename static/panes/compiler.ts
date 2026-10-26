@@ -155,12 +155,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private readonly id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
-    private sourceCompilerId: number | null;
-    private upstreamCompilerName: string | null;
-    private upstreamResult: CompilationResult | null = null;
+    private inputCompilerId: number | null;
+    // Language from the saved state. Sent upstream on opening, before currentLangId is set.
+    private savedLangId: LanguageKey | null;
+    private inputCompilerName: string | null;
+    private inputResult: CompilationResult | null = null;
     private rootEditorId: number | null;
-    private readonly chainedDownstreamIds = new Set<number>();
-    private readonly chainedDownstreamExecutorIds = new Set<number>();
+    private readonly downstreamCompilerIds = new Set<number>();
+    private readonly downstreamExecutorIds = new Set<number>();
     private chainOutputLang: LanguageKey | null;
     private readonly infoByLang: Record<string, {compiler: string; options: string}>;
     private deferCompiles: boolean;
@@ -309,11 +311,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.id = state.id;
 
-        // Guard against a hand-crafted state chaining a compiler to itself, which would
-        // otherwise recompile forever (our own compileResult would feed our own source).
-        // Fall back to being a regular editor-backed compiler.
-        if (this.sourceCompilerId === this.id) {
-            this.sourceCompilerId = null;
+        // A hand-crafted state can chain a compiler to itself. Its own results would then feed
+        // back into it in an endless loop. Make it an ordinary editor-backed compiler instead.
+        if (this.inputCompilerId === this.id) {
+            this.inputCompilerId = null;
             this.sourceEditorId = state.source || 1;
         }
 
@@ -393,8 +394,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         if (this.sourceTreeId) {
             this.compile();
         }
-        // In chained mode, we wait for the upstream to push its state via chainedCompilerOpen
-        // rather than compiling immediately (see onChainedCompilerOpen / registerCallbacks).
+        // When this pane is chained, it announces itself to its upstream. The upstream replies with
+        // its latest result (see onChainedCompilerOpen), and this pane compiles that.
 
         if (!this.hub.deferred) {
             // Re-emit compilerOpen so the editor resends the source via editorChange.
@@ -408,14 +409,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     override initializeStateDependentProperties(state: MonacoPaneState & CompilerState) {
         this.compilerService = this.hub.compilerService;
         this.sourceTreeId = state.tree ? state.tree : null;
-        this.sourceCompilerId = state.sourceCompiler ?? null;
-        this.upstreamCompilerName = null;
-        this.rootEditorId = state.rootEditorId ?? null;
-        this.chainOutputLang = state.chainOutputLang ?? null;
+        this.inputCompilerId = state.inputCompiler ?? null;
+        this.savedLangId = (state.lang as LanguageKey | undefined) ?? null;
+        this.inputCompilerName = null;
+        this.rootEditorId = null;
+        this.chainOutputLang = null;
         if (this.sourceTreeId) {
             this.sourceEditorId = null;
-            this.sourceCompilerId = null;
-        } else if (this.sourceCompilerId) {
+            this.inputCompilerId = null;
+        } else if (this.inputCompilerId) {
             this.sourceEditorId = null;
         } else {
             this.sourceEditorId = state.source || 1;
@@ -531,30 +533,33 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.chainLanguagePicker?.destroy();
     }
 
-    override onCompiler(compilerId: number, compiler: CompilerInfo | null, _options: string): void {
-        if (compilerId !== this.sourceCompilerId) return;
+    override onCompiler(compilerId: number, compiler: CompilerInfo | null, _options: string, editorId: number): void {
+        if (compilerId !== this.inputCompilerId) return;
         const newName = compiler?.name ?? null;
-        if (newName !== this.upstreamCompilerName) {
-            this.upstreamCompilerName = newName;
-            this.updateTitle();
-        }
+        const newRootEditorId = editorId || null;
+        if (newName === this.inputCompilerName && newRootEditorId === this.rootEditorId) return;
+
+        this.inputCompilerName = newName;
+        this.rootEditorId = newRootEditorId;
+        this.updateTitle();
+        // Pass the root editor downstream.
+        // Early return stops an update that changes nothing from cascading down the chain.
+        this.sendCompiler();
     }
 
     onCompileResult(compilerId: number, _compiler: CompilerInfo, result: CompilationResult): void {
-        if (compilerId !== this.sourceCompilerId) return;
-        this.upstreamResult = result;
-        this.applyUpstreamResult();
+        if (compilerId !== this.inputCompilerId) return;
+        this.inputResult = result;
+        this.applyInputResult();
     }
 
-    // Derives our source from the stored upstream result and recompiles. Separate from
-    // onCompileResult so that anything changing how the upstream output is interpreted
-    // (e.g. future source transformations) can re-run it without an upstream recompile.
-    private applyUpstreamResult(): void {
-        const result = this.upstreamResult;
-        // Both of these report a local result rather than compiling: there is nothing to send,
-        // and reporting still cascades to our viewers and downstreams via our compileResult.
-        // They must also stay ahead of the dedup below, which assumes our last result came from
-        // actually compiling our current source -- untrue once we have reported one of these.
+    // Sets this pane's source from the stored upstream result, then compiles.
+    // Separate from onCompileResult so it can rerun without a new upstream result (e.g. for future input filters).
+    private applyInputResult(): void {
+        const result = this.inputResult;
+        // This pane reports an upstream failure or empty output locally, without compiling.
+        // Viewers and downstreams still get the result.
+        // Both checks go before the dedup check, which assumes lastResult came from compiling the current source.
         if (!CompilerService.isSuccessfulResult(result)) {
             this.source = '';
             this.onCompileResponse(this.fakeCompileRequest(), this.errorResult('<Upstream compilation failed>'), false);
@@ -563,9 +568,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         const newSource = CompilerService.getAsmAsText(result);
         if (!newSource) {
-            // A compiler that succeeds without emitting anything is an ordinary state here --
-            // an uninstantiated template or an inlined-away function, the case Language.noAsmHint
-            // exists to explain -- so say so rather than calling it a failure.
+            // Success with no output is normal (e.g. an uninstantiated template), not a failure.
             this.source = '';
             this.onCompileResponse(
                 this.fakeCompileRequest(),
@@ -575,14 +578,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             return;
         }
 
-        // Skip recompiling when the derived source is unchanged and our last result was for it
-        // (e.g. the upstream re-pushed an identical result during the open handshake).
+        // Skip recompiling when the source is unchanged and lastResult came from it
+        // (e.g. upstream resent the same result when another downstream attached).
         if (newSource === this.source && this.lastResult?.source === newSource) return;
         this.source = newSource;
         this.compile();
     }
 
-    // A minimal request to accompany locally-generated error results (see errorResult callers).
+    // A minimal request to go with a locally generated error result. It's never sent.
     private fakeCompileRequest(): CompilationRequest {
         return {
             source: this.source,
@@ -619,15 +622,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // Extract only the fields we need, with proper defaults
             const {source = DEFAULT_EDITOR_ID, filters, options = '', compiler, libs, lang, overrides} = currentState;
 
-            if (this.sourceCompilerId) {
+            if (this.inputCompilerId) {
                 // A clone of a chained pane is another downstream of the same upstream.
                 return {
                     type: 'component',
                     componentName: COMPILER_COMPONENT_NAME,
                     componentState: {
-                        sourceCompiler: this.sourceCompilerId,
-                        rootEditorId: this.rootEditorId ?? undefined,
-                        chainOutputLang: this.chainOutputLang ?? undefined,
+                        inputCompiler: this.inputCompilerId,
                         filters,
                         options,
                         compiler,
@@ -645,14 +646,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             };
         };
 
-        const createChainedCompiler = () => {
-            const rootEditorId = this.sourceEditorId ?? this.rootEditorId ?? undefined;
-            return Components.getChainedCompiler(
-                this.id,
-                this.chainOutputLang ?? this.currentLangId ?? '',
-                rootEditorId,
-            );
-        };
+        const createChainedCompiler = () =>
+            Components.getChainedCompiler(this.id, this.chainOutputLang ?? this.currentLangId ?? '');
         const createOptView = () => {
             return Components.getOptViewWith(
                 this.id,
@@ -916,8 +911,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 treeId ?? 0,
                 currentState.overrides,
                 currentState.runtimeTools,
-                // On a chained pane the executor draws from the same upstream compiler we do.
-                this.sourceCompilerId ?? undefined,
+                // An executor made from a chained pane takes its input from this pane's upstream.
+                this.inputCompilerId ?? undefined,
             );
         };
 
@@ -2105,7 +2100,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onEditorChange(editor: number, source: string, langId: string, compilerId?: number): void {
-        if (this.sourceCompilerId) return;
+        if (this.inputCompilerId) return;
 
         if (this.sourceTreeId) {
             const tree = this.hub.getTreeById(this.sourceTreeId);
@@ -2135,68 +2130,61 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     protected override onCompilerClose(compilerId: number): void {
         super.onCompilerClose(compilerId);
 
-        if (compilerId === this.sourceCompilerId) {
-            // Our upstream compiler closed — turn into an editor holding the text we were
-            // being fed, so the user can continue working with it by hand.
+        if (compilerId === this.inputCompilerId) {
             this.becomeEditor();
         }
 
-        if (this.chainedDownstreamIds.delete(compilerId)) {
+        if (this.downstreamCompilerIds.delete(compilerId)) {
             this.teardownChainLanguagePickerIfUnused();
         }
     }
 
-    private detachFromUpstream(): void {
-        this.sourceCompilerId = null;
-        this.upstreamResult = null;
-        this.upstreamCompilerName = null;
+    private detachFromInputCompiler(): void {
+        this.inputCompilerId = null;
+        this.inputResult = null;
+        this.inputCompilerName = null;
         this.source = '';
         this.updateState();
         this.updateTitle();
     }
 
-    // Replaces this pane, in place, with an editor containing the text we were feeding our
-    // downstreams (our last output, in our declared chain output language)
-    // should leave downstreams' source text completely unchanged.
+    // Replaces this pane, in place, with an editor showing the same contents, so downstreams keep their source.
     private becomeEditor(): void {
         const langId = this.chainOutputLang ?? (this.currentLangId as LanguageKey | null);
         if (!langId) {
-            // We don't know our language yet (still initializing) — just detach.
-            this.detachFromUpstream();
+            // Upstream closed before this pane compiled anything, so there's nothing to keep.
+            _.defer(() => this.container.close());
             return;
         }
         const source = CompilerService.getAsmAsText(this.lastResult);
         const editorId = this.hub.nextEditorId();
         const editorConfig = Components.getEditorWith(editorId, source, {}, langId);
 
-        // The upstream's close is still being processed by GoldenLayout; defer the layout
-        // change like the deferred close in Pane.onCompilerClose. Inserting the editor at
-        // our own position and then closing makes it take our place (and our close runs the
-        // full teardown, letting our own viewers react).
+        // Defer layout change while GoldenLayout finishes closing the upstream.
+        // Add the editor next to this pane, then close this pane.
+        // Closing runs the full teardown, so this pane's viewers react too.
         _.defer(() => {
             const myItem = this.container.parent;
             const stack = myItem?.parent;
             if (!stack || !this.container.layoutManager.isInitialised) return;
             const index = stack.contentItems.indexOf(myItem);
-            // Only now that the editor is certain to exist, let our own downstreams rebind to
-            // it; they keep their compilers, options and content, and the conversion does not
-            // cascade any further. This has to precede the close below, so that the
-            // compilerClose we are about to emit finds them already detached from us.
-            this.eventHub.emit('chainUpstreamReplaced', this.id, editorId, langId, source);
+            // Rebind downstreams to the new editor (see onChainInputReplaced). They keep their compilers and options.
+            // Emit before addChild, so downstreams are bound when the editor announces its language.
+            // Emit before close, so downstreams ignore this pane's compilerClose.
+            this.eventHub.emit('chainInputReplaced', this.id, editorId, langId, source);
             stack.addChild(editorConfig, index + 1);
             this.container.close();
         });
     }
 
-    onChainUpstreamReplaced(compilerId: number, editorId: number, langId: LanguageKey, source: string): void {
-        if (compilerId !== this.sourceCompilerId) return;
-        // Our upstream is turning into an editor holding the same text it was feeding us:
-        // become a regular editor-backed compiler bound to it, keeping our compiler, options,
-        // content and downstreams. Nulling sourceCompilerId first means the upstream's
-        // imminent compilerClose is ignored.
-        this.sourceCompilerId = null;
-        this.upstreamResult = null;
-        this.upstreamCompilerName = null;
+    onChainInputReplaced(inputCompilerId: number, editorId: number, langId: LanguageKey, source: string): void {
+        if (inputCompilerId !== this.inputCompilerId) return;
+        // Upstream is becoming an editor with the same contents.
+        // Bind to that editor, keeping this pane's compiler, options and downstreams.
+        // Clearing inputCompilerId first makes this pane ignore the upstream's compilerClose.
+        this.inputCompilerId = null;
+        this.inputResult = null;
+        this.inputCompilerName = null;
         this.rootEditorId = null;
         this.sourceEditorId = editorId;
         const sourceChanged = source !== this.source;
@@ -2207,13 +2195,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         this.updateState();
         this.updateTitle();
-        // Normally the editor holds exactly the text we were already compiling, so our
-        // current result remains valid and no recompile is needed.
+        // Usually the editor's contents match the existing source, so no recompile is needed.
         if (sourceChanged) this.compile();
     }
 
     private teardownChainLanguagePickerIfUnused(): void {
-        if (this.chainedDownstreamIds.size === 0 && this.chainedDownstreamExecutorIds.size === 0) {
+        if (this.downstreamCompilerIds.size === 0 && this.downstreamExecutorIds.size === 0) {
             this.chainLanguagePicker?.destroy();
             this.chainLanguagePicker = null;
             this.domRoot.find('.chain-language-select').hide();
@@ -2221,34 +2208,37 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onExecutorClose(executorId: number): void {
-        if (this.chainedDownstreamExecutorIds.delete(executorId)) {
+        if (this.downstreamExecutorIds.delete(executorId)) {
             this.teardownChainLanguagePickerIfUnused();
         }
     }
 
-    onChainedCompilerOpen(sourceCompilerId: number, chainedCompilerId: number): void {
-        if (sourceCompilerId !== this.id) return;
-        if (chainedCompilerId === this.id) return;
-        if (chainedCompilerId === this.sourceCompilerId) {
-            // Our own upstream is announcing us as *its* upstream: a hand-crafted state has
-            // formed a two-pane cycle, which would compile forever. Sever our side of it.
-            this.detachFromUpstream();
+    onChainedCompilerOpen(inputCompilerId: number, compilerId: number, lang: LanguageKey | null): void {
+        if (inputCompilerId !== this.id) return;
+        if (compilerId === this.id) return;
+        if (compilerId === this.inputCompilerId) {
+            // Detected member of a two-pane cycle (only possible in a hand-crafted state). Detach.
+            // The other pane does the same, so both end up sourceless.
+            // Neither pane has compiled yet, so no content is lost.
+            this.detachFromInputCompiler();
         }
 
-        this.chainedDownstreamIds.add(chainedCompilerId);
-        this.onDownstreamAttached();
+        this.downstreamCompilerIds.add(compilerId);
+        this.onDownstreamAttached(lang);
     }
 
-    onChainedExecutorOpen(sourceCompilerId: number, executorId: number): void {
-        if (sourceCompilerId !== this.id) return;
+    onChainedExecutorOpen(inputCompilerId: number, executorId: number, lang: LanguageKey | null): void {
+        if (inputCompilerId !== this.id) return;
 
-        this.chainedDownstreamExecutorIds.add(executorId);
-        this.onDownstreamAttached();
+        this.downstreamExecutorIds.add(executorId);
+        this.onDownstreamAttached(lang);
     }
 
-    // Show the picker declaring what our output is, and push our current state to the pane that
-    // just attached, mirroring the editor's onCompilerOpen → maybeEmitChange(true, compilerId).
-    private onDownstreamAttached(): void {
+    // Show the chain output language picker and send current state to the new downstream.
+    // This mirrors the editor's onCompilerOpen.
+    private onDownstreamAttached(lang: LanguageKey | null): void {
+        // The first downstream to attach sets the chain output language. Later ones use it too.
+        this.chainOutputLang ??= lang;
         if (!this.chainLanguagePicker) {
             this.initChainedLanguagePicker();
         }
@@ -3324,10 +3314,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.container.on('shown', this.resize, this);
         this.container.on('open', () => {
             this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
-            if (this.sourceCompilerId) {
-                // Announce ourselves to the upstream so it can show its language selector
-                // and push its current state (compiler info + last result) to us.
-                this.eventHub.emit('chainedCompilerOpen', this.sourceCompilerId, this.id);
+            if (this.inputCompilerId) {
+                // Announce this pane to its upstream. The upstream then shows its chain output language
+                // picker, and sends this pane its latest result, plus its compiler name and root editor for the title.
+                this.eventHub.emit('chainedCompilerOpen', this.inputCompilerId, this.id, this.savedLangId);
             }
         });
         this.eventHub.on('editorChange', this.onEditorChange, this);
@@ -3335,7 +3325,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('chainedExecutorOpen', this.onChainedExecutorOpen, this);
         this.eventHub.on('executorClose', this.onExecutorClose, this);
         this.eventHub.on('chainLanguageChange', this.onChainLanguageChange, this);
-        this.eventHub.on('chainUpstreamReplaced', this.onChainUpstreamReplaced, this);
+        this.eventHub.on('chainInputReplaced', this.onChainInputReplaced, this);
         this.eventHub.on('compilerFlagsChange', this.onCompilerFlagsChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
         this.eventHub.on('treeClose', this.onTreeClose, this);
@@ -3562,17 +3552,19 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.id,
             this.compiler,
             this.options,
-            this.sourceEditorId ?? 0,
+            // A chained pane has no editor of its own, so it passes on the one at the root of
+            // its chain.
+            this.sourceEditorId ?? this.rootEditorId ?? 0,
             this.sourceTreeId ?? 0,
             this.getSourceName(),
         );
     }
 
     getSourceName(): string {
-        if (this.sourceCompilerId) {
-            // A chained pane compiles another compiler's output, so it has neither an editor
-            // nor a tree to name; without this it would fall through to "Editor #0".
-            return '🔗' + (this.upstreamCompilerName ?? 'Compiler #' + this.sourceCompilerId);
+        if (this.inputCompilerId) {
+            // A chained pane compiles another compiler's output, so it has no editor or tree to name.
+            // Without this it would show "Editor #0".
+            return '🔗' + (this.inputCompilerName ?? 'Compiler #' + this.inputCompilerId);
         }
         if (this.sourceTreeId) {
             return 'Tree #' + this.sourceTreeId;
@@ -3619,9 +3611,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             compiler: this.compiler ? this.compiler.id : '',
             source: this.sourceEditorId ?? undefined,
             tree: this.sourceTreeId ?? undefined,
-            sourceCompiler: this.sourceCompilerId ?? undefined,
-            chainOutputLang: this.chainOutputLang ?? undefined,
-            rootEditorId: this.rootEditorId ?? undefined,
+            inputCompiler: this.inputCompilerId ?? undefined,
             options: this.options,
             // NB must *not* be effective filters
             filters: this.filters.get(),
@@ -4107,8 +4097,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    onChainLanguageChange(sourceCompilerId: number, newLangId: LanguageKey): void {
-        if (this.sourceCompilerId !== sourceCompilerId) return;
+    onChainLanguageChange(inputCompilerId: number, newLangId: LanguageKey): void {
+        if (this.inputCompilerId !== inputCompilerId) return;
         void this.applyLanguageChange(newLangId).then(() => {
             if (this.source) {
                 this.compile();
@@ -4125,10 +4115,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     override getPaneTag() {
         const compilerName = this.getCompilerName();
 
-        if (this.sourceCompilerId) {
-            const upstream = this.upstreamCompilerName ?? `Compiler #${this.sourceCompilerId}`;
+        if (this.inputCompilerId) {
+            const inputName = this.inputCompilerName ?? `Compiler #${this.inputCompilerId}`;
             const editorSuffix = this.rootEditorId ? `, Editor #${this.rootEditorId}` : '';
-            return `${compilerName} (🔗${upstream}${editorSuffix})`;
+            return `${compilerName} (🔗${inputName}${editorSuffix})`;
         }
         if (this.sourceEditorId) {
             return `${compilerName} (Editor #${this.sourceEditorId})`;

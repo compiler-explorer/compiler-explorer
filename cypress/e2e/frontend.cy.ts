@@ -85,10 +85,9 @@ describe('Individual pane testing', () => {
         });
     }
 
-    // Not driven by PANE_DATA_MAP: a chained compiler is not a distinct component type (it is a
-    // compiler component carrying a sourceCompiler in its state), and those keys double as the
-    // component names for the known-good-state test below. Its tab is titled by
-    // Compiler.getPaneTag, which marks the upstream link with 🔗 rather than a fixed pane name.
+    // A chained compiler is a 'compiler' component with inputCompiler set.
+    // Its tab title has no fixed name to match, only 🔗.
+    // (Not driven by PANE_DATA_MAP, whose keys are component names.)
     it('Chained Compiler pane', () => {
         cy.get('[data-cy="new-add-chained-compiler-btn"]:visible').click();
         cy.get('span.lm_title:visible').contains('🔗');
