@@ -84,6 +84,7 @@ describe('API handling', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleBuildProject: res => res.send('build'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler, // TODO(mrg) ideally fake this out or make it a higher-level interface
@@ -165,6 +166,10 @@ describe('API handling', () => {
             .expect('Content-Type', /json/)
             .expect(200, [languages['c++'], languages.pascal]);
     });
+    it('should mark list responses as varying on Accept', async () => {
+        const res = await request(app).get('/api/languages').set('Accept', 'application/json').expect(200);
+        expect(res.headers.vary).toMatch(/\bAccept\b/);
+    });
 });
 
 describe('API tools endpoint', () => {
@@ -176,6 +181,7 @@ describe('API tools endpoint', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleBuildProject: res => res.send('build'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -258,6 +264,7 @@ describe('API compilers tools slimming', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleBuildProject: res => res.send('build'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -323,6 +330,7 @@ describe('API libraries field filtering', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleBuildProject: res => res.send('build'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,

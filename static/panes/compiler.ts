@@ -46,7 +46,6 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilationStatus} from '../compiler-service.interfaces.js';
 import {CompilerService} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
@@ -61,6 +60,7 @@ import {toolsService} from '../services/tools.service.js';
 import {SiteSettings} from '../settings.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
+import {CompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
 import {WidgetState} from '../widgets/libs-widget.interfaces.js';
 import {LibsWidget} from '../widgets/libs-widget.js';
@@ -79,6 +79,7 @@ import fileSaver from 'file-saver';
 import TomSelect from 'tom-select';
 
 import {unwrap, unwrapString} from '../../shared/assert.js';
+import type {BuildSystemId} from '../../shared/build-systems.js';
 import {escapeHTML, splitArguments} from '../../shared/common-utils.js';
 import {ClangirBackendOptions} from '../../types/compilation/clangir.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
@@ -172,9 +173,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private lastTimeTaken: number;
     private previousScroll: number | null = null;
     private pendingRequestSentAt: number;
-    private pendingCMakeRequestSentAt: number;
+    private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
-    private nextCMakeRequest: CompilationRequest | null;
+    private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     private readonly decorations: Decorations;
     private prevDecorations: string[];
     private labelDefinitions: Record<any, number>;
@@ -221,7 +222,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private outputErrorCount: JQuery<HTMLElement>;
     private optionsField: JQuery<HTMLElement>;
     private initialOptionsFieldPlacehoder: JQuery<HTMLElement>;
-    private prependOptions: JQuery<HTMLElement>;
     private fullCompilerName: JQuery<HTMLElement>;
     private fullTimingInfo: JQuery<HTMLElement>;
     private compilerLicenseButton: JQuery<HTMLElement>;
@@ -252,8 +252,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private noBinaryFiltersButtons: JQuery<HTMLButtonElement>;
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
-    private statusLabel: JQuery<HTMLElement>;
-    private statusIcon: JQuery<HTMLElement>;
     private libsWidget: LibsWidget | null;
     private isLabelCtxKey: monaco.editor.IContextKey<boolean>;
     private revealJumpStackHasElementsCtxKey: monaco.editor.IContextKey<boolean>;
@@ -303,10 +301,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private artifactHandler: ArtifactHandler;
     private chainLanguagePicker: TomSelect | null = null;
 
+    gccDumpLibraryFunctions: boolean = false;
+
     constructor(hub: Hub, container: Container, state: MonacoPaneState & CompilerState) {
+        state.id = state.id || hub.nextCompilerId();
         super(hub, container, state);
 
-        this.id = state.id || hub.nextCompilerId();
+        this.id = state.id;
 
         // Guard against a hand-crafted state chaining a compiler to itself, which would
         // otherwise recompile forever (our own compileResult would feed our own source).
@@ -327,9 +328,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.lastTimeTaken = 0;
         this.pendingRequestSentAt = 0;
-        this.pendingCMakeRequestSentAt = 0;
+        this.pendingBuildRequestSentAt = 0;
         this.nextRequest = null;
-        this.nextCMakeRequest = null;
+        this.nextBuildRequest = null;
         this.optViewOpen = false;
         this.cfgViewOpenCount = 0;
         this.irCfgViewOpenCount = 0;
@@ -361,6 +362,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.initCallbacks();
         // Handle initial settings
         this.onSettingsChange(this.settings);
+        new CompilationOptions(this, this.id, result => result.result ?? result, this.filters);
 
         this.postInit(state);
     }
@@ -437,6 +439,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 {
                     readOnly: true,
                     language: 'asm',
+                    colorDecorators: false,
                     glyphMargin: !options.embedded,
                     guides: {
                         bracketPairs: false,
@@ -516,7 +519,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const result = await this.compilerService.processFromLangAndCompiler(langId ?? null, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? null;
-        this.updateLibraries();
+        await this.updateLibraries();
     }
 
     override close(): void {
@@ -1541,6 +1544,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     rtlDump: this.rtlDumpEnabled,
                     ipaDump: this.ipaDumpEnabled,
                     dumpFlags: this.dumpFlags,
+                    libraryFunctions: this.gccDumpLibraryFunctions,
                 },
                 produceOptInfo: this.wantOptInfo ?? false,
                 produceStackUsageInfo: this.stackUsageViewOpen,
@@ -1628,19 +1632,20 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         Promise.all(fetches)
             .then(() => {
                 const treeState = tree.currentState();
-                const cmakeProject = tree.multifileService.isACMakeProject();
+                const buildSystem = tree.multifileService.getBuildSystemDescriptor();
                 request.files.push(...moreFiles);
 
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
-                } else if (cmakeProject && request.source === '') {
-                    this.onCompileResponse(request, this.errorResult('<Please supply a CMakeLists.txt>'), false);
+                } else if (buildSystem && request.source === '') {
+                    const message = `<Please supply a ${buildSystem.manifestFilename}>`;
+                    this.onCompileResponse(request, this.errorResult(message), false);
                 } else {
-                    if (cmakeProject) {
+                    if (buildSystem) {
                         request.options.compilerOptions.cmakeArgs = treeState.cmakeArgs;
                         request.options.compilerOptions.customOutputFilename = treeState.customOutputFilename;
-                        this.sendCMakeCompile(request);
+                        this.sendBuildCompile(buildSystem.id, request);
                     } else {
                         this.sendCompile(request);
                     }
@@ -1699,25 +1704,23 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
-    sendCMakeCompile(request: CompilationRequest) {
-        if (this.pendingCMakeRequestSentAt) {
+    sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest) {
+        if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
             // previous request completes.
-            this.nextCMakeRequest = request;
+            this.nextBuildRequest = {buildSystem, request};
             return;
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
-        // Display the spinner
-        this.handleCompilationStatus({code: 4, compilerOut: 0});
-        this.pendingCMakeRequestSentAt = Date.now();
+        this.pendingBuildRequestSentAt = Date.now();
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submitCMake(request)
+            .submitBuild(buildSystem, request)
             .then((x: any) => {
                 clearTimeout(progress);
-                this.onCMakeResponse(request, x?.result, x?.localCacheHit ?? false);
+                this.onBuildResponse(request, x?.result, x?.localCacheHit ?? false);
             })
             .catch(x => {
                 clearTimeout(progress);
@@ -1738,7 +1741,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                           networkError: true,
                       }
                     : this.errorResult('<Compilation failed: ' + message + '>');
-                this.onCMakeResponse(request, result, false);
+                this.onBuildResponse(request, result, false);
             });
     }
 
@@ -1752,8 +1755,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             return;
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
-        // Display the spinner
-        this.handleCompilationStatus({code: 4, compilerOut: 0});
         this.pendingRequestSentAt = Date.now();
         // After a short delay, give the user some indication that we're working on their
         // compilation.
@@ -1961,25 +1962,25 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    doNextCMakeRequest(): void {
-        if (this.nextCMakeRequest) {
-            const next = this.nextCMakeRequest;
-            this.nextCMakeRequest = null;
-            this.sendCMakeCompile(next);
+    doNextBuildRequest(): void {
+        if (this.nextBuildRequest) {
+            const next = this.nextBuildRequest;
+            this.nextBuildRequest = null;
+            this.sendBuildCompile(next.buildSystem, next.request);
         }
     }
 
-    onCMakeResponse(request: any, result: any, cached: boolean) {
+    onBuildResponse(request: any, result: any, cached: boolean) {
         result.source = this.source;
         this.lastResult = result;
-        const timeTaken = Math.max(0, Date.now() - this.pendingCMakeRequestSentAt);
+        const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
-        const wasRealReply = this.pendingCMakeRequestSentAt > 0;
-        this.pendingCMakeRequestSentAt = 0;
+        const wasRealReply = this.pendingBuildRequestSentAt > 0;
+        this.pendingBuildRequestSentAt = 0;
 
         this.handleCompileRequestAndResult(request, result, cached, wasRealReply, timeTaken);
 
-        this.doNextCMakeRequest();
+        this.doNextBuildRequest();
     }
 
     handleCompileRequestAndResult(
@@ -2044,14 +2045,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.compileInfoLabel.text(infoLabelText);
 
-        if (result.result) {
-            const wasCmake = result.buildsteps?.some(step => {
-                return step.step === 'cmake';
-            });
-            this.postCompilationResult(request, result.result, wasCmake);
-        } else {
-            this.postCompilationResult(request, result);
-        }
+        this.postCompilationResult(request, result.result ?? result);
 
         if (
             this.compiler?.supportsDeviceAsmView &&
@@ -2082,7 +2076,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.doNextCompileRequest();
     }
 
-    postCompilationResult(request: any, result: any, wasCmake?: boolean): void {
+    postCompilationResult(request: any, result: any): void {
         if (result.popularArguments) {
             this.handlePopularArgumentsResult(result.popularArguments);
         } else if (this.compiler) {
@@ -2100,13 +2094,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
 
         this.updateButtons();
-
-        this.handleCompilationStatus(CompilerService.calculateStatusIcon(result));
-        const warnings = this.checkForUnwiseArguments(result.compilationOptions, wasCmake ?? false);
-        this.setCompilationOptionsPopover(
-            result.compilationOptions ? result.compilationOptions.join(' ') : '',
-            warnings,
-        );
 
         this.checkForHints(result);
 
@@ -2711,6 +2698,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 uid: dumpOpts.uidOption,
                 all: dumpOpts.allOption,
             };
+            this.gccDumpLibraryFunctions = dumpOpts.libraryFunctionsOption;
 
             if (reqCompile) {
                 this.compile();
@@ -2892,11 +2880,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.optionsField = this.domRoot.find('.options');
         this.initialOptionsFieldPlacehoder = this.optionsField.prop('placeholder');
-        this.prependOptions = this.domRoot.find('.prepend-options');
         this.fullCompilerName = this.domRoot.find('.full-compiler-name');
         this.fullTimingInfo = this.domRoot.find('.full-timing-info');
         this.compilerLicenseButton = this.domRoot.find('.compiler-license');
-        this.setCompilationOptionsPopover(this.compiler ? this.compiler.options : null, []);
 
         this.initFilterButtons();
 
@@ -2910,10 +2896,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.topBar = this.domRoot.find('.top-bar');
         this.bottomBar = this.domRoot.find('.bottom-bar');
-        this.statusLabel = this.domRoot.find('.status-text');
 
         this.hideable = this.domRoot.find('.hideable');
-        this.statusIcon = this.domRoot.find('.status-icon');
 
         $(this.domRoot).on('keydown', event => {
             if ((event.ctrlKey || event.metaKey) && String.fromCharCode(event.which).toLowerCase() === 's') {
@@ -2950,8 +2934,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         await this.libsWidget.stateLoaded;
     }
 
+    // Never rejects: callers await this while compiles are deferred, and a failed library fetch must not leave
+    // the pane unable to compile. On failure the libs widget just keeps its previous state.
     async updateLibraries(): Promise<void> {
-        if (this.libsWidget) {
+        if (!this.libsWidget) return;
+        try {
             let filteredLibraries: LanguageLibs = {};
             if (this.compiler) {
                 filteredLibraries = await LibUtils.getSupportedLibraries(
@@ -2961,7 +2948,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 );
             }
 
-            this.libsWidget.setNewLangId(this.currentLangId ?? '', this.compiler?.id ?? '', filteredLibraries);
+            await this.libsWidget.setNewLangId(this.currentLangId ?? '', this.compiler?.id ?? '', filteredLibraries);
+        } catch (e) {
+            SentryCapture(e, 'Compiler.updateLibraries');
         }
     }
 
@@ -3436,13 +3425,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         $(document).on('mouseup', e => {
             const target = $(e.target);
             if (
-                !target.is(this.prependOptions) &&
-                this.prependOptions.has(target as unknown as Element).length === 0 &&
-                target.closest('.popover').length === 0
-            )
-                BootstrapUtils.hidePopover(this.prependOptions);
-
-            if (
                 !target.is(this.fullCompilerName) &&
                 this.fullCompilerName.has(target as unknown as Element).length === 0 &&
                 target.closest('.popover').length === 0
@@ -3462,7 +3444,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.onOptionsChange(unwrapString($(e.target).val()));
         }, 800);
 
-        this.optionsField.on('change', optionsChange).on('keyup', optionsChange);
+        // "input" rather than "keyup": it covers every edit, including the ones that
+        // involve no keystroke at all (middle-click paste, drag and drop, autofill).
+        this.optionsField.on('change', optionsChange).on('input', optionsChange);
 
         this.mouseMoveThrottledFunction = _.throttle(this.onMouseMove.bind(this), 50);
         this.editor.onMouseMove(e => {
@@ -3535,37 +3519,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    checkForUnwiseArguments(optionsArray: string[] | undefined, wasCmake: boolean) {
-        if (!this.compiler) return [];
-
-        if (!optionsArray) optionsArray = [];
-
-        // Check if any options are in the unwiseOptions array and remember them
-        const unwiseOptions = _.intersection(
-            optionsArray,
-            this.compiler.unwiseOptions.filter(opt => {
-                return opt !== '';
-            }),
-        );
-
-        const options = unwiseOptions.length === 1 ? 'Option ' : 'Options ';
-        const names = unwiseOptions.join(', ');
-        const are = unwiseOptions.length === 1 ? ' is ' : ' are ';
-        const msg = options + names + are + 'not recommended, as behaviour might change based on server hardware.';
-
-        const warnings: string[] = [];
-
-        if (optionsArray.some(opt => opt === '-flto') && !this.filters.isSet('binary') && !wasCmake) {
-            warnings.push('Option -flto is being used without Link to Binary.');
-        }
-
-        if (unwiseOptions.length > 0) {
-            warnings.push(msg);
-        }
-
-        return warnings;
-    }
-
     updateCompilerInfo(): void {
         this.updateCompilerName();
         if (this.compiler) {
@@ -3576,7 +3529,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     dismissTime: 7000,
                 });
             }
-            this.prependOptions.data('content', this.compiler.options);
         }
     }
 
@@ -3594,7 +3546,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.deferCompiles = true;
         this.needsCompile = true;
 
-        this.updateLibraries();
+        await this.updateLibraries();
         this.updateState();
         this.updateCompilerUI();
 
@@ -3863,44 +3815,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    setCompilationOptionsPopover(content: string | null, warnings: string[]): void {
-        const infoLine =
-            '<div class="compiler-arg-warning info">You can configure icon animations in Settings>Compilation</div>\n';
-
-        // Dispose any existing popover
-        const existingPopover = BootstrapUtils.getPopoverInstance(this.prependOptions);
-        if (existingPopover) existingPopover.dispose();
-
-        // Create new popover
-        BootstrapUtils.initPopover(this.prependOptions, {
-            content:
-                warnings.map(w => `<div class="compiler-arg-warning">${w}</div>`).join('\n') +
-                '\n' +
-                (warnings.length > 0 ? infoLine : '') +
-                escapeHTML(content || 'No options in use') +
-                `\n<div class="compiler-arg-warning-shake-setting"></div>`,
-            html: true,
-            template:
-                '<div class="popover' +
-                (content ? ' compiler-options-popover' : '') +
-                '" role="tooltip"><div class="arrow"></div>' +
-                '<h3 class="popover-header"></h3><div class="popover-body"></div></div>',
-        });
-
-        // TODO: Kind of redundant with compiler-service's handleCompilationStatus and overriding what that function
-        // does. I hate that the logic is spread out like this. Definitely in need of a refactor.
-        if (warnings.length > 0) {
-            this.statusIcon
-                .removeClass()
-                .addClass(
-                    'status-icon fa-solid fa-triangle-exclamation compiler-arg-warning-icon' +
-                        (this.settings.shakeStatusIconOnWarnings ? ' shake' : ''),
-                )
-                .css('color', '')
-                .attr('aria-label', 'There are warnings about the compiler arguments that have been provided');
-        }
-    }
-
     setCompilerVersionPopover(version?: CompilerVersionInfo, notification?: string, compilerId?: string) {
         setCompilerVersionPopoverForPane(this, version, notification, compilerId);
     }
@@ -4158,10 +4072,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    handleCompilationStatus(status: CompilationStatus): void {
-        CompilerService.handleCompilationStatus(this.statusLabel, this.statusIcon, status);
-    }
-
     private async applyLanguageChange(newLangId: LanguageKey): Promise<void> {
         const languages = languagesService.getLanguagesOrFail();
         const oldLangId = this.currentLangId ?? '';
@@ -4185,7 +4095,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.undefer();
         this.sendCompiler();
     }
-
     onLanguageChange(editorId: number | boolean, newLangId: LanguageKey, treeId?: number | boolean): void {
         // Ignore language broadcasts that arrive before we've resolved our own initial state, otherwise
         // we'd reset to the language's default compiler and lose the compiler from the loaded state.
