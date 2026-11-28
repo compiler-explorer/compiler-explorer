@@ -46,14 +46,19 @@ import {CompilerOverrideOptions} from '../../types/compilation/compiler-override
 import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
-import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
+import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
-import {parseExecutionParameters, parseTools, parseUserArguments} from '../compilation/compilation-request-parser.js';
+import {
+    parseExecutionParameters,
+    parseTools,
+    parseUserArguments,
+    withDefaultFilters,
+} from '../compilation/compilation-request-parser.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {getCompilerTypeByKey} from '../compilers/index.js';
 import {logger} from '../logger.js';
@@ -434,6 +439,15 @@ export class CompileHandler implements ICompileHandler {
         return compiler;
     }
 
+    static checkLibraryBuildTypes(libraries: any[]): string | undefined {
+        for (const lib of libraries) {
+            if (lib?.buildType !== undefined && !(libraryBuildTypes as readonly unknown[]).includes(lib.buildType)) {
+                return `Unknown library buildType ${JSON.stringify(lib.buildType)} for ${lib.id}: use one of ${libraryBuildTypes.join(', ')}`;
+            }
+        }
+        return undefined;
+    }
+
     static checkRequestRequirements(body: any): CompileRequestJsonBody {
         if (body.options === undefined) throw new Error('Missing options property');
         if (body.source === undefined) throw new Error('Missing source property');
@@ -473,9 +487,11 @@ export class CompileHandler implements ICompileHandler {
                 buildSystem?.getBuildPath('.'),
             );
             if (filenameError) throw new Error(filenameError);
-            filters = {...compiler.getDefaultFilters(), ...requestOptions.filters};
+            filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
+            const buildTypeError = CompileHandler.checkLibraryBuildTypes(libraries);
+            if (buildTypeError) throw new Error(buildTypeError);
         } else if (body?.compiler) {
             const textRequest = body as CompileRequestTextBody;
             source = textRequest.source;
@@ -534,6 +550,18 @@ export class CompileHandler implements ICompileHandler {
             executeParameters,
             libraries,
         };
+    }
+
+    private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
+        if (!this.compilerEnv.logCompilationCacheAccesses) return;
+        const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
+        const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
+        logger.info(
+            `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
+                ` query=${JSON.stringify(req.query)}` +
+                ` sourceLength=${(source ?? (typeof req.body === 'string' ? req.body : '')).length}` +
+                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(rest)}`,
+        );
     }
 
     parseRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver): ParsedRequest {
@@ -636,6 +664,8 @@ export class CompileHandler implements ICompileHandler {
             return;
         }
 
+        this.logCompileRequest(req, compiler, buildSystem);
+
         try {
             if (req.body.files === undefined) throw new Error('Missing files property');
 
@@ -644,7 +674,7 @@ export class CompileHandler implements ICompileHandler {
             const parsedRequest = this.parseRequest(req, compiler, buildSystem);
             this.compilerEnv.statsNoter.noteCompilation(
                 compiler.getInfo().id,
-                parsedRequest,
+                withDefaultFilters(parsedRequest, compiler),
                 req.body.files as FiledataPair[],
                 buildSystem.id,
             );
@@ -689,6 +719,8 @@ export class CompileHandler implements ICompileHandler {
             return;
         }
 
+        this.logCompileRequest(req, compiler);
+
         let parsedRequest: ParsedRequest | undefined;
         try {
             parsedRequest = this.parseRequest(req, compiler);
@@ -719,7 +751,7 @@ export class CompileHandler implements ICompileHandler {
         this.compileCounter.inc({language: compiler.lang.id});
         this.compilerEnv.statsNoter.noteCompilation(
             compiler.getInfo().id,
-            parsedRequest,
+            withDefaultFilters(parsedRequest, compiler),
             files as FiledataPair[],
             KnownBuildMethod.Compile,
         );

@@ -27,7 +27,7 @@ import {Buffer} from 'buffer';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
-import {ShiftCommand} from 'monaco-editor/esm/vs/editor/common/commands/shiftCommand';
+import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
 import * as monacoVim from 'monaco-vim';
 import TomSelect from 'tom-select';
 import _ from 'underscore';
@@ -64,7 +64,7 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
-import {MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {DiagnosticSeverity, MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Hub} from '../hub.js';
 import {Decoration, Motd} from '../motd.interfaces.js';
 import {Compiler} from './compiler.js';
@@ -85,6 +85,19 @@ const loadSave = new loadSaveLib.LoadSave();
 type ResultLineWithSourcePane = ResultLine & {
     sourcePane: string;
 };
+
+// Monaco can't render a marker whose severity is off its own scale, and a result may come from a cache or a remote
+// instance rather than this server's code, so anything unrecognised is shown as the error it most likely is.
+function markerSeverity(severity: DiagnosticSeverity): monaco.MarkerSeverity {
+    switch (severity) {
+        case DiagnosticSeverity.Note:
+            return monaco.MarkerSeverity.Hint;
+        case DiagnosticSeverity.Warning:
+            return monaco.MarkerSeverity.Warning;
+        default:
+            return monaco.MarkerSeverity.Error;
+    }
+}
 
 // monaco-vim builds ShiftCommand without the language configuration service that monaco 0.55 needs, so `>>` throws on
 // a line whose indentation isn't a multiple of the indent size (https://github.com/brijeshb42/monaco-vim/issues/175).
@@ -1679,7 +1692,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 }
 
                 const diag: monaco.editor.IMarkerData = {
-                    severity: obj.tag.severity,
+                    severity: markerSeverity(obj.tag.severity),
                     message: obj.tag.text,
                     source: obj.sourcePane,
                     startLineNumber: lineBegin ?? 0,

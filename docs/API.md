@@ -27,9 +27,10 @@ its language ID. In JSON, all the information is returned as an array of compile
 identifier of each compiler.
 
 Due to the amount of compilers and information available through this api call, by default you will only get these
-fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco']`
+fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco', 'instructionSet']`
 
-If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query.
+If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query. Repeating
+the parameter (`?fields=field1&fields=field2`) works too.
 
 To see all the available fields, you can use `?fields=all`. It is not recommended using this by default.
 
@@ -198,6 +199,12 @@ arguments for this tool.
 Libraries can be marked to have their directories available when including their header files. The can be listed by
 supplying the library ids and versions in an array. The id's to supply can be found with the
 `/api/libraries/<language-id>`
+
+Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
+is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package, the Debug one is
+used. Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+compilers always prefer Release packages, whatever is requested. For example:
+`{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
 The `files` array allows you to provide additional source files for multi-file compilation. Each file is an object with:
 - `filename`: The name of the file (e.g., "myheader.h", "utils.cpp")
@@ -488,6 +495,8 @@ An example of one the easiest forms of a clientstate:
   ]
 }
 ```
+
+`compilers` and `executors` are optional; a session without either opens as just an editor.
 
 **Usage Examples:**
 

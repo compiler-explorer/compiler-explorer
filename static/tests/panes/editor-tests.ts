@@ -22,14 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {ShiftCommand} from 'monaco-editor/esm/vs/editor/common/commands/shiftCommand';
+import * as monaco from 'monaco-editor';
+import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 // the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
 
-import {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
+import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
 import {Editor, patchVimIndentLine} from '../../panes/editor.js';
 import {type LanguageMap, languagesService} from '../../services/languages.service.js';
 
@@ -114,6 +115,34 @@ describe('Editor diagnostics', () => {
             },
         ];
         expect(marked(pane(1), co2)).toEqual([[3, 'error: expected `;`']]);
+    });
+
+    it("gives each marker a severity on Monaco's own scale", () => {
+        const at = (line: number, severity: number): ResultLine & {sourcePane: string} => ({
+            text: `line ${line}`,
+            sourcePane: 'gcc #1',
+            tag: {line, column: 1, text: `line ${line}`, severity},
+        });
+        // 0, 4 and 8 are off CE's scale: results written by older or remote code have held each of them
+        const output = [
+            at(1, DiagnosticSeverity.Note),
+            at(2, DiagnosticSeverity.Warning),
+            at(3, DiagnosticSeverity.Error),
+            at(4, 0),
+            at(5, 4),
+            at(6, 8),
+        ];
+        const severities = pane(1)
+            .collectOutputWidgets(output)
+            .widgets.map(w => [w.startLineNumber, w.severity]);
+        expect(severities).toEqual([
+            [1, monaco.MarkerSeverity.Hint],
+            [2, monaco.MarkerSeverity.Warning],
+            [3, monaco.MarkerSeverity.Error],
+            [4, monaco.MarkerSeverity.Error],
+            [5, monaco.MarkerSeverity.Error],
+            [6, monaco.MarkerSeverity.Error],
+        ]);
     });
 });
 
