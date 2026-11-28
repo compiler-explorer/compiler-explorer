@@ -27,12 +27,13 @@ import path from 'node:path';
 import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
-import type {
-    Fix,
-    Link,
-    MessageWithLocation,
-    ResultLine,
-    ResultLineTag,
+import {
+    DiagnosticSeverity,
+    type Fix,
+    type Link,
+    type MessageWithLocation,
+    type ResultLine,
+    type ResultLineTag,
 } from '../../types/resultline/resultline.interfaces.js';
 import type {Artifact, ToolInfo, ToolResult} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
@@ -66,7 +67,7 @@ export class SonarTool extends BaseTool {
         return `https://rules.sonarsource.com/${lang}/RSPEC-${rule.substring(1)}`;
     }
 
-    readTag(tag: any, output: ResultLine[], severity: number, lang: SonarLang) {
+    readTag(tag: any, output: ResultLine[], severity: DiagnosticSeverity, lang: SonarLang) {
         const text = `${tag.text} (${lang}:${tag.ruleKey})`;
         const fixes: Fix[] = tag.fixes.map(f => ({
             title: f.message,
@@ -158,13 +159,13 @@ export class SonarTool extends BaseTool {
                     },
                 );
                 for (const e of results.parsingErrors) {
-                    this.readTag(e, output, 8, lang);
+                    this.readTag(e, output, DiagnosticSeverity.Error, lang);
                 }
             }
             if (results.issues && results.issues.length > 0) {
                 output.push({text: ''}, {text: '\u001B[1m\uD83D\uDC1E Issues:\u001B[0m'});
                 for (const e of results.issues) {
-                    this.readTag(e, output, 4, lang);
+                    this.readTag(e, output, DiagnosticSeverity.Warning, lang);
                 }
                 output.push({text: ''});
             } else if (!results.parsingErrors || results.parsingErrors.length === 0) {
