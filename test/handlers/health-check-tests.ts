@@ -23,15 +23,16 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 import express from 'express';
-import mockfs from 'mock-fs';
 import request from 'supertest';
-import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilationQueue} from '../../lib/compilation-queue.js';
 import {HealthcheckController} from '../../lib/handlers/api/healthcheck-controller.js';
 import {logger} from '../../lib/logger.js';
+import {newTempDir} from '../utils.js';
 
 // Generous for a queue that is moving; the stuck-queue tests use a short one of their own.
 const queueTimeoutMs = 1000;
@@ -128,7 +129,10 @@ describe('Health checks on disk', () => {
     let healthyApp: express.Express;
     let unhealthyApp: express.Express;
 
-    beforeAll(() => {
+    beforeAll(async () => {
+        const dir = newTempDir();
+        await fs.writeFile(path.join(dir, '.health'), 'Everything is fine');
+
         const compileHandlerMock = {
             hasLanguages: () => true,
         };
@@ -137,7 +141,7 @@ describe('Health checks on disk', () => {
         healthyApp = express();
         const hc1 = new HealthcheckController(
             compilationQueue,
-            '/fake/.health',
+            path.join(dir, '.health'),
             compileHandlerMock,
             false,
             0,
@@ -148,23 +152,13 @@ describe('Health checks on disk', () => {
         unhealthyApp = express();
         const hc2 = new HealthcheckController(
             compilationQueue,
-            '/fake/.nonexist',
+            path.join(dir, '.nonexist'),
             compileHandlerMock,
             false,
             0,
             queueTimeoutMs,
         );
         unhealthyApp.use(hc2.createRouter());
-
-        mockfs({
-            '/fake': {
-                '.health': 'Everything is fine',
-            },
-        });
-    });
-
-    afterAll(() => {
-        mockfs.restore();
     });
 
     it('should respond with 500 when file not found', async () => {
