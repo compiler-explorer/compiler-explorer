@@ -27,7 +27,7 @@ import path from 'node:path';
 
 import express from 'express';
 import request from 'supertest';
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilationQueue} from '../../lib/compilation-queue.js';
 import {HealthcheckController} from '../../lib/handlers/api/healthcheck-controller.js';
@@ -128,9 +128,10 @@ describe('Health checks without lang/comp but in execution worker mode', () => {
 describe('Health checks on disk', () => {
     let healthyApp: express.Express;
     let unhealthyApp: express.Express;
+    let dir: string;
 
     beforeAll(async () => {
-        const dir = newTempDir();
+        dir = newTempDir();
         await fs.writeFile(path.join(dir, '.health'), 'Everything is fine');
 
         const compileHandlerMock = {
@@ -159,6 +160,10 @@ describe('Health checks on disk', () => {
             queueTimeoutMs,
         );
         unhealthyApp.use(hc2.createRouter());
+    });
+
+    afterAll(async () => {
+        await fs.rm(dir, {recursive: true, force: true});
     });
 
     it('should respond with 500 when file not found', async () => {
