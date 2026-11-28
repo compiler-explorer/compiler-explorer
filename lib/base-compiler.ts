@@ -135,6 +135,7 @@ import {
     clang_style_sysroot_flag,
     getSpecificTargetBasedOnToolchainPath,
     getSysrootByToolchainPath,
+    getSysrootDynamicLinker,
     getToolchainFlagFromOptions,
     getToolchainPath,
     getToolchainPathWithOptionsArr,
@@ -1084,6 +1085,8 @@ export class BaseCompiler {
             libDownloadPath = './lib';
         }
 
+        const libraryDynamicLinkers = this.getSharedLibraryDynamicLinker(libraries, dirPath);
+
         return _.union(
             [libPathFlag + libDownloadPath],
             [pathFlag + libDownloadPath],
@@ -1093,8 +1096,25 @@ export class BaseCompiler {
             this.usesLibrarySysroot(libraries) ? toolchainLibraryPaths.map(path => libPathFlag + path) : [],
             this.getSharedLibraryPaths(libraries, dirPath).map(path => pathFlag + path),
             this.getSharedLibraryPaths(libraries, dirPath).map(path => libPathFlag + path),
-            this.getSharedLibraryDynamicLinker(libraries, dirPath).map(path => dynamicLinkerFlag + path),
+            libraryDynamicLinkers.length > 0
+                ? libraryDynamicLinkers.map(linker => dynamicLinkerFlag + linker)
+                : this.getToolchainSysrootLinkArguments(toolchainPath, pathFlag, dynamicLinkerFlag),
         );
+    }
+
+    // Execution puts the toolchain sysroot's lib on LD_LIBRARY_PATH (see getExtraLdPaths), so a program gets the
+    // sysroot's libc, and a libc only works under the dynamic linker from its own glibc build, not the host's.
+    private getToolchainSysrootLinkArguments(
+        toolchainPath: string | undefined,
+        rpathFlag: string,
+        dynamicLinkerFlag: string,
+    ): string[] {
+        if (!toolchainPath) return [];
+        const sysrootPath = getSysrootByToolchainPath(toolchainPath);
+        if (!sysrootPath) return [];
+        const dynamicLinker = getSysrootDynamicLinker(sysrootPath);
+        if (!dynamicLinker) return [];
+        return [rpathFlag + path.dirname(dynamicLinker), dynamicLinkerFlag + dynamicLinker];
     }
 
     protected getSharedLibraryPathsAsLdLibraryPaths(libraries: SelectedLibraryVersion[], dirPath?: string): string[] {
