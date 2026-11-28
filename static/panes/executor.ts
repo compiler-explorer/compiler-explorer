@@ -128,6 +128,7 @@ export class Executor extends Pane<ExecutorState> {
     private readonly infoByLang: Record<string, LangInfo | undefined>;
     private compiler: CompilerInfo | null;
     originalCompilerId: string;
+    originalLang?: string;
     private compilerShared: ICompilerShared;
     private artifactHandler: ArtifactHandler;
 
@@ -140,6 +141,7 @@ export class Executor extends Pane<ExecutorState> {
         }
         this.id = state.id || this.hub.nextExecutorId();
         this.originalCompilerId = state.compiler;
+        this.originalLang = state.lang;
 
         this.contentRoot = this.domRoot.find('.content');
         this.infoByLang = {};

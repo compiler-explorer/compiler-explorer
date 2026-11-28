@@ -156,6 +156,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
     originalCompilerId: string;
+    originalLang?: string;
     private readonly infoByLang: Record<string, {compiler: string; options: string}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
@@ -413,6 +414,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.wantOptInfo = state.wantOptInfo;
         this.selection = state.selection;
         this.originalCompilerId = state.compiler;
+        this.originalLang = state.lang;
     }
 
     override getInitialHTML() {

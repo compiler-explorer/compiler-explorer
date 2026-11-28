@@ -1502,13 +1502,25 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.emit('colours', this.id, colours, this.settings.colourScheme);
     }
 
-    // A link can carry the source without its language. Take the language from the compiler of the first
-    // compiler or executor pane that opens on this editor.
+    // A link can carry the source without its language. Take the language the first compiler or executor pane
+    // that opens on this editor resolves to: its own language if it has one, otherwise its compiler's.
     private async takeLanguageFromPane(pane: Compiler | Executor | undefined): Promise<void> {
-        if (!pane?.originalCompilerId) return;
-        const result = await this.hub.compilerService.processFromLangAndCompiler(null, pane.originalCompilerId);
-        if (result?.compiler && this.waitingForLanguage) {
-            this.changeLanguage(result.compiler.lang);
+        if (!pane) return;
+        // With neither, processFromLangAndCompiler would answer with the first language there is.
+        const result =
+            pane.originalLang || pane.originalCompilerId
+                ? await this.hub.compilerService.processFromLangAndCompiler(
+                      pane.originalLang ?? null,
+                      pane.originalCompilerId,
+                  )
+                : null;
+        if (!this.waitingForLanguage) return;
+        if (result?.langId && result.langId !== this.currentLanguage?.id) {
+            // onLanguageChange stops the wait, and has to see it still on to keep the link's source.
+            this.changeLanguage(result.langId);
+        } else {
+            // Nothing will change, so no change event will stop the wait.
+            this.waitingForLanguage = false;
         }
     }
 
@@ -1558,6 +1570,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     async onExecutorOpen(executorId: number, editorId: boolean | number): Promise<void> {
         if (editorId === this.id) {
+            // Before the lookup, so an executorClose that arrives while it is pending is not undone.
+            this.ourExecutors[executorId] = true;
             if (this.waitingForLanguage) {
                 const glExecutor: Executor | undefined = _.find(
                     this.container.layoutManager.root.getComponentsByName('executor'),
@@ -1566,7 +1580,6 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 await this.takeLanguageFromPane(glExecutor);
             }
             this.maybeEmitChange(true);
-            this.ourExecutors[executorId] = true;
         }
     }
 
