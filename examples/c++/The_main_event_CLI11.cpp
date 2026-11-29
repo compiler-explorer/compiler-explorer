@@ -1,4 +1,5 @@
-// Use The main() Event GCC or Clang with -std=c++26 -fthe-main-event.
+// Use The main() Event GCC or Clang with:
+// -std=c++26 -fthe-main-event -Wall -pedantic -Werror
 // Select CLI11 2.7.2 in Libraries.
 
 #include <CLI/CLI.hpp>

@@ -1,4 +1,5 @@
-// Use The main() Event GCC or Clang with -std=c++26 -fthe-main-event.
+// Use The main() Event GCC or Clang with:
+// -std=c++26 -fthe-main-event -Wall -pedantic -Werror
 // Select Lyra 1.8.0 in Libraries.
 
 #include <lyra/lyra.hpp>
