@@ -51,6 +51,7 @@ export class LLVMMOSCompiler extends ClangCompiler {
 
     override fixFiltersForCompiler(filters: ParseFiltersAndOutputOptions, options: string[], files: FiledataPair[]) {
         filters.binary = false;
+        super.fixFiltersForCompiler(filters, options, files);
     }
 
     override getCMakeExtToolchainParam(): string {
@@ -82,6 +83,9 @@ export class LLVMMOSCompiler extends ClangCompiler {
             dynamicReloc,
             filters,
         );
+
+        // An object file from binaryObject is not a ROM or a program, whatever its name.
+        if (filters.binaryObject) return res;
 
         if (this.compiler.exe.includes('nes')) {
             let nesFile = outputFilename;
