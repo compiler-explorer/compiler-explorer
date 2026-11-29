@@ -218,6 +218,10 @@ export class AssemblyCompiler extends BaseCompiler {
             const ldResult = await this.runLinker(fullResult, inputArch, objectFilename, outputFilename);
 
             fullResult.stderr = fullResult.stderr.concat(ldResult.stderr);
+            // The build is only as good as its link: a failed link is a failed build, not one without an executable.
+            if (ldResult.code !== 0) fullResult.code = ldResult.code;
+            if (ldResult.timedOut) fullResult.timedOut = true;
+            if (ldResult.okToCache === false) fullResult.okToCache = false;
         }
 
         return fullResult;
