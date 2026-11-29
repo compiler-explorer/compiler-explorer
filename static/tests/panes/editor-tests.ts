@@ -87,6 +87,40 @@ function marked(view: Editor, output = diagnostics) {
     return view.collectOutputWidgets(output).widgets.map(w => [w.startLineNumber, w.message]);
 }
 
+describe('initial editor selection', () => {
+    it('restores the saved position after loading the source moves the cursor', () => {
+        vi.useFakeTimers();
+        try {
+            const savedSelection = new monaco.Selection(1, 1, 1, 1);
+            const setSelection = vi.fn();
+            const revealLinesInCenter = vi.fn();
+            const view = Object.create(Editor.prototype) as Editor;
+
+            Object.assign(view, {
+                selection: savedSelection,
+                awaitingInitialResults: false,
+                editor: {
+                    getModel: () => ({getFullModelRange: () => new monaco.Range(1, 1, 1, 1)}),
+                    setSelection,
+                    revealLinesInCenter,
+                },
+                applyEdit: vi.fn(),
+                updateState: vi.fn(),
+            });
+
+            view.updateSource('int main() {}');
+            view.updateSource('int main() {\n}\n');
+            view.onDidChangeCursorSelection({selection: new monaco.Selection(3, 1, 3, 1)} as any);
+            vi.advanceTimersByTime(500);
+
+            expect(setSelection).toHaveBeenCalledWith(savedSelection);
+            expect(revealLinesInCenter).toHaveBeenCalledWith(1, 1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
 describe('Editor diagnostics', () => {
     it('marks nothing from outside the compiled sources when there is no tree', () => {
         // a single-file compile: the standard library's note would otherwise mark line 1003 of the user's file
