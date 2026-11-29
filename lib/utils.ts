@@ -37,7 +37,12 @@ import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.
 import type {CacheableValue} from '../types/cache.interfaces.js';
 import {BasicExecutionResult, UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
-import type {Fix, ResultLine, ResultLineTag} from '../types/resultline/resultline.interfaces.js';
+import {
+    DiagnosticSeverity,
+    type Fix,
+    type ResultLine,
+    type ResultLineTag,
+} from '../types/resultline/resultline.interfaces.js';
 
 export {ce_temp_prefix, maskRootdirKeepingAppPrefix} from '../shared/common-utils.js';
 
@@ -134,10 +139,10 @@ function _parseOutputLine(line: string, inputFilename?: string, pathPrefix?: str
     return line;
 }
 
-function parseSeverity(message: string): number {
-    if (message.startsWith('warning')) return 2;
-    if (message.startsWith('note') || message.startsWith('help')) return 1;
-    return 3;
+export function parseSeverity(message: string): DiagnosticSeverity {
+    if (message.startsWith('warning')) return DiagnosticSeverity.Warning;
+    if (message.startsWith('note') || message.startsWith('help')) return DiagnosticSeverity.Note;
+    return DiagnosticSeverity.Error;
 }
 
 const SOURCE_RE = /^\s*<source>[(:](\d+)(:?,?(\d+):?)?[):]*\s*(.*)/;
@@ -199,7 +204,7 @@ function applyParse_AtFileLine(lineObj: ResultLine, filteredLine: string) {
                 line: Number.parseInt(match[2], 10),
                 column: 0,
                 text: filteredLine,
-                severity: 3,
+                severity: DiagnosticSeverity.Error,
             };
         } else if (!match[1].startsWith('/')) {
             lineObj.tag = {
@@ -207,7 +212,7 @@ function applyParse_AtFileLine(lineObj: ResultLine, filteredLine: string) {
                 line: Number.parseInt(match[2], 10),
                 column: 0,
                 text: filteredLine,
-                severity: 3,
+                severity: DiagnosticSeverity.Error,
             };
         }
     }
@@ -351,13 +356,13 @@ export function parseRustOutput(lines: string, inputFilename?: string, pathPrefi
                     line,
                     column,
                     text: '', // Left empty so that it does not show up in the editor
-                    severity: 3,
+                    severity: DiagnosticSeverity.Error,
                 };
                 relatedFrame = primary ? undefined : lineObj.tag;
             } else if (relatedFrame) {
                 const label = filteredLine.match(labelRe);
                 if (label?.groups) {
-                    lineObj.tag = {...relatedFrame, text: label.groups.label, severity: 1};
+                    lineObj.tag = {...relatedFrame, text: label.groups.label, severity: DiagnosticSeverity.Note};
                     relatedFrame = undefined;
                 } else if (/^[A-Za-z]/.test(filteredLine)) {
                     // the next headline: the related location had no label
@@ -609,6 +614,19 @@ export function checkCustomOutputFilename(filename: unknown, buildDir = '.'): st
 export async function fileExists(filename: string): Promise<boolean> {
     try {
         const stat = await fs.stat(filename);
+        return stat.isFile();
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * True only for a regular file. Symlinks are not followed: a link, FIFO, device or directory left where a compiler
+ * output was expected is treated as no output, so reading it can't block or pull in a file from elsewhere.
+ */
+export async function isRegularFile(filename: string): Promise<boolean> {
+    try {
+        const stat = await fs.lstat(filename);
         return stat.isFile();
     } catch {
         return false;

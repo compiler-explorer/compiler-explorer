@@ -18,6 +18,7 @@ mixin newPaneButton(classId, text, title, label, icon)
         +newPaneButton("add-executor", "Execution Only", "Add a new executor for this source", "New executor", "fas fa-microchip")
         +newPaneButton("conformance", "Conformance View", "Add a new conformance view", "New conformance view", "fa fa-list")
         +newPaneButton("add-editor", "Source Editor", "Add a new source editor", "New source editor", "fa fa-code")
+        +newPaneButton("clone-editor", "Clone Source Editor", "Clone this source editor with its code (click or drag)", "Clone source editor", "far fa-clone")
       button.vim-flag.btn.btn-sm.btn-light(title="Toggle Vim Keybindings")
         span.fab.fa-solid.fa-v
         span.hideable Vim
@@ -26,9 +27,6 @@ mixin newPaneButton(classId, text, title, label, icon)
         a.btn.btn-sm.btn-light.open-in-cppinsights(href="https://cppinsights.io/" target="_blank" title="Open in Cppinsights" aria-label="Open in Cppinsights")
           img(height="16" width="16" src=staticRoot + "cppinsights.svg" alt="Cppinsights logo")
           span.hideable CppInsights
-        a.btn.btn-sm.btn-light.open-in-quickbench(href="http://quick-bench.com/" target="_blank" title="Open in Quick-bench" aria-label="Open in Quick-bench")
-          img(height="16" width="16" src=staticRoot + "quickbench.svg" alt="Quick-bench logo")
-          span.hideable Quick-bench
         a.btn.btn-sm.btn-light.open-in-abiexplorer(href="https://abiexplorer.org/" target="_blank" title="Open in ABI Explorer" aria-label="Open in ABI Explorer")
           img(height="16" width="16" src=staticRoot + "abiexplorer.svg" alt="ABI Explorer logo")
           span.hideable ABI Explorer

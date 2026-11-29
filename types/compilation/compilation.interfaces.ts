@@ -123,6 +123,7 @@ export type CompilationRequestOptions = {
         produceIr?: LLVMIrBackendOptions | null;
         produceClangir?: ClangirBackendOptions | null;
         produceOptPipeline?: OptPipelineBackendOptions | null;
+        produceRustMirOptPipeline?: boolean;
         produceDevice?: boolean;
         produceRustMir?: boolean;
         produceRustMacroExp?: boolean;
@@ -139,6 +140,11 @@ export type CompilationRequestOptions = {
         // Whether output is shown on a dark background, so colours made for one suit it better. Only sent to compilers
         // with `supportsDarkBackgroundColours`, and ignored by any other.
         darkBackgroundColours?: boolean;
+        // JSON requests may set these directly; the text and query-string forms spell them as flags instead.
+        filterAnsi?: boolean;
+        skipPopArgs?: boolean;
+        // The current name for cmakeArgs, which works for any build system.
+        buildSystemArgs?: string;
     };
     executeParameters: UnparsedExecutionParams;
     filters: ParseFiltersAndOutputOptions;
@@ -225,6 +231,7 @@ export type CompilationResult = {
     clangirOutput?: ResultLine[];
 
     optPipelineOutput?: OptPipelineOutput;
+    rustMirOptPipelineOutput?: OptPipelineOutput;
 
     cfg?: CFGResult;
 

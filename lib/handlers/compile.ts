@@ -32,11 +32,13 @@ import Server from 'http-proxy';
 import {Counter, Gauge} from 'prom-client';
 import _ from 'underscore';
 import which from 'which';
+import {z} from 'zod';
 
 import {remove, splitArguments} from '../../shared/common-utils.js';
 import {
     ActiveTool,
     BypassCache,
+    CompilationRequestOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -46,7 +48,7 @@ import {CompilerOverrideOptions} from '../../types/compilation/compiler-override
 import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
-import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
+import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
@@ -133,6 +135,80 @@ export type ParsedRequest = {
     executeParameters: ExecutionParams;
     libraries: SelectedLibraryVersion[];
 };
+
+// Nested option objects are passed through as given: the compilers that read them pick out the fields they know about.
+const optionObject = z.record(z.string(), z.unknown());
+
+// An override is either an env override, `{name: 'env', values: [{name, value}, ...]}`, or any other kind,
+// `{name, value}`. Compilers use the strings in both without checking them, so check them here. The second shape rejects
+// the name 'env': otherwise an env override with bad `values` would pass by also carrying a string `value`.
+const overrideSchema = z.union([
+    z.object({
+        name: z.literal('env'),
+        values: z.array(z.object({name: z.string(), value: z.string()})).nullish(),
+    }),
+    z.object({
+        name: z.string().refine(name => name !== 'env'),
+        value: z.string(),
+    }),
+]);
+
+type CompilerOptionsShape = {[K in keyof CompilationRequestOptions['compilerOptions']]-?: z.ZodType};
+
+/**
+ * The `compilerOptions` a JSON compile request may carry. Keys not listed here are dropped, as nothing downstream reads
+ * them; a listed key with a value of the wrong type fails the request. The `satisfies` makes this fail to compile unless
+ * it names exactly the keys of `CompilationRequestOptions['compilerOptions']`, so the two cannot drift apart.
+ */
+const compilerOptionsSchema = z.object({
+    executorRequest: z.boolean().nullish(),
+    skipAsm: z.boolean().nullish(),
+    skipPopArgs: z.boolean().nullish(),
+    filterAnsi: z.boolean().nullish(),
+    producePp: optionObject.nullish(),
+    produceAst: z.boolean().nullish(),
+    produceGccDump: optionObject.nullish(),
+    produceStackUsageInfo: z.boolean().nullish(),
+    produceOptInfo: z.boolean().nullish(),
+    produceCfg: z.union([optionObject, z.literal(false)], {error: 'expected an object or false'}).nullish(),
+    produceGnatDebugTree: z.boolean().nullish(),
+    produceGnatDebug: z.boolean().nullish(),
+    produceIr: optionObject.nullish(),
+    produceClangir: optionObject.nullish(),
+    produceOptPipeline: optionObject.nullish(),
+    produceDevice: z.boolean().nullish(),
+    produceRustMir: z.boolean().nullish(),
+    produceRustMirOptPipeline: z.boolean().nullish(),
+    produceRustMacroExp: z.boolean().nullish(),
+    produceRustHir: z.boolean().nullish(),
+    produceHaskellCore: z.boolean().nullish(),
+    produceHaskellStg: z.boolean().nullish(),
+    produceHaskellCmm: z.boolean().nullish(),
+    produceLeanC: optionObject.nullish(),
+    produceClojureMacroExp: z.boolean().nullish(),
+    produceYul: optionObject.nullish(),
+    cmakeArgs: z.string().nullish(),
+    buildSystemArgs: z.string().nullish(),
+    customOutputFilename: z.string().nullish(),
+    overrides: z.array(overrideSchema).nullish(),
+    darkBackgroundColours: z.boolean().nullish(),
+} satisfies CompilerOptionsShape);
+
+export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+    const input = compilerOptions ?? {};
+    const result = compilerOptionsSchema.safeParse(input);
+    if (!result.success) {
+        const problems = result.error.issues.map(issue => {
+            const where = issue.path.join('.');
+            return where ? `${where}: ${issue.message}` : issue.message;
+        });
+        throw new Error(`Invalid compilerOptions: ${problems.join('; ')}`);
+    }
+    // Rebuild in the request's key order rather than the schema's: backendOptions is part of the compilation cache key,
+    // so reordering it would turn every cached result into a miss.
+    const known = compilerOptionsSchema.shape;
+    return Object.fromEntries(Object.entries(input).filter(([key]) => Object.hasOwn(known, key)));
+}
 
 export class CompileHandler implements ICompileHandler {
     private compilersById: Partial<Record<LanguageKey, Record<string, BaseCompiler>>> = {};
@@ -439,6 +515,15 @@ export class CompileHandler implements ICompileHandler {
         return compiler;
     }
 
+    static checkLibraryBuildTypes(libraries: any[]): string | undefined {
+        for (const lib of libraries) {
+            if (lib?.buildType !== undefined && !(libraryBuildTypes as readonly unknown[]).includes(lib.buildType)) {
+                return `Unknown library buildType ${JSON.stringify(lib.buildType)} for ${lib.id}: use one of ${libraryBuildTypes.join(', ')}`;
+            }
+        }
+        return undefined;
+    }
+
     static checkRequestRequirements(body: any): CompileRequestJsonBody {
         if (body.options === undefined) throw new Error('Missing options property');
         if (body.source === undefined) throw new Error('Missing source property');
@@ -472,7 +557,7 @@ export class CompileHandler implements ICompileHandler {
             execReqParams.args = execParams.args;
             execReqParams.stdin = execParams.stdin;
             execReqParams.runtimeTools = execParams.runtimeTools;
-            backendOptions = requestOptions.compilerOptions || {};
+            backendOptions = parseCompilerOptions(requestOptions.compilerOptions);
             const filenameError = utils.checkCustomOutputFilename(
                 backendOptions.customOutputFilename,
                 buildSystem?.getBuildPath('.'),
@@ -481,6 +566,8 @@ export class CompileHandler implements ICompileHandler {
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
+            const buildTypeError = CompileHandler.checkLibraryBuildTypes(libraries);
+            if (buildTypeError) throw new Error(buildTypeError);
         } else if (body?.compiler) {
             const textRequest = body as CompileRequestTextBody;
             source = textRequest.source;

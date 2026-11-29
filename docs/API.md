@@ -172,6 +172,11 @@ The filters are a JSON object with `true`/`false` values. If not supplied, defau
 filters override their default values. The `compilerOptions` is used to pass extra arguments to the back end, and is
 probably not useful for most REST users.
 
+`compilerOptions` must be an object, or `null` for none. Keys the back end does not recognise are ignored, and a
+recognised key with a value of the wrong type (for example `"skipAsm": "true"` rather than `true`) fails the request. That
+is a 400 response, or, where the request is handled through a compilation queue, a result with `code` -1 and the reason
+in `stderr`.
+
 Set `compilerOptions.darkBackgroundColours` to `true` when the output will be shown on a dark background. A compiler
 whose `supportsDarkBackgroundColours` is set then colours its output to suit one, and colours it for a light background
 otherwise. Other compilers ignore it.
@@ -199,6 +204,12 @@ arguments for this tool.
 Libraries can be marked to have their directories available when including their header files. The can be listed by
 supplying the library ids and versions in an array. The id's to supply can be found with the
 `/api/libraries/<language-id>`
+
+Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
+is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package, the Debug one is
+used. Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+compilers always prefer Release packages, whatever is requested. For example:
+`{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
 The `files` array allows you to provide additional source files for multi-file compilation. Each file is an object with:
 - `filename`: The name of the file (e.g., "myheader.h", "utils.cpp")
