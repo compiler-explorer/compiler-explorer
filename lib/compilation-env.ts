@@ -46,9 +46,7 @@ import {createStatsNoter, IStatsNoter} from './stats.js';
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
 function findMultiarch(): string | null {
-    // Multiarch is a Debian notion, and Windows gcc prints nothing for it. Asking anyway costs a process start and a
-    // cold PATH search for gcc, several hundred ms the first time in a process on Windows CI and over 5s on a loaded
-    // CI runner, and every test that makes an environment pays it (#9709).
+    // Multiarch is a Debian notion and Windows gcc prints nothing for it, so don't pay for a process start to ask.
     if (process.platform === 'win32') return null;
     try {
         const multi = child_process.execSync('gcc -print-multiarch').toString().trim();

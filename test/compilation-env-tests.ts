@@ -128,7 +128,7 @@ describe('Temporary result storage', () => {
 });
 
 describe('Compilation environment multiarch', () => {
-    const realPlatform = process.platform;
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
     function setPlatform(platform: NodeJS.Platform) {
         Object.defineProperty(process, 'platform', {value: platform, configurable: true});
@@ -144,7 +144,7 @@ describe('Compilation environment multiarch', () => {
     }
 
     afterEach(() => {
-        setPlatform(realPlatform);
+        Object.defineProperty(process, 'platform', realPlatform);
         vi.restoreAllMocks();
     });
 
@@ -167,9 +167,8 @@ describe('Compilation environment multiarch', () => {
     });
 
     it('does not start gcc on Windows, which has no multiarch to find', () => {
-        // Spawning it there is slow enough to time tests out on a loaded CI runner (#9709).
         setPlatform('win32');
-        const execSync = vi.spyOn(child_process, 'execSync');
+        const execSync = vi.spyOn(child_process, 'execSync').mockReturnValue(Buffer.from(''));
         const ce = makeEnv();
         expect(execSync).not.toHaveBeenCalled();
         expect(ce.multiarch).toBeNull();
