@@ -29,17 +29,61 @@
 // Variables no scope defines are skipped: Monaco's CSS refers to many workbench ones that the standalone editor never
 // sets.
 
-const varWithoutFallback = /var\(\s*(--[\w-]+)\s*\)/g;
-
 type Use = {property: string; variable: string};
+
+/**
+ * The variables a value reads with no fallback, ignoring any inside another var()'s fallback. Without a fallback an
+ * unset variable makes the whole declaration invalid, which for colours means transparent or inherited.
+ */
+export function variablesWithoutFallback(value: string): string[] {
+    const found: string[] = [];
+    // One entry per open parenthesis: whether it belongs to a var(), and whether that var() has a fallback.
+    const open: {isVar: boolean; name: string; hasFallback: boolean}[] = [];
+    for (let i = 0; i < value.length; i++) {
+        const c = value[i];
+        if (c === '(') {
+            const isVar = /var$/.test(value.slice(Math.max(0, i - 3), i));
+            const name = isVar ? (/^\s*(--[\w-]+)/.exec(value.slice(i + 1))?.[1] ?? '') : '';
+            open.push({isVar, name, hasFallback: false});
+        } else if (c === ',' && open.length > 0) {
+            open[open.length - 1].hasFallback = true;
+        } else if (c === ')') {
+            const closed = open.pop();
+            const insideAnotherVar = open.some(entry => entry.isVar);
+            if (closed?.isVar && closed.name && !closed.hasFallback && !insideAnotherVar) found.push(closed.name);
+        }
+    }
+    return found;
+}
+
+/** Declarations from `cssText`, so that shorthands such as `border-left: 2px var(--x) solid` are seen whole. */
+export function declarationsIn(cssText: string): {property: string; value: string}[] {
+    const declarations: {property: string; value: string}[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i <= cssText.length; i++) {
+        const c = cssText[i];
+        if (c === '(') depth++;
+        else if (c === ')') depth--;
+        else if ((c === ';' && depth === 0) || i === cssText.length) {
+            const declaration = cssText.slice(start, i);
+            const colon = declaration.indexOf(':');
+            if (colon > 0)
+                declarations.push({
+                    property: declaration.slice(0, colon).trim(),
+                    value: declaration.slice(colon + 1).trim(),
+                });
+            start = i + 1;
+        }
+    }
+    return declarations;
+}
 
 function usesIn(style: CSSStyleDeclaration): Use[] {
     const uses: Use[] = [];
-    for (let i = 0; i < style.length; i++) {
-        const property = style[i];
+    for (const {property, value} of declarationsIn(style.cssText)) {
         if (property.startsWith('--')) continue;
-        for (const match of style.getPropertyValue(property).matchAll(varWithoutFallback))
-            uses.push({property, variable: match[1]});
+        for (const variable of variablesWithoutFallback(value)) uses.push({property, variable});
     }
     return uses;
 }
@@ -70,7 +114,7 @@ class UnresolvedVariableFinder {
         const computed = this.win.getComputedStyle(element);
         for (const {property, variable} of uses) {
             if (!computed.getPropertyValue(variable).trim() && this.isDefined(variable)) {
-                const name = element.className.toString() || element.tagName;
+                const name = element.getAttribute('class') || element.tagName;
                 this.problems.add(`${source}: ${property} uses ${variable}, unset on rendered "${name}"`);
             }
         }
@@ -78,12 +122,7 @@ class UnresolvedVariableFinder {
 
     private walkRules(rules: CSSRuleList, root: Document | ShadowRoot, parentSelector?: string) {
         for (const rule of rules) {
-            if (rule instanceof this.win.CSSMediaRule) {
-                if (this.win.matchMedia(rule.media.mediaText).matches)
-                    this.walkRules(rule.cssRules, root, parentSelector);
-            } else if (rule instanceof this.win.CSSSupportsRule) {
-                if (this.win.CSS.supports(rule.conditionText)) this.walkRules(rule.cssRules, root, parentSelector);
-            } else if (rule instanceof this.win.CSSStyleRule) {
+            if (rule instanceof this.win.CSSStyleRule) {
                 const selector = resolveNesting(rule.selectorText, parentSelector);
                 this.walkRules(rule.cssRules, root, selector);
                 const uses = usesIn(rule.style);
@@ -96,29 +135,41 @@ class UnresolvedVariableFinder {
                     continue;
                 }
                 for (const element of elements) this.check(element, uses, selector);
+            } else if (rule instanceof this.win.CSSImportRule) {
+                if (rule.styleSheet) this.walkSheet(rule.styleSheet, root);
+            } else if (rule instanceof this.win.CSSMediaRule) {
+                if (this.win.matchMedia(rule.media.mediaText).matches)
+                    this.walkRules(rule.cssRules, root, parentSelector);
+            } else if (rule instanceof this.win.CSSSupportsRule) {
+                if (this.win.CSS.supports(rule.conditionText)) this.walkRules(rule.cssRules, root, parentSelector);
+            } else if (rule instanceof this.win.CSSGroupingRule) {
+                // @layer, @container and the like: check the rules inside and let element matching sort it out.
+                this.walkRules(rule.cssRules, root, parentSelector);
             }
         }
+    }
+
+    private walkSheet(sheet: CSSStyleSheet, root: Document | ShadowRoot) {
+        let rules: CSSRuleList;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            return; // cross-origin stylesheet
+        }
+        this.walkRules(rules, root);
     }
 
     scan(root: Document | ShadowRoot) {
         for (const element of root.querySelectorAll<HTMLElement>('[style*="var(--"]'))
             this.check(element, usesIn(element.style), 'inline style');
-        for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) {
-            let rules: CSSRuleList;
-            try {
-                rules = sheet.cssRules;
-            } catch {
-                continue; // cross-origin stylesheet
-            }
-            this.walkRules(rules, root);
-        }
+        for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) this.walkSheet(sheet, root);
     }
 }
 
 function resolveNesting(selector: string, parentSelector?: string) {
     if (!parentSelector) return selector;
     const parent = `:is(${parentSelector})`;
-    return selector.includes('&') ? selector.replaceAll('&', parent) : `${parent} ${selector}`;
+    return selector.includes('&') ? selector.split('&').join(parent) : `${parent} :is(${selector})`;
 }
 
 function withoutPseudoElements(selector: string) {

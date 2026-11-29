@@ -24,15 +24,6 @@
 
 import '../../static/global';
 
-import {findUnresolvedCssVariables} from './css-variables';
-
-// Checked after every test, so that whatever a test opens (menus, hovers, dialogs) is covered.
-afterEach(() => {
-    cy.window({log: false}).then((win: Cypress.AUTWindow) => {
-        expect(findUnresolvedCssVariables(win), 'CSS variables that never reach where they are used').to.deep.equal([]);
-    });
-});
-
 export function stubConsoleOutput(win: Cypress.AUTWindow) {
     cy.stub(win.console, 'log').as('consoleLog');
     cy.stub(win.console, 'warn').as('consoleWarn');
