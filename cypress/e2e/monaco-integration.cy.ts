@@ -176,9 +176,15 @@ describe('Editor context menu', () => {
         waitForEditors();
         sourceEditor().find('.view-lines').rightclick();
         cy.get('.context-view.monaco-menu-container', {includeShadowDom: true}).should(($menu: JQuery<HTMLElement>) => {
-            const style = getComputedStyle($menu[0]);
-            expect(style.getPropertyValue('--vscode-menu-foreground').trim()).not.to.equal('');
-            expect(style.getPropertyValue('--vscode-editor-background').trim()).not.to.equal('');
+            expect($menu).to.have.length(1);
+            const style = $menu[0].ownerDocument.defaultView!.getComputedStyle($menu[0]);
+            for (const variable of [
+                '--vscode-menu-background',
+                '--vscode-menu-foreground',
+                '--vscode-editor-background',
+            ]) {
+                expect(style.getPropertyValue(variable).trim(), variable).not.to.equal('');
+            }
         });
     });
 });

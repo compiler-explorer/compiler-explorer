@@ -28,7 +28,7 @@ This file provides guidance to AI Agents when working with code in this reposito
 
 ## Updating Monaco
 - Monaco is 0.x, so minor releases break things, and the unit tests run under happy-dom, which renders nothing
-- After a bump, run `npx cypress run --spec cypress/e2e/monaco-integration.cy.ts` against `make dev`, then check by hand in both a light and a dark theme: the right-click menu in an editor and a compiler pane, hovers, the find widget, and the command palette (F1)
+- After a bump, run `npx cypress run --spec cypress/e2e/monaco-integration.cy.ts` against `npm run dev -- --language c++ --no-local` (see `docs/UsingCypress.md`), then check by hand in both a light and a dark theme: the right-click menu in an editor and a compiler pane, hovers, the find widget, and the command palette (F1)
 - Popups such as context menus are rendered outside `.monaco-editor`; check they still pick up the theme colours
 
 ## Style Guidelines
