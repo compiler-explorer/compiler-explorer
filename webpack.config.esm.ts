@@ -230,7 +230,9 @@ export default {
             },
             {
                 test: /\.ts$/,
-                loader: 'ts-loader',
+                loader: path.resolve(__dirname, 'etc/webpack/esbuild-ts-loader.js'),
+                // Keep in step with "target" in tsconfig.frontend.json.
+                options: {target: 'es2020'},
             },
             {
                 test: /\.js$/,
