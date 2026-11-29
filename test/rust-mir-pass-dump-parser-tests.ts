@@ -23,11 +23,12 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
-import {parseMirPassDump} from '../lib/parsers/rust-mir-pass-dump-parser.js';
+import {MirDumpTooLargeError, parseMirPassDump} from '../lib/parsers/rust-mir-pass-dump-parser.js';
 import {resolvePathFromTestRoot} from './utils.js';
 
 describe('rust mir opt view snapshot tests', async () => {
@@ -41,4 +42,18 @@ describe('rust mir opt view snapshot tests', async () => {
             );
         });
     }
+
+    it('rejects MIR dumps exceeding maxBytes before parsing', async () => {
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-mir-limit-'));
+        try {
+            const payload = '// mir pass\n'.repeat(16);
+            await fs.writeFile(path.join(tmpDir, 'fn_a.0001.SimplifyCfg.before.mir'), payload);
+            await fs.writeFile(path.join(tmpDir, 'fn_a.0001.SimplifyCfg.after.mir'), payload);
+
+            await expect(parseMirPassDump(tmpDir, payload.length * 2)).resolves.toHaveProperty('fn_a');
+            await expect(parseMirPassDump(tmpDir, payload.length * 2 - 1)).rejects.toThrow(MirDumpTooLargeError);
+        } finally {
+            await fs.rm(tmpDir, {recursive: true, force: true});
+        }
+    });
 });
