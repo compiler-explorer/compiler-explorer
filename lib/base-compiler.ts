@@ -204,16 +204,6 @@ type ProjectBuild = {
     executeOptions: ExecutableExecutionOptions;
 };
 
-/**
- * Whether an execution result may be served again to an identical request. A failure that may not recur (an
- * unreachable or failing remote executor, a sandbox problem) marks itself not cacheable; the user's program
- * running out of time also does, but that is its own doing and is kept, so a shared infinite loop doesn't hold
- * an executor on every visit.
- */
-export function isExecutionCacheable(result: {okToCache?: boolean; timedOut?: boolean}): boolean {
-    return result.okToCache !== false || result.timedOut === true;
-}
-
 export class BaseCompiler {
     public compiler: CompilerInfo;
     public lang: Language;
@@ -2598,10 +2588,12 @@ export class BaseCompiler {
 
         this.cleanupResult(result);
 
+        // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
+        // host can cause one.
         if (
             !bypassExecutionCache(bypassCache) &&
             result.buildResult?.okToCache !== false &&
-            isExecutionCacheable(result)
+            result.okToCache !== false
         ) {
             await this.env.cachePut(execKey, result, undefined);
         }

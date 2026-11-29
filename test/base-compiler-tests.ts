@@ -27,7 +27,7 @@ import path from 'node:path';
 
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler, isExecutionCacheable} from '../lib/base-compiler.js';
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -1133,19 +1133,10 @@ describe('Execution results', () => {
         expect(await cachedFor({okToCache: false, buildResult: {code: 0, okToCache: true} as any})).toBe(false);
     });
 
-    it('are cached when the program itself ran out of time', async () => {
-        // A user's infinite loop is its own doing; caching it stops a shared one holding an executor per visit.
+    it('are not cached when the program ran out of time', async () => {
         expect(
             await cachedFor({okToCache: false, timedOut: true, buildResult: {code: 0, okToCache: true} as any}),
-        ).toBe(true);
-    });
-
-    it('decide cacheability from the execution flags', () => {
-        expect(isExecutionCacheable({})).toBe(true);
-        expect(isExecutionCacheable({okToCache: true})).toBe(true);
-        expect(isExecutionCacheable({okToCache: false})).toBe(false);
-        expect(isExecutionCacheable({okToCache: false, timedOut: false})).toBe(false);
-        expect(isExecutionCacheable({okToCache: false, timedOut: true})).toBe(true);
+        ).toBe(false);
     });
 
     it('is reported as the compilation result, uncached, and its directory removed', async () => {
