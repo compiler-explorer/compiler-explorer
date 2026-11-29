@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {filterEscapeSequences} from '../utils.js';
 
@@ -144,15 +145,32 @@ export type TruncatedLines = {
     totalLines: number;
 };
 
-export function truncateLines(lines: ResultLine[] | null | undefined, maxLines: number): TruncatedLines {
+export function truncateLines<T extends {text: string} = ResultLine>(
+    lines: T[] | null | undefined,
+    maxLines: number,
+    format: (line: T) => string = line => line.text,
+): TruncatedLines {
     const all = lines || [];
     const truncated = all.length > maxLines;
     const kept = truncated ? all.slice(0, maxLines) : all;
     // Strip ANSI escape sequences (gcc/clang colour their diagnostics; MCP
     // consumers don't have terminals so the codes are pure noise).
     return {
-        text: kept.map(line => filterEscapeSequences(line.text)).join('\n'),
+        text: kept.map(line => filterEscapeSequences(format(line))).join('\n'),
         truncated,
         totalLines: all.length,
     };
+}
+
+/**
+ * Render an asm line the way the binary view shows it: `address: opcode bytes  instruction`. In
+ * binary mode the parser moves the address and the encoded bytes off `text` into their own fields,
+ * so printing `text` alone would hide exactly what the caller asked for. Lines without an address
+ * (labels, source annotations, everything in non-binary mode) are printed unchanged.
+ */
+export function formatAsmLine(line: ParsedAsmResultLine): string {
+    if (line.address === undefined) return line.text;
+    const address = line.address.toString(16);
+    const opcodes = (line.opcodes ?? []).join(' ');
+    return `${address}: ${opcodes}  ${line.text.trim()}`;
 }

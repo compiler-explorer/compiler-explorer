@@ -26,13 +26,13 @@ import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 
 import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
-import type {Remote} from '../../../types/compiler.interfaces.js';
+import type {CompilerInfo, Remote} from '../../../types/compiler.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
 import type {ApiHandler} from '../../handlers/api.js';
 import {CompileHandler} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
-import {truncateLines} from '../utils.js';
+import {formatAsmLine, truncateLines} from '../utils.js';
 
 const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
@@ -59,10 +59,27 @@ async function compileOnRemote(remote: Remote, body: unknown): Promise<Compilati
     return (await response.json()) as CompilationResult;
 }
 
+const supportsFlag = {binary: 'supportsBinary', binaryObject: 'supportsBinaryObject'} as const;
+
+/**
+ * The compile pipeline quietly drops a binary filter the compiler can't honour and returns ordinary
+ * assembly, which an agent can't tell apart from what it asked for. Name the problem instead.
+ */
+export function unsupportedBinaryFilter(
+    info: Pick<CompilerInfo, 'supportsBinary' | 'supportsBinaryObject'>,
+    filters: {binary?: boolean; binaryObject?: boolean} | undefined,
+): keyof typeof supportsFlag | undefined {
+    if (filters?.binary && !info.supportsBinary) return 'binary';
+    if (filters?.binaryObject && !info.supportsBinaryObject) return 'binaryObject';
+    return undefined;
+}
+
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
     server.tool(
         'compile',
-        'Compile source code and return assembly output, stdout, and stderr',
+        'Compile source code and return assembly output, stdout, and stderr. Set filters.binary or ' +
+            'filters.binaryObject to get the disassembled binary (with addresses and opcode bytes) instead ' +
+            "of the compiler's assembly output.",
         {
             source: z.string().describe('Source code to compile'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust", "python")'),
@@ -91,6 +108,20 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     labels: z.boolean().optional().describe('Filter unused labels (default: true)'),
                     libraryCode: z.boolean().optional().describe('Filter library code (default: false)'),
                     trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
+                    binary: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Link to an executable and disassemble it; asm lines become `address: opcode bytes  ' +
+                                'instruction` (default: false). Needs `supportsBinary` from list_compilers.',
+                        ),
+                    binaryObject: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Compile to an object file (no link) and disassemble it; same line format as `binary` ' +
+                                '(default: false). Needs `supportsBinaryObject` from list_compilers.',
+                        ),
                 })
                 .optional()
                 .describe('Output filters'),
@@ -198,6 +229,19 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 };
             }
 
+            const unsupported = unsupportedBinaryFilter(baseCompiler.getInfo(), filters);
+            if (unsupported) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `Compiler "${resolvedCompilerId}" does not support filters.${unsupported}. Call list_compilers and pick one whose \`${supportsFlag[unsupported]}\` is true.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
+
             try {
                 const body = {
                     source,
@@ -241,7 +285,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 const stdoutCap = maxStdoutLines ?? DEFAULT_MAX_STDOUT_LINES;
                 const stderrCap = maxStderrLines ?? DEFAULT_MAX_STDERR_LINES;
 
-                const asm = truncateLines(result.asm, asmCap);
+                const asm = truncateLines(result.asm, asmCap, formatAsmLine);
                 const stdout = truncateLines(result.stdout, stdoutCap);
                 const stderr = truncateLines(result.stderr, stderrCap);
 
