@@ -166,3 +166,19 @@ describe('Compiler pane context menu', () => {
         );
     });
 });
+
+describe('Editor context menu', () => {
+    beforeEach(visitPage);
+
+    // The theme colours are CSS variables defined only on some Monaco elements, and where Monaco hosts the menu has
+    // moved between releases. Outside them, the menu draws with no background.
+    it('inherits the Monaco theme colours', () => {
+        waitForEditors();
+        sourceEditor().find('.view-lines').rightclick();
+        cy.get('.context-view.monaco-menu-container', {includeShadowDom: true}).should(($menu: JQuery<HTMLElement>) => {
+            const style = getComputedStyle($menu[0]);
+            expect(style.getPropertyValue('--vscode-menu-foreground').trim()).not.to.equal('');
+            expect(style.getPropertyValue('--vscode-editor-background').trim()).not.to.equal('');
+        });
+    });
+});
