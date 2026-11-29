@@ -1252,3 +1252,38 @@ describe('LLVM IR demangling', () => {
         expect(execSpy.mock.calls.map(([, , options]) => options.input)).toEqual(['_Z7secretAi', '_Z7secretBi']);
     });
 });
+
+describe('Rust MIR opt pipeline output cap', () => {
+    it('returns Exceeded max output limit when dump directory exceeds max-asm-size and removes temp dir', async () => {
+        const tmpDir = newTempDir();
+        const inputFilename = path.join(tmpDir, 'example.rs');
+        fs.writeFileSync(inputFilename, 'pub fn f() {}');
+
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({lang: 'rust', exe: 'rustc', options: '', semver: 'nightly'}),
+            makeCompilationEnvironment({languages, props: {'max-asm-size': 32}}),
+        );
+
+        let capturedDumpDir = '';
+        vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+            const dirArg = args.find(arg => arg.startsWith('-Zdump-mir-dir='));
+            expect(dirArg).toBeDefined();
+            capturedDumpDir = dirArg!.slice('-Zdump-mir-dir='.length);
+            const mirBody = '// oversized mir pass content\n'.repeat(4);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.before.mir'), mirBody);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.after.mir'), mirBody);
+            return {
+                code: 0,
+                timedOut: false,
+                stdout: [],
+                stderr: [],
+            };
+        });
+
+        const output = await compiler.generateRustMirOptPipeline(inputFilename, []);
+
+        expect(output.error).toBe('Exceeded max output limit');
+        expect(output.results).toEqual({});
+        expect(fs.existsSync(capturedDumpDir)).toBe(false);
+    });
+});
