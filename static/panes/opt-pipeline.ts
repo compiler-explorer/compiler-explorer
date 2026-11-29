@@ -48,6 +48,8 @@ import {MonacoPane} from './pane.js';
 
 const MIN_SIDEBAR_WIDTH = 100;
 
+const PANE_NAME_PREFIXES: Record<OptPipelineKind, string> = {optPipeline: '', rustMirOptPipeline: 'MIR '};
+
 export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor, OptPipelineViewState> {
     results: OptPipelineResults = {};
     compiler: CompilerInfo | null;
@@ -133,6 +135,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         this.eventHub.emit('requestSettings');
         this.emitOptions(true);
         this.passesFilter.on('input', _.debounce(this.onFiltersChange.bind(this), 250));
+        this.updateTitle();
         this.updateButtons();
     }
 
@@ -205,7 +208,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     override getDefaultPaneName(): string {
-        return 'Opt Pipeline Viewer';
+        return `${PANE_NAME_PREFIXES[this.kind]}Opt Pipeline Viewer`;
     }
 
     override registerButtons(state: OptPipelineViewState) {
@@ -543,6 +546,6 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     private get kind(): OptPipelineKind {
-        return this.state.kind ?? 'optPipeline';
+        return this.state?.kind ?? 'optPipeline';
     }
 }
