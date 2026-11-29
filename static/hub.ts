@@ -103,15 +103,6 @@ import {Yul as YulView} from './panes/yul-view.js';
 
 type GLC = GoldenLayout.Container;
 
-// Golden Layout instantiates components with `new`, and an arrow function is not a constructor. Wrap each factory in a
-// plain function; `new` on a function that returns an object yields that object.
-function registerFactory(layout: GoldenLayout, name: string, factory: (container: GLC, state: any) => object) {
-    // biome-ignore lint/complexity/useArrowFunction: Golden Layout calls this with `new`
-    layout.registerComponent(name, function (container: GLC, state: any) {
-        return factory(container, state);
-    });
-}
-
 type EventDescriptorMap = {
     [E in keyof EventMap]: [E, ...Parameters<EventMap[E]>];
 };
@@ -145,51 +136,90 @@ export class Hub {
         this.defaultLangId = defaultLangId;
         this.compilerService = new CompilerService(this.layout.eventHub);
 
-        registerFactory(layout, EDITOR_COMPONENT_NAME, (c: GLC, s: any) => this.codeEditorFactory(c, s));
-        registerFactory(layout, COMPILER_COMPONENT_NAME, (c: GLC, s: any) => this.compilerFactory(c, s));
-        registerFactory(layout, TREE_COMPONENT_NAME, (c: GLC, s: any) => this.treeFactory(c, s));
-        registerFactory(layout, EXECUTOR_COMPONENT_NAME, (c: GLC, s: any) => this.executorFactory(c, s));
-        registerFactory(layout, OUTPUT_COMPONENT_NAME, (c: GLC, s: any) => this.outputFactory(c, s));
-        registerFactory(layout, TOOL_COMPONENT_NAME, (c: GLC, s: any) => this.toolFactory(c, s));
-        registerFactory(layout, TOOL_INPUT_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.toolInputViewFactory(c, s));
-        registerFactory(layout, DIFF_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.diffFactory(c, s));
-        registerFactory(layout, OPT_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.optViewFactory(c, s));
-        registerFactory(layout, STACK_USAGE_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.stackUsageViewFactory(c, s));
-        registerFactory(layout, FLAGS_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.flagsViewFactory(c, s));
-        registerFactory(layout, PP_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.ppViewFactory(c, s));
-        registerFactory(layout, AST_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.astViewFactory(c, s));
-        registerFactory(layout, IR_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.irViewFactory(c, s));
-        registerFactory(layout, CLANGIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.clangirViewFactory(c, s));
-        registerFactory(layout, OPT_PIPELINE_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.optPipelineFactory(c, s));
-        // Historical LLVM-specific name preserved to keep old links working
-        registerFactory(layout, LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+        layout.registerComponentFactoryFunction(EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.codeEditorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(COMPILER_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.compilerFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(TREE_COMPONENT_NAME, (c: GLC, s: any) => this.treeFactory(c, s));
+        layout.registerComponentFactoryFunction(EXECUTOR_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.executorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(OUTPUT_COMPONENT_NAME, (c: GLC, s: any) => this.outputFactory(c, s));
+        layout.registerComponentFactoryFunction(TOOL_COMPONENT_NAME, (c: GLC, s: any) => this.toolFactory(c, s));
+        layout.registerComponentFactoryFunction(TOOL_INPUT_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.toolInputViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(DIFF_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.diffFactory(c, s));
+        layout.registerComponentFactoryFunction(OPT_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.optViewFactory(c, s));
+        layout.registerComponentFactoryFunction(STACK_USAGE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.stackUsageViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(FLAGS_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.flagsViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(PP_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.ppViewFactory(c, s));
+        layout.registerComponentFactoryFunction(AST_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.astViewFactory(c, s));
+        layout.registerComponentFactoryFunction(IR_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.irViewFactory(c, s));
+        layout.registerComponentFactoryFunction(CLANGIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.clangirViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(OPT_PIPELINE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.optPipelineFactory(c, s),
         );
-        registerFactory(layout, DEVICE_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.deviceViewFactory(c, s));
-        registerFactory(layout, RUST_MIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.rustMirViewFactory(c, s));
-        registerFactory(layout, HASKELL_CORE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+        // Historical LLVM-specific name preserved to keep old links working
+        layout.registerComponentFactoryFunction(LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.optPipelineFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(DEVICE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.deviceViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(RUST_MIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.rustMirViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(HASKELL_CORE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.haskellCoreViewFactory(c, s),
         );
-        registerFactory(layout, HASKELL_STG_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.haskellStgViewFactory(c, s));
-        registerFactory(layout, HASKELL_CMM_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.haskellCmmViewFactory(c, s));
-        registerFactory(layout, JVM_BYTECODE_VIEW_COMPONENT_NAME, (c: GLC, s: any) => new JvmBytecode(this, c, s));
-        registerFactory(layout, LEAN_C_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.leanCViewFactory(c, s));
-        registerFactory(layout, GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+        layout.registerComponentFactoryFunction(HASKELL_STG_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.haskellStgViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(HASKELL_CMM_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.haskellCmmViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(
+            JVM_BYTECODE_VIEW_COMPONENT_NAME,
+            (c: GLC, s: any) => new JvmBytecode(this, c, s),
+        );
+        layout.registerComponentFactoryFunction(LEAN_C_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.leanCViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.gnatDebugTreeViewFactory(c, s),
         );
-        registerFactory(layout, GNAT_DEBUG_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.gnatDebugViewFactory(c, s));
-        registerFactory(layout, RUST_MACRO_EXP_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+        layout.registerComponentFactoryFunction(GNAT_DEBUG_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.gnatDebugViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(RUST_MACRO_EXP_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.rustMacroExpViewFactory(c, s),
         );
-        registerFactory(layout, RUST_HIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.rustHirViewFactory(c, s));
-        registerFactory(layout, CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+        layout.registerComponentFactoryFunction(RUST_HIR_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.rustHirViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.clojureMacroExpViewFactory(c, s),
         );
-        registerFactory(layout, GCC_DUMP_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.gccDumpViewFactory(c, s));
-        registerFactory(layout, CFG_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.cfgViewFactory(c, s));
-        registerFactory(layout, CONFORMANCE_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.conformanceViewFactory(c, s));
-        registerFactory(layout, EXPLAIN_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.explainViewFactory(c, s));
-        registerFactory(layout, YUL_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.yulViewFactory(c, s));
+        layout.registerComponentFactoryFunction(GCC_DUMP_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.gccDumpViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(CFG_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.cfgViewFactory(c, s));
+        layout.registerComponentFactoryFunction(CONFORMANCE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.conformanceViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(EXPLAIN_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.explainViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(YUL_VIEW_COMPONENT_NAME, (c: GLC, s: any) => this.yulViewFactory(c, s));
 
         layout.eventHub.on(
             'editorOpen',
