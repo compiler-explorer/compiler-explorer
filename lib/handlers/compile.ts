@@ -178,6 +178,7 @@ const compilerOptionsSchema = z.object({
     produceOptPipeline: optionObject.nullish(),
     produceDevice: z.boolean().nullish(),
     produceRustMir: z.boolean().nullish(),
+    produceRustMirOptPipeline: z.boolean().nullish(),
     produceRustMacroExp: z.boolean().nullish(),
     produceRustHir: z.boolean().nullish(),
     produceHaskellCore: z.boolean().nullish(),
