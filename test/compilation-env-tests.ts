@@ -24,9 +24,11 @@
 
 import './utils.js';
 
+import child_process from 'node:child_process';
+
 import {PutObjectCommand, S3} from '@aws-sdk/client-s3';
 import {mockClient} from 'aws-sdk-client-mock';
-import {beforeAll, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {CompilationQueue} from '../lib/compilation-queue.js';
@@ -122,5 +124,55 @@ describe('Temporary result storage', () => {
         const s3Key = await ce.tempCachePutWithTTL('some-key', '{"big": "result"}', 1, undefined);
         expect(s3Key).toMatch(/^temp\//);
         expect(writtenKeys).toEqual([`cache/${s3Key}`]);
+    });
+});
+
+describe('Compilation environment multiarch', () => {
+    const realPlatform = process.platform;
+
+    function setPlatform(platform: NodeJS.Platform) {
+        Object.defineProperty(process, 'platform', {value: platform, configurable: true});
+    }
+
+    function makeEnv() {
+        return new CompilationEnvironment(
+            new CompilerProps({}, fakeProps({})),
+            fakeProps({}),
+            new CompilationQueue(1, 1000, 1000),
+            new FormattingService(),
+        );
+    }
+
+    afterEach(() => {
+        setPlatform(realPlatform);
+        vi.restoreAllMocks();
+    });
+
+    it('asks gcc for the multiarch tuple and uses it for compilers that need it', () => {
+        setPlatform('linux');
+        const execSync = vi.spyOn(child_process, 'execSync').mockReturnValue(Buffer.from('x86_64-linux-gnu\n'));
+        const ce = makeEnv();
+        expect(execSync).toHaveBeenCalledWith('gcc -print-multiarch');
+        expect(ce.multiarch).toEqual('x86_64-linux-gnu');
+        expect(ce.getEnv(true).LIBRARY_PATH).toEqual('/usr/lib/x86_64-linux-gnu');
+        expect(ce.getEnv(false).LIBRARY_PATH).toBeUndefined();
+    });
+
+    it('carries on without multiarch when gcc cannot be run', () => {
+        setPlatform('linux');
+        vi.spyOn(child_process, 'execSync').mockImplementation(() => {
+            throw new Error('gcc: not found');
+        });
+        expect(makeEnv().multiarch).toBeNull();
+    });
+
+    it('does not start gcc on Windows, which has no multiarch to find', () => {
+        // Spawning it there is slow enough to time tests out on a loaded CI runner (#9709).
+        setPlatform('win32');
+        const execSync = vi.spyOn(child_process, 'execSync');
+        const ce = makeEnv();
+        expect(execSync).not.toHaveBeenCalled();
+        expect(ce.multiarch).toBeNull();
+        expect(ce.getEnv(true).LIBRARY_PATH).toBeUndefined();
     });
 });
