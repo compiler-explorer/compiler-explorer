@@ -31,6 +31,7 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
+import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {RustMirState} from './rustmir-view.interfaces.js';
@@ -38,6 +39,7 @@ import {RustMirState} from './rustmir-view.interfaces.js';
 export class RustMir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustMirState> {
     constructor(hub: Hub, container: Container, state: RustMirState & MonacoPaneState) {
         super(hub, container, state);
+        new CompilationOptions(this, this.compilerInfo.compilerId, result => result);
         if (state.rustMirOutput) {
             this.showRustMirResults(state.rustMirOutput);
         }
