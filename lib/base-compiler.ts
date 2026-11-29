@@ -1557,9 +1557,9 @@ export class BaseCompiler {
         languageId: string;
     }> {
         const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
-        if (await utils.fileExists(irPath)) {
-            const output = await fs.readFile(irPath, 'utf8');
-            return await this.llvmIr.process(output, irOptions);
+        const ir = await utils.readOutputFile(irPath, 'utf8');
+        if (ir !== undefined) {
+            return await this.llvmIr.process(ir, irOptions);
         }
         return {
             asm: [{text: 'Internal error; unable to open output path'}],
@@ -1595,8 +1595,8 @@ export class BaseCompiler {
             return [{text: 'Failed to run compiler to get ClangIR code'}];
         }
 
-        if (await utils.fileExists(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+        const content = await utils.readOutputFile(outputFilename, 'utf8');
+        if (content !== undefined) {
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1767,8 +1767,8 @@ export class BaseCompiler {
         if (output.code !== 0) {
             return [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
         }
-        if (await utils.fileExists(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+        const content = await utils.readOutputFile(outputFilename, 'utf8');
+        if (content !== undefined) {
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1791,8 +1791,8 @@ export class BaseCompiler {
         if (output.code !== 0) {
             return [{text: 'Failed to run compiler to get Rust MIR'}];
         }
-        if (await utils.fileExists(mirPath)) {
-            const content = await fs.readFile(mirPath, 'utf8');
+        const content = await utils.readOutputFile(mirPath, 'utf8');
+        if (content !== undefined) {
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1808,8 +1808,8 @@ export class BaseCompiler {
         if (output.code !== 0) {
             return [{text: 'Failed to run compiler to get Haskell Core'}];
         }
-        if (await utils.fileExists(outpath)) {
-            const content = await fs.readFile(outpath, 'utf8');
+        const content = await utils.readOutputFile(outpath, 'utf8');
+        if (content !== undefined) {
             // output file starts with
             //
             // ==================== <HEADER> ====================
@@ -1834,8 +1834,8 @@ export class BaseCompiler {
             return [{text: 'Failed to run compiler to get Lean C output'}];
         }
         const outpath = this.getLeanCOutputFilename(outputFilename);
-        if (await utils.fileExists(outpath)) {
-            let content = await fs.readFile(outpath, 'utf8');
+        let content = await utils.readOutputFile(outpath, 'utf8');
+        if (content !== undefined) {
             if (options?.['clang-format']) {
                 content = await this.applyClangFormat(content);
             }
@@ -1854,8 +1854,8 @@ export class BaseCompiler {
         }
 
         const outputFilename = this.getYulOutputFilename(defaultOutputFilename);
-        if (await utils.fileExists(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+        const content = await utils.readOutputFile(outputFilename, 'utf8');
+        if (content !== undefined) {
             const result: ResultLine[] = content.split('\n').map(line => ({text: line}));
             const filters: RegExp[] = [];
 
@@ -2331,8 +2331,12 @@ export class BaseCompiler {
             {
                 logger.debug(`Using cached package ${outputFilename}`);
                 await this.packager.unpack(outputFilename, dirPath);
-                const buildResultsBuf = await fs.readFile(path.join(dirPath, compilationResultFilename));
-                const buildResults = JSON.parse(buildResultsBuf.toString('utf8'));
+                const buildResultsText = await utils.readOutputFile(
+                    path.join(dirPath, compilationResultFilename),
+                    'utf8',
+                );
+                if (buildResultsText === undefined) throw new Error(`No ${compilationResultFilename} in the package`);
+                const buildResults = JSON.parse(buildResultsText);
                 const endTime = process.hrtime.bigint();
 
                 let inputFilename = path.join(dirPath, this.compileFilename);
@@ -3923,7 +3927,8 @@ export class BaseCompiler {
 
         if (!compilationRes.optPath) return [];
 
-        const optRemarksRaw = await fs.readFile(compilationRes.optPath, 'utf8');
+        const optRemarksRaw = await utils.readOutputFile(compilationRes.optPath, 'utf8');
+        if (optRemarksRaw === undefined) return [];
         const remarks = this.processRawOptRemarks(optRemarksRaw, this.compileFilename);
 
         if (remarks.length > 0 && this.compiler.demangler) {
@@ -3946,7 +3951,9 @@ export class BaseCompiler {
     }
 
     async processStackUsageOutput(suPath: string): Promise<StackUsage.StackUsageInfo[]> {
-        const output = StackUsage.parse(await fs.readFile(suPath, 'utf8'));
+        const raw = await utils.readOutputFile(suPath, 'utf8');
+        if (raw === undefined) return [];
+        const output = StackUsage.parse(raw);
 
         if (this.compiler.demangler) {
             const result = JSON.stringify(output, null, 4);
@@ -4054,7 +4061,7 @@ but nothing was dumped. Possible causes are:
             candidates.sort((a, b) => a.pass.nnn - b.pass.nnn || a.pass.name.localeCompare(b.pass.name));
 
             for (const {filename, pass} of candidates) {
-                const raw = await utils.tryReadTextFile(path.join(rootDir, filename));
+                const raw = await utils.readOutputFile(path.join(rootDir, filename), 'utf8');
                 const trimmed = raw
                     ? this.trimGccDumpHeaderFunctions(
                           raw,
@@ -4164,7 +4171,7 @@ but nothing was dumped. Possible causes are:
             output.currentPassOutput = '';
 
             if (dumpFileName) {
-                const contents = await utils.tryReadTextFile(dumpFileName);
+                const contents = await utils.readOutputFile(dumpFileName, 'utf8');
                 if (contents) output.currentPassOutput = contents;
             }
             // else leave the currentPassOutput empty. Can happen when some UI options are changed and a now disabled
@@ -4242,8 +4249,8 @@ but nothing was dumped. Possible causes are:
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename);
-                      result.asm = contents.toString();
+                      const contents = await utils.readOutputFile(outputFilename, 'utf8');
+                      result.asm = contents ?? '<No output file>';
                       return result;
                   })();
         return Promise.all([asmPromise, optPromise, stackUsagePromise]);

@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1110,5 +1111,71 @@ describe('checkCustomOutputFilename', () => {
         for (const filename of [0, 5, false, true, {}, ['out.s']]) {
             expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
         }
+    });
+});
+
+describe.skipIf(process.platform === 'win32')('Reads outputs left in a request directory', () => {
+    async function withDir(use: (dir: string) => Promise<void>) {
+        const dir = newTempDir();
+        try {
+            await use(dir);
+        } finally {
+            await fs.rm(dir, {recursive: true, force: true});
+        }
+    }
+
+    it('reads a regular file', async () => {
+        await withDir(async dir => {
+            const file = path.join(dir, 'out.s');
+            await fs.writeFile(file, 'mov eax, 1');
+            expect(await utils.readOutputFile(file, 'utf8')).toEqual('mov eax, 1');
+            expect((await utils.readOutputFile(file))?.toString()).toEqual('mov eax, 1');
+            expect(await utils.readOutputFileOrThrow(file, 'utf8')).toEqual('mov eax, 1');
+            expect(utils.readOutputFileSync(file, 'utf8')).toEqual('mov eax, 1');
+        });
+    });
+
+    it('treats a FIFO as no output, without blocking', async () => {
+        await withDir(async dir => {
+            const fifo = path.join(dir, 'out.s');
+            execFileSync('mkfifo', [fifo]);
+            expect(await utils.readOutputFile(fifo, 'utf8')).toBeUndefined();
+            expect(utils.readOutputFileSync(fifo)).toBeUndefined();
+            await expect(utils.readOutputFileOrThrow(fifo)).rejects.toThrow('out.s is not a regular file');
+            await expect(utils.copyOutputFile(fifo, path.join(dir, 'copy'))).rejects.toThrow('not a regular file');
+        });
+    });
+
+    it('treats a directory, a symlink or a missing file as no output', async () => {
+        await withDir(async dir => {
+            const target = path.join(dir, 'target');
+            await fs.writeFile(target, 'elsewhere');
+            await fs.symlink(target, path.join(dir, 'link'));
+            await fs.mkdir(path.join(dir, 'subdir'));
+            for (const name of ['link', 'subdir', 'missing']) {
+                expect(await utils.readOutputFile(path.join(dir, name))).toBeUndefined();
+                expect(utils.readOutputFileSync(path.join(dir, name))).toBeUndefined();
+                await expect(utils.readOutputFileOrThrow(path.join(dir, name))).rejects.toThrow();
+            }
+        });
+    });
+
+    it('keeps the error a missing file gave before', async () => {
+        await withDir(async dir => {
+            await expect(utils.readOutputFileOrThrow(path.join(dir, 'missing'))).rejects.toMatchObject({
+                code: 'ENOENT',
+            });
+        });
+    });
+
+    it('copies a regular file with its mode', async () => {
+        await withDir(async dir => {
+            const from = path.join(dir, 'a.out');
+            await fs.writeFile(from, 'binary', {mode: 0o751});
+            const to = path.join(dir, 'copy');
+            await utils.copyOutputFile(from, to);
+            expect(await fs.readFile(to, 'utf8')).toEqual('binary');
+            expect((await fs.stat(to)).mode & 0o777).toEqual(0o751);
+        });
     });
 });

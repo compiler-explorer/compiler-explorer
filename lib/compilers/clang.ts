@@ -339,7 +339,7 @@ export class ClangCompiler extends BaseCompiler {
                 return disassembleResult.stderr;
             }
 
-            return await fs.promises.readFile(llvmirFile, 'utf8');
+            return await utils.readOutputFileOrThrow(llvmirFile, 'utf8');
         }
         return '<error: no llvm-dis found to disassemble bitcode>';
     }

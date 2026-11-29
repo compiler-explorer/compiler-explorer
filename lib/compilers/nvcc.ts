@@ -38,7 +38,7 @@ import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {VcAsmParser} from '../parsers/asm-parser-vc.js';
-import {asSafeVer} from '../utils.js';
+import {asSafeVer, readOutputFileOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 export class NvccCompiler extends BaseCompiler {
@@ -128,7 +128,7 @@ export class NvccCompiler extends BaseCompiler {
         if (size >= maxSize) {
             return {asm: `<No output: generated PTX was too large (${size} > ${maxSize} bytes)>`};
         }
-        return {asm: await fs.readFile(ptxFilename, 'utf8')};
+        return {asm: await readOutputFileOrThrow(ptxFilename, 'utf8')};
     }
 
     override async postProcess(result, outputFilename: string, filters: ParseFiltersAndOutputOptions) {
@@ -152,7 +152,7 @@ export class NvccCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
+                      const contents = await readOutputFileOrThrow(outputFilename, 'utf8');
                       result.asm = contents.toString();
                       return result;
                   })()

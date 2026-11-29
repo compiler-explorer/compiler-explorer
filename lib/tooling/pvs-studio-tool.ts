@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {splitArguments} from '../../shared/common-utils.js';
@@ -143,7 +142,7 @@ export class PvsStudioTool extends BaseTool {
             logger.warn('plog-converter failed', plogConverterResult);
             return this.convertResult(plogConverterResult, inputFilepath);
         }
-        const plogRawOutput = await fs.readFile(plogConverterOutputFilePath, 'utf8');
+        const plogRawOutput = await utils.readOutputFileOrThrow(plogConverterOutputFilePath, 'utf8');
 
         // Sometimes if a code fragment can't be analyzed, PVS-Studio makes a warning for a preprocessed file
         // (*.PVS-Studio.i)

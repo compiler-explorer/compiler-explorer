@@ -36,6 +36,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
+import {readOutputFileOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 interface ExecResult {
@@ -149,7 +150,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
+                      const contents = await readOutputFileOrThrow(outputFilename, 'utf8');
                       result.asm = contents.toString();
                       return result;
                   })()
@@ -273,7 +274,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             ScaleNvccNvidiaCompiler.scaleDeviceFileRe,
         );
 
-        const asm = await fs.readFile(Path.join(dirPath, name), 'utf8');
+        const asm = await readOutputFileOrThrow(Path.join(dirPath, name), 'utf8');
 
         const ptxNameAndArch = `PTX (${archAndCode.toLowerCase()})`;
         Object.assign(devices, {
@@ -369,7 +370,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             const disResult = await this.runLlvmDis(bcPath, dirPath);
             irText =
                 disResult.code === 0
-                    ? await fs.readFile(llPath, 'utf8')
+                    ? await readOutputFileOrThrow(llPath, 'utf8')
                     : `<llvm-dis failed with code ${disResult.code}>`;
         } catch (err) {
             irText = `<llvm-dis failed: ${err}>`;

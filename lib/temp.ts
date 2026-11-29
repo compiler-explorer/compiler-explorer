@@ -22,14 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFile} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {promisify} from 'node:util';
 
 import {logger} from './logger.js';
 import * as utils from './utils.js';
 
 const pendingRemoval: string[] = [];
+
+/** Directories that cleanup has failed to remove, with how many times; they are retried up to `maxRemovalAttempts`. */
+const failedRemovals = new Map<string, number>();
+const maxRemovalAttempts = 3;
+const forcedRemovalTimeoutMs = 60 * 1000;
 
 /**
  * Every directory this module made that has not yet been removed, by absolute path. Unlike `pendingRemoval`, a
@@ -193,16 +200,42 @@ export async function cleanup() {
             continue;
         }
         try {
-            await fs.promises.rm(dir, {recursive: true, force: true});
+            await removeTree(dir);
             created.delete(path.resolve(dir));
+            failedRemovals.delete(dir);
             ++numRemoved;
             ++stats.numRemoved;
         } catch (e) {
             // Left in `created`: whatever is left of it is still ours, and still to be swept if anything runs there.
-            logger.error(`Failed to remove ${dir}: ${e}`);
+            const attempts = (failedRemovals.get(dir) ?? 0) + 1;
+            if (attempts < maxRemovalAttempts) {
+                failedRemovals.set(dir, attempts);
+                pendingRemoval.push(dir);
+                logger.error(`Failed to remove ${dir} (attempt ${attempts}, will retry): ${e}`);
+            } else {
+                failedRemovals.delete(dir);
+                logger.error(`Giving up removing ${dir} after ${attempts} attempts; it is leaked: ${e}`);
+            }
         }
     }
     logger.debug(`Removed ${numRemoved} (${numAlreadyGone} already gone) of ${toRemove.length} temporary directories`);
+}
+
+// A tree that something run in it made can defeat fs.rm: a directory with no search permission can't be emptied, and
+// one nested deeper than PATH_MAX can't be named. GNU chmod and rm walk relative to each directory they open, so
+// neither stops them; chmod -R doesn't follow the symlinks it meets.
+async function removeTree(dir: string) {
+    try {
+        await fs.promises.rm(dir, {recursive: true, force: true});
+        return;
+    } catch (e) {
+        if (process.platform === 'win32') throw e;
+        logger.warn(`Removing ${dir} needs the slow path: ${e}`);
+    }
+    const run = promisify(execFile);
+    const options = {timeout: forcedRemovalTimeoutMs};
+    await run('chmod', ['-R', 'u+rwx', '--', dir], options).catch(() => {});
+    await run('rm', ['-rf', '--', dir], options);
 }
 
 /**

@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import crypto from 'node:crypto';
+import * as fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -612,6 +613,104 @@ export async function fileExists(filename: string): Promise<boolean> {
         return stat.isFile();
     } catch {
         return false;
+    }
+}
+
+// Neither exists on Windows, which has no FIFOs, and whose symlinks need privileges to make.
+const O_NONBLOCK = fsSync.constants.O_NONBLOCK ?? 0;
+const O_NOFOLLOW = fsSync.constants.O_NOFOLLOW ?? 0;
+const OUTPUT_OPEN_FLAGS = fsSync.constants.O_RDONLY | O_NONBLOCK | O_NOFOLLOW;
+// What opening a path that is missing, or is a symlink (O_NOFOLLOW), or is a directory (Windows) fails with.
+const NOT_AN_OUTPUT = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'EISDIR', 'EPERM', 'EACCES']);
+
+function isNotAnOutput(e: unknown) {
+    return NOT_AN_OUTPUT.has((e as NodeJS.ErrnoException)?.code ?? '');
+}
+
+/**
+ * Read a file that something run in a request directory may have written, or replaced. The contents are returned only
+ * if the path names a regular file; anything else, including a missing file, gives undefined. The open never blocks: a
+ * FIFO opened non-blocking returns at once and then fails the check on the open handle, which can't be swapped for
+ * something else between the check and the read. A symlink at the path itself is not followed.
+ */
+export async function readOutputFile(filename: string): Promise<Buffer | undefined>;
+export async function readOutputFile(filename: string, encoding: BufferEncoding): Promise<string | undefined>;
+export async function readOutputFile(
+    filename: string,
+    encoding?: BufferEncoding,
+): Promise<Buffer | string | undefined> {
+    return withRegularOutput<Buffer | string>(filename, readAll(encoding), true);
+}
+
+function readAll(encoding?: BufferEncoding) {
+    return (handle: fs.FileHandle) => (encoding ? handle.readFile({encoding}) : handle.readFile());
+}
+
+// With `missingOk`, a path that can't be opened as an output, or isn't a regular file, gives undefined. Without it,
+// a failed open throws as fs.readFile's would, and anything but a regular file throws too.
+async function withRegularOutput<T>(
+    filename: string,
+    use: (handle: fs.FileHandle, stat: fsSync.Stats) => Promise<T>,
+    missingOk: boolean,
+): Promise<T | undefined> {
+    let handle: fs.FileHandle;
+    try {
+        handle = await fs.open(filename, OUTPUT_OPEN_FLAGS);
+    } catch (e) {
+        if (missingOk && isNotAnOutput(e)) return undefined;
+        throw e;
+    }
+    try {
+        const stat = await handle.stat();
+        if (!stat.isFile()) {
+            if (missingOk) return undefined;
+            throw new Error(`${path.basename(filename)} is not a regular file`);
+        }
+        return await use(handle, stat);
+    } finally {
+        await handle.close();
+    }
+}
+
+/** Copy an output, as readOutputFileOrThrow reads one, keeping its mode. */
+export async function copyOutputFile(from: string, to: string): Promise<void> {
+    await withRegularOutput(
+        from,
+        async (handle, stat) => {
+            await fs.writeFile(to, await handle.readFile());
+            await fs.chmod(to, stat.mode & 0o7777);
+        },
+        false,
+    );
+}
+
+/**
+ * As readOutputFile, for callers that treat a missing output as an error: a failed open throws as fs.readFile's
+ * would, and anything but a regular file at the path throws too.
+ */
+export async function readOutputFileOrThrow(filename: string): Promise<Buffer>;
+export async function readOutputFileOrThrow(filename: string, encoding: BufferEncoding): Promise<string>;
+export async function readOutputFileOrThrow(filename: string, encoding?: BufferEncoding): Promise<Buffer | string> {
+    // Never undefined: without missingOk every other outcome throws.
+    return (await withRegularOutput<Buffer | string>(filename, readAll(encoding), false))!;
+}
+
+/** As readOutputFile, for the few callers that can't await. */
+export function readOutputFileSync(filename: string): Buffer | undefined;
+export function readOutputFileSync(filename: string, encoding: BufferEncoding): string | undefined;
+export function readOutputFileSync(filename: string, encoding?: BufferEncoding): Buffer | string | undefined {
+    let fd: number;
+    try {
+        fd = fsSync.openSync(filename, OUTPUT_OPEN_FLAGS);
+    } catch (e) {
+        if (isNotAnOutput(e)) return undefined;
+        throw e;
+    }
+    try {
+        if (!fsSync.fstatSync(fd).isFile()) return undefined;
+        return encoding ? fsSync.readFileSync(fd, {encoding}) : fsSync.readFileSync(fd);
+    } finally {
+        fsSync.closeSync(fd);
     }
 }
 

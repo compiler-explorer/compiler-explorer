@@ -38,7 +38,7 @@ import type {IAsmParser} from '../parsers/asm-parser.interfaces.js';
 import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
-import {resolvePathFromAppRoot} from '../utils.js';
+import {readOutputFileOrThrow, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class CuteDslCompiler extends BaseCompiler {
@@ -115,7 +115,7 @@ export class CuteDslCompiler extends BaseCompiler {
                     return;
                 }
 
-                const data = await fs.readFile(Path.join(dirPath, filename), 'utf8');
+                const data = await readOutputFileOrThrow(Path.join(dirPath, filename), 'utf8');
                 Object.assign(devices, {[filename]: await parser.process(data, filters)});
             }),
         );

@@ -29,6 +29,7 @@ import type {CompilationResult} from '../../types/compilation/compilation.interf
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import {readOutputFileOrThrow} from '../utils.js';
 import {ZksolcParser} from './argument-parsers.js';
 
 export class SolidityZKsyncCompiler extends BaseCompiler {
@@ -85,7 +86,7 @@ export class SolidityZKsyncCompiler extends BaseCompiler {
 
         if (orderedArtifacts.length > 0) {
             const output = await Promise.all(
-                orderedArtifacts.map(artifact => fs.readFile(path.join(outputDirectory, artifact), 'utf8')),
+                orderedArtifacts.map(artifact => readOutputFileOrThrow(path.join(outputDirectory, artifact), 'utf8')),
             );
             await fs.writeFile(outputFilename, output.join('\n'));
         }

@@ -250,3 +250,46 @@ describe.skipIf(process.platform === 'win32')('HeaptrackWrapper trace size limit
         fs.rmSync(dir, {recursive: true});
     });
 });
+
+describe.skipIf(process.platform === 'win32')('HeaptrackWrapper with files left in its directory', () => {
+    it('replaces a FIFO left where the raw trace goes, rather than blocking on it', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        execSync(`mkfifo "${path.join(dir, 'heaptrack_raw.txt')}"`);
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(fs.lstatSync(path.join(dir, 'heaptrack_raw.txt')).isFile()).toBe(true);
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        fs.rmSync(dir, {recursive: true});
+    });
+
+    it('replaces a regular file left where the FIFO goes', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        fs.writeFileSync(path.join(dir, 'heaptrack_fifo'), 'not a fifo');
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        expect(fs.existsSync(path.join(dir, 'heaptrack_fifo'))).toBe(false);
+        fs.rmSync(dir, {recursive: true});
+    });
+
+    it('gives no results when the program replaces the raw trace with a FIFO', {timeout: 10000}, async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heaptrack-test-'));
+        const executed: string[] = [];
+        const sandbox = async () => {
+            const raw = path.join(dir, 'heaptrack_raw.txt');
+            fs.unlinkSync(raw);
+            execSync(`mkfifo "${raw}"`);
+            return execResult();
+        };
+        const exec = async (file: string) => {
+            executed.push(path.basename(file));
+            return execResult();
+        };
+        const props = (key: string, defaultValue?: any) => (key === 'heaptrackPath' ? '/heaptrack' : defaultValue);
+        const wrapper = new HeaptrackWrapper(dir, sandbox, exec, [], props as any, 'none');
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toContain('The heaptrack trace was replaced during the run');
+        expect(executed).toEqual([]);
+        fs.rmSync(dir, {recursive: true});
+    });
+});

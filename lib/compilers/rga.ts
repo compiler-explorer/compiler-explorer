@@ -209,9 +209,9 @@ Please supply an ASIC from the following options:`,
                 // The register analysis file contains a legend, and register liveness data
                 // for each line of disassembly. Interleave those lines into the final output
                 // as assembly comments.
-                const asm = await fs.readFile(outputFile, 'utf8');
+                const asm = await utils.readOutputFileOrThrow(outputFile, 'utf8');
                 const asmLines = asm.split(/\r?\n/);
-                const analysis = await fs.readFile(registerAnalysisFile, 'utf8');
+                const analysis = await utils.readOutputFileOrThrow(registerAnalysisFile, 'utf8');
                 const analysisLines = analysis.split(/\r?\n/);
 
                 // The first few lines of the register analysis are the legend. Emit those lines
