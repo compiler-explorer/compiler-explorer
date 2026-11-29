@@ -128,7 +128,7 @@ import {Packager} from './packager.js';
 import type {IAsmParser} from './parsers/asm-parser.interfaces.js';
 import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
-import {parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
+import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
@@ -1677,7 +1677,7 @@ export class BaseCompiler {
 
         if (output.code) {
             return {
-                error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
                 results: {},
                 compileTime: output.execTime || compileEnd - compileStart,
                 ...result,
@@ -1749,52 +1749,70 @@ export class BaseCompiler {
         const execOptions = this.getDefaultExecOptions();
 
         const compileStart = performance.now();
-        const output = await this.runCompiler(this.compiler.exe, newOptions, this.filename(inputFilename), execOptions);
-        const compileEnd = performance.now();
-
-        const result = {code: output.code, compilationOptions: newOptions};
-
-        // ignore `output.truncated` because we are not interested in `stdout`/`stderr`
-
-        if (output.timedOut) {
-            return {
-                error: 'Invocation timed out',
-                results: {},
-                compileTime: output.execTime || compileEnd - compileStart,
-                ...result,
-            };
-        }
-
-        if (output.code) {
-            return {
-                error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
-                results: {},
-                compileTime: output.execTime || compileEnd - compileStart,
-                ...result,
-            };
-        }
-
         try {
-            const parseStart = performance.now();
-            const results = await this.processRustMirOptPipeline(mirDumpDir);
-            return {
-                results,
-                compileTime: compileEnd - compileStart,
-                parseTime: performance.now() - parseStart,
-                ...result,
-            };
-        } catch (e: any) {
-            return {
-                error: e.toString(),
-                results: {},
-                compileTime: compileEnd - compileStart,
-                ...result,
-            };
+            const output = await this.runCompiler(
+                this.compiler.exe,
+                newOptions,
+                this.filename(inputFilename),
+                execOptions,
+            );
+            const compileEnd = performance.now();
+
+            const result = {code: output.code, compilationOptions: newOptions};
+
+            // ignore `output.truncated` because we are not interested in `stdout`/`stderr`
+
+            if (output.timedOut) {
+                return {
+                    error: 'Invocation timed out',
+                    results: {},
+                    compileTime: output.execTime || compileEnd - compileStart,
+                    ...result,
+                };
+            }
+
+            if (output.code) {
+                return {
+                    error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
+                    results: {},
+                    compileTime: output.execTime || compileEnd - compileStart,
+                    ...result,
+                };
+            }
+
+            try {
+                const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
+                const parseStart = performance.now();
+                const results = await this.processRustMirOptPipeline(mirDumpDir, maxSize);
+                return {
+                    results,
+                    compileTime: compileEnd - compileStart,
+                    parseTime: performance.now() - parseStart,
+                    ...result,
+                };
+            } catch (e: any) {
+                if (e instanceof MirDumpTooLargeError) {
+                    return {
+                        error: 'Exceeded max output limit',
+                        results: {},
+                        compileTime: compileEnd - compileStart,
+                        ...result,
+                    };
+                }
+                return {
+                    error: e.toString(),
+                    results: {},
+                    compileTime: compileEnd - compileStart,
+                    ...result,
+                };
+            }
+        } finally {
+            await fs.rm(mirDumpDir, {recursive: true, force: true}).catch(() => {});
         }
     }
 
-    async processRustMirOptPipeline(mirDumpDir: string): Promise<OptPipelineResults> {
-        return await parseMirPassDump(mirDumpDir);
+    async processRustMirOptPipeline(mirDumpDir: string, maxBytes?: number): Promise<OptPipelineResults> {
+        return await parseMirPassDump(mirDumpDir, maxBytes);
     }
 
     getRustMacroExpansionOutputFilename(inputFilename: string) {

@@ -250,3 +250,34 @@ describe.skipIf(process.platform === 'win32')('HeaptrackWrapper trace size limit
         fs.rmSync(dir, {recursive: true});
     });
 });
+
+describe.skipIf(process.platform === 'win32')('HeaptrackWrapper with files left in its directory', () => {
+    it('replaces a FIFO left where the raw trace goes, rather than blocking on it', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        execSync(`mkfifo "${path.join(dir, 'heaptrack_raw.txt')}"`);
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(fs.lstatSync(path.join(dir, 'heaptrack_raw.txt')).isFile()).toBe(true);
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        fs.rmSync(dir, {recursive: true});
+    });
+
+    it('replaces a directory left where the raw trace goes', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        fs.mkdirSync(path.join(dir, 'heaptrack_raw.txt', 'inner'), {recursive: true});
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        fs.rmSync(dir, {recursive: true});
+    });
+
+    it('replaces a regular file left where the FIFO goes', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        fs.writeFileSync(path.join(dir, 'heaptrack_fifo'), 'not a fifo');
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        expect(fs.existsSync(path.join(dir, 'heaptrack_fifo'))).toBe(false);
+        fs.rmSync(dir, {recursive: true});
+    });
+});
