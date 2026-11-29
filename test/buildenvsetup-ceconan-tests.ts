@@ -31,6 +31,7 @@ import zlib from 'node:zlib';
 import tar from 'tar-stream';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
+import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupCeConanDirect} from '../lib/buildenvsetup/ceconan.js';
 import {BuildEnvSetupCeConanCircleDirect} from '../lib/buildenvsetup/ceconan-circle.js';
 import {BuildEnvSetupCeConanFortranDirect} from '../lib/buildenvsetup/ceconan-fortran.js';
@@ -468,6 +469,13 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
                 'conan unreachable',
             );
             expect(Date.now() - start).toBeLessThan(500);
+        });
+
+        it('reports any failure from setup as a library setup error', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid', maxLibraries: 1});
+            const error = await setup.setup(fakeKey, '/nonexistent', makeLibraryDetails(2), true).catch(e => e);
+            expect(error).toBeInstanceOf(BuildEnvSetupError);
+            expect(error.message).toMatch(/^Library setup failed: Too many libraries selected/);
         });
 
         it('skips a library conan does not have', async () => {

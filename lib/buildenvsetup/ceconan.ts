@@ -39,7 +39,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {VersionInfo} from '../options-handler.js';
 import * as utils from '../utils.js';
-import {BuildEnvSetupBase} from './base.js';
+import {BuildEnvSetupBase, BuildEnvSetupError} from './base.js';
 import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
 
 export type ConanBuildProperties = {
@@ -574,6 +574,11 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
             return this.shouldDownloadPackage(details);
         }) as Record<string, VersionInfo>;
 
-        return this.download(key, dirPath, librariesToDownload);
+        try {
+            return await this.download(key, dirPath, librariesToDownload);
+        } catch (error) {
+            logger.warn(`Library setup failed for ${this.compiler.id}:`, error);
+            throw new BuildEnvSetupError(error);
+        }
     }
 }

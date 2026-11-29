@@ -87,6 +87,7 @@ import {assert, unwrap} from './assert.js';
 import {copyCopperSpicePlugins} from './binaries/copperspice-utils.js';
 import type {BuildContext, BuildPlan, BuildSystemDriver} from './build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystemArgs} from './build-systems/index.js';
+import {BuildEnvSetupError} from './buildenvsetup/base.js';
 import type {BuildEnvDownloadInfo} from './buildenvsetup/buildenv.interfaces.js';
 import {BuildEnvSetupBase, getBuildEnvTypeByKey} from './buildenvsetup/index.js';
 import {BaseCache} from './cache/base.js';
@@ -202,6 +203,16 @@ type ProjectBuild = {
     outputFilename: string;
     executeOptions: ExecutableExecutionOptions;
 };
+
+/**
+ * Whether an execution result may be served again to an identical request. A failure that may not recur (an
+ * unreachable or failing remote executor, a sandbox problem) marks itself not cacheable; the user's program
+ * running out of time also does, but that is its own doing and is kept, so a shared infinite loop doesn't hold
+ * an executor on every visit.
+ */
+export function isExecutionCacheable(result: {okToCache?: boolean; timedOut?: boolean}): boolean {
+    return result.okToCache !== false || result.timedOut === true;
+}
 
 export class BaseCompiler {
     public compiler: CompilerInfo;
@@ -2298,6 +2309,8 @@ export class BaseCompiler {
         try {
             buildResult = await this.buildExecutableInFolder(key, dirPath);
             if (buildResult.code !== 0) {
+                // So the caller's cleanup can find it.
+                buildResult.dirPath ??= dirPath;
                 return buildResult;
             }
         } catch (e) {
@@ -2585,7 +2598,11 @@ export class BaseCompiler {
 
         this.cleanupResult(result);
 
-        if (!bypassExecutionCache(bypassCache)) {
+        if (
+            !bypassExecutionCache(bypassCache) &&
+            result.buildResult?.okToCache !== false &&
+            isExecutionCacheable(result)
+        ) {
             await this.env.cachePut(execKey, result, undefined);
         }
         return result;
@@ -3296,7 +3313,15 @@ export class BaseCompiler {
             executableFilename: outputFilename,
         };
 
-        result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+        try {
+            result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+        } catch (e) {
+            if (e instanceof BuildEnvSetupError) {
+                compilationTimeHistogram.observe((performance.now() - start) / 1000);
+                return this.handleProjectUserError(e, dirPath);
+            }
+            throw e;
+        }
 
         if (!(await this.runBuildPlanSteps(dirPath, result, buildPlan))) {
             compilationTimeHistogram.observe((performance.now() - start) / 1000);
@@ -3630,16 +3655,27 @@ export class BaseCompiler {
                     }
                     const inputFilename = writeSummary.inputFilename;
 
-                    const [result, optOutput, stackUsageOutput] = await this.doCompilation(
-                        inputFilename,
-                        dirPath,
-                        adaptedRequest,
-                        options,
-                        filters,
-                        backendOptions,
-                        libraries,
-                        tools,
-                    );
+                    let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
+                    try {
+                        compilation = await this.doCompilation(
+                            inputFilename,
+                            dirPath,
+                            adaptedRequest,
+                            options,
+                            filters,
+                            backendOptions,
+                            libraries,
+                            tools,
+                        );
+                    } catch (e) {
+                        if (e instanceof BuildEnvSetupError) {
+                            // Setup has stopped all its downloads before rejecting, so nothing still writes here.
+                            await this.removeTempDir(dirPath);
+                            return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                        }
+                        throw e;
+                    }
+                    const [result, optOutput, stackUsageOutput] = compilation;
 
                     return await this.afterCompilation(
                         result,
