@@ -1,0 +1,136 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+// Theme colours are CSS custom properties defined on a few scope elements (the page root for ours, each
+// `.monaco-editor` for Monaco's). Anything rendered outside every scope, such as a popup hosted in the wrong place by a
+// new Monaco release, silently loses them: a rule like `background-color: var(--vscode-menu-background)` falls back to
+// transparent. This finds rendered elements that use a variable which a scope defines but which hasn't reached them.
+// Variables no scope defines are skipped: Monaco's CSS refers to many workbench ones that the standalone editor never
+// sets.
+
+const varWithoutFallback = /var\(\s*(--[\w-]+)\s*\)/g;
+
+type Use = {property: string; variable: string};
+
+function usesIn(style: CSSStyleDeclaration): Use[] {
+    const uses: Use[] = [];
+    for (let i = 0; i < style.length; i++) {
+        const property = style[i];
+        if (property.startsWith('--')) continue;
+        for (const match of style.getPropertyValue(property).matchAll(varWithoutFallback))
+            uses.push({property, variable: match[1]});
+    }
+    return uses;
+}
+
+class UnresolvedVariableFinder {
+    private readonly scopes: Element[];
+    private readonly definedCache = new Map<string, boolean>();
+    readonly problems = new Set<string>();
+
+    constructor(private readonly win: Window & typeof globalThis) {
+        this.scopes = [
+            win.document.documentElement,
+            ...win.document.querySelectorAll('.monaco-editor, .monaco-diff-editor'),
+        ];
+    }
+
+    private isDefined(variable: string) {
+        let result = this.definedCache.get(variable);
+        if (result === undefined) {
+            result = this.scopes.some(scope => this.win.getComputedStyle(scope).getPropertyValue(variable).trim());
+            this.definedCache.set(variable, result);
+        }
+        return result;
+    }
+
+    private check(element: Element, uses: Use[], source: string) {
+        if (uses.length === 0 || element.getClientRects().length === 0) return;
+        const computed = this.win.getComputedStyle(element);
+        for (const {property, variable} of uses) {
+            if (!computed.getPropertyValue(variable).trim() && this.isDefined(variable)) {
+                const name = element.className.toString() || element.tagName;
+                this.problems.add(`${source}: ${property} uses ${variable}, unset on rendered "${name}"`);
+            }
+        }
+    }
+
+    private walkRules(rules: CSSRuleList, root: Document | ShadowRoot, parentSelector?: string) {
+        for (const rule of rules) {
+            if (rule instanceof this.win.CSSMediaRule) {
+                if (this.win.matchMedia(rule.media.mediaText).matches)
+                    this.walkRules(rule.cssRules, root, parentSelector);
+            } else if (rule instanceof this.win.CSSSupportsRule) {
+                if (this.win.CSS.supports(rule.conditionText)) this.walkRules(rule.cssRules, root, parentSelector);
+            } else if (rule instanceof this.win.CSSStyleRule) {
+                const selector = resolveNesting(rule.selectorText, parentSelector);
+                this.walkRules(rule.cssRules, root, selector);
+                const uses = usesIn(rule.style);
+                if (uses.length === 0) continue;
+                let elements: NodeListOf<Element>;
+                try {
+                    elements = root.querySelectorAll(withoutPseudoElements(selector));
+                } catch {
+                    // `:host` and friends only mean something inside the stylesheet's own matching.
+                    continue;
+                }
+                for (const element of elements) this.check(element, uses, selector);
+            }
+        }
+    }
+
+    scan(root: Document | ShadowRoot) {
+        for (const element of root.querySelectorAll<HTMLElement>('[style*="var(--"]'))
+            this.check(element, usesIn(element.style), 'inline style');
+        for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) {
+            let rules: CSSRuleList;
+            try {
+                rules = sheet.cssRules;
+            } catch {
+                continue; // cross-origin stylesheet
+            }
+            this.walkRules(rules, root);
+        }
+    }
+}
+
+function resolveNesting(selector: string, parentSelector?: string) {
+    if (!parentSelector) return selector;
+    const parent = `:is(${parentSelector})`;
+    return selector.includes('&') ? selector.replaceAll('&', parent) : `${parent} ${selector}`;
+}
+
+function withoutPseudoElements(selector: string) {
+    return selector.replace(/::?(before|after|placeholder|selection|marker|-webkit-[\w-]+)\b/g, '');
+}
+
+export function findUnresolvedCssVariables(win: Window & typeof globalThis): string[] {
+    const roots: (Document | ShadowRoot)[] = [win.document];
+    for (let i = 0; i < roots.length; i++) {
+        for (const element of roots[i].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
+    const finder = new UnresolvedVariableFinder(win);
+    for (const root of roots) finder.scan(root);
+    return [...finder.problems];
+}
