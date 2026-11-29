@@ -7,10 +7,8 @@
     "moduleResolution": "bundler",
     /* webpack strips types a file at a time (etc/webpack/esbuild-ts-loader.js). */
     "isolatedModules": true,
-    /* ES2022 would default to define semantics for class fields, which re-initialises a subclass's fields to undefined
-       after its base constructor has set them (Pane's constructor calls overridden methods that do exactly that).
-       Keep the assign semantics everything was written for. etc/webpack/esbuild-ts-loader.js matches this. */
-    "useDefineForClassFields": false,
+    /* Standard class field semantics (the ES2022 default), spelled out because etc/webpack/esbuild-ts-loader.js must match. */
+    "useDefineForClassFields": true,
     /* Code generation */
     "inlineSources": true,
     "strictPropertyInitialization": false,

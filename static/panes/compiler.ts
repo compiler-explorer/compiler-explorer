@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
@@ -50,7 +49,6 @@ import {CompilerService} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import * as monacoConfig from '../monaco-config.js';
 import {LanguageLibs} from '../options.interfaces.js';
@@ -153,12 +151,12 @@ const COMPILING_PLACEHOLDER = '<Compiling...>';
 
 export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, CompilerState> {
     private compilerService: CompilerService;
-    private readonly id: number;
+    private id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
     originalCompilerId: string;
     originalLang?: string;
-    private readonly infoByLang: Record<string, {compiler: string; options: string}>;
+    private infoByLang: Record<string, {compiler: string; options: string}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
     private deviceViewOpen: boolean;
@@ -173,7 +171,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
-    private readonly decorations: Decorations;
+    private decorations: Decorations;
     private prevDecorations: string[];
     private labelDefinitions: Record<any, number>;
     private alertSystem: Alert;
@@ -303,9 +301,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     gccDumpLibraryFunctions: boolean = false;
 
-    constructor(hub: Hub, container: Container, state: MonacoPaneState & CompilerState) {
-        state.id = state.id || hub.nextCompilerId();
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & CompilerState): void {
+        state.id = state.id || this.hub.nextCompilerId();
+        super.initialize(state);
 
         this.id = state.id;
 
