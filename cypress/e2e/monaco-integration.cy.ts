@@ -170,21 +170,10 @@ describe('Compiler pane context menu', () => {
 describe('Editor context menu', () => {
     beforeEach(visitPage);
 
-    // The theme colours are CSS variables defined only on some Monaco elements, and where Monaco hosts the menu has
-    // moved between releases. Outside them, the menu draws with no background.
-    it('inherits the Monaco theme colours', () => {
+    // The support file's CSS variable check does the real work once the menu is open.
+    it('opens', () => {
         waitForEditors();
         sourceEditor().find('.view-lines').rightclick();
-        cy.get('.context-view.monaco-menu-container', {includeShadowDom: true}).should(($menu: JQuery<HTMLElement>) => {
-            expect($menu).to.have.length(1);
-            const style = $menu[0].ownerDocument.defaultView!.getComputedStyle($menu[0]);
-            for (const variable of [
-                '--vscode-menu-background',
-                '--vscode-menu-foreground',
-                '--vscode-editor-background',
-            ]) {
-                expect(style.getPropertyValue(variable).trim(), variable).not.to.equal('');
-            }
-        });
+        cy.contains('.monaco-menu .action-label', 'Copy', {includeShadowDom: true}).should('be.visible');
     });
 });
