@@ -22,8 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-// Theme colours are CSS custom properties defined on a few scope elements (the page root for ours, each
-// `.monaco-editor` for Monaco's). Anything rendered outside every scope, such as a popup hosted in the wrong place by a
+// Theme colours are CSS custom properties defined on a few scope elements (the page root for ours; each
+// `.monaco-editor`, `.monaco-diff-editor` and `.monaco-component` for Monaco's). Anything rendered outside every scope, such as a popup hosted in the wrong place by a
 // new Monaco release, silently loses them: a rule like `background-color: var(--vscode-menu-background)` falls back to
 // transparent. This finds rendered elements that use a variable which a scope defines but which hasn't reached them.
 // Variables no scope defines are skipped: Monaco's CSS refers to many workbench ones that the standalone editor never
@@ -35,7 +35,7 @@ type Use = {property: string; variable: string};
 function endOfString(text: string, start: number) {
     let i = start + 1;
     while (i < text.length && text[i] !== text[start]) i += text[i] === '\\' ? 2 : 1;
-    return i;
+    return Math.min(i, text.length - 1);
 }
 
 /**
@@ -182,11 +182,30 @@ class UnresolvedVariableFinder {
     }
 }
 
+/** Splits a selector list on its top-level commas. */
+function selectorList(selector: string): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < selector.length; i++) {
+        const c = selector[i];
+        if (c === '(' || c === '[') depth++;
+        else if (c === ')' || c === ']') depth--;
+        else if (c === ',' && depth === 0) {
+            parts.push(selector.slice(start, i).trim());
+            start = i + 1;
+        }
+    }
+    parts.push(selector.slice(start).trim());
+    return parts;
+}
+
 export function resolveNesting(selector: string, parentSelector?: string) {
     if (!parentSelector) return selector;
     const parent = `:is(${parentSelector})`;
-    if (/^\s*[>+~]/.test(selector)) return `${parent} ${selector}`;
-    return selector.includes('&') ? selector.split('&').join(parent) : `${parent} :is(${selector})`;
+    return selectorList(selector)
+        .map(part => (part.includes('&') ? part.split('&').join(parent) : `${parent} ${part}`))
+        .join(', ');
 }
 
 export function withoutPseudoElements(selector: string) {

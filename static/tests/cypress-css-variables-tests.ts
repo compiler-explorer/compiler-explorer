@@ -66,6 +66,13 @@ describe('declarationsIn with strings', () => {
             {property: '--b', value: 'var(--c)'},
         ]);
     });
+
+    it('keeps the last declaration after an unterminated string', () => {
+        expect(declarationsIn("color: var(--a); content: 'x")).toEqual([
+            {property: 'color', value: 'var(--a)'},
+            {property: 'content', value: "'x"},
+        ]);
+    });
 });
 
 describe('withoutPseudoElements', () => {
@@ -86,7 +93,8 @@ describe('resolveNesting', () => {
     it.each([
         ['.b', undefined, '.b'],
         ['&:hover', '.a', ':is(.a):hover'],
-        ['.b, .c', '.a', ':is(.a) :is(.b, .c)'],
+        ['.b, .c', '.a', ':is(.a) .b, :is(.a) .c'],
+        ['> .b, .c:is(.d, .e)', '.a', ':is(.a) > .b, :is(.a) .c:is(.d, .e)'],
         ['> .b', '.a', ':is(.a) > .b'],
     ])('resolves %s under %s', (selector, parent, expected) => {
         expect(resolveNesting(selector, parent)).toBe(expected);
