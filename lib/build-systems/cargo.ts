@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {BuildSystems} from '../../shared/build-systems.js';
@@ -177,7 +176,7 @@ export class CargoBuildSystem extends BaseBuildSystem {
         ctx: BuildContext,
         result: CompilationResult,
         artifactFilename: string,
-        copyFile: (from: string, to: string) => Promise<void> = fs.copyFile,
+        copyFile: (from: string, to: string) => Promise<void> = utils.copyOutputFile,
     ): Promise<string | undefined> {
         const cargoStep = result.buildsteps?.find(step => step.step === 'cargo');
         const {artifacts, output} = CargoBuildSystem.partitionStdout(cargoStep?.stdout ?? []);

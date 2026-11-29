@@ -155,7 +155,7 @@ export class C3Compiler extends BaseCompiler {
     async getModuleBaseNames(inputFilename: string): Promise<string[]> {
         let source: string;
         try {
-            source = await fs.readFile(inputFilename, 'utf8');
+            source = await utils.readOutputFileOrThrow(inputFilename, 'utf8');
         } catch {
             return [C3Compiler.moduleNameForFile(inputFilename)];
         }
@@ -171,9 +171,9 @@ export class C3Compiler extends BaseCompiler {
         for (const baseName of baseNames) {
             const modulePath = path.join(dirPath, baseName + extension);
             // A `module output;` would otherwise have us copy the destination onto itself.
-            if (modulePath !== destination && (await utils.fileExists(modulePath))) {
-                parts.push({name: baseName, text: await fs.readFile(modulePath, 'utf8')});
-            }
+            if (modulePath === destination) continue;
+            const text = await utils.readOutputFile(modulePath, 'utf8');
+            if (text !== undefined) parts.push({name: baseName, text});
         }
         // Leave the destination absent, so the usual "no output file" reporting applies, not an empty pane.
         if (parts.length === 0) return;
@@ -208,7 +208,8 @@ export class C3Compiler extends BaseCompiler {
             // checkOutputFileAndDoPostProcess sizes the output before calling us, i.e. before the file
             // exists at all. Without refreshing it, super reports "<No output file>" regardless.
             try {
-                result.asmSize = (await fs.stat(outputFilename)).size;
+                const stat = await fs.stat(outputFilename);
+                if (stat.isFile()) result.asmSize = stat.size;
             } catch {
                 // Nothing written; leave asmSize unset so the usual reporting applies.
             }

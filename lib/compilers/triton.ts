@@ -42,7 +42,7 @@ import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {MlirPassDumpParser} from '../parsers/mlir-pass-dump-parser.js';
-import {parseOutput, resolvePathFromAppRoot} from '../utils.js';
+import {parseOutput, readOutputFileOrThrow, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class TritonCompiler extends BaseCompiler {
@@ -136,7 +136,7 @@ export class TritonCompiler extends BaseCompiler {
                 }
 
                 // Read the file
-                const data = await fs.readFile(Path.join(dirPath, filename), 'utf8');
+                const data = await readOutputFileOrThrow(Path.join(dirPath, filename), 'utf8');
 
                 // Parse the assembly with line numbers
                 let device;
@@ -184,7 +184,7 @@ export class TritonCompiler extends BaseCompiler {
 
         // Read the output file and parse it
         try {
-            const rawText = await fs.readFile(outputFilename, {encoding: 'utf8'});
+            const rawText = await readOutputFileOrThrow(outputFilename, 'utf8');
             const lines = parseOutput(rawText);
 
             const parseStart = performance.now();

@@ -25,6 +25,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -869,35 +870,6 @@ describe('fileExists', () => {
     });
 });
 
-describe('isRegularFile', () => {
-    it('returns true for a regular file', async () => {
-        const file = path.join(newTempDir(), 'out.s');
-        await fs.writeFile(file, 'mov eax, 1');
-        await expect(utils.isRegularFile(file)).resolves.toBe(true);
-    });
-    it('returns false for a missing file', async () => {
-        await expect(utils.isRegularFile(path.join(newTempDir(), 'missing.s'))).resolves.toBe(false);
-    });
-    it('returns false for a directory', async () => {
-        const dir = path.join(newTempDir(), 'out.s');
-        await fs.mkdir(dir);
-        await expect(utils.isRegularFile(dir)).resolves.toBe(false);
-    });
-    it.skipIf(process.platform === 'win32')('returns false for a FIFO', async () => {
-        const fifo = path.join(newTempDir(), 'out.s');
-        execFileSync('mkfifo', [fifo]);
-        await expect(utils.isRegularFile(fifo)).resolves.toBe(false);
-    });
-    it.skipIf(process.platform === 'win32')('does not follow a symlink to a regular file', async () => {
-        const dir = newTempDir();
-        const target = path.join(dir, 'target.s');
-        await fs.writeFile(target, 'mov eax, 1');
-        const link = path.join(dir, 'out.s');
-        await fs.symlink(target, link);
-        await expect(utils.isRegularFile(link)).resolves.toBe(false);
-    });
-});
-
 describe('safe semver', () => {
     it('should understand most kinds of semvers', () => {
         expect(utils.asSafeVer('0')).toEqual('0.0.0');
@@ -1140,5 +1112,102 @@ describe('checkCustomOutputFilename', () => {
         for (const filename of [0, 5, false, true, {}, ['out.s']]) {
             expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
         }
+    });
+});
+
+describe.skipIf(process.platform === 'win32')('Reads outputs left in a request directory', () => {
+    async function withDir(use: (dir: string) => Promise<void>) {
+        const dir = newTempDir();
+        try {
+            await use(dir);
+        } finally {
+            await fs.rm(dir, {recursive: true, force: true});
+        }
+    }
+
+    it('reads a regular file', async () => {
+        await withDir(async dir => {
+            const file = path.join(dir, 'out.s');
+            await fs.writeFile(file, 'mov eax, 1');
+            expect(await utils.readOutputFile(file, 'utf8')).toEqual('mov eax, 1');
+            expect((await utils.readOutputFile(file))?.toString()).toEqual('mov eax, 1');
+            expect(await utils.readOutputFileOrThrow(file, 'utf8')).toEqual('mov eax, 1');
+            expect(utils.readOutputFileSync(file, 'utf8')).toEqual('mov eax, 1');
+        });
+    });
+
+    it('treats a FIFO as no output, without blocking', async () => {
+        await withDir(async dir => {
+            const fifo = path.join(dir, 'out.s');
+            execFileSync('mkfifo', [fifo]);
+            expect(await utils.readOutputFile(fifo, 'utf8')).toBeUndefined();
+            expect(utils.readOutputFileSync(fifo)).toBeUndefined();
+            await expect(utils.readOutputFileOrThrow(fifo)).rejects.toThrow('out.s is not a regular file');
+            await expect(utils.copyOutputFile(fifo, path.join(dir, 'copy'))).rejects.toThrow('not a regular file');
+        });
+    });
+
+    it('treats a directory, a symlink or a missing file as no output', async () => {
+        await withDir(async dir => {
+            const target = path.join(dir, 'target');
+            await fs.writeFile(target, 'elsewhere');
+            await fs.symlink(target, path.join(dir, 'link'));
+            await fs.mkdir(path.join(dir, 'subdir'));
+            for (const name of ['link', 'subdir', 'missing']) {
+                expect(await utils.readOutputFile(path.join(dir, name))).toBeUndefined();
+                expect(utils.readOutputFileSync(path.join(dir, name))).toBeUndefined();
+                await expect(utils.readOutputFileOrThrow(path.join(dir, name))).rejects.toThrow();
+            }
+        });
+    });
+
+    it('treats a socket as no output', async () => {
+        await withDir(async dir => {
+            const socket = path.join(dir, 'out.s');
+            const server = net.createServer();
+            await new Promise<void>(resolve => server.listen(socket, resolve));
+            try {
+                expect(await utils.readOutputFile(socket)).toBeUndefined();
+                expect(utils.readOutputFileSync(socket)).toBeUndefined();
+            } finally {
+                await new Promise(resolve => server.close(resolve));
+            }
+        });
+    });
+
+    it('replaces a FIFO or a symlink at the destination of a copy', async () => {
+        await withDir(async dir => {
+            const from = path.join(dir, 'a.out');
+            await fs.writeFile(from, 'binary');
+            const outside = path.join(dir, 'outside');
+            await fs.writeFile(outside, 'untouched');
+            execFileSync('mkfifo', [path.join(dir, 'fifo')]);
+            await fs.symlink(outside, path.join(dir, 'link'));
+            for (const name of ['fifo', 'link']) {
+                await utils.copyOutputFile(from, path.join(dir, name));
+                expect((await fs.lstat(path.join(dir, name))).isFile()).toBe(true);
+                expect(await fs.readFile(path.join(dir, name), 'utf8')).toEqual('binary');
+            }
+            expect(await fs.readFile(outside, 'utf8')).toEqual('untouched');
+        });
+    });
+
+    it('keeps the error a missing file gave before', async () => {
+        await withDir(async dir => {
+            await expect(utils.readOutputFileOrThrow(path.join(dir, 'missing'))).rejects.toMatchObject({
+                code: 'ENOENT',
+            });
+        });
+    });
+
+    it('copies a regular file with its mode', async () => {
+        await withDir(async dir => {
+            const from = path.join(dir, 'a.out');
+            await fs.writeFile(from, 'binary', {mode: 0o751});
+            const to = path.join(dir, 'copy');
+            await utils.copyOutputFile(from, to);
+            expect(await fs.readFile(to, 'utf8')).toEqual('binary');
+            expect((await fs.stat(to)).mode & 0o777).toEqual(0o751);
+        });
     });
 });

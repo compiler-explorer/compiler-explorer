@@ -387,7 +387,7 @@ export class MachCompiler extends BaseCompiler {
         for (const line of lines) {
             const file = line.tag?.file;
             if (file === undefined || files.has(file)) continue;
-            const text = await fs.readFile(path.join(srcDir, file), 'utf8').catch(() => undefined);
+            const text = await utils.readOutputFileOrThrow(path.join(srcDir, file), 'utf8').catch(() => undefined);
             if (text !== undefined) files.set(file, utils.splitLines(text));
         }
         return toEditorColumns(lines, (file, line) => files.get(file)?.[line - 1]);

@@ -28,6 +28,7 @@ import path from 'node:path';
 import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import * as utils from '../utils.js';
 
 export class DucklingCompiler extends BaseCompiler {
     static get key() {
@@ -105,7 +106,7 @@ export class DucklingCompiler extends BaseCompiler {
         }
 
         const outputFilename = this.getOutputFilename(workingDirectory, this.outputFilebase);
-        await fs.copyFile(path.join(artifactsDirectory, assemblyFiles[0]), outputFilename);
+        await utils.copyOutputFile(path.join(artifactsDirectory, assemblyFiles[0]), outputFilename);
         return result;
     }
 }

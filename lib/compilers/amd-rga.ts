@@ -133,7 +133,7 @@ export class AMDRGACompiler extends BaseCompiler {
         for (const file of files) {
             if (file.endsWith(outputIsaFileExt) && file.includes(outputIsaFileBase)) {
                 const filePath = path.join(outputDir, file);
-                const content = await fs.readFile(filePath, 'utf8');
+                const content = await utils.readOutputFileOrThrow(filePath, 'utf8');
                 writeStream.write(content);
                 writeStream.write('\n\n');
             }

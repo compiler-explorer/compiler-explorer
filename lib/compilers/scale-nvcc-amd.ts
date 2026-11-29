@@ -36,6 +36,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {getAmdGpuInstructionSet} from '../instructionsets.js';
 import {logger} from '../logger.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
+import {readOutputFileOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 interface ExecResult {
@@ -141,7 +142,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
+                      const contents = await readOutputFileOrThrow(outputFilename, 'utf8');
                       result.asm = contents.toString();
                       return result;
                   })()
@@ -213,7 +214,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
             const disResult = await this.runLlvmDis(bcPath, dirPath);
             irText =
                 disResult.code === 0
-                    ? await fs.readFile(llPath, 'utf8')
+                    ? await readOutputFileOrThrow(llPath, 'utf8')
                     : `<llvm-dis failed with code ${disResult.code}>`;
         } catch (err) {
             irText = `<llvm-dis failed: ${err}>`;
@@ -250,7 +251,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
                 ...asmDeviceFiles.map(async name => {
                     try {
                         const archAndCode = unwrap(name.match(ScaleNvccAMDCompiler.scaleDeviceFileRe))[1];
-                        const asm = await fs.readFile(Path.join(dirPath, name), 'utf8');
+                        const asm = await readOutputFileOrThrow(Path.join(dirPath, name), 'utf8');
 
                         const nameAndArch = `AMDGPU (${archAndCode.toLowerCase()})`;
                         const processed = await this.postProcessAsm(

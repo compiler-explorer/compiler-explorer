@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
@@ -155,7 +154,7 @@ export class SailCompiler extends BaseCompiler {
         // copy the binary back over the C file.
         if (compileResult.code === 0 && (await utils.fileExists(outputFilenameExe))) {
             console.log(`Copying ${outputFilenameExe} to ${outputFilenameC}`);
-            await fs.copyFile(outputFilenameExe, outputFilenameC);
+            await utils.copyOutputFile(outputFilenameExe, outputFilenameC);
         }
 
         return fullResult;
