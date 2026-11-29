@@ -24,6 +24,7 @@
 
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
+import * as monaco from 'monaco-editor';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {Compiler} from '../panes/compiler.js';
@@ -60,6 +61,23 @@ describe('Themer', () => {
     });
 });
 
+describe('Monaco editor containers', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('are marked as Monaco components so the context menu inherits the theme colours', () => {
+        // happy-dom has no 2D canvas, which Monaco reads the device pixel ratio from.
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D);
+        const container = document.createElement('div');
+
+        const editor = monaco.editor.create(container);
+        try {
+            expect(container.classList).toContain('monaco-component');
+        } finally {
+            editor.dispose();
+        }
+    });
+});
+
 describe.each([
     ['Compiler', Compiler.prototype],
     ['Executor', Executor.prototype],
@@ -81,6 +99,7 @@ describe.each([
             getActiveTools: () => [],
             getCurrentState: () => ({}),
             compileFromEditorSource,
+            optPipelineViewOpenCount: vi.fn(),
         });
         const sentDarkBackgroundColours = () =>
             compileFromEditorSource.mock.calls.map(([options]) => options.compilerOptions.darkBackgroundColours);
