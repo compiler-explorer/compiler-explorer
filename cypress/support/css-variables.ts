@@ -31,6 +31,13 @@
 
 type Use = {property: string; variable: string};
 
+/** The index of the quote that closes the string opening at `start`, honouring backslash escapes. */
+function endOfString(text: string, start: number) {
+    let i = start + 1;
+    while (i < text.length && text[i] !== text[start]) i += text[i] === '\\' ? 2 : 1;
+    return i;
+}
+
 /**
  * The variables a value reads with no fallback, ignoring any inside another var()'s fallback. Without a fallback an
  * unset variable makes the whole declaration invalid, which for colours means transparent or inherited.
@@ -41,7 +48,9 @@ export function variablesWithoutFallback(value: string): string[] {
     const open: {isVar: boolean; name: string; hasFallback: boolean}[] = [];
     for (let i = 0; i < value.length; i++) {
         const c = value[i];
-        if (c === '(') {
+        if (c === '"' || c === "'") {
+            i = endOfString(value, i);
+        } else if (c === '(') {
             const isVar = /var$/.test(value.slice(Math.max(0, i - 3), i));
             const name = isVar ? (/^\s*(--[\w-]+)/.exec(value.slice(i + 1))?.[1] ?? '') : '';
             open.push({isVar, name, hasFallback: false});
@@ -63,7 +72,8 @@ export function declarationsIn(cssText: string): {property: string; value: strin
     let start = 0;
     for (let i = 0; i <= cssText.length; i++) {
         const c = cssText[i];
-        if (c === '(') depth++;
+        if (c === '"' || c === "'") i = endOfString(cssText, i);
+        else if (c === '(') depth++;
         else if (c === ')') depth--;
         else if ((c === ';' && depth === 0) || i === cssText.length) {
             const declaration = cssText.slice(start, i);
@@ -96,7 +106,7 @@ class UnresolvedVariableFinder {
     constructor(private readonly win: Window & typeof globalThis) {
         this.scopes = [
             win.document.documentElement,
-            ...win.document.querySelectorAll('.monaco-editor, .monaco-diff-editor'),
+            ...win.document.querySelectorAll('.monaco-editor, .monaco-diff-editor, .monaco-component'),
         ];
     }
 
@@ -126,15 +136,7 @@ class UnresolvedVariableFinder {
                 const selector = resolveNesting(rule.selectorText, parentSelector);
                 this.walkRules(rule.cssRules, root, selector);
                 const uses = usesIn(rule.style);
-                if (uses.length === 0) continue;
-                let elements: NodeListOf<Element>;
-                try {
-                    elements = root.querySelectorAll(withoutPseudoElements(selector));
-                } catch {
-                    // `:host` and friends only mean something inside the stylesheet's own matching.
-                    continue;
-                }
-                for (const element of elements) this.check(element, uses, selector);
+                if (uses.length > 0) this.checkSelector(root, selector, uses);
             } else if (rule instanceof this.win.CSSImportRule) {
                 if (rule.styleSheet) this.walkSheet(rule.styleSheet, root);
             } else if (rule instanceof this.win.CSSMediaRule) {
@@ -142,11 +144,25 @@ class UnresolvedVariableFinder {
                     this.walkRules(rule.cssRules, root, parentSelector);
             } else if (rule instanceof this.win.CSSSupportsRule) {
                 if (this.win.CSS.supports(rule.conditionText)) this.walkRules(rule.cssRules, root, parentSelector);
+            } else if (parentSelector && 'style' in rule) {
+                // Declarations after a nested rule (CSSNestedDeclarations) apply to the parent's elements.
+                const uses = usesIn((rule as CSSRule & {style: CSSStyleDeclaration}).style);
+                if (uses.length > 0) this.checkSelector(root, parentSelector, uses);
             } else if (rule instanceof this.win.CSSGroupingRule) {
                 // @layer, @container and the like: check the rules inside and let element matching sort it out.
                 this.walkRules(rule.cssRules, root, parentSelector);
             }
         }
+    }
+
+    private checkSelector(root: Document | ShadowRoot, selector: string, uses: Use[]) {
+        let elements: NodeListOf<Element>;
+        try {
+            elements = root.querySelectorAll(withoutPseudoElements(selector));
+        } catch {
+            return; // `:host` and friends only mean something inside the stylesheet's own matching.
+        }
+        for (const element of elements) this.check(element, uses, selector);
     }
 
     private walkSheet(sheet: CSSStyleSheet, root: Document | ShadowRoot) {
@@ -166,14 +182,15 @@ class UnresolvedVariableFinder {
     }
 }
 
-function resolveNesting(selector: string, parentSelector?: string) {
+export function resolveNesting(selector: string, parentSelector?: string) {
     if (!parentSelector) return selector;
     const parent = `:is(${parentSelector})`;
+    if (/^\s*[>+~]/.test(selector)) return `${parent} ${selector}`;
     return selector.includes('&') ? selector.split('&').join(parent) : `${parent} :is(${selector})`;
 }
 
-function withoutPseudoElements(selector: string) {
-    return selector.replace(/::?(before|after|placeholder|selection|marker|-webkit-[\w-]+)\b/g, '');
+export function withoutPseudoElements(selector: string) {
+    return selector.replace(/::[\w-]+(\([^)]*\))?|:(before|after|first-line|first-letter)(?![\w-])/g, '');
 }
 
 export function findUnresolvedCssVariables(win: Window & typeof globalThis): string[] {

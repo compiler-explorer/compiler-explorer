@@ -24,7 +24,12 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {declarationsIn, variablesWithoutFallback} from '../../cypress/support/css-variables.js';
+import {
+    declarationsIn,
+    resolveNesting,
+    variablesWithoutFallback,
+    withoutPseudoElements,
+} from '../../cypress/support/css-variables.js';
 
 describe('variablesWithoutFallback', () => {
     it.each([
@@ -36,6 +41,8 @@ describe('variablesWithoutFallback', () => {
         ['color-mix(in srgb, var(--a) 50%, var(--b))', ['--a', '--b']],
         ['calc(var(--a) * 2)', ['--a']],
         ['red', []],
+        ['"var(--a)"', []],
+        ["'(' var(--a)", ['--a']],
     ])('finds the unguarded variables in %s', (value, expected) => {
         expect(variablesWithoutFallback(value)).toEqual(expected);
     });
@@ -48,5 +55,40 @@ describe('declarationsIn', () => {
             {property: 'background', value: 'url("a;b")'},
             {property: '--x', value: '1px'},
         ]);
+    });
+});
+
+describe('declarationsIn with strings', () => {
+    it('is not thrown by parentheses or semicolons in strings', () => {
+        expect(declarationsIn("content: ')'; color: var(--a); --b: var(--c)")).toEqual([
+            {property: 'content', value: "')'"},
+            {property: 'color', value: 'var(--a)'},
+            {property: '--b', value: 'var(--c)'},
+        ]);
+    });
+});
+
+describe('withoutPseudoElements', () => {
+    it.each([
+        ['.a::before', '.a'],
+        ['.a:after', '.a'],
+        ['.a::-webkit-scrollbar-thumb', '.a'],
+        ['.a::part(x)', '.a'],
+        ['input:placeholder-shown', 'input:placeholder-shown'],
+        ['input:-webkit-autofill', 'input:-webkit-autofill'],
+        ['.a:hover', '.a:hover'],
+    ])('turns %s into %s', (selector, expected) => {
+        expect(withoutPseudoElements(selector)).toBe(expected);
+    });
+});
+
+describe('resolveNesting', () => {
+    it.each([
+        ['.b', undefined, '.b'],
+        ['&:hover', '.a', ':is(.a):hover'],
+        ['.b, .c', '.a', ':is(.a) :is(.b, .c)'],
+        ['> .b', '.a', ':is(.a) > .b'],
+    ])('resolves %s under %s', (selector, parent, expected) => {
+        expect(resolveNesting(selector, parent)).toBe(expected);
     });
 });
