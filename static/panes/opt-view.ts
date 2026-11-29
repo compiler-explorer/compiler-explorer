@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,7 +29,6 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {OptRemark, OptState} from './opt-view.interfaces.js';
@@ -49,8 +47,8 @@ export class Opt extends MonacoPane<monaco.editor.IStandaloneCodeEditor, OptStat
     private _optRemarks: OptRemark[];
     private optRemarkViewZoneIds: string[];
 
-    constructor(hub: Hub, container: Container, state: OptState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: OptState & MonacoPaneState): void {
+        super.initialize(state);
         this.optRemarks = state.optOutput ?? [];
         this.optRemarkViewZoneIds = [];
         this.eventHub.emit('optViewOpened', this.compilerInfo.compilerId);

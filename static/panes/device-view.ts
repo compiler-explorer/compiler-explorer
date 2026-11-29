@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -34,7 +33,6 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {InstructionSet} from '../../types/instructionsets.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
@@ -55,8 +53,8 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
     private linkedFadeTimeoutId: NodeJS.Timeout | null;
     private alertSystem: Alert;
 
-    public constructor(hub: Hub, container: GoldenLayout.Container, state: DeviceAsmState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: DeviceAsmState & MonacoPaneState): void {
+        super.initialize(state);
 
         this.prevDecorations = [];
         this.decorations = {
