@@ -24,7 +24,12 @@
 
 import path from 'node:path';
 
-import type {Fix, ResultLine, ResultLineTag} from '../../types/resultline/resultline.interfaces.js';
+import {
+    DiagnosticSeverity,
+    type Fix,
+    type ResultLine,
+    type ResultLineTag,
+} from '../../types/resultline/resultline.interfaces.js';
 import {eachLine} from '../utils.js';
 
 /** A span of mach's report records (doc/language/report-records.md): 1-based lines, UTF-8 byte columns. */
@@ -75,7 +80,11 @@ type Location = {file: string; line: number; column: number; endline?: number; e
 
 export type MachSourceLine = (file: string, line: number) => string | undefined;
 
-const severities: Record<string, number> = {error: 3, warning: 2, note: 1};
+const severities: Record<string, DiagnosticSeverity> = {
+    error: DiagnosticSeverity.Error,
+    warning: DiagnosticSeverity.Warning,
+    note: DiagnosticSeverity.Note,
+};
 
 /** Schema version emitted by Mach 7's `--report json` stream. */
 const schema = 3;
@@ -144,7 +153,7 @@ function quickFixes(record: Diagnostic, primary: Location, projectRoot?: string)
 }
 
 function renderDiagnostic(record: Diagnostic, projectRoot?: string, stdPath?: string): ResultLine[] {
-    const severity = severities[record.severity] ?? 3;
+    const severity = severities[record.severity] ?? DiagnosticSeverity.Error;
     const headline = `${record.severity}[${record.code}]: ${record.message}`;
     const lines: ResultLine[] = [{text: headline}];
 
@@ -168,7 +177,7 @@ function renderDiagnostic(record: Diagnostic, projectRoot?: string, stdPath?: st
         const where = ` --> ${shownFile}:${span.line}:${span.column}`;
         const line: ResultLine = {text: span.label ? `${where}: ${span.label}` : where};
         const location = locate(span, projectRoot);
-        if (location) line.tag = {...location, text: span.label ?? headline, severity: 1};
+        if (location) line.tag = {...location, text: span.label ?? headline, severity: DiagnosticSeverity.Note};
         lines.push(line);
     }
 

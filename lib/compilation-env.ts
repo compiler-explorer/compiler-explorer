@@ -45,6 +45,22 @@ import {createStatsNoter, IStatsNoter} from './stats.js';
 
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
+function findMultiarch(): string | null {
+    // Multiarch is a Debian notion and Windows gcc prints nothing for it, so don't pay for a process start to ask.
+    if (process.platform === 'win32') return null;
+    try {
+        const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
+        if (multi) {
+            logger.info(`Multiarch: ${multi}`);
+            return multi;
+        }
+        logger.info('No multiarch');
+    } catch (err) {
+        logger.warn(`Unable to get multiarch: ${err}`);
+    }
+    return null;
+}
+
 export class CompilationEnvironment {
     ceProps: PropertyGetter;
     awsProps: PropFunc;
@@ -97,18 +113,7 @@ export class CompilationEnvironment {
         );
         this.cachingInProgress = {};
         this.reportCacheEvery = this.ceProps('cacheReportEvery', 100);
-        this.multiarch = null;
-        try {
-            const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
-            if (multi) {
-                logger.info(`Multiarch: ${multi}`);
-                this.multiarch = multi;
-            } else {
-                logger.info('No multiarch');
-            }
-        } catch (err) {
-            logger.warn(`Unable to get multiarch: ${err}`);
-        }
+        this.multiarch = findMultiarch();
         this.baseEnv = {};
         const envs = this.ceProps('environmentPassThrough', 'LD_LIBRARY_PATH,PATH,HOME').split(',');
         _.each(envs, environmentVariable => {

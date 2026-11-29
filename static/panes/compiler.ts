@@ -70,6 +70,7 @@ import {Toggles} from '../widgets/toggles.js';
 import {CompilerCurrentState, CompilerState} from './compiler.interfaces.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './gccdump-view.interfaces.js';
 import {LeanCOptions} from './leanc-view.interfaces.js';
+import type {OptPipelineKind} from './opt-pipeline.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {PPOptions} from './pp-view.interfaces.js';
@@ -155,6 +156,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private readonly id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
+    originalCompilerId: string;
+    originalLang?: string;
     private readonly infoByLang: Record<string, {compiler: string; options: string}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
@@ -192,6 +195,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private irButton: JQuery<HTMLButtonElement>;
     private clangirButton: JQuery<HTMLButtonElement>;
     private optPipelineButton: JQuery<HTMLButtonElement>;
+    private rustMirOptPipelineButton: JQuery<HTMLButtonElement>;
     private deviceButton: JQuery<HTMLButtonElement>;
     private gnatDebugTreeButton: JQuery<HTMLButtonElement>;
     private gnatDebugButton: JQuery<HTMLButtonElement>;
@@ -267,7 +271,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private astViewOpen: boolean;
     private irViewOpen: boolean;
     private clangirViewOpen: boolean;
-    private optPipelineViewOpenCount: number;
+    private optPipelineViewOpenCount: Record<OptPipelineKind, number>;
     private gccDumpViewOpen: boolean;
     private gccDumpPassSelected?: GccDumpViewSelectedPass;
     private treeDumpEnabled?: boolean;
@@ -324,7 +328,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.optViewOpen = false;
         this.cfgViewOpenCount = 0;
         this.irCfgViewOpenCount = 0;
-        this.optPipelineViewOpenCount = 0;
+        this.optPipelineViewOpenCount = {optPipeline: 0, rustMirOptPipeline: 0};
 
         this.decorations = {
             labelUsages: [],
@@ -413,6 +417,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.flagsViewOpen = state.flagsViewOpen || false;
         this.wantOptInfo = state.wantOptInfo;
         this.selection = state.selection;
+        this.originalCompilerId = state.compiler;
+        this.originalLang = state.lang;
     }
 
     override getInitialHTML() {
@@ -586,7 +592,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
 
-        const createOptPipelineView = () => {
+        const createOptPipelineView = (kind: OptPipelineKind) => {
             const currentState = this.getCurrentState();
             const langId = currentState.lang;
             const compilerId = currentState.compiler;
@@ -597,6 +603,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 this.getCompilerName(),
                 this.sourceEditorId ?? 0,
                 this.sourceTreeId ?? 0,
+                kind,
             );
         };
 
@@ -885,14 +892,19 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.hub.addToParentRowOrColumn(this.container, createClangirView());
         });
 
-        createDragSource(this.container.layoutManager, this.optPipelineButton, () => createOptPipelineView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        const setupOptPipelineButton = (button: JQuery<HTMLButtonElement>, kind: OptPipelineKind) => {
+            createDragSource(this.container.layoutManager, button, () => createOptPipelineView(kind)).on(
+                'dragStart',
+                hidePaneAdder,
+            );
 
-        this.optPipelineButton.on('click', () => {
-            this.hub.addToParentRowOrColumn(this.container, createOptPipelineView());
-        });
+            button.on('click', () => {
+                this.hub.addToParentRowOrColumn(this.container, createOptPipelineView(kind));
+            });
+        };
+
+        setupOptPipelineButton(this.optPipelineButton, 'optPipeline');
+        setupOptPipelineButton(this.rustMirOptPipelineButton, 'rustMirOptPipeline');
 
         createDragSource(this.container.layoutManager, this.deviceButton, () => createDeviceView()).on(
             'dragStart',
@@ -1374,7 +1386,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 produceGnatDebug: this.gnatDebugViewOpen,
                 produceIr: this.irViewOpen ? this.llvmIrOptions : null,
                 produceClangir: this.clangirViewOpen ? this.clangirOptions : null,
-                produceOptPipeline: this.optPipelineViewOpenCount > 0 ? this.optPipelineOptions : null,
+                produceOptPipeline: this.optPipelineViewOpenCount.optPipeline > 0 ? this.optPipelineOptions : null,
+                produceRustMirOptPipeline: this.optPipelineViewOpenCount.rustMirOptPipeline > 0,
                 produceDevice: this.deviceViewOpen,
                 produceRustMir: this.rustMirViewOpen,
                 produceRustMacroExp: this.rustMacroExpViewOpen,
@@ -2149,16 +2162,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    onOptPipelineViewOpened(id: number): void {
+    onOptPipelineViewOpened(id: number, kind: OptPipelineKind): void {
         if (this.id === id) {
-            this.optPipelineViewOpenCount++;
+            this.optPipelineViewOpenCount[kind]++;
             this.compile();
         }
     }
 
-    onOptPipelineViewClosed(id: number): void {
+    onOptPipelineViewClosed(id: number, kind: OptPipelineKind): void {
         if (this.id === id) {
-            this.optPipelineViewOpenCount--;
+            this.optPipelineViewOpenCount[kind]--;
         }
     }
 
@@ -2565,6 +2578,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.irButton = this.domRoot.find('.btn.view-ir');
         this.clangirButton = this.domRoot.find('.btn.view-clangir');
         this.optPipelineButton = this.domRoot.find('.btn.view-opt-pipeline');
+        this.rustMirOptPipelineButton = this.domRoot.find('.btn.view-rust-mir-opt-pipeline');
         this.deviceButton = this.domRoot.find('.btn.view-device');
         this.gnatDebugTreeButton = this.domRoot.find('.btn.view-gnatdebugtree');
         this.gnatDebugButton = this.domRoot.find('.btn.view-gnatdebug');
@@ -2898,6 +2912,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.irButton.toggle(!!this.compiler.supportsIrView);
         this.clangirButton.toggle(!!this.compiler.supportsClangirView);
         this.optPipelineButton.toggle(!!this.compiler.optPipeline);
+        this.rustMirOptPipelineButton.toggle(!!this.compiler.rustMirOptPipeline);
         this.deviceButton.toggle(!!this.compiler.supportsDeviceAsmView);
         this.rustMirButton.toggle(!!this.compiler.supportsRustMirView);
         this.rustMacroExpButton.toggle(!!this.compiler.supportsRustMacroExpView);
