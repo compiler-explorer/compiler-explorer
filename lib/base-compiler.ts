@@ -3601,10 +3601,10 @@ export class BaseCompiler {
             for (const key in filters) {
                 (filters as any)[key] = false; // `any` cast is needed because filters can contain non-boolean fields
             }
+        }
 
-            if (filters.binaryObject && !this.compiler.supportsBinaryObject) {
-                delete filters.binaryObject;
-            }
+        if (filters.binaryObject && !this.compiler.supportsBinaryObject) {
+            delete filters.binaryObject;
         }
 
         if (files && files.length > 0) {
