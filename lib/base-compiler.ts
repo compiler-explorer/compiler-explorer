@@ -67,6 +67,7 @@ import {LLVMIrBackendOptions} from '../types/compilation/ir.interfaces.js';
 import type {
     OptPipelineBackendOptions,
     OptPipelineOutput,
+    OptPipelineResults,
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import type {CompilerInfo, PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
@@ -87,6 +88,7 @@ import {assert, unwrap} from './assert.js';
 import {copyCopperSpicePlugins} from './binaries/copperspice-utils.js';
 import type {BuildContext, BuildPlan, BuildSystemDriver} from './build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystemArgs} from './build-systems/index.js';
+import {BuildEnvSetupError} from './buildenvsetup/base.js';
 import type {BuildEnvDownloadInfo} from './buildenvsetup/buildenv.interfaces.js';
 import {BuildEnvSetupBase, getBuildEnvTypeByKey} from './buildenvsetup/index.js';
 import {BaseCache} from './cache/base.js';
@@ -126,6 +128,7 @@ import {Packager} from './packager.js';
 import type {IAsmParser} from './parsers/asm-parser.interfaces.js';
 import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
+import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
@@ -135,6 +138,7 @@ import {
     clang_style_sysroot_flag,
     getSpecificTargetBasedOnToolchainPath,
     getSysrootByToolchainPath,
+    getSysrootDynamicLinker,
     getToolchainFlagFromOptions,
     getToolchainPath,
     getToolchainPathWithOptionsArr,
@@ -1084,6 +1088,8 @@ export class BaseCompiler {
             libDownloadPath = './lib';
         }
 
+        const libraryDynamicLinkers = this.getSharedLibraryDynamicLinker(libraries, dirPath);
+
         return _.union(
             [libPathFlag + libDownloadPath],
             [pathFlag + libDownloadPath],
@@ -1093,8 +1099,25 @@ export class BaseCompiler {
             this.usesLibrarySysroot(libraries) ? toolchainLibraryPaths.map(path => libPathFlag + path) : [],
             this.getSharedLibraryPaths(libraries, dirPath).map(path => pathFlag + path),
             this.getSharedLibraryPaths(libraries, dirPath).map(path => libPathFlag + path),
-            this.getSharedLibraryDynamicLinker(libraries, dirPath).map(path => dynamicLinkerFlag + path),
+            libraryDynamicLinkers.length > 0
+                ? libraryDynamicLinkers.map(linker => dynamicLinkerFlag + linker)
+                : this.getToolchainSysrootLinkArguments(toolchainPath, pathFlag, dynamicLinkerFlag),
         );
+    }
+
+    // Execution puts the toolchain sysroot's lib on LD_LIBRARY_PATH (see getExtraLdPaths), so a program gets the
+    // sysroot's libc, and a libc only works under the dynamic linker from its own glibc build, not the host's.
+    private getToolchainSysrootLinkArguments(
+        toolchainPath: string | undefined,
+        rpathFlag: string,
+        dynamicLinkerFlag: string,
+    ): string[] {
+        if (!toolchainPath) return [];
+        const sysrootPath = getSysrootByToolchainPath(toolchainPath);
+        if (!sysrootPath) return [];
+        const dynamicLinker = getSysrootDynamicLinker(sysrootPath);
+        if (!dynamicLinker) return [];
+        return [rpathFlag + path.dirname(dynamicLinker), dynamicLinkerFlag + dynamicLinker];
     }
 
     protected getSharedLibraryPathsAsLdLibraryPaths(libraries: SelectedLibraryVersion[], dirPath?: string): string[] {
@@ -1715,6 +1738,83 @@ export class BaseCompiler {
         );
     }
 
+    async generateRustMirOptPipeline(inputFilename: string, options: string[]): Promise<OptPipelineOutput> {
+        const mirDumpDir = await fs.mkdtemp(path.join(path.dirname(this.filename(inputFilename)), 'mir_dump'));
+        const newOptions = [
+            ...options,
+            '-Zdump-mir=all',
+            `-Zdump-mir-dir=${mirDumpDir}`,
+            `-Cextra-filename=${path.basename(mirDumpDir)}`,
+        ];
+        const execOptions = this.getDefaultExecOptions();
+
+        const compileStart = performance.now();
+        try {
+            const output = await this.runCompiler(
+                this.compiler.exe,
+                newOptions,
+                this.filename(inputFilename),
+                execOptions,
+            );
+            const compileEnd = performance.now();
+
+            const result = {code: output.code, compilationOptions: newOptions};
+
+            // ignore `output.truncated` because we are not interested in `stdout`/`stderr`
+
+            if (output.timedOut) {
+                return {
+                    error: 'Invocation timed out',
+                    results: {},
+                    compileTime: output.execTime || compileEnd - compileStart,
+                    ...result,
+                };
+            }
+
+            if (output.code) {
+                return {
+                    error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                    results: {},
+                    compileTime: output.execTime || compileEnd - compileStart,
+                    ...result,
+                };
+            }
+
+            try {
+                const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
+                const parseStart = performance.now();
+                const results = await this.processRustMirOptPipeline(mirDumpDir, maxSize);
+                return {
+                    results,
+                    compileTime: compileEnd - compileStart,
+                    parseTime: performance.now() - parseStart,
+                    ...result,
+                };
+            } catch (e: any) {
+                if (e instanceof MirDumpTooLargeError) {
+                    return {
+                        error: 'Exceeded max output limit',
+                        results: {},
+                        compileTime: compileEnd - compileStart,
+                        ...result,
+                    };
+                }
+                return {
+                    error: e.toString(),
+                    results: {},
+                    compileTime: compileEnd - compileStart,
+                    ...result,
+                };
+            }
+        } finally {
+            await fs.rm(mirDumpDir, {recursive: true, force: true}).catch(() => {});
+        }
+    }
+
+    async processRustMirOptPipeline(mirDumpDir: string, maxBytes?: number): Promise<OptPipelineResults> {
+        return await parseMirPassDump(mirDumpDir, maxBytes);
+    }
+
     getRustMacroExpansionOutputFilename(inputFilename: string) {
         return utils.changeExtension(inputFilename, '.expanded.rs');
     }
@@ -2279,6 +2379,8 @@ export class BaseCompiler {
         try {
             buildResult = await this.buildExecutableInFolder(key, dirPath);
             if (buildResult.code !== 0) {
+                // So the caller's cleanup can find it.
+                buildResult.dirPath ??= dirPath;
                 return buildResult;
             }
         } catch (e) {
@@ -2570,7 +2672,13 @@ export class BaseCompiler {
 
         this.cleanupResult(result);
 
-        if (!bypassExecutionCache(bypassCache)) {
+        // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
+        // host can cause one.
+        if (
+            !bypassExecutionCache(bypassCache) &&
+            result.buildResult?.okToCache !== false &&
+            result.okToCache !== false
+        ) {
             await this.env.cachePut(execKey, result, undefined);
         }
         return result;
@@ -2740,6 +2848,7 @@ export class BaseCompiler {
         const makeClangir = backendOptions.produceClangir && this.compiler.supportsClangirView;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
         const makeOptPipeline = backendOptions.produceOptPipeline && this.compiler.optPipeline;
+        const makeRustMirOptPipeline = backendOptions.produceRustMirOptPipeline && this.compiler.rustMirOptPipeline;
         const makeRustMir = backendOptions.produceRustMir && this.compiler.supportsRustMirView;
         const makeRustMacroExp = backendOptions.produceRustMacroExp && this.compiler.supportsRustMacroExpView;
         const makeRustHir = backendOptions.produceRustHir && this.compiler.supportsRustHirView;
@@ -2757,6 +2866,7 @@ export class BaseCompiler {
             irResult,
             clangirResult,
             optPipelineResult,
+            rustMirOptPipelineResult,
             rustHirResult,
             rustMacroExpResult,
             clojureMacroExpResult,
@@ -2778,6 +2888,7 @@ export class BaseCompiler {
             makeOptPipeline
                 ? this.generateOptPipeline(inputFilename, options, filters, backendOptions.produceOptPipeline)
                 : undefined,
+            makeRustMirOptPipeline ? this.generateRustMirOptPipeline(inputFilename, options) : undefined,
             makeRustHir ? this.generateRustHir(inputFilename, options) : undefined,
             makeRustMacroExp ? this.generateRustMacroExpansion(inputFilename, options) : undefined,
             makeClojureMacroExp ? this.generateClojureMacroExpansion(inputFilename, options) : undefined,
@@ -2864,6 +2975,7 @@ export class BaseCompiler {
         asmResult.irOutput = irResult;
         asmResult.clangirOutput = clangirResult;
         asmResult.optPipelineOutput = optPipelineResult;
+        asmResult.rustMirOptPipelineOutput = rustMirOptPipelineResult;
 
         asmResult.rustMirOutput = rustMirResult;
         asmResult.rustMacroExpOutput = rustMacroExpResult;
@@ -3281,7 +3393,15 @@ export class BaseCompiler {
             executableFilename: outputFilename,
         };
 
-        result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+        try {
+            result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+        } catch (e) {
+            if (e instanceof BuildEnvSetupError) {
+                compilationTimeHistogram.observe((performance.now() - start) / 1000);
+                return this.handleProjectUserError(e, dirPath);
+            }
+            throw e;
+        }
 
         if (!(await this.runBuildPlanSteps(dirPath, result, buildPlan))) {
             compilationTimeHistogram.observe((performance.now() - start) / 1000);
@@ -3615,16 +3735,27 @@ export class BaseCompiler {
                     }
                     const inputFilename = writeSummary.inputFilename;
 
-                    const [result, optOutput, stackUsageOutput] = await this.doCompilation(
-                        inputFilename,
-                        dirPath,
-                        adaptedRequest,
-                        options,
-                        filters,
-                        backendOptions,
-                        libraries,
-                        tools,
-                    );
+                    let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
+                    try {
+                        compilation = await this.doCompilation(
+                            inputFilename,
+                            dirPath,
+                            adaptedRequest,
+                            options,
+                            filters,
+                            backendOptions,
+                            libraries,
+                            tools,
+                        );
+                    } catch (e) {
+                        if (e instanceof BuildEnvSetupError) {
+                            // Setup has stopped all its downloads before rejecting, so nothing still writes here.
+                            await this.removeTempDir(dirPath);
+                            return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                        }
+                        throw e;
+                    }
+                    const [result, optOutput, stackUsageOutput] = compilation;
 
                     return await this.afterCompilation(
                         result,
