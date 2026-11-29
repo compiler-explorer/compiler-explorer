@@ -142,9 +142,10 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.fontScale.on('change', this.updateState.bind(this));
 
         this.attachEventListeners();
+        // Before initializeOptions, which without an endpoint replaces this at once with why nothing will come.
+        this.contentElement.text('Waiting for compilation...');
         void this.initializeOptions();
 
-        this.contentElement.text('Waiting for compilation...');
         this.isAwaitingInitialResults = true;
         this.eventHub.emit('explainViewOpened', this.compilerInfo.compilerId);
     }
@@ -189,6 +190,13 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private async initializeOptions(): Promise<void> {
+        if (!this.explainApiEndpoint) {
+            // fetch('') would request this page's own HTML and fail to parse it as JSON. It also leaves that HTML in
+            // the HTTP cache, where a page load within its max-age picks it up instead of asking the server.
+            this.isInitializing = false;
+            this.showExplainUnavailable();
+            return;
+        }
         try {
             this.populateSelectOptions(await this.fetchAvailableOptions());
             this.isInitializing = false;
@@ -337,6 +345,10 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private handleCompilationResult(result: CompilationResult): void {
+        // Nothing can be explained, so leave the pane saying so rather than offering a consent button that leads to
+        // an error.
+        if (!this.explainApiEndpoint) return;
+
         if (this.isInitializing) {
             // Store for processing after initialization completes
             this.pendingCompilationResult = result;
