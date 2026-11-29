@@ -28,12 +28,33 @@ import path from 'node:path';
 import {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import * as utils from '../utils.js';
 
-const read = async filename => utils.splitLines(await fs.readFile(filename, 'utf8'));
+const read = async (filename: string) => utils.splitLines(await fs.readFile(filename, 'utf8'));
 const beforeMir = '.before.mir';
 
-export async function parseMirPassDump(mirDumpDir: string): Promise<OptPipelineResults> {
-    const results: Record<string, (Pass & {passId: string})[]> = {};
+export class MirDumpTooLargeError extends Error {
+    constructor(totalBytes: number, maxBytes: number) {
+        super(`Exceeded max output limit (${totalBytes} > ${maxBytes} bytes)`);
+        this.name = 'MirDumpTooLargeError';
+    }
+}
+
+export async function parseMirPassDump(mirDumpDir: string, maxBytes?: number): Promise<OptPipelineResults> {
+    const beforeFiles: string[] = [];
+    let totalBytes = 0;
     for await (const filename of fs.glob(path.join(mirDumpDir, `*${beforeMir}`))) {
+        beforeFiles.push(filename);
+        if (maxBytes !== undefined) {
+            const afterFilename = `${filename.slice(0, -beforeMir.length)}.after.mir`;
+            const [beforeStat, afterStat] = await Promise.all([fs.stat(filename), fs.stat(afterFilename)]);
+            totalBytes += beforeStat.size + afterStat.size;
+            if (totalBytes > maxBytes) {
+                throw new MirDumpTooLargeError(totalBytes, maxBytes);
+            }
+        }
+    }
+
+    const results: Record<string, (Pass & {passId: string})[]> = {};
+    for (const filename of beforeFiles) {
         // `filename` is of the format `<functionName>.<passId>.<passName>.before.mir`
         const fullName = path.basename(filename, beforeMir);
         const passName = path.extname(fullName);
