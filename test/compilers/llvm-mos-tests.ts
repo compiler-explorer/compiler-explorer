@@ -71,11 +71,11 @@ describe('llvm-mos objdump artifacts', () => {
         vi.restoreAllMocks();
     });
 
-    async function objdumpWith(filters: ParseFiltersAndOutputOptions) {
+    async function objdumpWith(contents: Buffer, filters: ParseFiltersAndOutputOptions = {}) {
         const compiler = makeCompiler();
         const dirPath = await compiler.newTempDir();
         const outputFilename = path.join(dirPath, 'output.s');
-        await fs.writeFile(outputFilename, 'not really a rom');
+        await fs.writeFile(outputFilename, contents);
         vi.spyOn(ClangCompiler.prototype, 'objdump').mockResolvedValue({
             code: 0,
             stdout: [],
@@ -87,13 +87,20 @@ describe('llvm-mos objdump artifacts', () => {
         return compiler.objdump(outputFilename, result, 1024, false, false, false, false, filters);
     }
 
-    it('attaches the linked output as a NES ROM', async () => {
-        const res = await objdumpWith({});
+    it('attaches a raw ROM image as a NES ROM', async () => {
+        // iNES header magic.
+        const res = await objdumpWith(Buffer.from('NES\x1a\x02\x01', 'latin1'), {binary: true});
         expect(res.artifacts?.map(a => a.type)).toEqual(['nesrom']);
     });
 
-    it('does not pass an object file off as a NES ROM', async () => {
-        const res = await objdumpWith({binaryObject: true});
+    it('does not pass an ELF object file off as a NES ROM', async () => {
+        const res = await objdumpWith(Buffer.from('\x7fELF\x01\x01\x01', 'latin1'), {binaryObject: true});
         expect(res.artifacts ?? []).toEqual([]);
+    });
+
+    it('keeps the ROM for project builds, whatever binaryObject the request carried', async () => {
+        // Project builds pass the request's filters through unfixed, but always link.
+        const res = await objdumpWith(Buffer.from('NES\x1a\x02\x01', 'latin1'), {binaryObject: true});
+        expect(res.artifacts?.map(a => a.type)).toEqual(['nesrom']);
     });
 });
