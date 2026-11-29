@@ -24,14 +24,18 @@
 
 import * as monaco from 'monaco-editor';
 import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 // the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
 
+import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
+import {CompilerService} from '../../compiler-service.js';
 import {Editor, patchVimIndentLine} from '../../panes/editor.js';
+import {compilersService} from '../../services/compilers.service.js';
+import {type LanguageMap, languagesService} from '../../services/languages.service.js';
 
 /**
  * What the parser hands the editor for rustc 1.96 building `example.rs` with `mod a;`: an error in the main source, a
@@ -237,6 +241,155 @@ describe('Editor shown lifecycle', () => {
         expect(view.resize).toHaveBeenCalled();
         await sleep(10);
         expect(editorInstance.render).toHaveBeenCalledWith(true);
+    });
+});
+
+describe('Editor language from a link without one', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('takes the language from the compiler of the executor that opens', async () => {
+        const executor = {id: 2, originalCompilerId: 'cgdefault'};
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            ourExecutors: {},
+            container: {
+                layoutManager: {root: {getComponentsByName: (name: string) => (name === 'executor' ? [executor] : [])}},
+            },
+            hub: {compilerService: {processFromLangAndCompiler: async () => ({langId: 'c', compiler: {lang: 'c'}})}},
+            changeLanguage: vi.fn(),
+            maybeEmitChange: vi.fn(),
+        });
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).toHaveBeenCalledWith('c');
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect(vi.mocked(view.changeLanguage).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(view.maybeEmitChange).mock.invocationCallOrder[0],
+        );
+    });
+
+    // An editor waiting for a language, with an executor pane open on it, looked up through a real CompilerService
+    // that knows one C compiler.
+    function waitingViewWithExecutor(executor: object, currentLanguage = 'c++') {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++'},
+            c: {id: 'c'},
+        } as unknown as LanguageMap);
+        const cgdefault = {id: 'cgdefault', lang: 'c', alias: []} as unknown as CompilerInfo;
+        vi.spyOn(compilersService, 'getCompilersForLang').mockImplementation(
+            async (langId: string): Promise<Record<string, CompilerInfo>> => (langId === 'c' ? {cgdefault} : {}),
+        );
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            currentLanguage: {id: currentLanguage},
+            ourExecutors: {},
+            editor: {getModel: () => null},
+            container: {
+                layoutManager: {root: {getComponentsByName: (name: string) => (name === 'executor' ? [executor] : [])}},
+            },
+            hub: {compilerService: new CompilerService({on: () => {}} as any)},
+            changeLanguage: vi.fn(),
+            maybeEmitChange: vi.fn(),
+        });
+        return view;
+    }
+
+    it('falls back to the pane language when its compiler no longer exists', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'removed-compiler', originalLang: 'c'});
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).toHaveBeenCalledWith('c');
+    });
+
+    it('stops waiting when the pane names the language the editor already has', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'}, 'c');
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).not.toHaveBeenCalled();
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('stops waiting, without a lookup, when the pane has neither a compiler nor a language', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: ''});
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(compilersService.getCompilersForLang).not.toHaveBeenCalled();
+        expect(view.changeLanguage).not.toHaveBeenCalled();
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('still registers the executor and emits when the compiler list fails to load', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'});
+        vi.mocked(compilersService.getCompilersForLang).mockRejectedValue(new Error('offline'));
+
+        await view.onExecutorOpen(2, 1);
+
+        expect((view as any).ourExecutors[2]).toBe(true);
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('does not take back an executor that closes during the lookup', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'});
+
+        const opening = view.onExecutorOpen(2, 1);
+        view.onExecutorClose(2);
+        await opening;
+
+        expect((view as any).ourExecutors[2]).toBeUndefined();
+    });
+
+    it('emits straight away, without looking up the pane, when it already has a language', () => {
+        const getComponentsByName = vi.fn(() => []);
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: false,
+            ourExecutors: {},
+            container: {layoutManager: {root: {getComponentsByName}}},
+            maybeEmitChange: vi.fn(),
+        });
+
+        void view.onExecutorOpen(2, 1);
+
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect(getComponentsByName).not.toHaveBeenCalled();
+    });
+
+    it('keeps waiting through the initial language the constructor sets', () => {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++', monaco: 'cppp'},
+        } as unknown as LanguageMap);
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            settings: {},
+            editor: {getModel: () => null},
+            eventHub: {emit: vi.fn()},
+            isCpp: {set: vi.fn()},
+            isClean: {set: vi.fn()},
+            initLoadSaver: vi.fn(),
+            updateLanguageTooltip: vi.fn(),
+            updateTitle: vi.fn(),
+            updateState: vi.fn(),
+        });
+
+        view.onLanguageChange('c++', true);
+        expect((view as any).waitingForLanguage).toBe(true);
+
+        view.onLanguageChange('c++');
+        expect((view as any).waitingForLanguage).toBe(false);
     });
 });
 
