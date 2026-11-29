@@ -142,7 +142,7 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
     // Returns the read end of a FIFO this call made. Whatever an earlier run left at the path is replaced first, and the
     // open is checked to be a FIFO, so a regular file there can't be mistaken for one and leak its descriptor.
     private async openPipe(): Promise<number> {
-        await fs.rm(this.pipe, {force: true});
+        await fs.rm(this.pipe, {recursive: true, force: true});
         await this.mkfifo(this.pipe, 0o666);
         return openChecked(this.pipe, O_NONBLOCK | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 'isFIFO');
     }
@@ -151,7 +151,7 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
     // queue, and a FIFO the program makes at this path meanwhile would block it for good. O_EXCL after the unlink means
     // the descriptor is a regular file this call made.
     private async openRawOutput(): Promise<number> {
-        await fs.rm(this.rawOutput, {force: true});
+        await fs.rm(this.rawOutput, {recursive: true, force: true});
         const flags =
             fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW | O_NONBLOCK;
         return openChecked(this.rawOutput, flags, 'isFile');

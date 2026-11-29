@@ -195,6 +195,7 @@ export async function cleanup() {
         }
         if (!(await utils.dirExists(dir))) {
             created.delete(path.resolve(dir));
+            failedRemovals.delete(dir);
             ++stats.numAlreadyGone;
             ++numAlreadyGone;
             continue;

@@ -25,6 +25,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -1157,6 +1158,37 @@ describe.skipIf(process.platform === 'win32')('Reads outputs left in a request d
                 expect(utils.readOutputFileSync(path.join(dir, name))).toBeUndefined();
                 await expect(utils.readOutputFileOrThrow(path.join(dir, name))).rejects.toThrow();
             }
+        });
+    });
+
+    it('treats a socket as no output', async () => {
+        await withDir(async dir => {
+            const socket = path.join(dir, 'out.s');
+            const server = net.createServer();
+            await new Promise<void>(resolve => server.listen(socket, resolve));
+            try {
+                expect(await utils.readOutputFile(socket)).toBeUndefined();
+                expect(utils.readOutputFileSync(socket)).toBeUndefined();
+            } finally {
+                await new Promise(resolve => server.close(resolve));
+            }
+        });
+    });
+
+    it('replaces a FIFO or a symlink at the destination of a copy', async () => {
+        await withDir(async dir => {
+            const from = path.join(dir, 'a.out');
+            await fs.writeFile(from, 'binary');
+            const outside = path.join(dir, 'outside');
+            await fs.writeFile(outside, 'untouched');
+            execFileSync('mkfifo', [path.join(dir, 'fifo')]);
+            await fs.symlink(outside, path.join(dir, 'link'));
+            for (const name of ['fifo', 'link']) {
+                await utils.copyOutputFile(from, path.join(dir, name));
+                expect((await fs.lstat(path.join(dir, name))).isFile()).toBe(true);
+                expect(await fs.readFile(path.join(dir, name), 'utf8')).toEqual('binary');
+            }
+            expect(await fs.readFile(outside, 'utf8')).toEqual('untouched');
         });
     });
 

@@ -148,9 +148,9 @@ export class Cc65Compiler extends BaseCompiler {
         const stepResult = await super.doBuildstepAndAddToResult(result, name, command, args, execParams);
         if (name === 'build') {
             const mapFile = path.join(execParams.customCwd!, 'map.txt');
-            if (await utils.fileExists(mapFile)) {
-                const file_buffer = await utils.readOutputFileOrThrow(mapFile);
-                stepResult.stderr = stepResult.stderr.concat(utils.parseOutput(file_buffer.toString()));
+            const mapText = await utils.readOutputFile(mapFile, 'utf8');
+            if (mapText !== undefined) {
+                stepResult.stderr = stepResult.stderr.concat(utils.parseOutput(mapText));
             }
         }
         return stepResult;

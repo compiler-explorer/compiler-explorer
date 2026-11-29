@@ -262,6 +262,15 @@ describe.skipIf(process.platform === 'win32')('HeaptrackWrapper with files left 
         fs.rmSync(dir, {recursive: true});
     });
 
+    it('replaces a directory left where the raw trace goes', {timeout: 10000}, async () => {
+        const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
+        fs.mkdirSync(path.join(dir, 'heaptrack_raw.txt', 'inner'), {recursive: true});
+        const result = await wrapper.exec('program', [], {});
+        expect(result.stderr).toEqual('program stderr');
+        expect(executed).toEqual(['heaptrack_interpret', 'heaptrack_print']);
+        fs.rmSync(dir, {recursive: true});
+    });
+
     it('replaces a regular file left where the FIFO goes', {timeout: 10000}, async () => {
         const {wrapper, dir, executed} = makeWrapper(1024 * 1024, 1024);
         fs.writeFileSync(path.join(dir, 'heaptrack_fifo'), 'not a fifo');

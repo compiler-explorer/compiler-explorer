@@ -193,12 +193,9 @@ export class GolangCompiler extends BaseCompiler {
         let goSumContent = '';
 
         // Check if user provided their own go.mod
-        const existingGoMod = await utils.fileExists(goModPath);
-        if (existingGoMod) {
-            goModContent = await utils.readOutputFileOrThrow(goModPath, 'utf8');
-        } else {
-            goModContent = `module example\n\ngo ${this.getGoModDirectiveVersion()}\n`;
-        }
+        goModContent =
+            (await utils.readOutputFile(goModPath, 'utf8')) ??
+            `module example\n\ngo ${this.getGoModDirectiveVersion()}\n`;
 
         // Collect require statements and sum entries from all libraries
         const requireStatements: string[] = [];

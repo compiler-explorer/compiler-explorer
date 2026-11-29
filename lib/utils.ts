@@ -620,8 +620,9 @@ export async function fileExists(filename: string): Promise<boolean> {
 const O_NONBLOCK = fsSync.constants.O_NONBLOCK ?? 0;
 const O_NOFOLLOW = fsSync.constants.O_NOFOLLOW ?? 0;
 const OUTPUT_OPEN_FLAGS = fsSync.constants.O_RDONLY | O_NONBLOCK | O_NOFOLLOW;
-// What opening a path that is missing, or is a symlink (O_NOFOLLOW), or is a directory (Windows) fails with.
-const NOT_AN_OUTPUT = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'EISDIR', 'EPERM', 'EACCES']);
+// What opening a path that is missing, or is a symlink (O_NOFOLLOW), a socket (ENXIO), or a directory (Windows) fails
+// with.
+const NOT_AN_OUTPUT = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'ENXIO', 'EISDIR', 'EPERM', 'EACCES']);
 
 function isNotAnOutput(e: unknown) {
     return NOT_AN_OUTPUT.has((e as NodeJS.ErrnoException)?.code ?? '');
@@ -672,13 +673,37 @@ async function withRegularOutput<T>(
     }
 }
 
-/** Copy an output, as readOutputFileOrThrow reads one, keeping its mode. */
+/**
+ * Copy an output, as readOutputFileOrThrow reads one, keeping its mode. The destination is in a request directory too,
+ * so whatever is at it is removed first and the new file made exclusively, never opening a FIFO or following a symlink
+ * left there. Copied in chunks, as fs.copyFile would, rather than read whole into memory.
+ */
 export async function copyOutputFile(from: string, to: string): Promise<void> {
     await withRegularOutput(
         from,
-        async (handle, stat) => {
-            await fs.writeFile(to, await handle.readFile());
-            await fs.chmod(to, stat.mode & 0o7777);
+        async (source, stat) => {
+            await fs.rm(to, {force: true});
+            const flags =
+                fsSync.constants.O_WRONLY |
+                fsSync.constants.O_CREAT |
+                fsSync.constants.O_EXCL |
+                O_NONBLOCK |
+                O_NOFOLLOW;
+            const destination = await fs.open(to, flags, stat.mode & 0o7777);
+            try {
+                const buffer = Buffer.alloc(1024 * 1024);
+                for (;;) {
+                    const {bytesRead} = await source.read(buffer, 0, buffer.length, null);
+                    if (bytesRead === 0) break;
+                    for (let written = 0; written < bytesRead; ) {
+                        written += (await destination.write(buffer, written, bytesRead - written)).bytesWritten;
+                    }
+                }
+                // The mode given to open is reduced by the umask; fs.copyFile keeps it as it was.
+                await destination.chmod(stat.mode & 0o7777);
+            } finally {
+                await destination.close();
+            }
         },
         false,
     );
