@@ -141,7 +141,7 @@ const optionObject = z.record(z.string(), z.unknown());
 
 // An override is either an env override, `{name: 'env', values: [{name, value}, ...]}`, or any other kind,
 // `{name, value}`. Compilers use the strings in both without checking them, so check them here. The second shape rejects
-// the name 'env': otherwise an env override with bad `values` would still pass, as a `{name, value}` with no value.
+// the name 'env': otherwise an env override with bad `values` would pass by also carrying a string `value`.
 const overrideSchema = z.union([
     z.object({
         name: z.literal('env'),
