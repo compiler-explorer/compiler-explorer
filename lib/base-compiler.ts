@@ -1677,7 +1677,7 @@ export class BaseCompiler {
 
         if (output.code) {
             return {
-                error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
                 results: {},
                 compileTime: output.execTime || compileEnd - compileStart,
                 ...result,
@@ -1773,7 +1773,7 @@ export class BaseCompiler {
 
             if (output.code) {
                 return {
-                    error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                    error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
                     results: {},
                     compileTime: output.execTime || compileEnd - compileStart,
                     ...result,
