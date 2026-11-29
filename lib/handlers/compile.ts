@@ -139,8 +139,9 @@ export type ParsedRequest = {
 // Nested option objects are passed through as given: the compilers that read them pick out the fields they know about.
 const optionObject = z.record(z.string(), z.unknown());
 
-// Compilers read `values` of an env override field by field, so check those fields; a general override must not claim
-// to be one.
+// An override is either an env override, `{name: 'env', values: [{name, value}, ...]}`, or any other kind,
+// `{name, value}`. Compilers use the strings in both without checking them, so check them here. The second shape rejects
+// the name 'env': otherwise an env override with bad `values` would still pass, as a `{name, value}` with no value.
 const overrideSchema = z.union([
     z.object({
         name: z.literal('env'),
