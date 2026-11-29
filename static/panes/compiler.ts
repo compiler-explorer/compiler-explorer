@@ -94,7 +94,7 @@ import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
 import {SentryCapture} from '../sentry.js';
-import {getStaticImage} from '../utils.js';
+import {getStaticImage, isMacintosh} from '../utils.js';
 import {CompilerVersionInfo, setCompilerVersionPopoverForPane} from '../widgets/compiler-version-info.js';
 
 type CachedOpcode = {
@@ -1706,7 +1706,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                         inlineClassName: 'asm-label-link',
                         hoverMessage: [
                             {
-                                value: 'Ctrl + Left click to follow the label',
+                                value: `${isMacintosh ? 'Cmd' : 'Ctrl'} + Left click to follow the label`,
                             },
                         ],
                     },
@@ -3572,7 +3572,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     onMouseUp(e: any): void {
         if (e === null || e.target === null || e.target.position === null) return;
 
-        if (e.event.ctrlKey && e.event.leftButton) {
+        // On macOS, Ctrl + click is a right click (and opens the context menu), so use Cmd instead.
+        const followModifier = isMacintosh ? e.event.metaKey : e.event.ctrlKey;
+        if (followModifier && e.event.leftButton) {
             this.jumpToLabel(e.target.position);
         }
     }
