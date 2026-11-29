@@ -31,6 +31,7 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
+import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {RustMacroExpState} from './rustmacroexp-view.interfaces.js';
@@ -38,8 +39,9 @@ import {RustMacroExpState} from './rustmacroexp-view.interfaces.js';
 export class RustMacroExp extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustMacroExpState> {
     constructor(hub: Hub, container: Container, state: RustMacroExpState & MonacoPaneState) {
         super(hub, container, state);
+        new CompilationOptions(this, this.compilerInfo.compilerId, result => result.rustMacroExpOutput);
         if (state.rustMacroExpOutput) {
-            this.showRustMacroExpResults(state.rustMacroExpOutput);
+            this.showRustMacroExpResults(state.rustMacroExpOutput.output ?? state.rustMacroExpOutput);
         }
     }
 
@@ -80,7 +82,7 @@ export class RustMacroExp extends MonacoPane<monaco.editor.IStandaloneCodeEditor
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
         if (this.compilerInfo.compilerId !== compilerId) return;
         if (result.rustMacroExpOutput) {
-            this.showRustMacroExpResults(result.rustMacroExpOutput);
+            this.showRustMacroExpResults(result.rustMacroExpOutput.output);
         } else if (compiler.supportsRustMacroExpView) {
             this.showRustMacroExpResults([{text: '<No output>'}]);
         }
