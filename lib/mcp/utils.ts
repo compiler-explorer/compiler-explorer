@@ -163,14 +163,15 @@ export function truncateLines<T extends {text: string} = ResultLine>(
 }
 
 /**
- * Render an asm line the way the binary view shows it: `address: opcode bytes  instruction`. In
- * binary mode the parser moves the address and the encoded bytes off `text` into their own fields,
- * so printing `text` alone would hide exactly what the caller asked for. Lines without an address
- * (labels, source annotations, everything in non-binary mode) are printed unchanged.
+ * Render a disassembled line the way the binary view shows it: `address: opcode bytes  instruction`.
+ * In binary mode the parser moves the address and the encoded bytes off `text` into their own
+ * fields, so printing `text` alone would hide exactly what the caller asked for. Lines without
+ * opcode bytes (labels, source annotations, relocations, whose address is an offset inside the
+ * instruction above) are printed unchanged so they can't be mistaken for instructions.
  */
-export function formatAsmLine(line: ParsedAsmResultLine): string {
-    if (line.address === undefined) return line.text;
+export function formatDisassemblyLine(line: ParsedAsmResultLine): string {
+    if (line.address === undefined || !line.opcodes?.length) return line.text;
     const address = line.address.toString(16);
-    const opcodes = (line.opcodes ?? []).join(' ');
+    const opcodes = line.opcodes.join(' ');
     return `${address}: ${opcodes}  ${line.text.trim()}`;
 }
