@@ -22,13 +22,13 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import {ToolResult} from '../../types/tool.interfaces.js';
 import {logger} from '../logger.js';
-import {readOutputFileOrThrow} from '../utils.js';
 import {BaseTool} from './base-tool.js';
 
 const STAGES: Record<string, string> = {
@@ -102,7 +102,7 @@ export class EcppsIrTool extends BaseTool {
         try {
             const result = await this.exec(compilationInfo.compiler.exe, toolArgs, execOptions);
             // When compilation fails the dump is empty or missing, and the diagnostics are in the tool's output.
-            const dump = await readOutputFileOrThrow(outputFilepath, 'utf8').catch(() => '');
+            const dump = await fs.readFile(outputFilepath, 'utf8').catch(() => '');
             const transformedInput = result.filenameTransform(inputFilepath);
             const stdout = dump
                 ? dump

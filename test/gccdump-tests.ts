@@ -258,8 +258,11 @@ describe('GCC dump output processing', () => {
                 'example.cpp.o',
             ];
             vi.spyOn(fs, 'readdir').mockResolvedValue(names as unknown as any);
-            vi.spyOn(utils, 'readOutputFile').mockImplementation(
-                async (filename: string) => dumpFiles[path.basename(filename)] as any,
+            vi.spyOn(utils, 'isRegularFile').mockImplementation(
+                async (filename: string) => path.basename(filename) in dumpFiles,
+            );
+            vi.spyOn(utils, 'tryReadTextFile').mockImplementation(
+                async (filename: string) => dumpFiles[path.basename(filename)],
             );
         }
 
@@ -311,15 +314,14 @@ describe('GCC dump output processing', () => {
             mockFs();
             // Multi-file compiles write the extra files into the same temp dir, and GCC names them
             // in insn locations too (an inline function from a local header, say).
-            vi.mocked(utils.readOutputFile).mockImplementation(
-                async (filename: string): Promise<any> =>
-                    path.basename(filename) === 'example.cpp.255r.expand'
-                        ? `;; Function main (main)\n` +
-                          `(insn 2 4 3 2 (set (reg:SI 0) (const_int 1)) "${inputFilename}":3:5 -1)\n` +
-                          `(insn 3 2 4 2 (set (reg:SI 1) (const_int 2)) "${path.join(rootDir, 'inl.h')}":2:14 -1)\n` +
-                          // GCC on Windows may print forward slashes even though the dir uses backslashes.
-                          `(insn 4 3 5 2 (set (reg:SI 2) (const_int 3)) "${rootDir.replaceAll(path.sep, '/')}/fwd.h":7:1 -1)\n`
-                        : dumpFiles[path.basename(filename)],
+            vi.mocked(utils.tryReadTextFile).mockImplementation(async (filename: string) =>
+                path.basename(filename) === 'example.cpp.255r.expand'
+                    ? `;; Function main (main)\n` +
+                      `(insn 2 4 3 2 (set (reg:SI 0) (const_int 1)) "${inputFilename}":3:5 -1)\n` +
+                      `(insn 3 2 4 2 (set (reg:SI 1) (const_int 2)) "${path.join(rootDir, 'inl.h')}":2:14 -1)\n` +
+                      // GCC on Windows may print forward slashes even though the dir uses backslashes.
+                      `(insn 4 3 5 2 (set (reg:SI 2) (const_int 3)) "${rootDir.replaceAll(path.sep, '/')}/fwd.h":7:1 -1)\n`
+                    : dumpFiles[path.basename(filename)],
             );
             const result: any = {inputFilename, stderr: []};
             const output = await compiler.processGccDumpOutput(baseOpts(), result, true, 'example.s');

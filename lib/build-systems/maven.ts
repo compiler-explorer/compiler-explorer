@@ -227,9 +227,7 @@ export class MavenBuildSystem extends BaseBuildSystem {
     ): Promise<string[]> {
         // Which artifacts to link is not ours to work out: the repository was primed with them taken out and says
         // which those were. Guessing from what has a pom would miss the ones maven itself already had a copy of.
-        const record = await utils
-            .readOutputFileOrThrow(path.join(kotlinRepository, SUPPLIED_RECORD), 'utf8')
-            .catch(() => '');
+        const record = await fs.readFile(path.join(kotlinRepository, SUPPLIED_RECORD), 'utf8').catch(() => '');
         const artifacts = record.split('\n').filter(Boolean);
         const lib = MavenBuildSystem.getKotlinLib(ctx.compiler);
         const headRepository = path.join(ctx.dirPath, HEAD_REPOSITORY_DIR);
@@ -400,7 +398,7 @@ export class MavenBuildSystem extends BaseBuildSystem {
         ctx: BuildContext,
         result: CompilationResult,
         artifactFilename: string,
-        copyFile: (from: string, to: string) => Promise<void> = utils.copyOutputFile,
+        copyFile: (from: string, to: string) => Promise<void> = fs.copyFile,
     ): Promise<string | undefined> {
         if (!(await utils.dirExists(path.join(ctx.dirPath, CLASSES_DIR)))) {
             return 'Maven compiled no classes, so there is nothing to show here';
@@ -505,7 +503,7 @@ export class MavenBuildSystem extends BaseBuildSystem {
         for (const entry of entries) {
             if (!entry.isFile() || !entry.name.endsWith('.class')) continue;
             const full = path.join(entry.parentPath ?? classesDir, entry.name);
-            const contents = await utils.readOutputFileOrThrow(full);
+            const contents = await fs.readFile(full);
             // Every class carrying a main has the name and descriptor in its constant pool.
             if (!contents.includes('([Ljava/lang/String;)V') || !contents.includes('main')) continue;
             return path

@@ -22,9 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
+
 import {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
-import {readOutputFileOrThrow} from '../../utils.js';
 import {InstructionType} from '../instruction-sets/base.js';
 import {AssemblyLine, BaseCFGParser, CanonicalBB} from './base.js';
 
@@ -87,9 +88,7 @@ export class PythonCFGParser extends BaseCFGParser {
     override async processFuncNames(bytecode: AssemblyLine[], fullRes?: CompilationResult): Promise<AssemblyLine[]> {
         // replace 'Disassembly of' with function name
         const res: ResultLine[] = [];
-        const src: string | null = fullRes?.inputFilename
-            ? await readOutputFileOrThrow(fullRes.inputFilename, 'utf8')
-            : null;
+        const src: string | null = fullRes?.inputFilename ? await fs.readFile(fullRes.inputFilename, 'utf8') : null;
         const srcLines = src ? src.split('\n') : null;
 
         let funcIdx = 0;

@@ -42,7 +42,6 @@ import {logger} from './logger.js';
 import type {PropertyGetter} from './properties.interfaces.js';
 import {CompilerProps, PropFunc} from './properties.js';
 import {createStatsNoter, IStatsNoter} from './stats.js';
-import * as utils from './utils.js';
 
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
@@ -245,8 +244,7 @@ export class CompilationEnvironment {
     }
 
     async executablePut(key: string, filepath: string): Promise<void> {
-        const contents = await utils.readOutputFile(filepath);
-        if (contents !== undefined) await this.executableCache.put(key, contents);
+        await this.executableCache.put(key, await fs.readFile(filepath));
     }
 
     setCachingInProgress(key: string) {

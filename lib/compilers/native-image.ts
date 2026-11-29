@@ -36,7 +36,6 @@ import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
-import {readOutputFileOrThrow} from '../utils.js';
 import {JavaCompiler} from './java.js';
 
 const manifestSchema = z.object({
@@ -331,7 +330,7 @@ export class NativeImageCompiler extends BaseCompiler {
             const stat = await fs.stat(manifest);
             if (stat.size > this.env.ceProps('max-asm-size', 64 * 1024 * 1024))
                 throw new Error('Native Image output exceeds the size limit');
-            const extracted = manifestSchema.parse(JSON.parse(await readOutputFileOrThrow(manifest, 'utf8')));
+            const extracted = manifestSchema.parse(JSON.parse(await fs.readFile(manifest, 'utf8')));
             const asm: ParsedAsmResultLine[] = [];
             for (const [index, method] of extracted.methods.entries()) {
                 const binary = path.join(directory, `method-${index}.bin`);

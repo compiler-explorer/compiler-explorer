@@ -135,7 +135,7 @@ export class CleanCompiler extends BaseCompiler {
         } else {
             const aOut = path.join(tmpDir, 'a.out');
             if (await utils.fileExists(aOut)) {
-                await utils.copyOutputFile(aOut, this.getOutputFilename(tmpDir));
+                await fs.copyFile(aOut, this.getOutputFilename(tmpDir));
                 result.code = 0;
             } else {
                 result.code = 1;

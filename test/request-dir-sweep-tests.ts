@@ -240,30 +240,6 @@ describeOnPosix('runThenSweep', () => {
         expect(await exists(path.join(dir, 'output.s'))).toBe(false);
     });
 
-    it("leaves a released caller's read safe from a FIFO another chain's next run makes", async () => {
-        const output = path.join(dir, 'output.s');
-        await runThenSweep(dir, async () => {
-            await fs.writeFile(output, 'asm');
-        });
-
-        // Another branch of the same request starts its next run after the first was released, and puts a FIFO where
-        // the first caller is about to read. The sweep can't help here: only the read itself can.
-        const nextRunMayExit = deferred<void>();
-        const fifoMade = deferred<void>();
-        const nextRun = runThenSweep(dir, async () => {
-            await fs.rm(output);
-            mkfifo(output);
-            fifoMade.resolve();
-            await nextRunMayExit.promise;
-        });
-        await fifoMade.promise;
-
-        expect(await utils.readOutputFile(output, 'utf8')).toBeUndefined();
-        nextRunMayExit.resolve();
-        await nextRun;
-        expect(await exists(output)).toBe(false);
-    });
-
     it('still waits for the sweep when a run fails, and passes its error on', async () => {
         await expect(
             runThenSweep(dir, async () => {

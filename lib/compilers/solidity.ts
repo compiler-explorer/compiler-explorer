@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as fs from 'node:fs/promises';
 import path from 'node:path';
 
 import Semver from 'semver';
@@ -29,7 +30,7 @@ import Semver from 'semver';
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
-import {asSafeVer, readOutputFileOrThrow} from '../utils.js';
+import {asSafeVer} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 export class SolidityCompiler extends BaseCompiler {
@@ -157,7 +158,7 @@ export class SolidityCompiler extends BaseCompiler {
         // solc gives us a character range for each asm instruction,
         // so open the input file and figure out what line each
         // character is on
-        const inputFile = await readOutputFileOrThrow(result.inputFilename);
+        const inputFile = await fs.readFile(result.inputFilename);
         let currentLine = 1;
         const charToLine = inputFile.map(c => {
             const line = currentLine;

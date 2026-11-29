@@ -745,8 +745,8 @@ do()
             const pdbPath = utils.changeExtension(programDllPath, '.pdb');
             if (await utils.fileExists(pdbPath)) {
                 compilerResult.dotnetSourceMapping = new DotNetPdbParser(
-                    await utils.readOutputFileOrThrow(programDllPath),
-                    await utils.readOutputFileOrThrow(pdbPath),
+                    await fs.readFile(programDllPath),
+                    await fs.readFile(pdbPath),
                 ).parse();
             }
         }

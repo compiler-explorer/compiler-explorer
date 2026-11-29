@@ -31,7 +31,6 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {NativeImageCompiler, parseNativeImageDisassembly} from '../lib/compilers/native-image.js';
-import * as utils from '../lib/utils.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -130,9 +129,9 @@ describe('Native Image compiler pipeline', () => {
         vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
         vi.spyOn(fs, 'readdir').mockResolvedValue(['Square.class'] as never);
         vi.spyOn(fs, 'stat').mockResolvedValue({size: 500} as Awaited<ReturnType<typeof fs.stat>>);
-        const manifest = JSON.stringify({version: 1, architecture: 'amd64', methods: [method]});
-        vi.spyOn(fs, 'readFile').mockResolvedValue(manifest);
-        vi.spyOn(utils, 'readOutputFileOrThrow').mockResolvedValue(manifest as never);
+        vi.spyOn(fs, 'readFile').mockResolvedValue(
+            JSON.stringify({version: 1, architecture: 'amd64', methods: [method]}),
+        );
         vi.spyOn(fs, 'writeFile').mockResolvedValue(undefined);
     });
 
@@ -285,8 +284,8 @@ describe('Native Image compiler pipeline', () => {
 
     it('rejects unsupported architectures instead of disassembling with the wrong instruction set', async () => {
         vi.spyOn(compiler, 'exec').mockResolvedValue(execResult());
-        vi.mocked(utils.readOutputFileOrThrow).mockResolvedValue(
-            JSON.stringify({version: 1, architecture: 'aarch64', methods: [method]}) as never,
+        vi.mocked(fs.readFile).mockResolvedValue(
+            JSON.stringify({version: 1, architecture: 'aarch64', methods: [method]}),
         );
         const result = await compiler.runCompiler(compiler.compiler.exe, [], input, compiler.getDefaultExecOptions());
         expect(result.code).toBe(-1);

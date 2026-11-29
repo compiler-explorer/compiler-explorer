@@ -344,7 +344,7 @@ export class Dex2OatCompiler extends BaseCompiler {
         const smaliFiles = files.filter(f => f.endsWith('.smali'));
         const profileLines: string[] = [];
         for (const smaliFile of smaliFiles) {
-            const rawSmaliText = await utils.readOutputFileOrThrow(path.join(d8DirPath, smaliFile), 'utf8');
+            const rawSmaliText = await fs.readFile(path.join(d8DirPath, smaliFile), 'utf8');
             this.parseSmaliForDefaultProfile(profileLines, rawSmaliText.split(/\n/));
         }
         await fs.writeFile(profilePath, profileLines.join('\n') + '\n', 'utf8');
@@ -678,7 +678,7 @@ export class Dex2OatCompiler extends BaseCompiler {
             const classesCfg = path.join(this.cwd, 'classes.cfg');
             let methodsAndOffsetsToDexPcs: Record<string, Record<number, number>> = {};
             try {
-                const rawCfgText = await utils.readOutputFileOrThrow(classesCfg, 'utf8');
+                const rawCfgText = await fs.readFile(classesCfg, {encoding: 'utf8'});
                 methodsAndOffsetsToDexPcs = this.passDumpParser.parsePassDumpsForDexPcs(rawCfgText.split(/\n/));
             } catch (e) {
                 // This is expected if this is running in a test. If this fails for another reason, we just won't see
@@ -694,7 +694,7 @@ export class Dex2OatCompiler extends BaseCompiler {
                 const files = await fs.readdir(this.cwd);
                 const smaliFiles = files.filter(f => f.endsWith('.smali'));
                 for (const smaliFile of smaliFiles) {
-                    const rawSmaliText = await utils.readOutputFileOrThrow(path.join(this.cwd, smaliFile), 'utf8');
+                    const rawSmaliText = await fs.readFile(path.join(this.cwd, smaliFile), 'utf-8');
                     this.parseSmaliForLineNumbers(dexPcsToLines, rawSmaliText.split(/\n/));
                 }
             } catch (e) {
@@ -841,7 +841,7 @@ export class Dex2OatCompiler extends BaseCompiler {
 
         try {
             const classesCfg = dirPath + '/classes.cfg';
-            const rawText = await utils.readOutputFileOrThrow(classesCfg, 'utf8');
+            const rawText = await fs.readFile(classesCfg, {encoding: 'utf8'});
             const parseStart = performance.now();
             const optPipeline = this.passDumpParser.process(rawText);
             const parseEnd = performance.now();

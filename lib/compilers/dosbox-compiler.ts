@@ -153,7 +153,7 @@ export class DosboxCompiler extends BaseCompiler {
         const result = await exec.executeDirect(this.dosbox, fullArgs, execOptions);
 
         const stdoutFilename = path.join(tempDir, 'STDOUT.TXT');
-        result.stdout = await utils.readOutputFileOrThrow(stdoutFilename, 'utf8');
+        result.stdout = await fs.readFile(stdoutFilename, 'utf-8');
 
         return result;
     }

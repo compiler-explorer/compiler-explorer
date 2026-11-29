@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import semverParser from 'semver';
@@ -121,7 +122,7 @@ export class LDCCompiler extends BaseCompiler {
         // Demangling is not needed.
         const astFilename = result.inputFilename!.concat('.cg');
         try {
-            const rawAST: string = await utils.readOutputFileOrThrow(astFilename, 'utf8');
+            const rawAST: string = await fs.readFile(astFilename, 'utf8');
             return utils.parseOutput(rawAST, result.inputFilename);
             // In theory we'd want to run this through this.llvmAst.processAst, but ldc's so-called-AST
             // output is very different and processAst is moot:

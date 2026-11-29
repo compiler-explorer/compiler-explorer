@@ -154,7 +154,7 @@ export class GolangCompiler extends BaseCompiler {
     protected async readLibraryMetadata(dirPath: string, libId: string): Promise<GoLibraryMetadata | null> {
         try {
             const metadataPath = path.join(dirPath, libId, 'metadata.json');
-            const content = await utils.readOutputFileOrThrow(metadataPath, 'utf8');
+            const content = await fs.readFile(metadataPath, 'utf-8');
             return JSON.parse(content) as GoLibraryMetadata;
         } catch (e) {
             logger.warn(`Failed to read metadata for Go library ${libId}: ${e}`);
@@ -193,9 +193,12 @@ export class GolangCompiler extends BaseCompiler {
         let goSumContent = '';
 
         // Check if user provided their own go.mod
-        goModContent =
-            (await utils.readOutputFile(goModPath, 'utf8')) ??
-            `module example\n\ngo ${this.getGoModDirectiveVersion()}\n`;
+        const existingGoMod = await utils.fileExists(goModPath);
+        if (existingGoMod) {
+            goModContent = await fs.readFile(goModPath, 'utf-8');
+        } else {
+            goModContent = `module example\n\ngo ${this.getGoModDirectiveVersion()}\n`;
+        }
 
         // Collect require statements and sum entries from all libraries
         const requireStatements: string[] = [];

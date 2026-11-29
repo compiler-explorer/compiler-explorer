@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
+
 import * as utils from '../utils.js';
 
 type SegmentOffset = {
@@ -448,6 +450,8 @@ export class MapFileReader {
      * Reads the actual mapfile from disk synchronously and load it into this class
      */
     loadMap() {
-        this.loadMapFromString(utils.readOutputFileSync(this.mapFilename, 'utf8') ?? '');
+        const data = fs.readFileSync(this.mapFilename);
+
+        this.loadMapFromString(data.toString());
     }
 }

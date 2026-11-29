@@ -95,9 +95,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         if (outputFilename) {
             logger.debug(`Using cached package ${outputFilename}`);
             await this.packager.unpack(outputFilename, dirPath);
-            const buildResultsText = await utils.readOutputFile(path.join(dirPath, compilationResultFilename), 'utf8');
-            if (buildResultsText === undefined) throw new Error(`No ${compilationResultFilename} in the package`);
-            const buildResults = JSON.parse(buildResultsText);
+            const buildResultsBuf = await fs.readFile(path.join(dirPath, compilationResultFilename));
+            const buildResults = JSON.parse(buildResultsBuf.toString('utf8'));
             logger.debug(hash + ' => ' + JSON.stringify(buildResults));
             const endTime = process.hrtime.bigint();
 

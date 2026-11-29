@@ -41,7 +41,7 @@ import type {IAsmParser} from '../parsers/asm-parser.interfaces.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
-import {parseOutput, readOutputFileOrThrow} from '../utils.js';
+import {parseOutput} from '../utils.js';
 import {MojoParser} from './argument-parsers.js';
 
 export class MojoCompiler extends BaseCompiler {
@@ -194,9 +194,7 @@ export class MojoCompiler extends BaseCompiler {
                 const deviceName = path.relative(result.dirPath, filename);
                 try {
                     const data =
-                        ext === '.air'
-                            ? await this.disassembleBitcode(filename)
-                            : await readOutputFileOrThrow(filename, 'utf8');
+                        ext === '.air' ? await this.disassembleBitcode(filename) : await fs.readFile(filename, 'utf8');
                     const parsed = parser
                         ? await parser.process(data, filters)
                         : await this.llvmIr.processFromFilters(data, filters);

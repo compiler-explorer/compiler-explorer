@@ -33,7 +33,6 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
-import {readOutputFileOrThrow} from '../utils.js';
 
 export class NvcppCompiler extends BaseCompiler {
     protected deviceAsmParser: SassAsmParser;
@@ -117,7 +116,7 @@ export class NvcppCompiler extends BaseCompiler {
                         const type = name.endsWith('.ptx') ? 'PTX' : 'SASS';
                         const {asm} =
                             type === 'PTX'
-                                ? {asm: await readOutputFileOrThrow(path.join(dirPath, name), 'utf8')}
+                                ? {asm: await fs.readFile(path.join(dirPath, name), 'utf8')}
                                 : await this.nvdisasm(path.join(dirPath, name), maxSize);
                         const archAndCode = name.split('.').slice(1, -1).join(', ') || '';
                         const nameAndArch = type + (archAndCode ? ` (${archAndCode.toLowerCase()})` : '');

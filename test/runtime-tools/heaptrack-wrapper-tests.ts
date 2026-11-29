@@ -280,25 +280,4 @@ describe.skipIf(process.platform === 'win32')('HeaptrackWrapper with files left 
         expect(fs.existsSync(path.join(dir, 'heaptrack_fifo'))).toBe(false);
         fs.rmSync(dir, {recursive: true});
     });
-
-    it('gives no results when the program replaces the raw trace with a FIFO', {timeout: 10000}, async () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heaptrack-test-'));
-        const executed: string[] = [];
-        const sandbox = async () => {
-            const raw = path.join(dir, 'heaptrack_raw.txt');
-            fs.unlinkSync(raw);
-            execSync(`mkfifo "${raw}"`);
-            return execResult();
-        };
-        const exec = async (file: string) => {
-            executed.push(path.basename(file));
-            return execResult();
-        };
-        const props = (key: string, defaultValue?: any) => (key === 'heaptrackPath' ? '/heaptrack' : defaultValue);
-        const wrapper = new HeaptrackWrapper(dir, sandbox, exec, [], props as any, 'none');
-        const result = await wrapper.exec('program', [], {});
-        expect(result.stderr).toContain('The heaptrack trace was replaced during the run');
-        expect(executed).toEqual([]);
-        fs.rmSync(dir, {recursive: true});
-    });
 });

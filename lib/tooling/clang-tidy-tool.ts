@@ -29,7 +29,6 @@ import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import {ToolInfo} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
-import {readOutputFileOrThrow} from '../utils.js';
 import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
@@ -76,7 +75,7 @@ export class ClangTidyTool extends BaseTool {
         if (wantsFix) {
             args = args.filter(option => !option.includes('-header-filter='));
 
-            source = await readOutputFileOrThrow(sourcefile, 'utf8');
+            source = await fs.readFile(sourcefile, 'utf-8');
         }
 
         // order should be:
@@ -102,7 +101,7 @@ export class ClangTidyTool extends BaseTool {
         result.sourcechanged = false;
 
         if (wantsFix) {
-            const data = await readOutputFileOrThrow(sourcefile);
+            const data = await fs.readFile(sourcefile);
             const newSource = data.toString();
             if (newSource !== source) {
                 result.sourcechanged = true;

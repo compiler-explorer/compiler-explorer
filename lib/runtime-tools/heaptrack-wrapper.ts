@@ -209,12 +209,7 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
 
     // Returns false if the interpreted output was unusable, in which case `result` explains why.
     private async interpretAndSave(execOptions: ExecutionOptions, result: UnprocessedExecResult): Promise<boolean> {
-        const raw = await utils.readOutputFile(this.rawOutput, 'utf8');
-        if (raw === undefined) {
-            result.stderr += '\nThe heaptrack trace was replaced during the run; no heaptrack results are available.\n';
-            return false;
-        }
-        execOptions.input = raw;
+        execOptions.input = await fs.readFile(this.rawOutput, 'utf-8');
 
         const interpretResults = await this.interpret(execOptions);
 
