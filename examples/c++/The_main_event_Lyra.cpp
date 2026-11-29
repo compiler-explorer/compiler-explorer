@@ -57,6 +57,7 @@ int main(args)
  if(args.help)
  {
   ostringstream text;
+
   text << args.parser;
   print("{}", text.str());
   return 0;
