@@ -70,9 +70,11 @@ describe('Monaco editor containers', () => {
         const container = document.createElement('div');
 
         const editor = monaco.editor.create(container);
-
-        expect(container.classList).toContain('monaco-component');
-        editor.dispose();
+        try {
+            expect(container.classList).toContain('monaco-component');
+        } finally {
+            editor.dispose();
+        }
     });
 });
 

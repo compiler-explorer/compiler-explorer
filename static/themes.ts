@@ -560,10 +560,8 @@ editor.defineTheme('ce-one-dark', {
     },
 });
 
-// Monaco defines its theme colours as CSS variables on `.monaco-editor, .monaco-component`. Since 0.58, with
-// fixedOverflowWidgets on, the context menu's shadow-root host goes in the editor's container rather than inside
-// `.monaco-editor`, so it inherits none of them and the menu draws with no background. Marking every editor container
-// as a `.monaco-component` puts the variables back in scope.
+// Monaco scopes its theme colour variables to `.monaco-component` (among others), and with fixedOverflowWidgets it hosts
+// context menus in an editor's container, outside `.monaco-editor`.
 editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
 
 export class Themer {
