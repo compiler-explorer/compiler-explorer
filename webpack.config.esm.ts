@@ -233,7 +233,7 @@ export default {
                 loader: path.resolve(__dirname, 'etc/webpack/esbuild-ts-loader.js'),
                 // Stopgap until ts-loader supports TypeScript 7: see #9737.
                 // Keep in step with "target" in tsconfig.frontend.json.
-                options: {target: 'es2020'},
+                options: {target: 'es2022'},
             },
             {
                 test: /\.js$/,
