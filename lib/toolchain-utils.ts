@@ -156,3 +156,19 @@ export function getSysrootByToolchainPath(toolchainPath: string): string | undef
         return possibleSysrootPath;
     }
 }
+
+// glibc installs its dynamic linker under the ABI's name (ld-linux-aarch64.so.1, ld64.so.2, ld.so.1, ...). Older
+// sysroots also hold ld-<glibc version>.so, the file that name links to.
+const dynamicLinkerName = /^ld(64)?(-linux[\w-]*)?\.so\.\d+$/;
+
+export function getSysrootDynamicLinker(sysrootPath: string): string | undefined {
+    const libPath = path.join(sysrootPath, 'lib');
+    let entries: string[];
+    try {
+        entries = fs.readdirSync(libPath);
+    } catch {
+        return undefined;
+    }
+    const dynamicLinkers = entries.filter(name => dynamicLinkerName.test(name));
+    return dynamicLinkers.length === 1 ? path.join(libPath, dynamicLinkers[0]) : undefined;
+}

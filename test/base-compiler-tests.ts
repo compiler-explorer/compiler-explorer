@@ -28,6 +28,7 @@ import path from 'node:path';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
+import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
@@ -39,6 +40,7 @@ import {splitArguments} from '../shared/common-utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
 import {
     makeCompilationEnvironment,
@@ -71,6 +73,19 @@ describe('Basic compiler invariants', () => {
     beforeAll(() => {
         ce = makeCompilationEnvironment({languages});
         compiler = new BaseCompiler(info as CompilerInfo, ce);
+    });
+
+    it('drops binaryObject for a compiler that does not support it, without needing -E', () => {
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true, intel: true};
+        compiler.fixFiltersForCompiler(filters, ['-O2'], []);
+        expect(filters).toEqual({intel: true});
+    });
+
+    it('keeps binaryObject for a compiler that supports it', () => {
+        const supporting = new BaseCompiler({...info, supportsBinaryObject: true} as CompilerInfo, ce);
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
+        supporting.fixFiltersForCompiler(filters, ['-O2'], []);
+        expect(filters).toEqual({binaryObject: true});
     });
 
     it('should recognize when optOutput has been request', () => {
@@ -1095,6 +1110,102 @@ describe('An executor request whose result is too large to send', () => {
     });
 });
 
+describe('Execution results', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function cachedFor(result: Partial<CompilationResult>) {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
+        vi.spyOn(env, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue({
+            code: 0,
+            stdout: [],
+            stderr: [],
+            timedOut: false,
+            ...result,
+        } as CompilationResult);
+        await compiler.handleExecution({} as any, {} as any, BypassCache.None);
+        return cachePut.mock.calls.length > 0;
+    }
+
+    it('are cached when nothing says otherwise', async () => {
+        expect(await cachedFor({buildResult: {code: 0, stdout: [], stderr: []} as any})).toBe(true);
+        expect(await cachedFor({okToCache: true, buildResult: {code: 0, okToCache: true} as any})).toBe(true);
+    });
+
+    it('are not cached when the build was not cacheable', async () => {
+        expect(await cachedFor({code: -1, buildResult: {code: -1, okToCache: false} as any})).toBe(false);
+    });
+
+    it('are not cached when the execution was not cacheable', async () => {
+        expect(await cachedFor({okToCache: false, buildResult: {code: 0, okToCache: true} as any})).toBe(false);
+    });
+
+    it('are not cached when the program ran out of time', async () => {
+        expect(
+            await cachedFor({okToCache: false, timedOut: true, buildResult: {code: 0, okToCache: true} as any}),
+        ).toBe(false);
+    });
+
+    it('is reported as the compilation result, uncached, and its directory removed', async () => {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        let dirPath = '';
+        vi.spyOn(compiler, 'doCompilation').mockImplementation(async (_input, dir) => {
+            dirPath = dir;
+            throw new BuildEnvSetupError(new Error('conan unreachable'));
+        });
+
+        const result = await compiler.compile(
+            'int main() {}',
+            [],
+            {},
+            makeFakeParseFiltersAndOutputOptions({}),
+            BypassCache.None,
+            [],
+            {args: [], stdin: ''} as any,
+            [],
+            [],
+        );
+
+        expect(result.okToCache).toBe(false);
+        expect(result.stderr).toEqual([{text: '<Library setup failed: conan unreachable>'}]);
+        expect(dirPath).not.toEqual('');
+        expect(fs.existsSync(dirPath)).toBe(false);
+    });
+
+    it('that is anything else still propagates', async () => {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        vi.spyOn(compiler, 'doCompilation').mockRejectedValue(new Error('something internal'));
+        await expect(
+            compiler.compile(
+                'int main() {}',
+                [],
+                {},
+                makeFakeParseFiltersAndOutputOptions({}),
+                BypassCache.None,
+                [],
+                {args: [], stdin: ''} as any,
+                [],
+                [],
+            ),
+        ).rejects.toThrow('something internal');
+    });
+});
+
 describe('Dark background colours given to the compiler', () => {
     function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
         const compiler = new BaseCompiler(
@@ -1153,5 +1264,40 @@ describe('LLVM IR demangling', () => {
         expect(resultA.asm.map(line => line.text)).toEqual(['define i32 @secretA(int)(i32 %x) {', '  ret i32 %x', '}']);
         expect(resultB.asm.map(line => line.text)).toEqual(['define i32 @secretB(int)(i32 %x) {', '  ret i32 %x', '}']);
         expect(execSpy.mock.calls.map(([, , options]) => options.input)).toEqual(['_Z7secretAi', '_Z7secretBi']);
+    });
+});
+
+describe('Rust MIR opt pipeline output cap', () => {
+    it('returns Exceeded max output limit when dump directory exceeds max-asm-size and removes temp dir', async () => {
+        const tmpDir = newTempDir();
+        const inputFilename = path.join(tmpDir, 'example.rs');
+        fs.writeFileSync(inputFilename, 'pub fn f() {}');
+
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({lang: 'rust', exe: 'rustc', options: '', semver: 'nightly'}),
+            makeCompilationEnvironment({languages, props: {'max-asm-size': 32}}),
+        );
+
+        let capturedDumpDir = '';
+        vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+            const dirArg = args.find(arg => arg.startsWith('-Zdump-mir-dir='));
+            expect(dirArg).toBeDefined();
+            capturedDumpDir = dirArg!.slice('-Zdump-mir-dir='.length);
+            const mirBody = '// oversized mir pass content\n'.repeat(4);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.before.mir'), mirBody);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.after.mir'), mirBody);
+            return {
+                code: 0,
+                timedOut: false,
+                stdout: [],
+                stderr: [],
+            };
+        });
+
+        const output = await compiler.generateRustMirOptPipeline(inputFilename, []);
+
+        expect(output.error).toBe('Exceeded max output limit');
+        expect(output.results).toEqual({});
+        expect(fs.existsSync(capturedDumpDir)).toBe(false);
     });
 });
