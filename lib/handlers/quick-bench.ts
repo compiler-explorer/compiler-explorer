@@ -128,6 +128,7 @@ export class QuickBenchHandler {
         req: express.Request,
         res: express.Response,
         next: express.NextFunction,
+        onMissing?: () => void,
     ): Promise<{id: string; data: Buffer} | undefined> {
         const id = String(req.params.qbid);
         const sha1 = decodeQuickBenchId(id);
@@ -142,7 +143,7 @@ export class QuickBenchHandler {
                 next({statusCode: 503, message: 'The Quick Bench archive is unavailable just now'});
                 return undefined;
             }
-            if (!data && what === 'core') QuickBenchMissCounter.inc();
+            if (!data) onMissing?.();
         }
         if (!data) {
             noStore(res);
@@ -153,7 +154,7 @@ export class QuickBenchHandler {
     }
 
     async linkHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
-        const found = await this.fetch('core', req, res, next);
+        const found = await this.fetch('core', req, res, next, () => QuickBenchMissCounter.inc());
         if (!found) return;
         let layout: GoldenLayoutRootStruct;
         try {
@@ -171,9 +172,14 @@ export class QuickBenchHandler {
             noStore(res);
             return next({statusCode: 500, message: `Quick Bench link "${found.id}" couldn't be converted`});
         }
-        QuickBenchHitCounter.inc();
         res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
-        this.render(layout, req, res);
+        try {
+            this.render(layout, req, res);
+        } catch (err) {
+            noStore(res);
+            throw err;
+        }
+        QuickBenchHitCounter.inc();
     }
 
     fragmentHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -204,7 +210,15 @@ export class QuickBenchHandler {
     async perfHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
         const found = await this.fetch('perf', req, res, next);
         if (!found) return;
-        const plain = zlib.gunzipSync(found.data);
+        let plain: Buffer;
+        try {
+            plain = zlib.gunzipSync(found.data);
+        } catch (err) {
+            logger.error(`Corrupt Quick Bench annotation for ${found.id}`, err);
+            SentryCapture(err, 'QuickBenchHandler');
+            noStore(res);
+            return next({statusCode: 500, message: `Quick Bench link "${found.id}" has a damaged annotation`});
+        }
         if (isEmptyPerfAnnotation(plain.toString('utf8'))) {
             noStore(res);
             return next({statusCode: 404, message: `Quick Bench link "${found.id}" has no annotation`});

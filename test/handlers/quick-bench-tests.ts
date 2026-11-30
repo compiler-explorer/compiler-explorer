@@ -83,6 +83,7 @@ describe('Quick Bench routes', () => {
     let dir: string;
     let app: express.Express;
     let rendered: GoldenLayoutRootStruct | undefined;
+    let renderedParams: Record<string, unknown> = {};
     let store: QuickBenchStore;
     let failing = false;
 
@@ -104,8 +105,7 @@ describe('Quick Bench routes', () => {
             () => COMPILERS,
             (layout, req, res) => {
                 rendered = layout;
-                // The renderer would take an "id" param for a CE short link.
-                expect(req.params.id).toBeUndefined();
+                renderedParams = {...req.params};
                 res.send('rendered');
             },
         ).setupRoutes(router);
@@ -132,6 +132,8 @@ describe('Quick Bench routes', () => {
         expect(bench.componentState.normalisation).toEqual('noop');
         expect(bench.componentState.execArgs).toBeUndefined();
         expect(findComponent(rendered!, 'executor')).toBeUndefined();
+        // The renderer takes an "id" parameter to be a CE short link.
+        expect(renderedParams.id).toBeUndefined();
     });
 
     it.each([

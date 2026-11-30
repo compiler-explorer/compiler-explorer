@@ -126,13 +126,13 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
 
 function convert(code: string, options: QuickBenchOptions, candidates: QuickBenchCandidates): QuickBenchConversion {
     const warnings: string[] = [];
-    let resolution = resolveQuickBenchCompiler(options.compiler, candidates);
-    if (resolution.note) warnings.push(resolution.note);
     if (!parseQuickBenchCompiler(options.compiler)) {
         // Quick Bench never opened without a compiler: it took the closest one it had, so take its default.
-        resolution = resolveQuickBenchCompiler(QUICK_BENCH_DEFAULT_COMPILER, candidates);
-        warnings.push(`Using ${QUICK_BENCH_DEFAULT_COMPILER} instead`);
+        warnings.push(`Unknown Quick Bench compiler "${options.compiler}"; using ${QUICK_BENCH_DEFAULT_COMPILER}`);
+        options = {...options, compiler: QUICK_BENCH_DEFAULT_COMPILER};
     }
+    const resolution = resolveQuickBenchCompiler(options.compiler, candidates);
+    if (resolution.note) warnings.push(resolution.note);
     const source = wrapQuickBenchCode(code);
     // Google Benchmark 1.6.1 is what every Quick Bench image was built with, and they all had range-v3 0.3.0 in
     // /usr/include, so code could use it without asking.

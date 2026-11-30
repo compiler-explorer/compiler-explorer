@@ -159,6 +159,7 @@ describe('Quick Bench compiler options', () => {
         [{compiler: 'gcc-13.2', optim: '2', cppVersion: '98'}, '-std=c++98 -O2'],
         [{compiler: 'clang-17.0', optim: 'F', cppVersion: 'c++20', lib: 'gnu'}, '-std=c++20 -Ofast'],
         [{compiler: 'clang-17.0', optim: '2', cppVersion: '17', lib: 'llvm'}, '-std=c++17 -O2 -stdlib=libc++'],
+        [{compiler: 'Clang38', optim: '2', cppVersion: '14', lib: 'llvm'}, '-std=c++14 -O2 -stdlib=libc++'],
         // Compilers older than a standard's final name get its draft name, as Quick Bench's front end gave them.
         [{compiler: 'gcc-9.2', optim: '3', cppVersion: '20'}, '-std=c++2a -O3'],
         [{compiler: 'gcc-10.2', optim: '3', cppVersion: '20'}, '-std=c++20 -O3'],
@@ -311,10 +312,17 @@ describe('Converting quick-bench.com/#... links', () => {
         expect(executor.compiler.options).toEqual('-std=c++20 -O3');
     });
 
+    it('keeps libc++ when falling back from an unknown clang', () => {
+        const fragment = utf8Hash({text: START_CODE, compiler: 'clang-trunk', lib: 'llvm'});
+        const {executor} = onlyExecutor(convertQuickBenchHash(fragment, CANDIDATES)!.state);
+        expect(executor.compiler.id).toEqual('clang1701');
+        expect(executor.compiler.options).toEqual('-std=c++20 -O3 -stdlib=libc++');
+    });
+
     it("falls back to Quick Bench's default for a compiler it never had", () => {
         const result = convertQuickBenchHash(utf8Hash({text: START_CODE, compiler: 'gcc-trunk'}), CANDIDATES);
         expect(onlyExecutor(result!.state).executor.compiler.id).toEqual('clang1701');
-        expect(result!.warnings).toHaveLength(2);
+        expect(result!.warnings).toHaveLength(1);
     });
 
     it('takes the first entry with code from an array, as Quick Bench did', () => {
