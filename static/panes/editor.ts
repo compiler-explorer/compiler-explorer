@@ -591,7 +591,6 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.hideable = this.domRoot.find('.hideable');
 
         this.loadSaveButton = this.domRoot.find('.load-save');
-        const paneAdderDropdown = this.domRoot.find('.add-pane');
         const addCompilerButton = this.domRoot.find('.btn.add-compiler');
         this.addExecutorButton = this.domRoot.find('.btn.add-executor');
         this.conformanceViewerButton = this.domRoot.find('.btn.conformance');
@@ -670,12 +669,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
 
         const addPaneOpener = (dragSource: JQuery<HTMLElement>, dragConfig) => {
-            createDragSource(this.container.layoutManager, dragSource, () => dragConfig()).on('dragStart', () => {
-                const dropdown = BootstrapUtils.getDropdownInstance(paneAdderDropdown);
-                if (dropdown) {
-                    dropdown.toggle();
-                }
-            });
+            createDragSource(this.container.layoutManager, dragSource, () => dragConfig());
 
             dragSource.on('click', () => {
                 this.hub.addToParentRowOrColumn(this.container, dragConfig());
