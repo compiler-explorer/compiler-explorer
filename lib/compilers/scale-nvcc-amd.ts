@@ -141,8 +141,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, maxSize);
                       return result;
                   })()
         ).then(asm => {

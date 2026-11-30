@@ -4330,6 +4330,16 @@ but nothing was dumped. Possible causes are:
         return source;
     }
 
+    /** Read a compiler output as text, or the usual placeholder in its place if it is larger than `maxSize`. */
+    protected async readOutputText(filename: string, maxSize: number, what = 'assembly'): Promise<string> {
+        try {
+            return await utils.readOutputFile(filename, maxSize, 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            return `<No output: generated ${what} was too large (${e.size} > ${maxSize} bytes)>`;
+        }
+    }
+
     async postProcess(
         result: CompilationResult,
         outputFilename: string,
@@ -4377,8 +4387,7 @@ but nothing was dumped. Possible causes are:
                           result.asm = '<No output file>';
                           return result;
                       }
-                      const contents = await fs.readFile(outputFilename);
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, maxSize);
                       return result;
                   })();
         return Promise.all([asmPromise, optPromise, stackUsagePromise]);

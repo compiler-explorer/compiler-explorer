@@ -960,6 +960,32 @@ describe('output files', async () => {
     });
 });
 
+describe('readOutputFile', () => {
+    it('reads a file up to the limit', async () => {
+        const filepath = path.join(newTempDir(), 'small.txt');
+        await fs.writeFile(filepath, 'hello');
+        expect(await utils.readOutputFile(filepath, 5, 'utf8')).toEqual('hello');
+        expect(await utils.readOutputFile(filepath, 5)).toEqual(Buffer.from('hello'));
+    });
+    it('reads an empty file', async () => {
+        const filepath = path.join(newTempDir(), 'empty.txt');
+        await fs.writeFile(filepath, '');
+        expect(await utils.readOutputFile(filepath, 0, 'utf8')).toEqual('');
+    });
+    it('refuses a file over the limit', async () => {
+        const filepath = path.join(newTempDir(), 'big.txt');
+        await fs.writeFile(filepath, 'hello!');
+        const error = await utils.readOutputFile(filepath, 5).catch(e => e);
+        expect(error).toBeInstanceOf(utils.OutputFileTooLargeError);
+        expect(error).toMatchObject({size: 6, maxBytes: 5});
+    });
+    it('passes other errors through', async () => {
+        await expect(utils.readOutputFile(path.join(newTempDir(), 'missing'), 5)).rejects.toMatchObject({
+            code: 'ENOENT',
+        });
+    });
+});
+
 describe('maskRootdirKeepingAppPrefix', () => {
     it('keeps the /app/ prefix, which is the path the compiler is given', () => {
         expect(utils.maskRootdirKeepingAppPrefix('/tmp/compiler-explorer-compiler123-4-abc/example.cpp')).toEqual(
