@@ -1359,6 +1359,12 @@ describe('Flat ClangIR', () => {
         expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
         const printAfter = args.indexOf('--mlir-print-ir-after=cir-flatten-cfg');
         expect(args.slice(printAfter - 1, printAfter + 1)).toEqual(['-mmlir', '--mlir-print-ir-after=cir-flatten-cfg']);
+        const emitLlvm = args.indexOf('-emit-llvm');
+        expect(args.slice(emitLlvm - 1, emitLlvm + 2)).toEqual([
+            '-S',
+            '-emit-llvm',
+            '-Wno-unused-command-line-argument',
+        ]);
         expect(args.slice(-2)).toEqual(['-o', '/tmp/example.cir']);
     });
 

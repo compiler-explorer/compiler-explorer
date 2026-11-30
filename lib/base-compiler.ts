@@ -1646,7 +1646,17 @@ export class BaseCompiler {
         const newOptions = options
             // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
             .filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option))
-            .concat(['-Xclang', '-fclangir', '-mmlir', '--mlir-print-ir-after=cir-flatten-cfg']);
+            // -S -emit-llvm stops after lowering to LLVM IR: the pass we want has run by then, and the backend hasn't.
+            // In binary mode that leaves any linker flags unused, which -Werror would otherwise turn into an error.
+            .concat([
+                '-Xclang',
+                '-fclangir',
+                '-S',
+                '-emit-llvm',
+                '-Wno-unused-command-line-argument',
+                '-mmlir',
+                '--mlir-print-ir-after=cir-flatten-cfg',
+            ]);
         // Keep this run's assembly away from the main compilation's output file, which is written concurrently.
         const outputIndex = newOptions.indexOf('-o');
         if (outputIndex >= 0) newOptions.splice(outputIndex, 2);
