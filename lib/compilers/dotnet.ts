@@ -880,15 +880,15 @@ do()
         useDotNetHost: boolean,
     ) {
         const ilspyRoot = path.join(this.toolsPath, 'ilspycmd');
-        const ilspyVersionDirs = await fs.readdir(ilspyRoot);
-        const ilspyVersion = ilspyVersionDirs[0];
-        const ilspyToolsDir = path.join(ilspyRoot, ilspyVersion, 'ilspycmd', ilspyVersion, 'tools');
-        const targetFrameworkDirs = await fs.readdir(ilspyToolsDir);
-        const targetFramework = targetFrameworkDirs[0];
-        const ilspyPath = path.join(ilspyToolsDir, targetFramework, 'any', 'ilspycmd.dll');
-
-        const ilspyOptions = [ilspyPath, dllPath, '--disable-updatecheck', '-r', this.clrBuildDir].concat(options);
-        const compilerPath = useDotNetHost ? this.compiler.exe : this.corerunPath;
+        const [version] = await fs.readdir(ilspyRoot);
+        const versionDir = path.join(ilspyRoot, version);
+        let compilerPath = path.join(versionDir, 'ilspycmd.linux-x64', version, 'tools/any/linux-x64/ilspycmd');
+        const ilspyOptions = [dllPath, '--disable-updatecheck', '-r', this.clrBuildDir, ...options];
+        for await (const dll of fs.glob(`ilspycmd/${version}/tools/*/any/ilspycmd.dll`, {cwd: versionDir})) {
+            compilerPath = useDotNetHost ? this.compiler.exe : this.corerunPath;
+            ilspyOptions.unshift(path.join(versionDir, dll));
+            break;
+        }
         const compilerExecResult = await this.exec(compilerPath, ilspyOptions, execOptions);
         const result = this.transformToCompilationResult(compilerExecResult, dllPath);
 
