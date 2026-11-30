@@ -34,6 +34,7 @@ import {ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {
     AnyComponentConfig,
     AST_VIEW_COMPONENT_NAME,
+    BENCHMARK_COMPONENT_NAME,
     CFG_VIEW_COMPONENT_NAME,
     CLANGIR_VIEW_COMPONENT_NAME,
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -136,6 +137,20 @@ export function getExecutor(editorId: number, lang: string): ComponentConfig<typ
     return {
         type: 'component',
         componentName: EXECUTOR_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            lang,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+        },
+    };
+}
+
+/** Get an empty benchmark component: an executor that charts Google Benchmark results. */
+export function getBenchmark(editorId: number, lang: string): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
@@ -1277,6 +1292,7 @@ function validateComponentState(componentName: string, state: any): boolean {
             );
 
         case EXECUTOR_COMPONENT_NAME:
+        case BENCHMARK_COMPONENT_NAME:
             // Executor states require compilation panel booleans
             return typeof state.compilationPanelShown === 'boolean' && typeof state.compilerOutShown === 'boolean';
 

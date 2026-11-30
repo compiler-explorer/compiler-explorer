@@ -29,6 +29,7 @@ import {LanguageKey} from '../types/languages.interfaces.js';
 import {CompilerService} from './compiler-service.js';
 import {
     AST_VIEW_COMPONENT_NAME,
+    BENCHMARK_COMPONENT_NAME,
     CFG_VIEW_COMPONENT_NAME,
     CLANGIR_VIEW_COMPONENT_NAME,
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -68,6 +69,7 @@ import {EventHub} from './event-hub.js';
 import {EventMap} from './event-map.js';
 import {IdentifierSet} from './identifier-set.js';
 import {Ast as AstView} from './panes/ast-view.js';
+import {Benchmark} from './panes/benchmark.js';
 import {Cfg as CfgView} from './panes/cfg-view.js';
 import {Clangir as ClangirView} from './panes/clangir-view.js';
 import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
@@ -146,6 +148,9 @@ export class Hub {
         layout.registerComponentFactoryFunction(TREE_COMPONENT_NAME, (c: GLC, s: any) => this.treeFactory(c, s));
         layout.registerComponentFactoryFunction(EXECUTOR_COMPONENT_NAME, (c: GLC, s: any) =>
             this.executorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(BENCHMARK_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.benchmarkFactory(c, s),
         );
         layout.registerComponentFactoryFunction(OUTPUT_COMPONENT_NAME, (c: GLC, s: any) => this.outputFactory(c, s));
         layout.registerComponentFactoryFunction(TOOL_COMPONENT_NAME, (c: GLC, s: any) => this.toolFactory(c, s));
@@ -530,6 +535,10 @@ export class Hub {
 
     public executorFactory(container: GoldenLayout.Container, state: InferComponentState<Executor>): Executor {
         return this.createPane(Executor, container, state);
+    }
+
+    public benchmarkFactory(container: GoldenLayout.Container, state: InferComponentState<Benchmark>): Benchmark {
+        return this.createPane(Benchmark, container, state);
     }
 
     public outputFactory(container: GoldenLayout.Container, state: InferComponentState<Output>): Output {
