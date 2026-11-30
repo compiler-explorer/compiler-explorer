@@ -587,6 +587,9 @@ do()
         const isIlDasm = this.compiler.group === 'dotnetildasm';
         const isIlSpy = this.compiler.group === 'dotnetilspy';
         const isCoreRun = this.compiler.group === 'dotnetcoreclr';
+        const isAot = this.compiler.group === 'dotnetnativeaot';
+        const isMono = this.compiler.group === 'dotnetmono';
+        const isCrossgen2 = this.compiler.group === 'dotnetcrossgen2';
         const toolOptions: string[] = [];
         const compilerOptions = this.extractCompilerOptions([...options]);
 
@@ -594,11 +597,6 @@ do()
         let overrideDisasm = false;
         let overrideAssembly = false;
         let overrideTiered = false;
-        let isAot = this.compiler.group === 'dotnetnativeaot';
-        let isMono = this.compiler.group === 'dotnetmono';
-        let isCrossgen2 =
-            this.compiler.group === 'dotnetcrossgen2' ||
-            (this.compiler.group === 'dotnetlegacy' && compilerInfo.sdkMajorVersion === 6);
         let codegenArch = 'x64';
 
         while (options.length > 0) {
@@ -637,46 +635,34 @@ do()
                     envVarFileContents.push(envVar);
                 }
             } else {
-                if (this.compiler.group === 'dotnetlegacy') {
-                    if (currentOption === '--aot') {
-                        isAot = true;
-                    } else if (currentOption === '--crossgen2') {
-                        isCrossgen2 = true;
-                    } else if (currentOption === '--mono') {
-                        isMono = true;
-                    } else {
-                        toolOptions.push(currentOption);
-                    }
-                } else {
-                    toolOptions.push(currentOption);
-                    if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
-                        const value = options.shift();
-                        if (value) {
-                            toolOptions.push(value);
-                            const normalizedValue = value.trim().toUpperCase();
-                            if (normalizedValue.startsWith('TIEREDCOMPILATION=')) {
-                                overrideTiered = true;
-                            }
-                            if (normalizedValue.startsWith('JITDISASM=')) {
-                                overrideDisasm = true;
-                            }
-                            if (normalizedValue.startsWith('JITDISASMASSEMBLIES=')) {
-                                overrideAssembly = true;
-                            }
-                            if (
-                                normalizedValue.startsWith('JITDIFFABLEDASM=') ||
-                                normalizedValue.startsWith('JITDISASMDIFFABLE=')
-                            ) {
-                                overrideDiffable = true;
-                            }
+                toolOptions.push(currentOption);
+                if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
+                    const value = options.shift();
+                    if (value) {
+                        toolOptions.push(value);
+                        const normalizedValue = value.trim().toUpperCase();
+                        if (normalizedValue.startsWith('TIEREDCOMPILATION=')) {
+                            overrideTiered = true;
+                        }
+                        if (normalizedValue.startsWith('JITDISASM=')) {
+                            overrideDisasm = true;
+                        }
+                        if (normalizedValue.startsWith('JITDISASMASSEMBLIES=')) {
+                            overrideAssembly = true;
+                        }
+                        if (
+                            normalizedValue.startsWith('JITDIFFABLEDASM=') ||
+                            normalizedValue.startsWith('JITDISASMDIFFABLE=')
+                        ) {
+                            overrideDiffable = true;
                         }
                     }
-                    if (currentOption === '--targetarch') {
-                        const value = options.shift();
-                        if (value) {
-                            toolOptions.push(value);
-                            codegenArch = value.trim().toLowerCase();
-                        }
+                }
+                if (currentOption === '--targetarch') {
+                    const value = options.shift();
+                    if (value) {
+                        toolOptions.push(value);
+                        codegenArch = value.trim().toLowerCase();
                     }
                 }
             }
@@ -1130,11 +1116,5 @@ export class DotNetIlSpyCompiler extends DotNetCompiler {
     override async processAsm(result, filters: ParseFiltersAndOutputOptions) {
         // the output is the decompiled C#, which the JIT disassembly parser would mangle
         return this.generatedCodeParser.process(result.asm, filters);
-    }
-}
-
-export class DotNetLegacyCompiler extends DotNetCompiler {
-    static get key() {
-        return 'dotnetlegacy';
     }
 }

@@ -71,7 +71,6 @@ export {
     DotNetCrossgen2Compiler,
     DotNetIlDasmCompiler,
     DotNetIlSpyCompiler,
-    DotNetLegacyCompiler,
     DotNetMonoCompiler,
     DotNetNativeAotCompiler,
 } from './dotnet.js';
