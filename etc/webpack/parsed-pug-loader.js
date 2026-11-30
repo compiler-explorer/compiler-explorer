@@ -9,7 +9,7 @@ import path from 'path';
 // just update the hash here.
 const expectedHashes = {
     cookies: '08712179739d3679',
-    privacy: '074dd09a246ad6fe',
+    privacy: '9cb7b6906dc306a0',
 };
 
 function _execGit(command) {

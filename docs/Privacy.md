@@ -43,14 +43,14 @@ had no request logs or other data about the people who made them; keep it that w
 from it.
 
 A takedown is a delete: decode the id to its SHA-1 and remove both `bench/qb/<sha1>` objects. The routes are cached
-for about a day, which is why the policy says removal takes "a day or so". Delete it from any copy of the original
-dump that still exists too.
+for about a day, so a removal takes that long to show everywhere. Delete it from any copy of the original dump that
+still exists too.
 
-Old `quick-bench.com/#<state>` links arrive as a `POST /qb/` with the code in the form body. The policy promises that
-code isn't in our web logs, so never put the `state` value (or anything decoded from it) in a log line, an error
-message or a `SentryCapture` context. Sentry's `beforeSend` redacts request bodies unless they carry
-`allowStoreCodeDebug`, which this form never does, but it doesn't touch exception messages: `JSON.parse` errors quote
-their input, so catch conversion failures and report them without the original error text.
+Old `quick-bench.com/#<state>` links arrive as a `POST /qb/` with the code in the form body, so that it stays out of
+URLs and web logs. Never put the `state` value (or anything decoded from it) in a log line, an error message or a
+`SentryCapture` context. Sentry's `beforeSend` redacts request bodies unless they carry `allowStoreCodeDebug`, which
+this form never does, but it doesn't touch exception messages: `JSON.parse` errors quote their input, so catch
+conversion failures and report them without the original error text.
 
 CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, and the policy promises they're deleted
 after about a month. That's an S3 lifecycle rule in infra's Terraform (30 days, since S3 expires objects a little

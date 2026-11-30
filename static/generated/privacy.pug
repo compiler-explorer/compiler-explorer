@@ -22,7 +22,6 @@ html(lang="en")
     ul
       li We compile your code then delete it from our servers (performance annotations you ask for are kept for about a month).
       li Short shared links store your code indefinitely if you choose to create them.
-      li We keep the benchmarks saved by Quick Bench, so that old Quick Bench links keep working.
       li We keep some logs to help run the service.
       li We only share data with third parties with your explicit consent.
 
@@ -35,10 +34,10 @@ html(lang="en")
         | we may be able to delete links. Contact 
         a(href="mailto:privacy@compiler-explorer.com") privacy@compiler-explorer.com
         |  to discuss.
+      li Benchmarks imported from Quick Bench are kept indefinitely, like short links.
       li
-        | Benchmarks imported from Quick Bench (code, options, results and any performance annotation) are kept
-        | indefinitely, like short links. Contact us if you need one deleted.
-      li Performance annotations from your own benchmark runs on Compiler Explorer are kept for about a month.
+        | Performance annotations you ask for in the benchmark view (which can include lines of your code) are kept for
+        | about a month.
       li Web logs contain semi-anonymised IP addresses for up to 32 days.
       li Amazon logs contain full IP addresses for up to 32 days.
       li Compilation analytics (which compilers and settings are used) are kept for up to 1 year to help us improve the service.
@@ -114,30 +113,14 @@ html(lang="en")
     h3 Quick Bench links
 
     p
-      | Quick Bench (quick-bench.com) was a benchmarking site created and run by Fred Tingaud. When it closed in 2026, Fred
-      | gave its saved benchmarks to Compiler Explorer so that their links would keep working. For each saved benchmark we
-      | received its source code, compiler options, results, benchmark names, any performance annotation, and the dates
-      | it was last run and last requested. We did not receive request logs, IP addresses or anything else about the
-      | people who created them, beyond what they wrote in the benchmarks themselves. Compiler Explorer is now responsible for this data, and this policy applies to it.
-
-    p
-      | As on Quick Bench, anyone with a link can see its code and results. Old links like
-      | #[code https://quick-bench.com/q/ID] redirect to #[code https://godbolt.org/qb/ID], and that address appears in
-      | our web logs just as a short URL does. We keep these benchmarks indefinitely, like short links.
-
-    p
-      | Some old Quick Bench links held the code itself after the # symbol (#[code https://quick-bench.com/#...]). For
-      | these, the quick-bench.com page sends the code to us in the body of a request rather than in its address, so
-      | it isn't recorded in our web logs. We show the code to you, and it's then treated like any other code you
-      | compile (see above) unless you go on to create a short link.
-
-    p
-      | If one of these benchmarks is yours and you need it removed, email
+      | When Quick Bench (quick-bench.com) closed in 2026, its creator Fred Tingaud gave us its saved benchmarks (code,
+      | options and results, but no logs or details of who made them) so that old links keep working. As on Quick
+      | Bench, anyone with a link can see its code and results, and we keep them indefinitely like short links. To have
+      | one removed, email
       |
       a(href="mailto:privacy@compiler-explorer.com") privacy@compiler-explorer.com
       |
-      | with its link. Removal can take a day or so to reach every cache, and covers only our copies: we can't remove
-      | copies other people or archives have kept.
+      | with its link.
 
     h3 Application, web and error logs
 
@@ -178,11 +161,6 @@ html(lang="en")
       | both the Compiler Explorer site and other concurrently-processed requests from information leakage due to rogue
       | executions.
 
-    p
-      | The benchmark view runs your code in the same way. If you ask it for a performance annotation, we store the
-      | annotation (the disassembly of your benchmarks, which can include lines of your source code) for about a month
-      | so that a short link to the run can show it again, and then delete it.
-
     h3 Claude Explain
 
     p
@@ -221,8 +199,7 @@ html(lang="en")
       | .
 
     p
-      | If you have questions about your data or want to request deletion of a shared link or an imported Quick Bench
-      | benchmark, contact us at
+      | If you have questions about your data or want to request deletion of a shared link, contact us at
       |
       a(href="mailto:privacy@compiler-explorer.com") privacy@compiler-explorer.com
       | .
