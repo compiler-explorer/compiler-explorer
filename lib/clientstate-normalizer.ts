@@ -170,7 +170,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    addExecutorFromComponentState(componentState) {
+    addExecutorFromComponentState(componentState, isBenchmark = false) {
         const executor = new ClientStateExecutor();
         executor.compiler.id = componentState.compiler;
         executor.compiler.options = componentState.options;
@@ -188,6 +188,10 @@ export class ClientStateNormalizer {
             executor.runtimeTools = componentState.runtimeTools;
         }
         if (componentState.wrap) executor.wrap = true;
+        if (isBenchmark) {
+            const {chartMode, normalisation, baseline, showNoop} = componentState;
+            executor.benchmark = {chartMode, normalisation, baseline, showNoop};
+        }
 
         if (componentState.source) {
             const session = this.normalized.findOrCreateSession(componentState.source);
@@ -261,6 +265,10 @@ export class ClientStateNormalizer {
                 }
                 case 'executor': {
                     this.addExecutorFromComponentState(component.componentState);
+                    break;
+                }
+                case 'benchmark': {
+                    this.addExecutorFromComponentState(component.componentState, true);
                     break;
                 }
                 case 'ast': {
@@ -625,7 +633,7 @@ class GoldenLayoutComponents {
     createExecutorComponent(session: ClientStateSession, executor: ClientStateExecutor, customSessionId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: customSessionId || session.id,
@@ -641,6 +649,7 @@ class GoldenLayoutComponents {
                 wrap: executor.wrap,
                 overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,
@@ -650,7 +659,7 @@ class GoldenLayoutComponents {
     createExecutorComponentForTree(tree: ClientStateTree, executor: ClientStateExecutor, customTreeId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: undefined,
@@ -667,6 +676,7 @@ class GoldenLayoutComponents {
                 wrap: executor.wrap,
                 overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,

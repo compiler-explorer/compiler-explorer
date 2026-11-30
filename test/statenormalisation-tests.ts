@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
 import {ClientState, ClientStateCompilerOptions} from '../lib/clientstate.js';
-import {ClientStateGoldenifier, ClientStateNormalizer} from '../lib/clientstate-normalizer.js';
+import {ClientStateGoldenifier, ClientStateNormalizer, GoldenLayoutRootStruct} from '../lib/clientstate-normalizer.js';
 
 describe('Normalizing clientstate', () => {
     it('Should translate 2 compilers GL layout to clientstate', () => {
@@ -206,6 +206,53 @@ describe('ClientState parsing', () => {
         const jsonStr = fs.readFileSync('test/state/bug-2231.json', {encoding: 'utf8'});
         const state = new ClientState(JSON.parse(jsonStr));
         expect(state.sessions[0].compilers.length).toEqual(1);
+    });
+});
+
+describe('Benchmark panes', () => {
+    it('survive a round trip through ClientState', () => {
+        const layout: GoldenLayoutRootStruct = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {
+                            type: 'component',
+                            isClosable: true,
+                            reorderEnabled: true,
+                            componentName: 'codeEditor',
+                            componentState: {id: 1, source: 'int main() {}', lang: 'c++'},
+                        },
+                        {
+                            type: 'component',
+                            isClosable: true,
+                            reorderEnabled: true,
+                            componentName: 'benchmark',
+                            componentState: {
+                                source: 1,
+                                lang: 'c++',
+                                compiler: 'g141',
+                                options: '-O2',
+                                libs: [{name: 'benchmark', ver: '162'}],
+                                normalisation: 'baseline',
+                                baseline: 'BM_A',
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(layout);
+        const state = new ClientState(JSON.parse(JSON.stringify(normalizer.normalized)));
+        expect(state.sessions[0].executors[0].benchmark).toEqual({normalisation: 'baseline', baseline: 'BM_A'});
+
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(state);
+        const golden = JSON.stringify(gl.golden);
+        expect(golden).toContain('"componentName":"benchmark"');
+        expect(golden).toContain('"normalisation":"baseline"');
+        expect(golden).not.toContain('"componentName":"executor"');
     });
 });
 

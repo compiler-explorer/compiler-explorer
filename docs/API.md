@@ -510,6 +510,10 @@ An example of one the easiest forms of a clientstate:
 
 `compilers` and `executors` are optional; a session without either opens as just an editor.
 
+An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
+optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark
+name) and `showNoop`. `{}` gives the defaults.
+
 **Usage Examples:**
 
 ```bash
