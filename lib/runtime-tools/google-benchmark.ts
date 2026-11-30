@@ -49,6 +49,9 @@ export function googleBenchmarkArgs(): string[] {
 export async function readUserFile(filePath: string, maxSize: number): Promise<string | undefined> {
     let handle: fs.FileHandle;
     try {
+        // Windows has no O_NOFOLLOW (the constant is undefined, so it would silently follow). lstat first there:
+        // racy, so weaker than O_NOFOLLOW, but it still refuses a symlink that is already in place.
+        if (fsConstants.O_NOFOLLOW === undefined && (await fs.lstat(filePath)).isSymbolicLink()) return undefined;
         handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
     } catch {
         return undefined;
