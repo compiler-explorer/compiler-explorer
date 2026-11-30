@@ -105,7 +105,8 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
     if (std) result.push(`-std=c++${cppStandardFor(std[1], options.compiler, warnings)}`);
     else warnings.push(`Ignored unrecognised C++ version "${options.cppVersion}"`);
 
-    const optim = OPTIM_FLAGS[options.optim];
+    // Own keys only, or "constructor" would find Object's.
+    const optim = Object.hasOwn(OPTIM_FLAGS, options.optim) ? OPTIM_FLAGS[options.optim] : undefined;
     if (optim) result.push(optim);
     else warnings.push(`Ignored unrecognised optimisation level "${options.optim}"`);
 
@@ -125,8 +126,13 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
 
 function convert(code: string, options: QuickBenchOptions, candidates: QuickBenchCandidates): QuickBenchConversion {
     const warnings: string[] = [];
-    const resolution = resolveQuickBenchCompiler(options.compiler, candidates);
+    let resolution = resolveQuickBenchCompiler(options.compiler, candidates);
     if (resolution.note) warnings.push(resolution.note);
+    if (!parseQuickBenchCompiler(options.compiler)) {
+        // Quick Bench never opened without a compiler: it took the closest one it had, so take its default.
+        resolution = resolveQuickBenchCompiler(QUICK_BENCH_DEFAULT_COMPILER, candidates);
+        warnings.push(`Using ${QUICK_BENCH_DEFAULT_COMPILER} instead`);
+    }
     const source = wrapQuickBenchCode(code);
     // Google Benchmark 1.6.1 is what every Quick Bench image was built with, and they all had range-v3 0.3.0 in
     // /usr/include, so code could use it without asking.
@@ -150,7 +156,7 @@ function convert(code: string, options: QuickBenchOptions, candidates: QuickBenc
 
 /**
  * Converts a stored Quick Bench benchmark (the contents of its .cpp and .opt files, any protocol from 1 to 5) to CE
- * client state.
+ * client state. Throws if the options aren't JSON with a compiler.
  */
 export function convertStoredQuickBench(
     storedCode: string,
@@ -189,7 +195,8 @@ export function convertQuickBenchHash(
     try {
         let payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
         if (payload.includes('%')) payload = decodeURIComponent(payload);
-        // Senders base64 either UTF-8 bytes or JSON with non-ASCII escaped; decoding as UTF-8 handles both.
+        // Senders base64 either UTF-8 bytes or JSON with non-ASCII escaped, and decoding as UTF-8 handles both. Quick
+        // Bench itself used atob, so a sender that base64'd Latin-1 bytes gets mangled non-ASCII here.
         decoded = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
     } catch {
         return undefined;

@@ -186,6 +186,16 @@ describe('Quick Bench compiler options', () => {
         expect(warnings).toHaveLength(1);
     });
 
+    it('takes no optimisation level from Object.prototype', () => {
+        for (const optim of ['constructor', '__proto__', 'toString']) {
+            const warnings: string[] = [];
+            expect(quickBenchCompilerOptions({compiler: 'gcc-13.2', optim, cppVersion: '17'}, warnings)).toEqual(
+                '-std=c++17',
+            );
+            expect(warnings).toHaveLength(1);
+        }
+    });
+
     it('drops anything it does not recognise, with a warning', () => {
         const warnings: string[] = [];
         const options = {
@@ -299,6 +309,12 @@ describe('Converting quick-bench.com/#... links', () => {
         const {executor} = onlyExecutor(result!.state);
         expect(executor.compiler.id).toEqual('clang1701');
         expect(executor.compiler.options).toEqual('-std=c++20 -O3');
+    });
+
+    it("falls back to Quick Bench's default for a compiler it never had", () => {
+        const result = convertQuickBenchHash(utf8Hash({text: START_CODE, compiler: 'gcc-trunk'}), CANDIDATES);
+        expect(onlyExecutor(result!.state).executor.compiler.id).toEqual('clang1701');
+        expect(result!.warnings).toHaveLength(2);
     });
 
     it('takes the first entry with code from an array, as Quick Bench did', () => {

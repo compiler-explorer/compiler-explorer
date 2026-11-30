@@ -121,7 +121,11 @@ export function parseQuickBenchCompiler(name: string): QuickBenchCompiler | unde
     return {family, version: [Number(match[2]), Number(match[3]), 0], known};
 }
 
-/** Parses a plain dotted version of one to three numbers, padding to three. Anything else is not a release. */
+/**
+ * Parses a plain dotted version of one to three numbers, padding to three. Anything else is not a release. Unlike
+ * asSafeVer in lib/utils.ts, this rejects trunk and suffixed versions such as "13.2 (assertions)" rather than
+ * treating them as a release.
+ */
 export function parseVersion(semver: string): [number, number, number] | undefined {
     const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(semver.trim());
     if (!match) return undefined;
