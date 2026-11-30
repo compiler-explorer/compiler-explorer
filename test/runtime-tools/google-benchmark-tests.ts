@@ -66,6 +66,29 @@ describe('Google Benchmark runtime tool', () => {
         expect(out.benchmarks[0]).toEqual({name: 'A', zero_cv: null, big: null});
     });
 
+    it('keeps the complete entries of a run that was killed part way through', () => {
+        // Google Benchmark's layout is JSON.stringify's with two-space indentation.
+        const full = JSON.stringify(
+            {
+                context: {num_cpus: 4, caches: [{type: 'Data', level: 1}]},
+                benchmarks: [
+                    {name: 'A', cpu_time: 1},
+                    {name: 'B', cpu_time: 2},
+                ],
+            },
+            null,
+            2,
+        );
+        const cutInB = full.slice(0, full.indexOf('"cpu_time": 2'));
+        const out = JSON.parse(parseBenchmarkOutput(cutInB, undefined)!);
+        expect(out.benchmarks).toEqual([{name: 'A', cpu_time: 1}]);
+        expect(out.context.num_cpus).toEqual(4);
+
+        // Nothing finished: a cache entry in the context closes at a different depth, so isn't mistaken for one.
+        const cutBeforeA = full.slice(0, full.indexOf('"name": "A"'));
+        expect(parseBenchmarkOutput(cutBeforeA, undefined)).toBeUndefined();
+    });
+
     it('tolerates a missing or odd context', () => {
         const out = JSON.parse(parseBenchmarkOutput('{"context": 5, "benchmarks": []}', 'CPU')!);
         expect(out.context).toEqual({ce_cpu_model: 'CPU'});

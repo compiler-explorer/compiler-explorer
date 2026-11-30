@@ -130,6 +130,8 @@ export class ClientStateExecutor {
     wrap?: boolean;
     runtimeTools: any[] = [];
     overrides: any[] = [];
+    // Present when the executor is a benchmark pane, holding that pane's display settings.
+    benchmark?: ClientStateBenchmarkSettings;
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -169,8 +171,25 @@ export class ClientStateExecutor {
             this.overrides = jsondata.overrides;
         }
 
+        if (typeof jsondata.benchmark === 'object' && jsondata.benchmark !== null) {
+            this.benchmark = benchmarkSettingsFrom(jsondata.benchmark);
+        }
+
         this.compiler = new ClientStateCompiler(jsondata.compiler);
     }
+}
+
+export type ClientStateBenchmarkSettings = {
+    chartMode?: string;
+    normalisation?: string;
+    baseline?: string;
+    showNoop?: boolean;
+    timeMetric?: string;
+};
+
+export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    return {chartMode, normalisation, baseline, showNoop, timeMetric};
 }
 
 export class ClientStateConformanceView {

@@ -76,6 +76,7 @@ import {
     TREE_COMPONENT_NAME,
     YUL_VIEW_COMPONENT_NAME,
 } from './components.interfaces.js';
+import {DEFAULT_BENCHMARK_LIB} from './panes/benchmark-results.js';
 import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
 import {SentryCapture} from './sentry.js';
 
@@ -186,6 +187,38 @@ export function getExecutorWith(
             compilerOutShown: true,
             overrides: overrides,
             runtimeTools: runtimeTools,
+        },
+    };
+}
+
+/** A benchmark pane set up like the given compiler, with Google Benchmark added to its libraries if it isn't there. */
+export function getBenchmarkWith(
+    editorId: number,
+    lang: string,
+    compilerId: string,
+    libraries: {name: string; ver: string}[],
+    compilerArgs: string | undefined,
+    treeId: number,
+    overrides?: ConfiguredOverrides,
+    runtimeTools?: ConfiguredRuntimeTools,
+): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    const libs = libraries.some(lib => lib.name === DEFAULT_BENCHMARK_LIB.name)
+        ? libraries
+        : [...libraries, DEFAULT_BENCHMARK_LIB];
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            tree: treeId,
+            compiler: compilerId,
+            libs,
+            options: compilerArgs,
+            lang,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+            overrides,
+            runtimeTools,
         },
     };
 }

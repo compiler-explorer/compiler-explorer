@@ -30,11 +30,12 @@ import {
     divisorFor,
     formatNs,
     formatNumber,
+    looksOptimised,
     looksOptimisedAway,
     parseBenchmarkJson,
+    resultsNotice,
     splitFamily,
     suitsLineChart,
-    whyNoResults,
 } from '../../panes/benchmark-results.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
@@ -161,6 +162,12 @@ describe('Benchmark normalisation', () => {
         expect(divisorFor(rows, 'baseline', 'Missing')).toMatchObject({divisor: 10, against: 'A'});
     });
 
+    it('divides by the chosen time', () => {
+        const [a] = parseBenchmarkJson(JSON.stringify({benchmarks: [entry('A', 10, {real_time: 30})]}))!.rows;
+        expect(divisorFor([a], 'baseline', 'A', 'cpu').divisor).toEqual(10);
+        expect(divisorFor([a], 'baseline', 'A', 'real').divisor).toEqual(30);
+    });
+
     it('flags benchmarks close to Noop', () => {
         const noop = rows.find(r => r.name === 'Noop');
         expect(looksOptimisedAway(rows[3], noop)).toBe(true);
@@ -195,7 +202,7 @@ describe('Benchmark formatting', () => {
     });
 });
 
-describe('Benchmark no-results reason', () => {
+describe('Benchmark results notice', () => {
     const result = (extra: Partial<CompilationResult>): CompilationResult => ({
         code: 0,
         timedOut: false,
@@ -205,13 +212,31 @@ describe('Benchmark no-results reason', () => {
         ...extra,
     });
 
-    it('says nothing when the program never ran', () => {
-        expect(whyNoResults(result({didExecute: false}), false)).toBeUndefined();
+    it('says nothing when the program failed', () => {
+        expect(resultsNotice(result({code: 1}), false, 0)).toBeUndefined();
     });
 
     it('explains a timeout, unreadable results and a non-benchmark program', () => {
-        expect(whyNoResults(result({timedOut: true}), false)).toMatch(/timed out/);
-        expect(whyNoResults(result({}), true)).toMatch(/could be read/);
-        expect(whyNoResults(result({}), false)).toMatch(/BENCHMARK_MAIN/);
+        expect(resultsNotice(result({timedOut: true, code: -1}), false, 0)).toMatch(/ran out of time/);
+        expect(resultsNotice(result({}), true, 0)).toMatch(/could be read/);
+        expect(resultsNotice(result({}), false, 0)).toMatch(/BENCHMARK_MAIN/);
+    });
+
+    it('says when results are partial because of a timeout, and nothing when they are complete', () => {
+        expect(resultsNotice(result({timedOut: true, code: -1}), true, 5)).toMatch(/only 5 of the benchmarks/);
+        expect(resultsNotice(result({}), true, 5)).toBeUndefined();
+        expect(resultsNotice(result({code: 139}), true, 5)).toMatch(/may be incomplete/);
+    });
+});
+
+describe('Benchmark optimisation flag check', () => {
+    it('spots optimisation flags', () => {
+        for (const opts of ['-O2', '-O', '-O3 -march=native', '-g -Ofast', '-Os', '/O2', '-O0 -O2'])
+            expect(looksOptimised(opts)).toBe(true);
+    });
+
+    it('treats -O0, -Og and no flag as unoptimised', () => {
+        for (const opts of ['', '-O0', '-Og', '-g', '-fno-O2', '-DO2', '-O2 -O0'])
+            expect(looksOptimised(opts)).toBe(false);
     });
 });

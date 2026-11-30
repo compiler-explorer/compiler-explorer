@@ -27,7 +27,13 @@ import type {CompilationResult} from '../../types/compilation/compilation.interf
 
 // Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
 
+export const DEFAULT_BENCHMARK_LIB = {name: 'benchmark', ver: '162'};
+
 export type Normalisation = 'absolute' | 'baseline' | 'noop';
+
+// CPU time by default: on a shared host real time includes time spent descheduled, and is far noisier. Real time is
+// the honest measure for a multithreaded or blocking benchmark.
+export type TimeMetric = 'cpu' | 'real';
 
 export type BenchmarkRow = {
     name: string;
@@ -38,8 +44,9 @@ export type BenchmarkRow = {
     // Nanoseconds. With repetitions these are the medians.
     cpuTime: number;
     realTime: number;
-    // Standard deviation of CPU time over repetitions, if there were any.
+    // Standard deviations over repetitions, if there were any.
     cpuStddev?: number;
+    realStddev?: number;
     counters: Record<string, number>;
 };
 
@@ -166,7 +173,9 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
         const real = asNumber(source.real_time);
         if (cpu === undefined || real === undefined) continue;
         const unit = asString(source.time_unit);
+        const stddevUnit = asString(stddev?.time_unit) ?? unit;
         const stddevCpu = stddev ? asNumber(stddev.cpu_time) : undefined;
+        const stddevReal = stddev ? asNumber(stddev.real_time) : undefined;
         rows.push({
             name,
             ...splitFamily(name),
@@ -174,7 +183,8 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
             iterations: run.iterations.length > 0 ? asNumber(run.iterations[0].iterations) : undefined,
             cpuTime: toNs(cpu, unit),
             realTime: toNs(real, unit),
-            cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, asString(stddev?.time_unit) ?? unit),
+            cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, stddevUnit),
+            realStddev: stddevReal === undefined ? undefined : toNs(stddevReal, stddevUnit),
             counters: countersOf(source),
         });
     }
@@ -190,6 +200,14 @@ export function suitsLineChart(rows: BenchmarkRow[]): boolean {
     return [...counts.values()].some(c => c > 1);
 }
 
+export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
+    return metric === 'real' ? row.realTime : row.cpuTime;
+}
+
+export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefined {
+    return metric === 'real' ? row.realStddev : row.cpuStddev;
+}
+
 export function findNoop(rows: BenchmarkRow[]): BenchmarkRow | undefined {
     return rows.find(r => r.name === 'Noop');
 }
@@ -200,13 +218,14 @@ export function divisorFor(
     rows: BenchmarkRow[],
     mode: Normalisation,
     baseline: string | undefined,
+    metric: TimeMetric = 'cpu',
 ): {mode: Normalisation; divisor: number; against?: string} {
     if (mode === 'noop') {
         const noop = findNoop(rows);
-        if (noop && noop.cpuTime > 0) return {mode, divisor: noop.cpuTime, against: 'Noop'};
+        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: 'Noop'};
     } else if (mode === 'baseline') {
         const base = rows.find(r => r.name === baseline) ?? rows.find(r => r.name !== 'Noop');
-        if (base && base.cpuTime > 0) return {mode, divisor: base.cpuTime, against: base.name};
+        if (base && timeOf(base, metric) > 0) return {mode, divisor: timeOf(base, metric), against: base.name};
     }
     return {mode: 'absolute', divisor: 1};
 }
@@ -255,11 +274,32 @@ export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undef
     return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
 }
 
-// The pane makes execution-only requests, whose result is the execution result itself.
-export function whyNoResults(result: CompilationResult, hadArtifact: boolean): string | undefined {
-    // A failed compile already explains itself in the output below.
-    if (!result.didExecute) return undefined;
-    if (result.timedOut) return 'The program timed out before Google Benchmark wrote its results.';
+// Shown above the results, or in place of them when there are none.
+export function resultsNotice(result: CompilationResult, hadArtifact: boolean, rowCount: number): string | undefined {
+    if (rowCount > 0) {
+        // A crash, or being killed for too much output, can also leave only the first benchmarks' results.
+        if (!result.timedOut) {
+            return result.code === 0
+                ? undefined
+                : 'The program failed part way through, so these results may be incomplete.';
+        }
+        return (
+            `The program ran out of time, so only ${rowCount} of the benchmarks finished. ` +
+            'Fewer benchmarks or repetitions would fit.'
+        );
+    }
+    if (result.timedOut) return 'The program ran out of time before any benchmark finished.';
+    // A program that crashed already explains itself in the output below.
+    if (result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
     return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
+}
+
+// The last -O flag is the one that counts; -O0 and -Og are the usual ways to ask for an unoptimised build.
+export function looksOptimised(options: string): boolean {
+    const last = options
+        .split(/\s+/)
+        .filter(arg => /^[-/]O/.test(arg))
+        .at(-1);
+    return last !== undefined && /^(?:-O(?:[1-4sz]|fast)?|\/O[12xt])$/.test(last);
 }
