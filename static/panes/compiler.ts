@@ -213,6 +213,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private cfgButton: JQuery<HTMLButtonElement>;
     private explainButton: JQuery<HTMLButtonElement>;
     private executorButton: JQuery<HTMLButtonElement>;
+    private benchmarkButton: JQuery<HTMLButtonElement>;
     private libsButton: JQuery<HTMLButtonElement>;
     private compileInfoLabel: JQuery<HTMLElement>;
     private compileClearCache: JQuery<HTMLElement>;
@@ -773,29 +774,27 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
 
-        const createExecutor = () => {
+        const createExecutorLike = <T>(make: (...args: Parameters<typeof Components.getExecutorWith>) => T) => {
             const currentState = this.getCurrentState();
-            const editorId = currentState.source;
-            const treeId = currentState.tree;
-            const langId = currentState.lang;
-            const compilerId = currentState.compiler;
             const libs =
                 this.libsWidget?.getLibsInUse().map(item => ({
                     name: item.libId,
                     ver: item.versionId,
                 })) ?? [];
 
-            return Components.getExecutorWith(
-                editorId ?? 0,
-                langId ?? '',
-                compilerId,
+            return make(
+                currentState.source ?? 0,
+                currentState.lang ?? '',
+                currentState.compiler,
                 libs,
                 currentState.options,
-                treeId ?? 0,
+                currentState.tree ?? 0,
                 currentState.overrides,
                 currentState.runtimeTools,
             );
         };
+        const createExecutor = () => createExecutorLike(Components.getExecutorWith);
+        const createBenchmark = () => createExecutorLike(Components.getBenchmarkWith);
 
         // Note that the .d.ts file lies in more than 1 way!
         // createDragSource returns the newly created DragSource
@@ -961,6 +960,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         });
 
         createDragSource(this.container.layoutManager, this.executorButton, () => createExecutor());
+        createDragSource(this.container.layoutManager, this.benchmarkButton, () => createBenchmark());
+        this.benchmarkButton.on('click', () => {
+            this.hub.addToParentRowOrColumn(this.container, createBenchmark());
+        });
 
         this.executorButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createExecutor());
@@ -2482,6 +2485,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.cfgButton = this.domRoot.find('.btn.view-cfg');
         this.explainButton = this.domRoot.find('.btn.view-explain');
         this.executorButton = this.domRoot.find('.create-executor');
+        this.benchmarkButton = this.domRoot.find('.create-benchmark');
         this.libsButton = this.domRoot.find('.btn.show-libs');
 
         this.compileInfoLabel = this.domRoot.find('.compile-info');
@@ -2808,6 +2812,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gnatDebugTreeButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.gnatDebugButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
+        this.benchmarkButton.toggle(
+            !!this.compiler.supportsExecute &&
+                !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,
+        );
         this.filterBinaryButton.toggle(!!this.compiler.supportsBinary);
         this.filterBinaryObjectButton.toggle(!!this.compiler.supportsBinaryObject);
         this.filterVerboseDemanglingButton.toggle(!!this.compiler.supportsVerboseDemangling);

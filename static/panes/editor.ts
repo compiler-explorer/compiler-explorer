@@ -1474,7 +1474,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             this.ourExecutors[executorId] = true;
             if (this.waitingForLanguage) {
                 const glExecutor: Executor | undefined = _.find(
-                    this.container.layoutManager.root.getComponentsByName('executor'),
+                    [
+                        ...this.container.layoutManager.root.getComponentsByName('executor'),
+                        ...this.container.layoutManager.root.getComponentsByName('benchmark'),
+                    ],
                     e => e.id === executorId,
                 );
                 await this.takeLanguageFromPane(glExecutor);

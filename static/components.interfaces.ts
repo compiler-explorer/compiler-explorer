@@ -389,7 +389,7 @@ export type PopulatedYulViewState = StateWithId & {
 export interface ComponentStateMap {
     [COMPILER_COMPONENT_NAME]: EmptyCompilerState | PopulatedCompilerState | CompilerForTreeState;
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
-    [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState;
+    [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;
