@@ -328,12 +328,17 @@ export class Executor extends Pane<ExecutorState> {
             });
         });
 
+        this.adjustCompileOptions(options);
+
         if (this.sourceTreeId) {
             this.compileFromTree(options, bypassCache);
         } else {
             this.compileFromEditorSource(options, bypassCache);
         }
     }
+
+    // Lets subclasses add to every request.
+    protected adjustCompileOptions(options: CompilationRequestOptions): void {}
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache?: BypassCache): void {
         if (!this.compiler || !this.compilerIsVisible(this.compiler)) {
@@ -1195,10 +1200,14 @@ export class Executor extends Pane<ExecutorState> {
         return 'Editor #' + this.sourceEditorId;
     }
 
+    protected paneTypeName(): string {
+        return 'Executor';
+    }
+
     override getPaneName(): string {
         const langName = this.getLanguageName();
         const compName = this.getCompilerName();
-        return 'Executor ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
+        return this.paneTypeName() + ' ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
     }
 
     override updateTitle(): void {

@@ -166,4 +166,6 @@ export interface Language {
     digitSeparator?: string;
     /** Hint to display when no assembly is generated (e.g., for inlined functions) */
     noAsmHint?: string;
+    /** Whether the benchmark pane supports this language. */
+    supportsBenchmark?: boolean;
 }

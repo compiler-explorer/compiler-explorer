@@ -2671,7 +2671,7 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
-                return cacheResult;
+                return {...cacheResult, retreivedFromCache: true};
             }
         }
 

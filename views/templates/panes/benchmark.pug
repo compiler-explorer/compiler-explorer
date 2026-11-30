@@ -1,0 +1,24 @@
+#benchmark-results
+  .benchmark-results.d-none
+    .benchmark-no-results.d-none.small.text-muted
+    .benchmark-has-results
+      .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
+        select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type")
+          option(value="auto") Auto
+          option(value="bar") Bar
+        select.form-select.form-select-sm.benchmark-normalisation(aria-label="Normalisation")
+          option(value="absolute") Absolute time
+          option(value="baseline") Ratio to baseline
+          option(value="noop") Ratio to Noop
+        label.benchmark-noop-controls.d-none
+          input.form-check-input.benchmark-show-noop(type="checkbox")
+          |  Show Noop
+        button.btn.btn-sm.btn-light.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
+          span.fas.fa-download
+      .benchmark-chart-container
+        canvas.benchmark-chart
+      table.table.table-sm.benchmark-table
+        thead
+        tbody
+      .benchmark-host.small.text-muted
+      .benchmark-disclaimer.small.text-muted Shared host: compare results within one run, not across runs.
