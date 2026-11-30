@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {isString} from '../../shared/common-utils.js';
+
 // Pure functions turning Google Benchmark's JSON output into what the benchmark pane draws. Everything in the JSON came
 // from the user's program, so nothing here trusts its shape.
 
@@ -55,7 +57,13 @@ export type ParsedBenchmarks = {
     rows: BenchmarkRow[];
 };
 
-const NS_PER_UNIT: Record<string, number> = {ns: 1, us: 1e3, ms: 1e6, s: 1e9};
+// A Map rather than an object literal, so a unit like "constructor" doesn't find something on Object.prototype.
+const NS_PER_UNIT = new Map([
+    ['ns', 1],
+    ['us', 1e3],
+    ['ms', 1e6],
+    ['s', 1e9],
+]);
 
 // Keys Google Benchmark puts on every entry; anything else numeric is a user counter.
 const STANDARD_KEYS = new Set([
@@ -83,7 +91,7 @@ function asNumber(v: unknown): number | undefined {
 }
 
 function asString(v: unknown): string | undefined {
-    return typeof v === 'string' ? v : undefined;
+    return isString(v) ? v : undefined;
 }
 
 export function splitFamily(name: string): {family: string; arg?: number} {
@@ -95,9 +103,7 @@ export function splitFamily(name: string): {family: string; arg?: number} {
 }
 
 function toNs(value: number, unit: string | undefined): number {
-    // hasOwn, so a unit like "constructor" can't reach Object.prototype.
-    const key = unit ?? 'ns';
-    return value * (Object.hasOwn(NS_PER_UNIT, key) ? NS_PER_UNIT[key] : 1);
+    return value * (NS_PER_UNIT.get(unit ?? 'ns') ?? 1);
 }
 
 function countersOf(entry: Record<string, unknown>): Record<string, number> {

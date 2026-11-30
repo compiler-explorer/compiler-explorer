@@ -338,7 +338,7 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     // A hook for panes built on the executor (the benchmark pane) to add to every request.
-    protected adjustCompileOptions(_options: CompilationRequestOptions): void {}
+    protected adjustCompileOptions(options: CompilationRequestOptions): void {}
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache?: BypassCache): void {
         if (!this.compiler || !this.compilerIsVisible(this.compiler)) {

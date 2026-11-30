@@ -781,8 +781,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
 
         this.addExecutorButton.prop('disabled', !this.currentLanguage?.supportsExecute);
-        // Google Benchmark is a C++ library.
-        this.addBenchmarkButton.toggle(this.currentLanguage?.id === 'c++');
+        this.addBenchmarkButton.toggle(!!this.currentLanguage?.supportsBenchmark);
         this.addBenchmarkButton.prop('disabled', !this.currentLanguage?.supportsExecute);
     }
 

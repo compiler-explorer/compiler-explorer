@@ -2659,7 +2659,6 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
-                // The benchmark pane needs to know a timing is an old one rather than a new measurement.
                 return {...cacheResult, retreivedFromCache: true};
             }
         }
