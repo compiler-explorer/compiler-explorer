@@ -42,18 +42,19 @@ import {
     findNoop,
     formatNs,
     formatNumber,
-    hasFamilies,
     looksOptimisedAway,
     Normalisation,
     ParsedBenchmarks,
     parseBenchmarkJson,
     pickTimeUnit,
+    suitsLineChart,
+    whyNoResults,
 } from './benchmark-results.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
 
-export type ChartMode = 'auto' | 'bar' | 'line';
+export type ChartMode = 'auto' | 'bar';
 
 export type BenchmarkState = ExecutorState & {
     chartMode?: ChartMode;
@@ -70,9 +71,6 @@ export const DEFAULT_BENCHMARK_ARGS =
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f'];
 const NOOP_COLOUR = '#888888';
-// The JSON came from the user's program; these keep a silly one from building an unusable chart or table.
-const MAX_ROWS = 200;
-const MAX_COUNTERS = 8;
 
 // Draws a stddev whisker on each bar or point; chart.js has no error bars of its own.
 function errorBarPlugin(getStddev: (datasetIndex: number, index: number) => number | undefined): Plugin {
@@ -173,10 +171,10 @@ export class Benchmark extends Executor {
     }
 
     protected override adjustCompileOptions(options: CompilationRequestOptions): void {
-        const tools = options.executeParameters.runtimeTools ?? [];
-        if (!tools.some(t => t.name === RuntimeToolType.googlebenchmark)) {
-            options.executeParameters.runtimeTools = [...tools, {name: RuntimeToolType.googlebenchmark, options: []}];
-        }
+        options.executeParameters.runtimeTools = [
+            ...(options.executeParameters.runtimeTools ?? []),
+            {name: RuntimeToolType.googlebenchmark, options: []},
+        ];
         // Benchmarks want the library built optimised (#9673); other libraries keep the default.
         for (const lib of options.libraries) {
             if (lib.id === BENCHMARK_LIBRARY) lib.buildType = 'Release';
@@ -187,24 +185,13 @@ export class Benchmark extends Executor {
         super.onCompileResponse(request, result, cached);
         const artifact = Benchmark.findArtifact(result);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
-        if (this.parsed && this.parsed.rows.length > MAX_ROWS) this.parsed.rows = this.parsed.rows.slice(0, MAX_ROWS);
-        this.cached = cached || !!result.retreivedFromCache || !!result.execResult?.retreivedFromCache;
-        this.noResultsReason = this.parsed?.rows.length ? undefined : Benchmark.whyNoResults(result, !!artifact);
+        this.cached = cached || !!result.retreivedFromCache;
+        this.noResultsReason = this.parsed?.rows.length ? undefined : whyNoResults(result, !!artifact);
         this.redraw();
     }
 
-    private static whyNoResults(result: CompilationResult, hadArtifact: boolean): string | undefined {
-        const exec = result.execResult;
-        // A failed compile already explains itself in the output below.
-        if (!exec || exec.didExecute === false) return undefined;
-        if (exec.timedOut) return 'The program timed out before Google Benchmark wrote its results.';
-        if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
-        return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
-    }
-
     private static findArtifact(result: CompilationResult): Artifact | undefined {
-        const all = [...(result.artifacts ?? []), ...(result.execResult?.artifacts ?? [])];
-        return all.find(a => a.type === ArtifactType.googlebenchmarkjson);
+        return result.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
     }
 
     private static decode(artifact: Artifact): string {
@@ -250,7 +237,6 @@ export class Benchmark extends Executor {
     }
 
     private redraw(): void {
-        if (!this.resultsRoot) return;
         const rows = this.parsed?.rows ?? [];
         const noop = findNoop(rows);
         this.resultsRoot.toggleClass('d-none', rows.length === 0 && !this.noResultsReason);
@@ -285,9 +271,7 @@ export class Benchmark extends Executor {
     }
 
     private effectiveChartMode(rows: BenchmarkRow[]): 'bar' | 'line' {
-        if (this.chartMode === 'auto') return hasFamilies(rows) ? 'line' : 'bar';
-        if (this.chartMode === 'line' && !hasFamilies(rows)) return 'bar';
-        return this.chartMode;
+        return this.chartMode === 'auto' && suitsLineChart(rows) ? 'line' : 'bar';
     }
 
     private renderChart(): void {
@@ -404,11 +388,10 @@ export class Benchmark extends Executor {
         const rows = this.visibleRows();
         const norm = divisorFor(all, this.normalisation, this.baseline);
         const noop = findNoop(all);
-        const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))].slice(0, MAX_COUNTERS);
+        const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))];
         const table = this.resultsRoot.find('table.benchmark-table');
         const fmt = (ns: number | undefined) => (ns === undefined ? '' : formatNs(ns));
-        // Columns that would be empty for every row are left out: there are no iterations with aggregates-only
-        // output, no spread without repetitions, and no ratio in absolute mode.
+        // Leave out columns that would be empty for every row.
         const columns: {title: string; cell: (row: BenchmarkRow) => string}[] = [
             {title: 'CPU time', cell: row => fmt(row.cpuTime)},
             {title: '± stddev', cell: row => fmt(row.cpuStddev)},

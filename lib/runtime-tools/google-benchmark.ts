@@ -30,22 +30,15 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 import {logger} from '../logger.js';
 import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
 
-// Google Benchmark writes its JSON to a file rather than stdout, so the program's own output and the console table are
-// left alone and the JSON can't be confused with anything the program printed.
+// A file rather than stdout, so the program's own output is left alone.
 export const BenchmarkOutputFilename = 'benchmark.json';
 
-// A few hundred benchmarks with repetitions come to well under this.
 const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
 
-// The program runs with the home directory as its working directory (nsjail mounts it at /app), so a relative path
-// lands in the directory addGoogleBenchmarkResults reads from whatever the sandbox.
-export function googleBenchmarkArgs(): string[] {
-    // Last, so that they win over anything the user passed.
-    return [`--benchmark_out=${BenchmarkOutputFilename}`, '--benchmark_out_format=json'];
-}
+// Relative: the program's working directory is the home directory.
+export const googleBenchmarkArgs = [`--benchmark_out=${BenchmarkOutputFilename}`, '--benchmark_out_format=json'];
 
-// Google Benchmark's context has no CPU model, and the view shows it on every result. This runs on the machine that ran
-// the benchmark, so it reads the right CPU under remote execution too.
+// Google Benchmark's context has no CPU model.
 export async function getCpuModel(cpuinfoPath = '/proc/cpuinfo'): Promise<string | undefined> {
     try {
         const cpuinfo = await fs.readFile(cpuinfoPath, 'utf8');
@@ -59,7 +52,8 @@ export async function getCpuModel(cpuinfoPath = '/proc/cpuinfo'): Promise<string
 export function parseBenchmarkOutput(text: string, cpuModel: string | undefined): string | undefined {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(text);
+        // Google Benchmark writes non-finite values (e.g. the cv of a counter that is always 0) as bare NaN or Infinity.
+        parsed = JSON.parse(text.replace(/:\s*-?(?:NaN|Infinity)\b/g, ': null'));
     } catch {
         return undefined;
     }
@@ -75,7 +69,7 @@ export async function addGoogleBenchmarkResults(result: CompilationResult, homeD
     try {
         text = await readOutputFile(path.join(homeDir, BenchmarkOutputFilename), MAX_BENCHMARK_OUTPUT, 'utf8');
     } catch (e) {
-        // No file just means the program wasn't a Google Benchmark one, or it didn't get as far as writing results.
+        // No file means the program didn't write any results.
         if (e instanceof OutputFileTooLargeError) logger.debug(`Ignoring Google Benchmark output: ${e.message}`);
         return;
     }

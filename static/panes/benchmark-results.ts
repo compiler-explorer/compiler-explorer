@@ -23,9 +23,9 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {isString} from '../../shared/common-utils.js';
+import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 
-// Pure functions turning Google Benchmark's JSON output into what the benchmark pane draws. Everything in the JSON came
-// from the user's program, so nothing here trusts its shape.
+// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
 
 export type Normalisation = 'absolute' | 'baseline' | 'noop';
 
@@ -40,15 +40,12 @@ export type BenchmarkRow = {
     realTime: number;
     // Standard deviation of CPU time over repetitions, if there were any.
     cpuStddev?: number;
-    repetitions?: number;
     counters: Record<string, number>;
 };
 
 export type BenchmarkContext = {
-    date?: string;
     cpuModel?: string;
     numCpus?: number;
-    mhzPerCpu?: number;
     libraryBuildType?: string;
 };
 
@@ -57,7 +54,7 @@ export type ParsedBenchmarks = {
     rows: BenchmarkRow[];
 };
 
-// A Map rather than an object literal, so a unit like "constructor" doesn't find something on Object.prototype.
+// A Map, so a unit like "constructor" can't find anything on Object.prototype.
 const NS_PER_UNIT = new Map([
     ['ns', 1],
     ['us', 1e3],
@@ -127,10 +124,8 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
 
     const ctx = typeof json.context === 'object' && json.context !== null ? json.context : {};
     const context: BenchmarkContext = {
-        date: asString(ctx.date),
         cpuModel: asString(ctx.ce_cpu_model),
         numCpus: asNumber(ctx.num_cpus),
-        mhzPerCpu: asNumber(ctx.mhz_per_cpu),
         libraryBuildType: asString(ctx.library_build_type),
     };
 
@@ -172,8 +167,6 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
         if (cpu === undefined || real === undefined) continue;
         const unit = asString(source.time_unit);
         const stddevCpu = stddev ? asNumber(stddev.cpu_time) : undefined;
-        // stddev is reported in time_unit, except the cv aggregate (a percentage), which we don't use.
-        const repetitions = asNumber(source.repetitions) ?? (run.iterations.length || undefined);
         rows.push({
             name,
             ...splitFamily(name),
@@ -182,19 +175,18 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
             cpuTime: toNs(cpu, unit),
             realTime: toNs(real, unit),
             cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, asString(stddev?.time_unit) ?? unit),
-            repetitions: repetitions && repetitions > 1 ? repetitions : undefined,
             counters: countersOf(source),
         });
     }
     return {context, rows};
 }
 
-// A chart of `name/N` benchmarks is a line chart only when some family has at least two arguments.
-export function hasFamilies(rows: BenchmarkRow[]): boolean {
+// A line chart (log x axis) can show every row only if each has a positive argument, and is only worth it if some
+// family has at least two.
+export function suitsLineChart(rows: BenchmarkRow[]): boolean {
+    if (!rows.every(row => row.arg !== undefined && row.arg > 0)) return false;
     const counts = new Map<string, number>();
-    for (const row of rows) {
-        if (row.arg !== undefined) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
-    }
+    for (const row of rows) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
 }
 
@@ -261,4 +253,13 @@ export function describeRatio(value: number, other: number, otherName: string): 
 // optimised away.
 export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undefined): boolean {
     return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
+}
+
+// The pane makes execution-only requests, whose result is the execution result itself.
+export function whyNoResults(result: CompilationResult, hadArtifact: boolean): string | undefined {
+    // A failed compile already explains itself in the output below.
+    if (!result.didExecute) return undefined;
+    if (result.timedOut) return 'The program timed out before Google Benchmark wrote its results.';
+    if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
+    return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
 }

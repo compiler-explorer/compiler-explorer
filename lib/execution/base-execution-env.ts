@@ -278,7 +278,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             }
         }
 
-        const runArgs = runWithGoogleBenchmark ? [...args, ...googleBenchmarkArgs()] : args;
+        // Last, so that they win over anything the user passed.
+        const runArgs = runWithGoogleBenchmark ? [...args, ...googleBenchmarkArgs] : args;
 
         if (runWithLibSegFault) {
             lineParseOptions.add(utils.LineParseOption.AtFileLine);

@@ -31,7 +31,6 @@ import {
     addGoogleBenchmarkResults,
     BenchmarkOutputFilename,
     getCpuModel,
-    googleBenchmarkArgs,
     parseBenchmarkOutput,
 } from '../../lib/runtime-tools/google-benchmark.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
@@ -48,10 +47,6 @@ describe('Google Benchmark runtime tool', () => {
         fs.rmSync(dir, {recursive: true, force: true});
     });
 
-    it('writes JSON to the working directory, which is the home directory', () => {
-        expect(googleBenchmarkArgs()).toEqual(['--benchmark_out=benchmark.json', '--benchmark_out_format=json']);
-    });
-
     it('adds the CPU model to the context', () => {
         const out = JSON.parse(parseBenchmarkOutput(RESULT, 'Some CPU')!);
         expect(out.context.ce_cpu_model).toEqual('Some CPU');
@@ -63,6 +58,12 @@ describe('Google Benchmark runtime tool', () => {
         expect(parseBenchmarkOutput('[]', undefined)).toBeUndefined();
         expect(parseBenchmarkOutput('{"benchmarks": 3}', undefined)).toBeUndefined();
         expect(parseBenchmarkOutput('null', undefined)).toBeUndefined();
+    });
+
+    it('reads bare NaN and Infinity values as null', () => {
+        const text = '{"benchmarks": [{"name": "A", "zero_cv": NaN, "big": -Infinity}]}';
+        const out = JSON.parse(parseBenchmarkOutput(text, undefined)!);
+        expect(out.benchmarks[0]).toEqual({name: 'A', zero_cv: null, big: null});
     });
 
     it('tolerates a missing or odd context', () => {

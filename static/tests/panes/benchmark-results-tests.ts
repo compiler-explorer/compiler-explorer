@@ -21,17 +21,20 @@
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
+
 import {describe, expect, it} from 'vitest';
 
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {
     describeRatio,
     divisorFor,
     formatNs,
     formatNumber,
-    hasFamilies,
     looksOptimisedAway,
     parseBenchmarkJson,
     splitFamily,
+    suitsLineChart,
+    whyNoResults,
 } from '../../panes/benchmark-results.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
@@ -70,7 +73,6 @@ describe('Benchmark result parsing', () => {
             ['A', 2, 1000],
             ['B', 3000, 1000],
         ]);
-        expect(parsed.rows[0].repetitions).toBeUndefined();
     });
 
     it('prefers median and stddev aggregates, and drops the repetition count as iterations', () => {
@@ -85,7 +87,7 @@ describe('Benchmark result parsing', () => {
             }),
         )!;
         expect(parsed.rows).toHaveLength(1);
-        expect(parsed.rows[0]).toMatchObject({name: 'A', cpuTime: 10, cpuStddev: 1, repetitions: 5});
+        expect(parsed.rows[0]).toMatchObject({name: 'A', cpuTime: 10, cpuStddev: 1});
         expect(parsed.rows[0].iterations).toBeUndefined();
     });
 
@@ -133,11 +135,13 @@ describe('Benchmark result parsing', () => {
         expect(splitFamily('/5')).toEqual({family: '/5'});
     });
 
-    it('treats it as a family chart only with two members of one family', () => {
-        const rows = parseBenchmarkJson(JSON.stringify({benchmarks: [entry('A/8', 1), entry('B/8', 1)]}))!.rows;
-        expect(hasFamilies(rows)).toBe(false);
-        const rows2 = parseBenchmarkJson(JSON.stringify({benchmarks: [entry('A/8', 1), entry('A/16', 1)]}))!.rows;
-        expect(hasFamilies(rows2)).toBe(true);
+    it('uses a line chart only when every row can go on it and some family has two members', () => {
+        const rowsOf = (...names: string[]) =>
+            parseBenchmarkJson(JSON.stringify({benchmarks: names.map(n => entry(n, 1))}))!.rows;
+        expect(suitsLineChart(rowsOf('A/8', 'A/16'))).toBe(true);
+        expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
     });
 });
 
@@ -188,5 +192,26 @@ describe('Benchmark formatting', () => {
         expect(describeRatio(30, 10, 'A')).toEqual('3.0x slower than A');
         expect(describeRatio(10, 10.05, 'A')).toEqual('about the same as A');
         expect(describeRatio(0, 10, 'A')).toEqual('');
+    });
+});
+
+describe('Benchmark no-results reason', () => {
+    const result = (extra: Partial<CompilationResult>): CompilationResult => ({
+        code: 0,
+        timedOut: false,
+        stdout: [],
+        stderr: [],
+        didExecute: true,
+        ...extra,
+    });
+
+    it('says nothing when the program never ran', () => {
+        expect(whyNoResults(result({didExecute: false}), false)).toBeUndefined();
+    });
+
+    it('explains a timeout, unreadable results and a non-benchmark program', () => {
+        expect(whyNoResults(result({timedOut: true}), false)).toMatch(/timed out/);
+        expect(whyNoResults(result({}), true)).toMatch(/could be read/);
+        expect(whyNoResults(result({}), false)).toMatch(/BENCHMARK_MAIN/);
     });
 });
