@@ -512,4 +512,24 @@ describe('Caching a compilation whose libraries did not resolve', () => {
         expect(result.okToCache).toBe(false);
         expect(put).not.toHaveBeenCalled();
     });
+
+    // Drives handleExecution() without running anything: doExecution is stubbed out, so only the caching decision runs.
+    function executeWith(libraries: {id: string; version: string}[]) {
+        const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue({okToCache: true} as any);
+        return compiler
+            .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
+            .then(() => put);
+    }
+
+    it('caches an execution that resolved every library it was asked for', async () => {
+        const put = await executeWith([{id: 'fmt', version: '10'}]);
+        expect(put).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache an execution that left a requested library version out', async () => {
+        const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        expect(put).not.toHaveBeenCalled();
+    });
 });

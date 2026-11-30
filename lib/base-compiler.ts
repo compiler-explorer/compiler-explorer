@@ -2569,7 +2569,11 @@ export class BaseCompiler {
         this.cleanupResult(result);
 
         if (!bypassExecutionCache(bypassCache)) {
-            await this.env.cachePut(execKey, result, undefined);
+            // The execution cache key holds the requested library versions, not the resolved ones, so skip caching
+            // when any of them did not resolve.
+            if (!this.hasUnresolvedLibraries(key.libraries)) {
+                await this.env.cachePut(execKey, result, undefined);
+            }
         }
         return result;
     }
@@ -3742,11 +3746,8 @@ export class BaseCompiler {
 
         this.cleanupResult(result);
 
-        // A version this server did not have at the time is dropped from the command line without failing the
-        // request, so the result says the code was compiled without a library the caller asked for. The cache key
-        // holds the version that was asked for rather than what it resolved to, so caching the result would answer a
-        // later request for that same version -- once it ships, or on an instance that already has it -- with a
-        // failure that no longer applies. Compile it again instead.
+        // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
+        // without one.
         if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
             result.okToCache = false;
         }
