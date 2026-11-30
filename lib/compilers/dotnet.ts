@@ -884,10 +884,11 @@ do()
         const versionDir = path.join(ilspyRoot, version);
         let compilerPath = path.join(versionDir, 'ilspycmd.linux-x64', version, 'tools/any/linux-x64/ilspycmd');
         const ilspyOptions = [dllPath, '--disable-updatecheck', '-r', this.clrBuildDir, ...options];
-        for await (const dll of fs.glob(`ilspycmd/${version}/tools/*/any/ilspycmd.dll`, {cwd: versionDir})) {
+        if (!(await utils.fileExists(compilerPath))) {
+            const dll = await fs.glob(`ilspycmd/${version}/tools/*/any/ilspycmd.dll`, {cwd: versionDir}).next();
+            if (dll.done) throw new Error('ILSpy is not found');
             compilerPath = useDotNetHost ? this.compiler.exe : this.corerunPath;
-            ilspyOptions.unshift(path.join(versionDir, dll));
-            break;
+            ilspyOptions.unshift(path.join(versionDir, dll.value));
         }
         const compilerExecResult = await this.exec(compilerPath, ilspyOptions, execOptions);
         const result = this.transformToCompilationResult(compilerExecResult, dllPath);
