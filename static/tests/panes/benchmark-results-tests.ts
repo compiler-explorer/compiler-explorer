@@ -31,6 +31,7 @@ import {
     formatNs,
     formatNumber,
     looksOptimisedAway,
+    parseArchivedQuickBench,
     parseBenchmarkJson,
     splitFamily,
     suitsLineChart,
@@ -142,6 +143,36 @@ describe('Benchmark result parsing', () => {
         expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
+    });
+});
+
+describe('Quick Bench archive records', () => {
+    const record = {
+        id: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
+        options: {compiler: 'clang-17.0', optim: '0'},
+        result: {context: {num_cpus: 1}, benchmarks: [entry('BM_A', 10), entry('Noop', 1)]},
+        ranAt: '2024-12-25T02:26:08Z',
+    };
+
+    it('reads the original results and says where they came from', () => {
+        const archive = parseArchivedQuickBench(record)!;
+        expect(archive.parsed.rows.map(r => r.name)).toEqual(['BM_A', 'Noop']);
+        expect(archive.parsed.context.numCpus).toEqual(1);
+        expect(archive.label).toEqual('Quick Bench archive, clang-17.0, run 2024-12-25');
+    });
+
+    it('leaves out what the record lacks', () => {
+        expect(parseArchivedQuickBench({result: record.result, ranAt: 'yesterday'})!.label).toEqual(
+            'Quick Bench archive',
+        );
+    });
+
+    it.each([
+        ['nothing', null],
+        ['no result', {options: record.options}],
+        ['no benchmarks', {result: {benchmarks: []}}],
+    ])('gives nothing for a record with %s', (_, value) => {
+        expect(parseArchivedQuickBench(value)).toBeUndefined();
     });
 });
 

@@ -114,12 +114,29 @@ function countersOf(entry: Record<string, unknown>): Record<string, number> {
 }
 
 export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
-    let json: any;
     try {
-        json = JSON.parse(text);
+        return parseBenchmarkResults(JSON.parse(text));
     } catch {
         return undefined;
     }
+}
+
+export type ArchivedBenchmarks = {parsed: ParsedBenchmarks; label: string};
+
+/** Reads a Quick Bench archive record (as served by /api/qb/:id) into results and a caption saying where they came from. */
+export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undefined {
+    if (typeof record !== 'object' || record === null) return undefined;
+    const parsed = parseBenchmarkResults(record.result);
+    if (!parsed?.rows.length) return undefined;
+    const parts = ['Quick Bench archive'];
+    const compiler = asString(record.options?.compiler);
+    if (compiler) parts.push(compiler);
+    const ranAt = asString(record.ranAt);
+    if (ranAt && /^\d{4}-\d{2}-\d{2}/.test(ranAt)) parts.push(`run ${ranAt.slice(0, 10)}`);
+    return {parsed, label: parts.join(', ')};
+}
+
+function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     if (typeof json !== 'object' || json === null || !Array.isArray(json.benchmarks)) return undefined;
 
     const ctx = typeof json.context === 'object' && json.context !== null ? json.context : {};

@@ -3,6 +3,9 @@
     .benchmark-no-results.d-none.small.text-muted
     .benchmark-has-results
       .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
+        select.form-select.form-select-sm.benchmark-source.d-none(aria-label="Results shown")
+          option(value="archive") Quick Bench archive
+          option(value="live") This run
         select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type")
           option(value="auto") Auto
           option(value="bar") Bar

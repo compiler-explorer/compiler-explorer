@@ -133,6 +133,7 @@ describe('Quick Bench routes', () => {
         expect(bench.componentState.options).toEqual('-std=c++17 -O2');
         expect(bench.componentState.normalisation).toEqual('noop');
         expect(bench.componentState.execArgs).toBeUndefined();
+        expect(bench.componentState.archived).toEqual(idOf(SHA1));
         expect(findComponent(rendered!, 'executor')).toBeUndefined();
         // The renderer takes an "id" parameter to be a CE short link.
         expect(renderedParams.id).toBeUndefined();
@@ -166,7 +167,10 @@ describe('Quick Bench routes', () => {
         const response = await request(app).post('/qb/').type('form').send({state});
         expect(response.status).toBe(200);
         expect(response.headers['cache-control']).toBe('no-store');
-        expect(findComponent(rendered!, 'benchmark').componentState.compiler).toEqual('clang1701');
+        const bench = findComponent(rendered!, 'benchmark');
+        expect(bench.componentState.compiler).toEqual('clang1701');
+        // A posted link has no archived results.
+        expect(bench.componentState.archived).toBeUndefined();
     });
 
     it.each([

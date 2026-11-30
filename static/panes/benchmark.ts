@@ -34,8 +34,10 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive} from '../api/api.js';
 import type {Theme} from '../themes.js';
 import {
+    ArchivedBenchmarks,
     BenchmarkRow,
     describeRatio,
     divisorFor,
@@ -45,6 +47,7 @@ import {
     looksOptimisedAway,
     Normalisation,
     ParsedBenchmarks,
+    parseArchivedQuickBench,
     parseBenchmarkJson,
     pickTimeUnit,
     suitsLineChart,
@@ -61,7 +64,11 @@ export type BenchmarkState = ExecutorState & {
     normalisation?: Normalisation;
     baseline?: string;
     showNoop?: boolean;
+    // A Quick Bench id whose original results the pane can show alongside its own runs.
+    archived?: string;
 };
+
+type ResultSource = 'archive' | 'live';
 
 export const BENCHMARK_LIBRARY = 'benchmark';
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
@@ -125,6 +132,11 @@ export class Benchmark extends Executor {
     private chart?: Chart;
     private cached = false;
     private noResultsReason?: string;
+    private archived?: string;
+    private archive?: ArchivedBenchmarks;
+    private resultSource: ResultSource = 'archive';
+    private closed = false;
+    private liveRuns = 0;
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -137,7 +149,20 @@ export class Benchmark extends Executor {
         this.normalisation = state.normalisation ?? 'absolute';
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
+        this.archived = state.archived;
         super.initialize(withDefaults);
+        if (this.archived) void this.loadArchive(this.archived);
+    }
+
+    private async loadArchive(id: string): Promise<void> {
+        try {
+            const response = await getQuickBenchArchive(id);
+            if (!response.ok) return;
+            this.archive = parseArchivedQuickBench(await response.json());
+        } catch {
+            return;
+        }
+        if (!this.closed) this.redraw();
     }
 
     override getInitialHTML(): string {
@@ -164,6 +189,10 @@ export class Benchmark extends Executor {
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
+        this.resultsRoot.find('.benchmark-source').on('change', e => {
+            this.resultSource = $(e.target).val() as ResultSource;
+            this.redraw();
+        });
     }
 
     protected override paneTypeName(): string {
@@ -187,6 +216,9 @@ export class Benchmark extends Executor {
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
         this.cached = cached || !!result.retreivedFromCache;
         this.noResultsReason = this.parsed?.rows.length ? undefined : whyNoResults(result, !!artifact);
+        // A Quick Bench link opens on its archived results, but the first run is the automatic one on load: anything
+        // after that is the user running their own changes, which they'll want to see.
+        if (++this.liveRuns > 1) this.resultSource = 'live';
         this.redraw();
     }
 
@@ -207,6 +239,7 @@ export class Benchmark extends Executor {
             normalisation: this.normalisation,
             baseline: this.baseline,
             showNoop: this.showNoop,
+            archived: this.archived,
         };
     }
 
@@ -221,13 +254,27 @@ export class Benchmark extends Executor {
     }
 
     override close(): void {
+        this.closed = true;
         this.chart?.destroy();
         this.chart = undefined;
         super.close();
     }
 
+    private showingArchive(): boolean {
+        return this.resultSource === 'archive' && !!this.archive;
+    }
+
+    private shown(): ParsedBenchmarks | undefined {
+        return this.showingArchive() ? this.archive?.parsed : this.parsed;
+    }
+
+    private emptyLiveText(): string {
+        if (!this.archive) return '';
+        return this.liveRuns === 0 ? "This run hasn't finished yet." : 'No results from this run.';
+    }
+
     private visibleRows(): BenchmarkRow[] {
-        const rows = this.parsed?.rows ?? [];
+        const rows = this.shown()?.rows ?? [];
         return this.showNoop ? rows : rows.filter(r => r.name !== 'Noop');
     }
 
@@ -237,14 +284,20 @@ export class Benchmark extends Executor {
     }
 
     private redraw(): void {
-        const rows = this.parsed?.rows ?? [];
+        const rows = this.shown()?.rows ?? [];
         const noop = findNoop(rows);
-        this.resultsRoot.toggleClass('d-none', rows.length === 0 && !this.noResultsReason);
+        const noResultsReason = this.showingArchive() ? undefined : this.noResultsReason;
+        this.resultsRoot.toggleClass('d-none', rows.length === 0 && !noResultsReason && !this.archive);
         this.resultsRoot
             .find('.benchmark-no-results')
             .toggleClass('d-none', rows.length > 0)
-            .text(this.noResultsReason ?? '');
-        this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0);
+            .text(noResultsReason ?? this.emptyLiveText());
+        this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !this.archive).val(this.resultSource);
+        // The source picker lives in the controls, so they stay visible while an archive exists even if this run has none.
+        this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0 && !this.archive);
+        this.resultsRoot
+            .find('.benchmark-chart-container, table.benchmark-table, .benchmark-host, .benchmark-disclaimer')
+            .toggleClass('d-none', rows.length === 0);
         this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
         this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
         this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
@@ -261,12 +314,13 @@ export class Benchmark extends Executor {
     }
 
     private renderHost(): void {
-        const ctx = this.parsed?.context;
+        const ctx = this.shown()?.context;
         const parts: string[] = [];
+        if (this.showingArchive() && this.archive) parts.push(this.archive.label);
         if (ctx?.cpuModel) parts.push(ctx.cpuModel);
         if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
-        if (this.cached) parts.push('cached result: use the redo button to run again');
+        if (this.cached && !this.showingArchive()) parts.push('cached result: use the redo button to run again');
         this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
     }
 
@@ -276,7 +330,7 @@ export class Benchmark extends Executor {
 
     private renderChart(): void {
         const rows = this.visibleRows();
-        const all = this.parsed?.rows ?? [];
+        const all = this.shown()?.rows ?? [];
         const norm = divisorFor(all, this.normalisation, this.baseline);
         const mode = this.effectiveChartMode(rows);
         const maxNs = Math.max(...rows.map(r => r.cpuTime));
@@ -384,7 +438,7 @@ export class Benchmark extends Executor {
     }
 
     private renderTable(): void {
-        const all = this.parsed?.rows ?? [];
+        const all = this.shown()?.rows ?? [];
         const rows = this.visibleRows();
         const norm = divisorFor(all, this.normalisation, this.baseline);
         const noop = findNoop(all);

@@ -73,13 +73,17 @@ function* components(items: Component[] | undefined): Generator<Component> {
     }
 }
 
-/** Lays out converted Quick Bench state, with a benchmark pane charting each result as a ratio over Noop. */
-export function quickBenchLayout(state: ClientState): GoldenLayoutRootStruct {
+/**
+ * Lays out converted Quick Bench state, with a benchmark pane charting each result as a ratio over Noop. With an
+ * archived id, the pane can also show that link's original Quick Bench results.
+ */
+export function quickBenchLayout(state: ClientState, archived?: string): GoldenLayoutRootStruct {
     const layout = goldenLayoutFromClientState(state);
     for (const component of components(layout.content as Component[])) {
         if (component.componentName !== 'executor') continue;
         component.componentName = BENCHMARK_COMPONENT;
         component.componentState.normalisation = 'noop';
+        if (archived) component.componentState.archived = archived;
         // Left out so the pane picks its own repetitions, which are visible and editable in its Arguments panel.
         delete component.componentState.execArgs;
     }
@@ -166,7 +170,7 @@ export class QuickBenchHandler {
             if (typeof core?.code !== 'string') throw new Error('no code');
             const {state, warnings} = convertImportedQuickBench(core.code, core.options, this.getCandidates());
             if (warnings.length > 0) logger.info(`Quick Bench ${found.id}: ${warnings.join('; ')}`);
-            layout = quickBenchLayout(state);
+            layout = quickBenchLayout(state, found.id);
         } catch (err) {
             // Only the error's name: a parse error's message can quote the benchmark's code.
             const error = new Error(`Couldn't convert Quick Bench ${found.id} (${(err as Error)?.name})`);
