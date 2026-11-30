@@ -43,8 +43,11 @@ had no request logs or other data about the people who made them; keep it that w
 from it.
 
 A takedown is a delete: decode the id to its SHA-1 and remove both `bench/qb/<sha1>` objects. The routes are cached
-for about a day, so a removal takes that long to show everywhere. Delete it from any copy of the original dump that
-still exists too.
+for about a day, so a removal takes that long to show everywhere.
+
+The original dump is the only other copy, kept as a backup of the import until the first takedown. At that first
+takedown, delete the whole dump: it's a single xz stream, so taking one id out means re-packing all of it, and after
+that the bucket is the only copy.
 
 CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, expiring after 30 days via an S3 lifecycle
 rule in infra's Terraform; nothing may write there until the rule exists. The policy treats these like any other
