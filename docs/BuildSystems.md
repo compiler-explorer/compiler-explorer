@@ -74,7 +74,7 @@ Surrounding plumbing:
 | HTTP route         | `POST /api/compiler/:id/build/:buildSystem`, and the original `/cmake` (`lib/handlers/compile.ts`) |
 | Sub-server proxying| `compilerInfo.cmakePath` and `buildPath` (`types/compiler.interfaces.ts`, set in `lib/compiler-finder.ts`) |
 | Queue worker       | `RemoteCompilationRequest.buildSystem`, or the older `isCMake` boolean (`lib/compilation/sqs-compilation-queue.ts`) — produced outside this repo |
-| Cache key          | `CmakeCacheKey`'s `api: 'cmake'` discriminator (`types/compilation/compilation.interfaces.ts`) |
+| Cache key          | `ProjectBuildCacheKey`'s `buildSystem: 'cmake'` discriminator (`types/compilation/compilation.interfaces.ts`) |
 | Stats              | the build system id as the build method (`lib/stats.ts`)                               |
 | Metrics            | `ce_project_build_*` labelled by build system, plus the older `ce_cmake_*`, and SQS equivalents of both |
 | Config             | `cmake=` and `useninja=` in `etc/config/compiler-explorer.*.properties`                |
@@ -134,8 +134,7 @@ The wire was widened in back-compatible ways:
   documented public API in `docs/API.md`). Both go through `CompileHandler.handleProjectBuildWith()`.
 - `backendOptions.buildSystemArgs`, falling back to `cmakeArgs` — see `getBuildSystemArgs()`. The frontend still sends
   `cmakeArgs`, so cache keys are unchanged until phase 2 switches it over.
-- `CmakeCacheKey.api` is set from the driver id, still `'cmake'` for CMake, so existing cache and executable-package
-  hashes stay valid.
+- `ProjectBuildCacheKey.buildSystem` is set from the driver id, `'cmake'` for CMake.
 - `RemoteCompilationRequest.buildSystem` alongside a still-honoured `isCMake` — the producer of those messages lives in
   another repository, so both must work across a rolling deploy.
 - `compilerInfo.buildPath` alongside `cmakePath`. Optional, because a sub-server on an older version has neither the
@@ -180,8 +179,8 @@ generic hook that means something different per build system. `win32-vc`, `llvm-
 untouched.
 
 Two things generalised in passing: `writeAllFilesCMake()` became `writeProjectFiles(dirPath, manifestFilename, …)`,
-and `getCmakeCacheKey()` became `getBuildProjectCacheKey(buildSystem, …)`, which sets `api` from the driver id — still
-`'cmake'` for CMake, so cached builds survive.
+and `getCmakeCacheKey()` became `getBuildProjectCacheKey(buildSystem, …)`, which sets `buildSystem` from the driver id —
+`'cmake'` for CMake.
 
 Not yet done, deferred to the phase it is needed by: the execution shape hook, since Maven needs `java -jar`
 (phase 4).

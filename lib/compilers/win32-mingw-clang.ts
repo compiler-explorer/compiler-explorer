@@ -24,13 +24,7 @@
 
 import path from 'node:path';
 
-import {
-    BuildResult,
-    BypassCache,
-    CacheKey,
-    CompilationCacheKey,
-    CompilationResult,
-} from '../../types/compilation/compilation.interfaces.js';
+import {BuildResult, BypassCache, CacheKey, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {copyNeededDlls} from '../binaries/win-utils.js';
@@ -49,7 +43,7 @@ export class Win32MingWClang extends ClangCompiler {
     }
 
     // As CMake names an executable on Windows, whatever its target name already ends with
-    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
+    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
         return this.getOutputFilename(dirPath, outputFilebase, key) + '.exe';
     }
 

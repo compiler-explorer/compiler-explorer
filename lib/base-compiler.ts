@@ -44,16 +44,16 @@ import {
     bypassCompilationCache,
     bypassExecutionCache,
     CacheKey,
-    CmakeCacheKey,
-    CompilationCacheKey,
     CompilationInfo,
     CompilationResult,
+    CompilerExecCacheKey,
     ExecutionOptions,
     ExecutionOptionsWithEnv,
     ExecutionParams,
     FiledataPair,
     GccDumpOptions,
     LibsAndOptions,
+    ProjectBuildCacheKey,
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../types/compilation/compilation.interfaces.js';
@@ -199,7 +199,7 @@ type ProjectBuild = {
     buildSystem: BuildSystemDriver;
     buildContext: BuildContext;
     dirPath: string;
-    cacheKey: CmakeCacheKey;
+    cacheKey: ProjectBuildCacheKey;
     executablePackageHash: string;
     /** The artifact the rest of the compilation was told to expect, whatever the build system called it. */
     outputFilename: string;
@@ -460,7 +460,7 @@ export class BaseCompiler {
         compiler: string,
         args: string[],
         options: ExecutionOptionsWithEnv,
-    ): CompilationCacheKey {
+    ): CompilerExecCacheKey {
         return {mtime: this.mtime, compiler, args, options};
     }
 
@@ -1985,14 +1985,10 @@ export class BaseCompiler {
         return utils.changeExtension(inputFilename, '.ll');
     }
 
-    isCacheKey(key: CacheKey | CompilationCacheKey | undefined): key is CacheKey {
-        return key !== undefined && (key as CacheKey).backendOptions !== undefined;
-    }
-
-    getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
+    getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey): string {
         let filename: string;
 
-        if (this.isCacheKey(key) && key.backendOptions.customOutputFilename) {
+        if (key?.backendOptions?.customOutputFilename) {
             filename = key.backendOptions.customOutputFilename;
         } else {
             filename = `${outputFilebase}.s`;
@@ -2004,7 +2000,7 @@ export class BaseCompiler {
         return filename;
     }
 
-    getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
+    getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
         return this.getOutputFilename(dirPath, outputFilebase, key);
     }
 
@@ -2691,8 +2687,12 @@ export class BaseCompiler {
         return {compiler: {id: this.compiler.id}, source, options, backendOptions, filters, tools, libraries, files};
     }
 
-    getBuildProjectCacheKey(buildSystem: BuildSystemDriver, key: ParsedRequest, files: FiledataPair[]): CmakeCacheKey {
-        const cacheKey: CmakeCacheKey = {
+    getBuildProjectCacheKey(
+        buildSystem: BuildSystemDriver,
+        key: ParsedRequest,
+        files: FiledataPair[],
+    ): ProjectBuildCacheKey {
+        const cacheKey: ProjectBuildCacheKey = {
             source: key.source,
             options: key.options,
             backendOptions: key.backendOptions,
@@ -2701,7 +2701,7 @@ export class BaseCompiler {
 
             compiler: {id: this.compiler.id},
             files: files,
-            api: buildSystem.id,
+            buildSystem: buildSystem.id,
         };
 
         if (cacheKey.filters) delete cacheKey.filters.execute;
@@ -3315,7 +3315,7 @@ export class BaseCompiler {
         files: FiledataPair[],
         libsAndOptions: LibsAndOptions,
         toolchainPath: string | undefined,
-        cacheKey: CmakeCacheKey,
+        cacheKey: ProjectBuildCacheKey,
         executablePackageHash: string,
         dirPath: string,
     ): Promise<ProjectBuild> {

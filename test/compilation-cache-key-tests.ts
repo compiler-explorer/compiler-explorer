@@ -973,7 +973,7 @@ describe('Compilation cache key', () => {
                 libraries: [],
                 compiler: KEY_COMPILER,
                 files: CMAKE_FILES,
-                api: 'cmake',
+                buildSystem: 'cmake',
             });
         });
 
@@ -989,7 +989,7 @@ describe('Compilation cache key', () => {
             [
                 'a compiler pane build',
                 cmakeBody(false),
-                '455bee88297e87c02f9333c0686666060fb95ed8ce267bbefc5214f73538fd31',
+                '3b5d0397c07b261c3f332a1b0e6b2edec9f518a26b9370f3f9d31884d2de77e1',
             ],
             [
                 'a build with CMake arguments',
@@ -998,7 +998,7 @@ describe('Compilation cache key', () => {
                     body.options.compilerOptions.cmakeArgs = '-DFOO=1';
                     return body;
                 })(),
-                'c2bdfbc721cfd7a75b87a0556e73f815d439ca54cac7ced062cdcc62decb73d3',
+                'e1c49bca8d4fd3143dcfa455bddad37aae964438ae070a8a83c02e2623c4edfd',
             ],
             [
                 'an executor pane build',
@@ -1023,7 +1023,7 @@ describe('Compilation cache key', () => {
                     lang: 'c++',
                     allowStoreCodeDebug: true,
                 },
-                'd2ead1220b3b2ad19d34ad8bf87593df54449d589f56b0aa9172191d7d385ab6',
+                '480f7ba6d098d6f65aff1dc60764eb17962769b2cd0fb3559e4fcc5d2ed5b576',
             ],
         ])('with the real g161 CompilerInfo, %s matches the dev instance', async (_, body, devHash) => {
             const {hash} = await recordProjectBuild(body, 'g161');

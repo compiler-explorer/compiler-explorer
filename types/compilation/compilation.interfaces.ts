@@ -350,16 +350,19 @@ export type CompilationInfo = Omit<CacheKey, 'compiler'> &
         execOptions?: ExecutionOptions;
     };
 
-export type CompilationCacheKey = {
+export type CompilerExecCacheKey = {
     mtime: any;
     compiler: any;
     args: string[];
     options: ExecutionOptions;
 };
 
+/** @deprecated Use CompilerExecCacheKey instead */
+export type CompilationCacheKey = CompilerExecCacheKey;
+
 export type CacheKeyCompiler = {id: string};
 
-export type SingleFileCacheKey = {
+export type CompileCacheKey = {
     compiler: CacheKeyCompiler;
     source: string;
     options: string[];
@@ -370,13 +373,19 @@ export type SingleFileCacheKey = {
     files: FiledataPair[];
 };
 
-export type CmakeCacheKey = Omit<SingleFileCacheKey, 'tools'> & {
+/** @deprecated Use CompileCacheKey instead */
+export type SingleFileCacheKey = CompileCacheKey;
+
+export type ProjectBuildCacheKey = Omit<CompileCacheKey, 'tools'> & {
     compiler: CacheKeyCompiler;
     files: FiledataPair[];
-    api: string;
+    buildSystem: string;
 };
 
-export type CacheKey = SingleFileCacheKey | CmakeCacheKey;
+/** @deprecated Use ProjectBuildCacheKey instead */
+export type CmakeCacheKey = ProjectBuildCacheKey;
+
+export type CacheKey = CompileCacheKey | ProjectBuildCacheKey;
 
 export type FiledataPair = {
     filename: string;

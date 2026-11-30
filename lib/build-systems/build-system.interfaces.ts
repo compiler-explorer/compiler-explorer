@@ -24,11 +24,11 @@
 
 import type {BuildSystemDescriptor, BuildSystemId} from '../../shared/build-systems.js';
 import type {
-    CmakeCacheKey,
     CompilationResult,
     ExecutionOptionsWithEnv,
     FiledataPair,
     LibsAndOptions,
+    ProjectBuildCacheKey,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {BaseCompiler} from '../base-compiler.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
@@ -70,7 +70,7 @@ export type BuildContext = {
     dirPath: string;
     /** Where the build steps run, and where the artifact is looked for */
     buildPath: string;
-    key: CmakeCacheKey;
+    key: ProjectBuildCacheKey;
     parsedRequest: ParsedRequest;
     files: FiledataPair[];
     libsAndOptions: LibsAndOptions;
