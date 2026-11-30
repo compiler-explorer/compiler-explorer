@@ -35,6 +35,7 @@ import type {
     CacheKey,
     CompilationInfo,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
@@ -239,7 +240,7 @@ export class ClangCompiler extends BaseCompiler {
         compilationCacheKey: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,
