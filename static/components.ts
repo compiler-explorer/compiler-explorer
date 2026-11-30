@@ -1241,26 +1241,19 @@ export function toGoldenLayoutConfig(config: GoldenLayoutConfig): GoldenLayout.C
 }
 
 /**
- * Typed wrapper for createDragSource that returns the drag event emitter directly.
- * This simplifies the API by hiding the internal _dragListener implementation detail.
+ * Typed wrapper for createDragSource.
  *
  * If the element is an item in a dropdown menu, the menu is closed when a drag starts, as it
  * would be on a click: the drag replaces the click, and Bootstrap never sees one.
- *
- * Note: We still need to cast internally because GoldenLayout's TypeScript
- * definitions don't properly type the second parameter as accepting a function.
  */
 export function createDragSource<K extends keyof ComponentStateMap>(
     layout: GoldenLayout,
     element: HTMLElement | JQuery,
     factory: DragSourceFactory<K>,
-): GoldenLayout.EventEmitter {
-    // TODO(#7808): Fix GoldenLayout TypeScript definitions to eliminate 'as any' cast
-    // Both the factory parameter type and return type are incorrectly defined
-    const result = layout.createDragSource(element, factory as any) as any;
-    const dragListener: GoldenLayout.EventEmitter = result._dragListener;
-    dragListener.on('dragStart', () => BootstrapUtils.hideDropdownContaining(element));
-    return dragListener;
+): GoldenLayout.DragSource {
+    const dragSource = layout.createDragSource(element, factory);
+    dragSource.on('dragStart', () => BootstrapUtils.hideDropdownContaining(element));
+    return dragSource;
 }
 
 /**

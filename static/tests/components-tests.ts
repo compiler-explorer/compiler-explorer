@@ -699,15 +699,15 @@ describe('Components validation', () => {
 });
 
 describe('createDragSource', () => {
-    // Golden Layout's own DragSource needs a real layout; all that matters here is the listener it hands back.
+    // Golden Layout's own DragSource needs a real layout; all that matters here is the events it emits.
     function fakeLayout(): {layout: GoldenLayout; startDrag: () => void} {
         const handlers: (() => void)[] = [];
-        const dragListener = {
+        const dragSource = {
             on: (event: string, handler: () => void) => {
                 if (event === 'dragStart') handlers.push(handler);
             },
         };
-        const layout = {createDragSource: () => ({_dragListener: dragListener})} as unknown as GoldenLayout;
+        const layout = {createDragSource: () => dragSource} as unknown as GoldenLayout;
         const startDrag = () => {
             for (const handler of handlers) handler();
         };

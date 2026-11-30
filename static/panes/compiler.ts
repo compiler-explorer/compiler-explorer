@@ -178,6 +178,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private awaitingInitialResults: boolean;
     private linkedFadeTimeoutId: NodeJS.Timeout | null;
     private toolsMenu: JQuery<HTMLElement> | null;
+    private unsubscribeItemDropped?: () => void;
     private revealJumpStack: (monaco.editor.ICodeEditorViewState | null)[];
     private compilerPicker: CompilerPicker | undefined;
     private compiler: CompilerInfo | null;
@@ -473,7 +474,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     override close(): void {
-        this.container.layoutManager.off('itemDropped', this.onItemDropped, this);
+        // close() runs twice when our editor or tree closes, and Golden Layout throws on a second off().
+        this.unsubscribeItemDropped?.();
+        this.unsubscribeItemDropped = undefined;
         codeLensHandler.unregister(this.id);
         this.eventHub.unsubscribe();
         this.eventHub.emit('compilerClose', this.id, this.sourceTreeId ?? 0);
@@ -2944,7 +2947,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('toolSettingsChange', this.onToolSettingsChange, this);
         this.eventHub.on('toolOpened', this.onToolOpened, this);
         this.eventHub.on('toolClosed', this.onToolClosed, this);
-        this.container.layoutManager.on('itemDropped', this.onItemDropped, this);
+        const layoutManager = this.container.layoutManager;
+        layoutManager.on('itemDropped', this.onItemDropped, this);
+        this.unsubscribeItemDropped = () => layoutManager.off('itemDropped', this.onItemDropped, this);
 
         this.eventHub.on('optViewOpened', this.onOptViewOpened, this);
         this.eventHub.on('optViewClosed', this.onOptViewClosed, this);
