@@ -206,6 +206,20 @@ type ProjectBuild = {
     executeOptions: ExecutableExecutionOptions;
 };
 
+const flattenedClangirHeader = '// -----// IR Dump After CIRFlattenCFG';
+
+// Pulls the module printed by --mlir-print-ir-after=cir-flatten-cfg out of stderr, which also holds the compiler's
+// diagnostics. The module ends at the first closing brace in column zero.
+export function extractFlattenedClangir(stderr: string): string[] | null {
+    const lines = stderr.split(/\r?\n/);
+    const header = lines.findIndex(line => line.includes(flattenedClangirHeader));
+    if (header < 0) return null;
+    const body = lines.slice(header + 1);
+    // No closing brace means the dump was cut off, e.g. by a timeout.
+    const end = body.indexOf('}');
+    return end < 0 ? null : body.slice(0, end + 1);
+}
+
 export class BaseCompiler {
     public compiler: CompilerInfo;
     public lang: Language;
@@ -1599,14 +1613,12 @@ export class BaseCompiler {
         options: string[],
         clangirOptions: ClangirBackendOptions,
     ): Promise<ResultLine[]> {
+        if (clangirOptions.flatCFG) return this.generateFlatClangir(inputFilename, options);
+
         const outputFilename = this.getClangirOutputFilename(inputFilename);
 
         const newOptions = [...options];
-        if (clangirOptions.flatCFG) {
-            newOptions.push('-Xclang', '-emit-cir-flat');
-        } else {
-            newOptions.push('-Xclang', '-emit-cir');
-        }
+        newOptions.push('-Xclang', '-emit-cir');
 
         // Replace `-o <name>.s` with `-o <name>.cir`
         newOptions.splice(options.indexOf('-o'), 2);
@@ -1625,6 +1637,46 @@ export class BaseCompiler {
             }));
         }
         return [{text: 'Internal error; unable to open output path'}];
+    }
+
+    // Upstream clang has no -emit-cir-flat (that was only in the ClangIR incubator), so flattened CIR comes from
+    // dumping the module after the cir-flatten-cfg pass. That pass only runs on the -fclangir codegen path, and
+    // MLIR writes the dump to stderr.
+    async generateFlatClangir(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+        const newOptions = options
+            // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
+            .filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option))
+            .concat(['-Xclang', '-fclangir', '-mmlir', '--mlir-print-ir-after=cir-flatten-cfg']);
+        // Keep this run's assembly away from the main compilation's output file, which is written concurrently.
+        const outputIndex = newOptions.indexOf('-o');
+        if (outputIndex >= 0) newOptions.splice(outputIndex, 2);
+        newOptions.push('-o', this.getClangirOutputFilename(inputFilename));
+
+        const execOptions = this.getDefaultExecOptions();
+        execOptions.maxOutput = 1024 * 1024 * 1024;
+        const output = await this.runCompilerRawOutput(
+            this.compiler.exe,
+            newOptions,
+            this.filename(inputFilename),
+            execOptions,
+        );
+        if (output.truncated) {
+            return [{text: 'Exceeded max output limit'}];
+        }
+        // The dump is printed as soon as the pass has run, so it is still worth showing if a later stage failed.
+        const lines = extractFlattenedClangir(output.stderr);
+        if (lines) return lines.map(line => ({text: line}));
+        // ClangIR codegen is incomplete, so show why it failed (often "not yet implemented") rather than just that.
+        const reason = output.stderr
+            .split(/\r?\n/)
+            .filter(line => line.trim() !== '')
+            .slice(0, 1000)
+            .map(line => ({text: utils.maskRootdir(utils.filterEscapeSequences(line))}));
+        const summary =
+            output.code === 0
+                ? 'No flattened ClangIR found in the compiler output'
+                : 'Failed to run compiler to get ClangIR code';
+        return [{text: summary}, ...reason];
     }
 
     async generateOptPipeline(
