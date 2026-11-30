@@ -294,8 +294,8 @@ export class Benchmark extends Executor {
         parts.push(`CPU: ${ctx?.cpuModel ?? 'unknown'}`);
         if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
-        if (this.cached) parts.push('cached result: use the redo button to run again');
         this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
+        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached);
     }
 
     private effectiveChartMode(rows: BenchmarkRow[]): 'bar' | 'line' {

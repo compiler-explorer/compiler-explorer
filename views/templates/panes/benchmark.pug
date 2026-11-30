@@ -5,7 +5,9 @@
       | No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
     .benchmark-notice.alert.alert-warning.py-1.px-2.mb-2.d-none
     .benchmark-has-results
-      .benchmark-host.mb-2
+      .benchmark-host-line.d-flex.mb-2
+        .benchmark-host
+        .benchmark-cached.ms-auto.ps-2.text-muted.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
       .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
         select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type")
           option(value="auto") Auto
