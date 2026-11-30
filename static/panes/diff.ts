@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -31,7 +30,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolResult} from '../../types/tool.interfaces.js';
-import {Hub} from '../hub.js';
 import {disposeDiffEditor} from '../monaco-config.js';
 import {replaceOptions} from '../tom-select-utils.js';
 import {DiffState, DiffType} from './diff.interfaces.js';
@@ -281,8 +279,8 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
     rhs: DiffStateObject;
     selectize: SelectizeType;
     private viewModel: monaco.editor.IDiffEditorViewModel | null = null;
-    constructor(hub: Hub, container: Container, state: MonacoPaneState & DiffState) {
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & DiffState): void {
+        super.initialize(state);
 
         // note: keep this hacky line, properties will be filled in later (1 by 1)
         this.selectize = {} as any;

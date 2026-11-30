@@ -55,8 +55,6 @@ import * as loadSaveLib from '../widgets/load-save.js';
 import '../formatter-registry';
 import '../modes/_all';
 
-import {Container} from 'golden-layout';
-
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
@@ -65,7 +63,6 @@ import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.i
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {DiagnosticSeverity, MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {Hub} from '../hub.js';
 import {Decoration, Motd} from '../motd.interfaces.js';
 import {Compiler} from './compiler.js';
 import {EditorState} from './editor.interfaces.js';
@@ -172,8 +169,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private debouncedEmitChange: (() => void) & _.Cancelable;
     private revealJumpStackHasElementsCtxKey: editor.IContextKey<boolean>;
 
-    constructor(hub: Hub, state: MonacoPaneState & EditorState, container: Container) {
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & EditorState): void {
+        super.initialize(state);
 
         this.alertSystem = new Alert();
         this.alertSystem.prefixMessage = 'Editor #' + this.id;

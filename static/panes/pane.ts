@@ -57,16 +57,24 @@ export abstract class Pane<S> {
     paneRenaming: PaneRenaming;
 
     /**
-     * Base constructor for any pane. Performs common initialization tasks such
-     * as registering standard event listeners and lifecycle handlers.
-     *
-     * Overridable for implementors
+     * Stores what the pane is attached to, and nothing more. Everything that calls an overridable method happens in
+     * `initialize`, which whoever creates the pane calls straight afterwards (see `Hub.createPane`). A constructor
+     * that called them would run subclass code before the subclass's own fields had been defined, and with
+     * standard class field semantics those fields are then reset to their initial values once `super()` returns.
      */
-    protected constructor(hub: Hub, container: Container, state: S & PaneState) {
+    constructor(hub: Hub, container: Container) {
         this.container = container;
         this.hub = hub;
         this.eventHub = hub.createEventHub();
         this.domRoot = container.getElement();
+    }
+
+    /**
+     * Sets up the pane from its state: builds its DOM, then runs the overridable registration hooks. Subclasses that
+     * need more setup override this and call `super.initialize(state)` before (or, to adjust the state, after) their
+     * own work. Call it exactly once, straight after construction.
+     */
+    initialize(state: S & PaneState): void {
         this.domRoot.html(this.getInitialHTML());
 
         this.hideable = this.domRoot.find('.hideable');
@@ -74,7 +82,7 @@ export abstract class Pane<S> {
         this.initializeCompilerInfo(state);
         this.topBar = this.domRoot.find('.top-bar');
 
-        this.paneRenaming = new PaneRenaming(this, state, hub);
+        this.paneRenaming = new PaneRenaming(this, state, this.hub);
 
         this.initializeDefaults();
         this.initializeGlobalDependentProperties();
@@ -277,8 +285,8 @@ export abstract class MonacoPane<E extends monaco.editor.IEditor, S> extends Pan
     selection: monaco.Selection | undefined = undefined;
     fontScale: FontScale;
 
-    protected constructor(hub: Hub, container: Container, state: S & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: S & MonacoPaneState): void {
+        super.initialize(state);
         this.selection = state.selection;
 
         this.registerEditorActions();
