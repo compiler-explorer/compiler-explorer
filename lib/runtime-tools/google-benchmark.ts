@@ -22,13 +22,13 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {constants as fsConstants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import {logger} from '../logger.js';
+import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
 
 // Google Benchmark writes its JSON to a file rather than stdout, so the program's own output and the console table are
 // left alone and the JSON can't be confused with anything the program printed.
@@ -42,32 +42,6 @@ const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
 export function googleBenchmarkArgs(): string[] {
     // Last, so that they win over anything the user passed.
     return [`--benchmark_out=${BenchmarkOutputFilename}`, '--benchmark_out_format=json'];
-}
-
-// The program under test wrote this file, so it may be a symlink, a FIFO or enormous. O_NOFOLLOW refuses a symlink,
-// O_NONBLOCK keeps a FIFO from blocking the open, and the fstat check rejects anything that isn't a regular file.
-export async function readUserFile(filePath: string, maxSize: number): Promise<string | undefined> {
-    let handle: fs.FileHandle;
-    try {
-        // Windows has no O_NOFOLLOW (the constant is undefined, so it would silently follow). lstat first there:
-        // racy, so weaker than O_NOFOLLOW, but it still refuses a symlink that is already in place.
-        if (fsConstants.O_NOFOLLOW === undefined && (await fs.lstat(filePath)).isSymbolicLink()) return undefined;
-        handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-    } catch {
-        return undefined;
-    }
-    try {
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.size > maxSize) return undefined;
-        // One byte more than fstat said, to notice a file that grew past the limit after the stat.
-        const want = Math.min(stat.size, maxSize) + 1;
-        const buffer = Buffer.alloc(want);
-        const {bytesRead} = await handle.read(buffer, 0, want, 0);
-        if (bytesRead > maxSize) return undefined;
-        return buffer.subarray(0, bytesRead).toString('utf8');
-    } finally {
-        await handle.close();
-    }
 }
 
 // Google Benchmark's context has no CPU model, and the view shows it on every result. This runs on the machine that ran
@@ -97,8 +71,14 @@ export function parseBenchmarkOutput(text: string, cpuModel: string | undefined)
 }
 
 export async function addGoogleBenchmarkResults(result: CompilationResult, homeDir: string): Promise<void> {
-    const text = await readUserFile(path.join(homeDir, BenchmarkOutputFilename), MAX_BENCHMARK_OUTPUT);
-    if (text === undefined) return;
+    let text: string;
+    try {
+        text = await readOutputFile(path.join(homeDir, BenchmarkOutputFilename), MAX_BENCHMARK_OUTPUT, 'utf8');
+    } catch (e) {
+        // No file just means the program wasn't a Google Benchmark one, or it didn't get as far as writing results.
+        if (e instanceof OutputFileTooLargeError) logger.debug(`Ignoring Google Benchmark output: ${e.message}`);
+        return;
+    }
     const json = parseBenchmarkOutput(text, await getCpuModel());
     if (json === undefined) {
         logger.debug('Ignoring Google Benchmark output that is not a benchmark result');
