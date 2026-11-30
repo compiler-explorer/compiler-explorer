@@ -222,9 +222,10 @@ export class C3Compiler extends BaseCompiler {
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
         filters: ParseFiltersAndOutputOptions,
+        options?: string[],
     ) {
         if (output.inputFilename)
             await this.joinModulesFor(output.inputFilename, '.ll', this.getIrOutputFilename(output.inputFilename));
-        return super.processIrOutput(output, irOptions, filters);
+        return super.processIrOutput(output, irOptions, filters, options);
     }
 }
