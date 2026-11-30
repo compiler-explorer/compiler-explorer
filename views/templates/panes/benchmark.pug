@@ -3,7 +3,7 @@
     .benchmark-banner.alert.alert-warning.py-1.px-2.mb-2.d-none
     .benchmark-unoptimised.alert.alert-warning.py-1.px-2.mb-2.d-none
       | No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
-    .benchmark-no-results.d-none.small.text-muted
+    .benchmark-notice.alert.alert-warning.py-1.px-2.mb-2.d-none
     .benchmark-has-results
       .benchmark-host.mb-2
       .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
@@ -14,6 +14,9 @@
           option(value="absolute") Absolute time
           option(value="baseline") Ratio to baseline
           option(value="noop") Ratio to Noop
+        select.form-select.form-select-sm.benchmark-time-metric(aria-label="Time measured")
+          option(value="cpu") CPU time
+          option(value="real") Real time
         label.benchmark-noop-controls.d-none
           input.form-check-input.benchmark-show-noop(type="checkbox")
           |  Show Noop

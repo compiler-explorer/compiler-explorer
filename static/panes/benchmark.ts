@@ -50,8 +50,11 @@ import {
     ParsedBenchmarks,
     parseBenchmarkJson,
     pickTimeUnit,
+    resultsNotice,
+    stddevOf,
     suitsLineChart,
-    whyNoResults,
+    TimeMetric,
+    timeOf,
 } from './benchmark-results.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
@@ -64,6 +67,7 @@ export type BenchmarkState = ExecutorState & {
     normalisation?: Normalisation;
     baseline?: string;
     showNoop?: boolean;
+    timeMetric?: TimeMetric;
 };
 
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
@@ -122,11 +126,12 @@ export class Benchmark extends Executor {
     private normalisation: Normalisation = 'absolute';
     private baseline?: string;
     private showNoop = false;
+    private timeMetric: TimeMetric = 'cpu';
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
     private chart?: Chart;
     private cached = false;
-    private noResultsReason?: string;
+    private notice?: string;
     private unoptimised = false;
 
     override initialize(state: PaneState & BenchmarkState): void {
@@ -140,6 +145,7 @@ export class Benchmark extends Executor {
         this.normalisation = state.normalisation ?? 'absolute';
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
+        this.timeMetric = state.timeMetric ?? 'cpu';
         super.initialize(withDefaults);
     }
 
@@ -160,6 +166,10 @@ export class Benchmark extends Executor {
         });
         this.resultsRoot.find('.benchmark-normalisation').on('change', e => {
             this.normalisation = $(e.target).val() as Normalisation;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-time-metric').on('change', e => {
+            this.timeMetric = $(e.target).val() as TimeMetric;
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-show-noop').on('change', e => {
@@ -200,7 +210,7 @@ export class Benchmark extends Executor {
         const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
         this.cached = cached || !!exec?.retreivedFromCache;
-        this.noResultsReason = exec && !this.parsed?.rows.length ? whyNoResults(exec, !!artifact) : undefined;
+        this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
         const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
         this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
@@ -220,6 +230,7 @@ export class Benchmark extends Executor {
             normalisation: this.normalisation,
             baseline: this.baseline,
             showNoop: this.showNoop,
+            timeMetric: this.timeMetric,
         };
     }
 
@@ -253,21 +264,19 @@ export class Benchmark extends Executor {
         const rows = this.parsed?.rows ?? [];
         const noop = findNoop(rows);
         const banner = !!options.benchmarkWarning;
-        this.resultsRoot.toggleClass(
-            'd-none',
-            rows.length === 0 && !this.noResultsReason && !banner && !this.unoptimised,
-        );
+        this.resultsRoot.toggleClass('d-none', rows.length === 0 && !this.notice && !banner && !this.unoptimised);
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
         this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !this.unoptimised);
         this.resultsRoot
-            .find('.benchmark-no-results')
-            .toggleClass('d-none', !this.noResultsReason)
-            .text(this.noResultsReason ?? '');
+            .find('.benchmark-notice')
+            .toggleClass('d-none', !this.notice)
+            .text(this.notice ?? '');
         this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0);
         this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
         this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
         this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
         this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
+        this.resultsRoot.find('.benchmark-time-metric').val(this.timeMetric);
         this.resultsRoot.find('.benchmark-show-noop').prop('checked', this.showNoop);
         if (rows.length === 0) {
             this.chart?.destroy();
@@ -296,12 +305,19 @@ export class Benchmark extends Executor {
     private renderChart(): void {
         const rows = this.visibleRows();
         const all = this.parsed?.rows ?? [];
-        const norm = divisorFor(all, this.normalisation, this.baseline);
+        const metric = this.timeMetric;
+        const time = (row: BenchmarkRow) => timeOf(row, metric);
+        const norm = divisorFor(all, this.normalisation, this.baseline, metric);
         const mode = this.effectiveChartMode(rows);
-        const maxNs = Math.max(...rows.map(r => r.cpuTime));
+        const maxNs = Math.max(...rows.map(time));
         const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
+        const label = metric === 'real' ? 'Real time' : 'CPU time';
         const yTitle =
-            norm.mode === 'absolute' ? `CPU time (${unit}), lower is faster` : `CPU time / ${norm.against} CPU time`;
+            norm.mode === 'absolute' ? `${label} (${unit}), lower is faster` : `${label} / ${norm.against} ${label}`;
+        const spread = (row: BenchmarkRow) => {
+            const sd = stddevOf(row, metric);
+            return sd === undefined ? undefined : sd / scale;
+        };
         // The results area inherits the theme's text colour; the pane root doesn't always.
         const colour = getComputedStyle(this.resultsRoot[0]).color || '#000';
         const grid = 'rgba(128, 128, 128, 0.25)';
@@ -313,10 +329,10 @@ export class Benchmark extends Executor {
             const args = new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!));
             const datasets = families.map((family, i) => {
                 const members = rows.filter(r => r.family === family && r.arg !== undefined);
-                stddevs.push(members.map(r => (r.cpuStddev === undefined ? undefined : r.cpuStddev / scale)));
+                stddevs.push(members.map(spread));
                 return {
                     label: family,
-                    data: members.map(r => ({x: r.arg!, y: r.cpuTime / scale})),
+                    data: members.map(r => ({x: r.arg!, y: time(r) / scale})),
                     borderColor: PALETTE[i % PALETTE.length],
                     backgroundColor: PALETTE[i % PALETTE.length],
                 };
@@ -352,12 +368,12 @@ export class Benchmark extends Executor {
             };
         } else {
             const colours = rows.map((r, i) => (r.name === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
-            stddevs.push(rows.map(r => (r.cpuStddev === undefined ? undefined : r.cpuStddev / scale)));
+            stddevs.push(rows.map(spread));
             config = {
                 type: 'bar',
                 data: {
                     labels: rows.map(r => r.name),
-                    datasets: [{label: 'CPU time', data: rows.map(r => r.cpuTime / scale), backgroundColor: colours}],
+                    datasets: [{label, data: rows.map(r => time(r) / scale), backgroundColor: colours}],
                 },
                 options: {
                     animation: false,
@@ -382,12 +398,12 @@ export class Benchmark extends Executor {
                         legend: {display: false},
                         tooltip: {
                             callbacks: {
-                                label: item => formatNs(rows[item.dataIndex].cpuTime),
+                                label: item => formatNs(time(rows[item.dataIndex])),
                                 afterBody: items => {
                                     const row = rows[items[0].dataIndex];
                                     return rows
                                         .filter(other => other !== row)
-                                        .map(other => describeRatio(row.cpuTime, other.cpuTime, other.name));
+                                        .map(other => describeRatio(time(row), time(other), other.name));
                                 },
                             },
                         },
@@ -405,20 +421,30 @@ export class Benchmark extends Executor {
     private renderTable(): void {
         const all = this.parsed?.rows ?? [];
         const rows = this.visibleRows();
-        const norm = divisorFor(all, this.normalisation, this.baseline);
+        const metric = this.timeMetric;
+        const norm = divisorFor(all, this.normalisation, this.baseline, metric);
         const noop = findNoop(all);
         const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))];
         const table = this.resultsRoot.find('table.benchmark-table');
         const fmt = (ns: number | undefined) => (ns === undefined ? '' : formatNs(ns));
         // Leave out columns that would be empty for every row.
         const columns: {title: string; cell: (row: BenchmarkRow) => string}[] = [
-            {title: 'CPU time', cell: row => fmt(row.cpuTime)},
-            {title: '± stddev', cell: row => fmt(row.cpuStddev)},
-            {title: 'Real time', cell: row => fmt(row.realTime)},
+            // The charted time first, with its spread.
+            ...(metric === 'real'
+                ? [
+                      {title: 'Real time', cell: (row: BenchmarkRow) => fmt(row.realTime)},
+                      {title: '± stddev', cell: (row: BenchmarkRow) => fmt(row.realStddev)},
+                      {title: 'CPU time', cell: (row: BenchmarkRow) => fmt(row.cpuTime)},
+                  ]
+                : [
+                      {title: 'CPU time', cell: (row: BenchmarkRow) => fmt(row.cpuTime)},
+                      {title: '± stddev', cell: (row: BenchmarkRow) => fmt(row.cpuStddev)},
+                      {title: 'Real time', cell: (row: BenchmarkRow) => fmt(row.realTime)},
+                  ]),
             {title: 'Iterations', cell: row => row.iterations?.toLocaleString() ?? ''},
             {
                 title: norm.against ? `Ratio to ${norm.against}` : 'Ratio',
-                cell: row => (norm.mode === 'absolute' ? '' : formatNumber(row.cpuTime / norm.divisor)),
+                cell: row => (norm.mode === 'absolute' ? '' : formatNumber(timeOf(row, metric) / norm.divisor)),
             },
             ...counterNames.map(c => ({
                 title: c,

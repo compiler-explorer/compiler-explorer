@@ -184,11 +184,12 @@ export type ClientStateBenchmarkSettings = {
     normalisation?: string;
     baseline?: string;
     showNoop?: boolean;
+    timeMetric?: string;
 };
 
 export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
-    const {chartMode, normalisation, baseline, showNoop} = state;
-    return {chartMode, normalisation, baseline, showNoop};
+    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    return {chartMode, normalisation, baseline, showNoop, timeMetric};
 }
 
 export class ClientStateConformanceView {

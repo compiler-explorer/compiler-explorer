@@ -236,6 +236,7 @@ describe('Benchmark panes', () => {
                                 libs: [{name: 'benchmark', ver: '162'}],
                                 normalisation: 'baseline',
                                 baseline: 'BM_A',
+                                timeMetric: 'real',
                             },
                         },
                     ],
@@ -245,13 +246,18 @@ describe('Benchmark panes', () => {
         const normalizer = new ClientStateNormalizer();
         normalizer.fromGoldenLayout(layout);
         const state = new ClientState(JSON.parse(JSON.stringify(normalizer.normalized)));
-        expect(state.sessions[0].executors[0].benchmark).toEqual({normalisation: 'baseline', baseline: 'BM_A'});
+        expect(state.sessions[0].executors[0].benchmark).toEqual({
+            normalisation: 'baseline',
+            baseline: 'BM_A',
+            timeMetric: 'real',
+        });
 
         const gl = new ClientStateGoldenifier();
         gl.fromClientState(state);
         const golden = JSON.stringify(gl.golden);
         expect(golden).toContain('"componentName":"benchmark"');
         expect(golden).toContain('"normalisation":"baseline"');
+        expect(golden).toContain('"timeMetric":"real"');
         expect(golden).not.toContain('"componentName":"executor"');
     });
 });
