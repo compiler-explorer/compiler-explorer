@@ -75,7 +75,9 @@ describe('Quick Bench perf annotations', () => {
     it('counts one made only of separators as empty', () => {
         expect(isEmptyPerfAnnotation('-----------\n-----------\n')).toBe(true);
         expect(isEmptyPerfAnnotation('')).toBe(true);
-        expect(isEmptyPerfAnnotation('-----------\n  12.50 │  mov eax, 1\n')).toBe(false);
+        // What the archive actually holds when perf found nothing: a header per benchmark function.
+        expect(isEmptyPerfAnnotation('----------- BM_Variant\n----------- BM_Primitive\n')).toBe(true);
+        expect(isEmptyPerfAnnotation('----------- BM_x\n  12.50 │  mov eax, 1\n')).toBe(false);
     });
 });
 

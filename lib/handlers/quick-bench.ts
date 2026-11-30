@@ -86,9 +86,12 @@ export function quickBenchLayout(state: ClientState): GoldenLayoutRootStruct {
     return layout;
 }
 
-/** True when a perf annotation holds nothing but perf's separator lines. */
+/**
+ * True when a perf annotation holds nothing but Quick Bench's per-function headers ("----------- BM_name"), which it
+ * wrote even when perf annotated nothing.
+ */
 export function isEmptyPerfAnnotation(text: string): boolean {
-    return text.split('\n').every(line => /^\s*-*\s*$/.test(line));
+    return text.split('\n').every(line => /^\s*$|^-+( .*)?$/.test(line));
 }
 
 function noStore(res: express.Response) {
