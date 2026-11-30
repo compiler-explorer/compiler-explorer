@@ -105,11 +105,13 @@ export class QuickBenchHandler {
     ) {}
 
     setupRoutes(router: express.Router) {
+        // Not ":id": the page renderer takes req.params.id to be a CE short link, and would point no-JavaScript
+        // visitors at /noscript/z/<id>.
         router
-            .get('/qb/:id', this.linkHandler.bind(this))
+            .get('/qb/:qbid', this.linkHandler.bind(this))
             .post('/qb', createFormDataHandler(), this.fragmentHandler.bind(this))
-            .get('/api/qb/:id', cors, this.coreHandler.bind(this))
-            .get('/api/qb/:id/perf', cors, this.perfHandler.bind(this));
+            .get('/api/qb/:qbid', cors, this.coreHandler.bind(this))
+            .get('/api/qb/:qbid/perf', cors, this.perfHandler.bind(this));
     }
 
     private getCandidates(): QuickBenchCandidates {
@@ -127,7 +129,7 @@ export class QuickBenchHandler {
         res: express.Response,
         next: express.NextFunction,
     ): Promise<{id: string; data: Buffer} | undefined> {
-        const id = String(req.params.id);
+        const id = String(req.params.qbid);
         const sha1 = decodeQuickBenchId(id);
         let data: Buffer | undefined;
         if (sha1) {
@@ -140,6 +142,7 @@ export class QuickBenchHandler {
                 next({statusCode: 503, message: 'The Quick Bench archive is unavailable just now'});
                 return undefined;
             }
+            if (!data && what === 'core') QuickBenchMissCounter.inc();
         }
         if (!data) {
             noStore(res);
@@ -151,11 +154,7 @@ export class QuickBenchHandler {
 
     async linkHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
         const found = await this.fetch('core', req, res, next);
-        if (!found) {
-            QuickBenchMissCounter.inc();
-            return;
-        }
-        QuickBenchHitCounter.inc();
+        if (!found) return;
         let layout: GoldenLayoutRootStruct;
         try {
             // The importer stores the code with Quick Bench's wrapper already stripped.
@@ -172,6 +171,7 @@ export class QuickBenchHandler {
             noStore(res);
             return next({statusCode: 500, message: `Quick Bench link "${found.id}" couldn't be converted`});
         }
+        QuickBenchHitCounter.inc();
         res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
         this.render(layout, req, res);
     }
@@ -185,16 +185,15 @@ export class QuickBenchHandler {
         this.render(quickBenchLayout(converted.state), req, res);
     }
 
-    private send(req: express.Request, res: express.Response, gzipped: Buffer, contentType: string) {
+    // Headers go on only once the body is ready, so a failure can't leave a cacheable error page.
+    private send(req: express.Request, res: express.Response, gzipped: Buffer, contentType: string, plain?: Buffer) {
+        const gzip = !!req.acceptsEncodings('gzip');
+        const body = gzip ? gzipped : (plain ?? zlib.gunzipSync(gzipped));
         res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
         res.set('Content-Type', contentType);
         res.vary('Accept-Encoding');
-        if (req.acceptsEncodings('gzip')) {
-            res.set('Content-Encoding', 'gzip');
-            res.send(gzipped);
-        } else {
-            res.send(zlib.gunzipSync(gzipped));
-        }
+        if (gzip) res.set('Content-Encoding', 'gzip');
+        res.send(body);
     }
 
     async coreHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -205,10 +204,11 @@ export class QuickBenchHandler {
     async perfHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
         const found = await this.fetch('perf', req, res, next);
         if (!found) return;
-        if (isEmptyPerfAnnotation(zlib.gunzipSync(found.data).toString('utf8'))) {
+        const plain = zlib.gunzipSync(found.data);
+        if (isEmptyPerfAnnotation(plain.toString('utf8'))) {
             noStore(res);
             return next({statusCode: 404, message: `Quick Bench link "${found.id}" has no annotation`});
         }
-        this.send(req, res, found.data, 'text/plain; charset=utf-8');
+        this.send(req, res, found.data, 'text/plain; charset=utf-8', plain);
     }
 }

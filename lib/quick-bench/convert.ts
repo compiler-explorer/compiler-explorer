@@ -112,7 +112,7 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
 
     if (options.lib === 'llvm') {
         // Quick Bench disabled the library choice for gcc, so libc++ only ever went with clang.
-        if (options.compiler.startsWith('clang')) result.push('-stdlib=libc++');
+        if (parseQuickBenchCompiler(options.compiler)?.family === 'clang') result.push('-stdlib=libc++');
         else warnings.push(`Ignored libc++ for non-clang compiler ${options.compiler}`);
     }
 

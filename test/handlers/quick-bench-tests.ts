@@ -104,6 +104,8 @@ describe('Quick Bench routes', () => {
             () => COMPILERS,
             (layout, req, res) => {
                 rendered = layout;
+                // The renderer would take an "id" param for a CE short link.
+                expect(req.params.id).toBeUndefined();
                 res.send('rendered');
             },
         ).setupRoutes(router);
