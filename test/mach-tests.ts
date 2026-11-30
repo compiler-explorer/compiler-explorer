@@ -516,6 +516,35 @@ describe('Mach targets and entry build', () => {
         }
     });
 
+    it('caps the listings and the MIRL of all modules together at max-asm-size', async () => {
+        const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-mach-cap'));
+        const maxOutputSize = vi.spyOn(compiler as any, 'maxOutputSize').mockReturnValue(16);
+        try {
+            for (const [product, ext] of [
+                ['asm', '.s'],
+                ['ir-opt', '.ir'],
+            ]) {
+                const dir = path.join(root, 'out', product, 'example');
+                await fs.mkdir(dir, {recursive: true});
+                await fs.writeFile(path.join(dir, `example${ext}`), 'x'.repeat(10));
+                await fs.writeFile(path.join(dir, `helper${ext}`), 'y'.repeat(10));
+            }
+
+            const [asm] = await compiler.checkOutputFileAndDoPostProcess(
+                {dirPath: root} as any,
+                path.join(root, 'out', 'asm', 'example', 'example.s'),
+                makeFakeParseFiltersAndOutputOptions({}),
+            );
+            expect(asm.asm).toEqual('<No output: generated assembly was larger than 16 bytes in all>');
+
+            const ir = await compiler.processMachIrOutput(path.join(root, 'src', 'example.mach'), {code: 0} as any);
+            expect(ir).toEqual([{text: '<No output: generated Mach IR was larger than 16 bytes in all>'}]);
+        } finally {
+            maxOutputSize.mockRestore();
+            await fs.rm(root, {recursive: true, force: true});
+        }
+    });
+
     it('rejects execution on non-hosted targets while allowing hosted targets through', async () => {
         for (const nonHosted of ['freestanding-x86_64-sysv64', 'uefi-x86_64', 'wasi-wasm32', 'vulkan-spirv']) {
             const res = await compiler.doExecution(

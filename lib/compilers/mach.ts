@@ -427,6 +427,24 @@ export class MachCompiler extends BaseCompiler {
         return [...names.filter(name => name === entry), ...others].map(name => path.join(dir, name));
     }
 
+    /** Read the modules of one product, which share one output budget, or the placeholder if they exceed it. */
+    private async readModuleOutputs(files: string[], what: string): Promise<string[] | string> {
+        const maxSize = this.maxOutputSize();
+        const modules: string[] = [];
+        let remaining = maxSize;
+        for (const file of files) {
+            try {
+                const buffer = await utils.readOutputFile(file, remaining);
+                remaining -= buffer.length;
+                modules.push(buffer.toString('utf8'));
+            } catch (e) {
+                if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+                return `<No output: generated ${what} was larger than ${maxSize} bytes in all>`;
+            }
+        }
+        return modules;
+    }
+
     override async getObjdumpInputFilenames(
         outputFilename: string,
         filters?: ParseFiltersAndOutputOptions,
@@ -551,7 +569,12 @@ export class MachCompiler extends BaseCompiler {
         if (!filters.binary && !filters.binaryObject) {
             const listings = await this.moduleOutputs(dirPath, 'asm', '.s');
             if (listings.length > 0) {
-                const asm = (await Promise.all(listings.map(file => fs.readFile(file, 'utf8')))).join(MACH_MODULE_SEP);
+                const modules = await this.readModuleOutputs(listings, 'assembly');
+                if (typeof modules === 'string') {
+                    asmResult.asm = modules;
+                    return [asmResult, [], []];
+                }
+                const asm = modules.join(MACH_MODULE_SEP);
                 asmResult.asmSize = Buffer.byteLength(asm, 'utf8');
                 asmResult.asm = asm;
                 return [asmResult, [], []];
@@ -570,7 +593,8 @@ export class MachCompiler extends BaseCompiler {
         if (output.code !== 0) return [{text: 'Failed to run compiler to get Mach IR'}];
         const irFiles = await this.moduleOutputs(this.projectRoot(inputFilename), 'ir-opt', '.ir');
         if (irFiles.length === 0) return [{text: 'Internal error; unable to open output path'}];
-        const modules = await Promise.all(irFiles.map(file => fs.readFile(file, 'utf8')));
+        const modules = await this.readModuleOutputs(irFiles, 'Mach IR');
+        if (typeof modules === 'string') return [{text: modules}];
         return new MachIrParser(path.posix.join(sourceDir, this.compileFilename)).processModules(modules);
     }
 
