@@ -225,6 +225,7 @@ describe('Benchmark results notice', () => {
     it('says when results are partial because of a timeout, and nothing when they are complete', () => {
         expect(resultsNotice(result({timedOut: true, code: -1}), true, 5)).toMatch(/only 5 of the benchmarks/);
         expect(resultsNotice(result({}), true, 5)).toBeUndefined();
+        expect(resultsNotice(result({code: 139}), true, 5)).toMatch(/may be incomplete/);
     });
 });
 

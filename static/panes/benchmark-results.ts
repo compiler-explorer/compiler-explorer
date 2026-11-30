@@ -277,7 +277,12 @@ export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undef
 // Shown above the results, or in place of them when there are none.
 export function resultsNotice(result: CompilationResult, hadArtifact: boolean, rowCount: number): string | undefined {
     if (rowCount > 0) {
-        if (!result.timedOut) return undefined;
+        // A crash, or being killed for too much output, can also leave only the first benchmarks' results.
+        if (!result.timedOut) {
+            return result.code === 0
+                ? undefined
+                : 'The program failed part way through, so these results may be incomplete.';
+        }
         return (
             `The program ran out of time, so only ${rowCount} of the benchmarks finished. ` +
             'Fewer benchmarks or repetitions would fit.'
