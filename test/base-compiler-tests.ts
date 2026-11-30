@@ -40,6 +40,7 @@ import {splitArguments} from '../shared/common-utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
 import {
     makeCompilationEnvironment,
@@ -72,6 +73,19 @@ describe('Basic compiler invariants', () => {
     beforeAll(() => {
         ce = makeCompilationEnvironment({languages});
         compiler = new BaseCompiler(info as CompilerInfo, ce);
+    });
+
+    it('drops binaryObject for a compiler that does not support it, without needing -E', () => {
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true, intel: true};
+        compiler.fixFiltersForCompiler(filters, ['-O2'], [], {});
+        expect(filters).toEqual({intel: true});
+    });
+
+    it('keeps binaryObject for a compiler that supports it', () => {
+        const supporting = new BaseCompiler({...info, supportsBinaryObject: true} as CompilerInfo, ce);
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
+        supporting.fixFiltersForCompiler(filters, ['-O2'], [], {});
+        expect(filters).toEqual({binaryObject: true});
     });
 
     it('should recognize when optOutput has been request', () => {

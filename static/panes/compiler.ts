@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
@@ -50,7 +49,6 @@ import {CompilerService} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import * as monacoConfig from '../monaco-config.js';
 import {LanguageLibs} from '../options.interfaces.js';
@@ -153,12 +151,12 @@ const COMPILING_PLACEHOLDER = '<Compiling...>';
 
 export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, CompilerState> {
     private compilerService: CompilerService;
-    private readonly id: number;
+    private id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
     originalCompilerId: string;
     originalLang?: string;
-    private readonly infoByLang: Record<string, {compiler: string; options: string}>;
+    private infoByLang: Record<string, {compiler: string; options: string}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
     private deviceViewOpen: boolean;
@@ -173,13 +171,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
-    private readonly decorations: Decorations;
+    private decorations: Decorations;
     private prevDecorations: string[];
     private labelDefinitions: Record<any, number>;
     private alertSystem: Alert;
     private awaitingInitialResults: boolean;
     private linkedFadeTimeoutId: NodeJS.Timeout | null;
     private toolsMenu: JQuery<HTMLElement> | null;
+    private unsubscribeItemDropped?: () => void;
     private revealJumpStack: (monaco.editor.ICodeEditorViewState | null)[];
     private compilerPicker: CompilerPicker | undefined;
     private compiler: CompilerInfo | null;
@@ -305,9 +304,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     gccDumpLibraryFunctions: boolean = false;
 
-    constructor(hub: Hub, container: Container, state: MonacoPaneState & CompilerState) {
-        state.id = state.id || hub.nextCompilerId();
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & CompilerState): void {
+        state.id = state.id || this.hub.nextCompilerId();
+        super.initialize(state);
 
         this.id = state.id;
 
@@ -477,6 +476,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     override close(): void {
+        // close() runs twice when our editor or tree closes, and Golden Layout throws on a second off().
+        this.unsubscribeItemDropped?.();
+        this.unsubscribeItemDropped = undefined;
         codeLensHandler.unregister(this.id);
         this.eventHub.unsubscribe();
         this.eventHub.emit('compilerClose', this.id, this.sourceTreeId ?? 0);
@@ -491,7 +493,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     initPanerButtons(): void {
         const outputConfig = Components.getOutput(this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
 
-        this.container.layoutManager.createDragSource(this.outputBtn, outputConfig);
+        createDragSource(this.container.layoutManager, this.outputBtn, () => outputConfig);
         this.outputBtn.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, outputConfig);
         });
@@ -808,35 +810,22 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
 
-        const newPaneDropdown = this.domRoot.find('.new-pane-dropdown');
-        const hidePaneAdder = () => {
-            BootstrapUtils.hideDropdown(newPaneDropdown);
-        };
-
         // Note that the .d.ts file lies in more than 1 way!
         // createDragSource returns the newly created DragSource
         // the second parameter can be a function that returns the config!
-        createDragSource(this.container.layoutManager, this.domRoot.find('.btn.add-compiler'), () =>
-            cloneComponent(),
-        ).on('dragStart', hidePaneAdder);
+        createDragSource(this.container.layoutManager, this.domRoot.find('.btn.add-compiler'), () => cloneComponent());
 
         this.domRoot.find('.btn.add-compiler').on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, cloneComponent());
         });
 
-        createDragSource(this.container.layoutManager, this.optButton, () => createOptView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.optButton, () => createOptView());
 
         this.optButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createOptView());
         });
 
-        createDragSource(this.container.layoutManager, this.stackUsageButton, () => createStackUsageView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.stackUsageButton, () => createStackUsageView());
 
         this.stackUsageButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createStackUsageView());
@@ -844,10 +833,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (this.flagsButton) {
             const popularArgumentsMenu = this.domRoot.find('div.populararguments div.dropdown-menu');
-            createDragSource(this.container.layoutManager, this.flagsButton, () => createFlagsView()).on(
-                'dragStart',
-                () => BootstrapUtils.hideDropdown(popularArgumentsMenu),
-            );
+            createDragSource(this.container.layoutManager, this.flagsButton, () => createFlagsView());
 
             this.flagsButton.on('click', () => {
                 this.hub.addToParentRowOrColumn(this.container, createFlagsView());
@@ -856,47 +842,32 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             popularArgumentsMenu.append(this.flagsButton);
         }
 
-        createDragSource(this.container.layoutManager, this.ppButton, () => createPpView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.ppButton, () => createPpView());
 
         this.ppButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createPpView());
         });
 
-        createDragSource(this.container.layoutManager, this.astButton, () => createAstView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.astButton, () => createAstView());
 
         this.astButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createAstView());
         });
 
-        createDragSource(this.container.layoutManager, this.irButton, () => createIrView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.irButton, () => createIrView());
 
         this.irButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createIrView());
         });
 
-        createDragSource(this.container.layoutManager, this.clangirButton, () => createClangirView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.clangirButton, () => createClangirView());
 
         this.clangirButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createClangirView());
         });
 
         const setupOptPipelineButton = (button: JQuery<HTMLButtonElement>, kind: OptPipelineKind) => {
-            createDragSource(this.container.layoutManager, button, () => createOptPipelineView(kind)).on(
-                'dragStart',
-                hidePaneAdder,
-            );
+            createDragSource(this.container.layoutManager, button, () => createOptPipelineView(kind));
 
             button.on('click', () => {
                 this.hub.addToParentRowOrColumn(this.container, createOptPipelineView(kind));
@@ -906,165 +877,109 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         setupOptPipelineButton(this.optPipelineButton, 'optPipeline');
         setupOptPipelineButton(this.rustMirOptPipelineButton, 'rustMirOptPipeline');
 
-        createDragSource(this.container.layoutManager, this.deviceButton, () => createDeviceView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.deviceButton, () => createDeviceView());
 
         this.deviceButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createDeviceView());
         });
 
-        createDragSource(this.container.layoutManager, this.rustMirButton, () => createRustMirView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.rustMirButton, () => createRustMirView());
 
         this.rustMirButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createRustMirView());
         });
 
-        createDragSource(this.container.layoutManager, this.haskellCoreButton, () => createHaskellCoreView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.haskellCoreButton, () => createHaskellCoreView());
 
         this.haskellCoreButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createHaskellCoreView());
         });
 
-        createDragSource(this.container.layoutManager, this.machIrButton, () => createMachIrView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.machIrButton, () => createMachIrView());
 
         this.machIrButton.on('click', () => {
-            const insertPoint =
-                this.hub.findParentRowOrColumn(this.container.parent) ||
-                this.container.layoutManager.root.contentItems[0];
-            insertPoint.addChild(createMachIrView());
+            this.hub.addToParentRowOrColumn(this.container, createMachIrView());
         });
 
-        createDragSource(this.container.layoutManager, this.haskellStgButton, () => createHaskellStgView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.haskellStgButton, () => createHaskellStgView());
 
         this.haskellStgButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createHaskellStgView());
         });
 
-        createDragSource(this.container.layoutManager, this.haskellCmmButton, () => createHaskellCmmView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.haskellCmmButton, () => createHaskellCmmView());
 
         this.haskellCmmButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createHaskellCmmView());
         });
 
-        createDragSource(this.container.layoutManager, this.leanCButton, () => createLeanCView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.leanCButton, () => createLeanCView());
 
         this.leanCButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createLeanCView());
         });
 
-        createDragSource(this.container.layoutManager, this.jvmBytecodeButton, () => createJvmBytecodeView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.jvmBytecodeButton, () => createJvmBytecodeView());
 
         this.jvmBytecodeButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createJvmBytecodeView());
         });
 
-        createDragSource(this.container.layoutManager, this.rustMacroExpButton, () => createRustMacroExpView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.rustMacroExpButton, () => createRustMacroExpView());
 
         this.rustMacroExpButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createRustMacroExpView());
         });
 
-        createDragSource(this.container.layoutManager, this.rustHirButton, () => createRustHirView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.rustHirButton, () => createRustHirView());
 
         this.rustHirButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createRustHirView());
         });
 
-        createDragSource(this.container.layoutManager, this.clojureMacroExpButton, () =>
-            createClojureMacroExpView(),
-        ).on('dragStart', hidePaneAdder);
+        createDragSource(this.container.layoutManager, this.clojureMacroExpButton, () => createClojureMacroExpView());
 
         this.clojureMacroExpButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createClojureMacroExpView());
         });
 
-        createDragSource(this.container.layoutManager, this.yulButton, () => createYulView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.yulButton, () => createYulView());
 
         this.yulButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createYulView());
         });
 
-        createDragSource(this.container.layoutManager, this.gccDumpButton, () => createGccDumpView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.gccDumpButton, () => createGccDumpView());
 
         this.gccDumpButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createGccDumpView());
         });
 
-        createDragSource(this.container.layoutManager, this.gnatDebugTreeButton, () => createGnatDebugTreeView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.gnatDebugTreeButton, () => createGnatDebugTreeView());
 
         this.gnatDebugTreeButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createGnatDebugTreeView());
         });
 
-        createDragSource(this.container.layoutManager, this.gnatDebugButton, () => createGnatDebugView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.gnatDebugButton, () => createGnatDebugView());
 
         this.gnatDebugButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createGnatDebugView());
         });
 
-        createDragSource(this.container.layoutManager, this.cfgButton, () => createCfgView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.cfgButton, () => createCfgView());
 
         this.cfgButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createCfgView());
         });
 
-        createDragSource(this.container.layoutManager, this.explainButton, () => createExplainView()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.explainButton, () => createExplainView());
 
         this.explainButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createExplainView());
         });
 
-        createDragSource(this.container.layoutManager, this.executorButton, () => createExecutor()).on(
-            'dragStart',
-            hidePaneAdder,
-        );
+        createDragSource(this.container.layoutManager, this.executorButton, () => createExecutor());
 
         this.executorButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createExecutor());
@@ -1990,6 +1905,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
+    onItemDropped(): void {
+        // A tool pane created by dragging its button sits outside the layout until it is dropped, so a
+        // compile that finished during the drag could not find it and left its button enabled.
+        if (this.compiler) this.enableToolButtons();
+    }
+
     onToolClosed(compilerId: number, toolSettings: any): void {
         if (this.id === compilerId) {
             const toolId = toolSettings.toolId;
@@ -2698,7 +2619,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return this.isSupportedTool(langTools?.[toolId]?.type);
     }
 
-    initToolButton(hideToolDropdown: () => void, button: JQuery<HTMLElement>, toolId: string): void {
+    initToolButton(button: JQuery<HTMLElement>, toolId: string): void {
         const createToolView = () => {
             let args = '';
             let monacoStdin = false;
@@ -2723,10 +2644,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
 
-        createDragSource(this.container.layoutManager, button, () => createToolView()).on(
-            'dragStart',
-            hideToolDropdown,
-        );
+        createDragSource(this.container.layoutManager, button, () => createToolView());
 
         button.on('click', () => {
             button.prop('disabled', true);
@@ -2737,9 +2655,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     async initToolButtons(): Promise<void> {
         this.toolsMenu = this.domRoot.find('.new-tool-dropdown');
-        const hideToolDropdown = () => {
-            if (this.toolsMenu) BootstrapUtils.hideDropdown(this.toolsMenu);
-        };
         this.toolsMenu.empty();
 
         if (!this.compiler) return;
@@ -2772,7 +2687,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.toolsMenu?.append(btn);
 
             if (toolName !== 'none') {
-                this.initToolButton(hideToolDropdown, btn, toolName);
+                this.initToolButton(btn, toolName);
             }
         };
 
@@ -3070,6 +2985,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('toolSettingsChange', this.onToolSettingsChange, this);
         this.eventHub.on('toolOpened', this.onToolOpened, this);
         this.eventHub.on('toolClosed', this.onToolClosed, this);
+        const layoutManager = this.container.layoutManager;
+        layoutManager.on('itemDropped', this.onItemDropped, this);
+        this.unsubscribeItemDropped = () => layoutManager.off('itemDropped', this.onItemDropped, this);
 
         this.eventHub.on('optViewOpened', this.onOptViewOpened, this);
         this.eventHub.on('optViewClosed', this.onOptViewClosed, this);

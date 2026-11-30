@@ -187,11 +187,13 @@ export function registerCompilersTool(server: McpServer, apiHandler: ApiHandler)
                     instructionSet: c.instructionSet,
                     // releaseTrack is one of: "stable" | "nightly" | "prerelease" | "experimental".
                     releaseTrack: c.releaseTrack,
-                    // supportsExecute / supportsBinary tell the caller whether `compile`
-                    // with execute=true is going to work for this compiler — saves a
-                    // failed call where the agent has to try and read the error.
+                    // supportsExecute / supportsBinary / supportsBinaryObject tell the caller
+                    // whether `compile` with execute=true or the binary filters is going to
+                    // work for this compiler — saves a failed call where the agent has to try
+                    // and read the error.
                     supportsExecute: c.supportsExecute ?? false,
                     supportsBinary: c.supportsBinary ?? false,
+                    supportsBinaryObject: c.supportsBinaryObject ?? false,
                 }),
                 'compilers',
                 undefined,

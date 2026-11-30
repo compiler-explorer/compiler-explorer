@@ -39,7 +39,8 @@ type DefKeys =
     | 'monacoDisassembly'
     | 'tooltip'
     | 'digitSeparator'
-    | 'noAsmHint';
+    | 'noAsmHint'
+    | 'supportsBenchmark';
 type LanguageDefinition = Pick<Language, DefKeys>;
 
 const definitions: Record<LanguageKey, LanguageDefinition> = {
@@ -65,6 +66,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
         digitSeparator: "'",
+        supportsBenchmark: true,
         noAsmHint:
             '# Tip: Inline or template functions may not generate code.\n' +
             '# Use __attribute__((noinline)) or instantiate templates explicitly.',

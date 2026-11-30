@@ -1597,7 +1597,7 @@ export class BaseCompiler {
     }> {
         const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
         if (await utils.isRegularFile(irPath)) {
-            const output = await fs.readFile(irPath, 'utf8');
+            const output = await this.readOutputText(irPath, 'LLVM IR');
             return await this.llvmIr.process(output, irOptions);
         }
         return {
@@ -1635,7 +1635,7 @@ export class BaseCompiler {
         }
 
         if (await utils.isRegularFile(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+            const content = await this.readOutputText(outputFilename);
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1660,7 +1660,7 @@ export class BaseCompiler {
             .concat(this.compiler.debugPatched ? ['-mllvm', '--debug-to-stdout'] : []);
 
         const execOptions = this.getDefaultExecOptions();
-        execOptions.maxOutput = 1024 * 1024 * 1024;
+        execOptions.maxOutput = this.maxOptPipelineSize;
 
         const compileStart = performance.now();
         const output = await this.runCompiler(
@@ -1693,7 +1693,7 @@ export class BaseCompiler {
 
         if (output.code) {
             return {
-                error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
                 results: {},
                 compileTime: output.execTime || compileEnd - compileStart,
                 ...result,
@@ -1789,7 +1789,7 @@ export class BaseCompiler {
 
             if (output.code) {
                 return {
-                    error: `Invocation failed: ${utils.resultLinesToText(output.stderr)}${utils.resultLinesToText(output.stdout)}}`,
+                    error: `Invocation failed.\n\n${utils.resultLinesToText(output.stderr)}\n${utils.resultLinesToText(output.stdout)}`,
                     results: {},
                     compileTime: output.execTime || compileEnd - compileStart,
                     ...result,
@@ -1884,7 +1884,7 @@ export class BaseCompiler {
             return [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
         }
         if (await utils.isRegularFile(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+            const content = await this.readOutputText(outputFilename);
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1908,7 +1908,7 @@ export class BaseCompiler {
             return [{text: 'Failed to run compiler to get Rust MIR'}];
         }
         if (await utils.isRegularFile(mirPath)) {
-            const content = await fs.readFile(mirPath, 'utf8');
+            const content = await this.readOutputText(mirPath, 'MIR');
             return content.split('\n').map(line => ({
                 text: line,
             }));
@@ -1929,7 +1929,13 @@ export class BaseCompiler {
             return [{text: 'Failed to run compiler to get Haskell Core'}];
         }
         if (await utils.isRegularFile(outpath)) {
-            const content = await fs.readFile(outpath, 'utf8');
+            let content: string;
+            try {
+                content = await utils.readOutputFile(outpath, this.maxOutputSize(), 'utf8');
+            } catch (e) {
+                if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+                return [{text: this.outputTooLargeText('Haskell output', e)}];
+            }
             // output file starts with
             //
             // ==================== <HEADER> ====================
@@ -1955,7 +1961,13 @@ export class BaseCompiler {
         }
         const outpath = this.getLeanCOutputFilename(outputFilename);
         if (await utils.isRegularFile(outpath)) {
-            let content = await fs.readFile(outpath, 'utf8');
+            let content: string;
+            try {
+                content = await utils.readOutputFile(outpath, this.maxOutputSize(), 'utf8');
+            } catch (e) {
+                if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+                return [{text: this.outputTooLargeText('C', e)}];
+            }
             if (options?.['clang-format']) {
                 content = await this.applyClangFormat(content);
             }
@@ -1975,7 +1987,7 @@ export class BaseCompiler {
 
         const outputFilename = this.getYulOutputFilename(defaultOutputFilename);
         if (await utils.isRegularFile(outputFilename)) {
-            const content = await fs.readFile(outputFilename, 'utf8');
+            const content = await this.readOutputText(outputFilename, 'Yul');
             const result: ResultLine[] = content.split('\n').map(line => ({text: line}));
             const filters: RegExp[] = [];
 
@@ -2679,7 +2691,7 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
-                return cacheResult;
+                return {...cacheResult, retreivedFromCache: true};
             }
         }
 
@@ -3630,10 +3642,10 @@ export class BaseCompiler {
             for (const key in filters) {
                 (filters as any)[key] = false; // `any` cast is needed because filters can contain non-boolean fields
             }
+        }
 
-            if (filters.binaryObject && !this.compiler.supportsBinaryObject) {
-                delete filters.binaryObject;
-            }
+        if (filters.binaryObject && !this.compiler.supportsBinaryObject) {
+            delete filters.binaryObject;
         }
 
         if (files && files.length > 0) {
@@ -4082,7 +4094,13 @@ export class BaseCompiler {
 
         if (!compilationRes.optPath) return [];
 
-        const optRemarksRaw = await fs.readFile(compilationRes.optPath, 'utf8');
+        let optRemarksRaw: string;
+        try {
+            optRemarksRaw = await utils.readOutputFile(compilationRes.optPath, this.maxOutputSize(), 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            return [];
+        }
         const remarks = this.processRawOptRemarks(optRemarksRaw, this.compileFilename);
 
         if (remarks.length > 0 && this.compiler.demangler) {
@@ -4105,7 +4123,14 @@ export class BaseCompiler {
     }
 
     async processStackUsageOutput(suPath: string): Promise<StackUsage.StackUsageInfo[]> {
-        const output = StackUsage.parse(await fs.readFile(suPath, 'utf8'));
+        let raw: string;
+        try {
+            raw = await utils.readOutputFile(suPath, this.maxOutputSize(), 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            return [];
+        }
+        const output = StackUsage.parse(raw);
 
         if (this.compiler.demangler) {
             const result = JSON.stringify(output, null, 4);
@@ -4213,8 +4238,18 @@ but nothing was dumped. Possible causes are:
             // Order the drop-down by GCC's global pass-execution counter (stable secondary by name).
             candidates.sort((a, b) => a.pass.nnn - b.pass.nnn || a.pass.name.localeCompare(b.pass.name));
 
+            // A compile can produce hundreds of dumps, so what is kept of them shares one budget. It is charged after
+            // trimming, since header functions can make up most of a raw dump.
+            const maxSize = this.maxOutputSize();
+            let kept = 0;
             for (const {filename, pass} of candidates) {
-                const raw = await utils.tryReadTextFile(path.join(rootDir, filename));
+                let raw: string | undefined;
+                let tooLarge = false;
+                try {
+                    raw = await utils.readOutputFile(path.join(rootDir, filename), maxSize, 'utf8');
+                } catch (e) {
+                    tooLarge = e instanceof utils.OutputFileTooLargeError;
+                }
                 const trimmed = raw
                     ? this.trimGccDumpHeaderFunctions(
                           raw,
@@ -4236,6 +4271,14 @@ but nothing was dumped. Possible causes are:
                 // file, or a pass whose only output was header functions we trimmed away). This
                 // is the real "remove empty GCC dumps" behaviour: keep the drop-down to passes
                 // that actually have content, so selecting one never yields "nothing was dumped".
+                kept += content.length;
+                if (tooLarge || kept > maxSize) {
+                    const {nnn, ...descriptor} = pass;
+                    output.all.push(descriptor);
+                    output.passDumps[descriptor.filename_suffix] =
+                        `<No output: the GCC dumps were larger than ${maxSize} bytes in all>`;
+                    break;
+                }
                 if (/^\s*$/.test(content)) continue;
                 const {nnn, ...descriptor} = pass;
                 output.all.push(descriptor);
@@ -4324,7 +4367,7 @@ but nothing was dumped. Possible causes are:
             output.currentPassOutput = '';
 
             if (dumpFileName && (await utils.isRegularFile(dumpFileName))) {
-                const contents = await utils.tryReadTextFile(dumpFileName);
+                const contents = await this.readOutputText(dumpFileName, 'dump').catch(() => undefined);
                 if (contents) output.currentPassOutput = contents;
             }
             // else leave the currentPassOutput empty. Can happen when some UI options are changed and a now disabled
@@ -4357,6 +4400,28 @@ but nothing was dumped. Possible causes are:
             source += `\n${this.stubText}\n`;
         }
         return source;
+    }
+
+    /** Optimisation pipeline dumps hold the whole IR after every pass, so are allowed far more than other output. */
+    protected readonly maxOptPipelineSize = 1024 * 1024 * 1024;
+
+    /** The most of any one output file a compilation reads back. */
+    protected maxOutputSize(): number {
+        return this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
+    }
+
+    protected outputTooLargeText(what: string, error: utils.OutputFileTooLargeError) {
+        return `<No output: generated ${what} was too large (${error.size} > ${error.maxBytes} bytes)>`;
+    }
+
+    /** Read a compiler output as text, or the usual placeholder in its place if it is larger than `maxSize`. */
+    protected async readOutputText(filename: string, what = 'output', maxSize = this.maxOutputSize()): Promise<string> {
+        try {
+            return await utils.readOutputFile(filename, maxSize, 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            return this.outputTooLargeText(what, e);
+        }
     }
 
     async postProcess(
@@ -4406,8 +4471,7 @@ but nothing was dumped. Possible causes are:
                           result.asm = '<No output file>';
                           return result;
                       }
-                      const contents = await fs.readFile(outputFilename);
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })();
         return Promise.all([asmPromise, optPromise, stackUsagePromise]);

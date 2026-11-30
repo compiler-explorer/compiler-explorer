@@ -27,12 +27,15 @@ import {z} from 'zod';
 
 import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {Remote} from '../../../types/compiler.interfaces.js';
+import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
+import type {BaseCompiler} from '../../base-compiler.js';
+import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
-import {CompileHandler} from '../../handlers/compile.js';
+import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
-import {truncateLines} from '../utils.js';
+import {formatDisassemblyLine, truncateLines} from '../utils.js';
 
 const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
@@ -59,10 +62,34 @@ async function compileOnRemote(remote: Remote, body: unknown): Promise<Compilati
     return (await response.json()) as CompilationResult;
 }
 
+type BinaryFilter = 'binary' | 'binaryObject';
+
+/**
+ * Work out which binary filters will really be applied, by running the compiler's own filter fixup on
+ * a copy of the request's filters. The pipeline quietly drops a binary filter the compiler can't
+ * honour and returns ordinary assembly, which an agent can't tell apart from what it asked for; and
+ * the config flags aren't the whole story, as some compiler classes (llvm-mos) turn binary off
+ * regardless, while others (TinyGo) always produce a binary.
+ */
+export function effectiveBinaryFilters(
+    compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
+    filters: Partial<Record<BinaryFilter, boolean>> | undefined,
+    options: string[],
+    backendOptions: Record<string, any>,
+): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined} {
+    const probe: ParseFiltersAndOutputOptions = {...filters};
+    compiler.fixFiltersForCompiler(probe, options, [], backendOptions);
+    const applied = {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+    const dropped = (['binary', 'binaryObject'] as const).find(f => filters?.[f] && !applied[f]);
+    return {applied, dropped};
+}
+
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
     server.tool(
         'compile',
-        'Compile source code and return assembly output, stdout, and stderr',
+        'Compile source code and return assembly output, stdout, and stderr. Set filters.binary or ' +
+            'filters.binaryObject to get the disassembled binary (with addresses and opcode bytes) instead ' +
+            "of the compiler's assembly output.",
         {
             source: z.string().describe('Source code to compile'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust", "python")'),
@@ -91,6 +118,20 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     labels: z.boolean().optional().describe('Filter unused labels (default: true)'),
                     libraryCode: z.boolean().optional().describe('Filter library code (default: false)'),
                     trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
+                    binary: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Link to an executable and disassemble it; asm lines become `address: opcode bytes  ' +
+                                'instruction` (default: false). Needs `supportsBinary` from list_compilers.',
+                        ),
+                    binaryObject: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Compile to an object file (no link) and disassemble it; same line format as `binary` ' +
+                                '(default: false). Needs `supportsBinaryObject` from list_compilers.',
+                        ),
                 })
                 .optional()
                 .describe('Output filters'),
@@ -198,23 +239,42 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 };
             }
 
-            try {
-                const body = {
-                    source,
-                    options: {
-                        userArguments: options || '',
-                        compilerOptions: {executorRequest: !!execute},
-                        filters: filters || {},
-                        tools: [],
-                        libraries: normalisedLibraries,
-                        executeParameters: {
-                            args: [],
-                            stdin: stdin || '',
-                            runtimeTools: [],
-                        },
+            const body = {
+                source,
+                options: {
+                    userArguments: options || '',
+                    compilerOptions: {executorRequest: !!execute},
+                    filters: filters || {},
+                    tools: [],
+                    libraries: normalisedLibraries,
+                    executeParameters: {
+                        args: [],
+                        stdin: stdin || '',
+                        runtimeTools: [],
                     },
-                };
+                },
+            };
 
+            const binaryFilters = effectiveBinaryFilters(
+                baseCompiler,
+                filters,
+                parseUserArguments(body.options.userArguments),
+                parseCompilerOptions(body.options.compilerOptions),
+            );
+            if (binaryFilters.dropped) {
+                const flag = binaryFilters.dropped === 'binary' ? 'supportsBinary' : 'supportsBinaryObject';
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `Compiler "${resolvedCompilerId}" cannot produce filters.${binaryFilters.dropped} output. Pick another compiler; \`${flag}\` in list_compilers shows which ones should.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
+
+            try {
                 const remote = baseCompiler.getRemote();
                 // `CompilationResult` describes the wire shape, which is wider than what a local
                 // compile() hands back (`asm` may be a string there); the JSON a sub-server returns is
@@ -241,7 +301,8 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 const stdoutCap = maxStdoutLines ?? DEFAULT_MAX_STDOUT_LINES;
                 const stderrCap = maxStderrLines ?? DEFAULT_MAX_STDERR_LINES;
 
-                const asm = truncateLines(result.asm, asmCap);
+                const disassembled = binaryFilters.applied.binary || binaryFilters.applied.binaryObject;
+                const asm = truncateLines(result.asm, asmCap, disassembled ? formatDisassemblyLine : undefined);
                 const stdout = truncateLines(result.stdout, stdoutCap);
                 const stderr = truncateLines(result.stderr, stderrCap);
 

@@ -36,6 +36,7 @@ import {registerLanguagesTool} from '../../lib/mcp/tools/languages.js';
 import {registerLibrariesTool} from '../../lib/mcp/tools/libraries.js';
 import {registerShortlinkTools} from '../../lib/mcp/tools/shortlinks.js';
 import type {StorageBase, StoredObject} from '../../lib/storage/base.js';
+import type {ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 
 function makeFakeApiHandler(): ApiHandler {
@@ -164,6 +165,25 @@ describe('MCP endpoint', () => {
             expect(tool.annotations.destructiveHint, tool.name).toBe(false);
             expect(tool.annotations.openWorldHint, tool.name).toBe(false);
         }
+    });
+
+    it('advertises the binary filters on compile, so the SDK does not strip them from calls', async () => {
+        await postJsonRpc(app, {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'initialize',
+            params: {
+                protocolVersion: '2024-11-05',
+                capabilities: {},
+                clientInfo: {name: 'test', version: '0.0.0'},
+            },
+        });
+        const res = await postJsonRpc(app, {jsonrpc: '2.0', id: 2, method: 'tools/list'});
+        const body = parseMcpResponse(res);
+        const compile = body.result.tools.find((t: {name: string}) => t.name === 'compile');
+        const filterProps = compile.inputSchema.properties.filters.properties;
+        expect(filterProps.binary.type).toBe('boolean');
+        expect(filterProps.binaryObject.type).toBe('boolean');
     });
 });
 
@@ -351,6 +371,7 @@ describe('MCP list_compilers tool', () => {
             releaseTrack: 'stable',
             supportsExecute: false,
             supportsBinary: false,
+            supportsBinaryObject: false,
         });
     });
 
@@ -374,6 +395,7 @@ describe('MCP list_compilers tool', () => {
                 releaseTrack: 'stable',
                 supportsExecute: false,
                 supportsBinary: false,
+                supportsBinaryObject: false,
             },
         ]);
     });
@@ -654,10 +676,12 @@ describe('MCP list_compilers tool', () => {
         expect(parsed.latestHint).toMatch(/includeExperimental/);
     });
 
-    it('list_compilers full shape exposes supportsExecute / supportsBinary', async () => {
+    it('list_compilers full shape exposes supportsExecute / supportsBinary / supportsBinaryObject', async () => {
         const {fakeServer, toolHandlers} = makeFakeServer();
         const apiHandler = {
-            compilers: [makeCompiler('g142', 'c++', {supportsExecute: true, supportsBinary: true})],
+            compilers: [
+                makeCompiler('g142', 'c++', {supportsExecute: true, supportsBinary: true, supportsBinaryObject: true}),
+            ],
         } as unknown as ApiHandler;
         registerCompilersTool(fakeServer, apiHandler);
 
@@ -665,6 +689,7 @@ describe('MCP list_compilers tool', () => {
         const parsed = JSON.parse(result.content[0].text);
         expect(parsed.compilers[0].supportsExecute).toBe(true);
         expect(parsed.compilers[0].supportsBinary).toBe(true);
+        expect(parsed.compilers[0].supportsBinaryObject).toBe(true);
     });
 
     it('latestPerMajor: includeExperimental: true brings the experimental forks back', async () => {
@@ -818,7 +843,7 @@ describe('MCP compile tool', () => {
     } as unknown as ApiHandler;
 
     function makeCompileHandler(
-        asm: string[],
+        asm: (string | ParsedAsmResultLine)[],
         stdout: string[] = [],
         stderr: string[] = [],
         execResult?: ExecResult,
@@ -828,9 +853,11 @@ describe('MCP compile tool', () => {
         const fakeBaseCompiler = {
             getDefaultFilters: () => ({}),
             getRemote: () => false,
+            // Stands in for a compiler that supports both binary modes: nothing gets dropped.
+            fixFiltersForCompiler: () => {},
             compile: vi.fn().mockResolvedValue({
                 code: topLevelCode,
-                asm: asm.map(text => ({text})),
+                asm: asm.map(line => (typeof line === 'string' ? {text: line} : line)),
                 stdout: stdout.map(text => ({text})),
                 stderr: stderr.map(text => ({text})),
                 execResult: execResult && {
@@ -1062,6 +1089,134 @@ describe('MCP compile tool', () => {
         // human "1.88.0" should have been normalised to id "188" before reaching it.
         const passedLibraries = compileSpy.mock.calls[0][7];
         expect(passedLibraries).toEqual([{id: 'boost', version: '188'}]);
+    });
+
+    it('passes the binary filters through to the compiler', async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const baseCompiler = compileHandler.findCompiler('c++' as any, 'g161');
+        const compileSpy = vi.spyOn(baseCompiler!, 'compile');
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'x',
+            language: 'c++',
+            compiler: 'g161',
+            filters: {binary: true, binaryObject: true},
+        });
+        expect(result.isError).toBeUndefined();
+        // The 4th positional arg of baseCompiler.compile(...) is the parsed filters.
+        expect(compileSpy.mock.calls[0][3]).toMatchObject({binary: true, binaryObject: true});
+    });
+
+    it('renders addresses and opcode bytes for disassembled lines, leaving relocations alone', async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler([
+            {text: 'square(int):'},
+            {text: ' imul   edi,edi', address: 0x401106, opcodes: ['0f', 'af', 'ff']},
+            {text: ' call   foo', address: 0x401109, opcodes: ['e8', '00', '00', '00', '00']},
+            {text: '   R_X86_64_PLT32 foo-0x4', address: 0x40110a},
+            {text: ' ret', address: 0x40110e, opcodes: ['c3']},
+        ]);
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'x',
+            language: 'c++',
+            compiler: 'g161',
+            filters: {binary: true},
+        });
+        const parsed = JSON.parse(result.content[0].text);
+        expect(parsed.asm).toBe(
+            [
+                'square(int):',
+                '401106: 0f af ff  imul   edi,edi',
+                '401109: e8 00 00 00 00  call   foo',
+                '   R_X86_64_PLT32 foo-0x4',
+                '40110e: c3  ret',
+            ].join('\n'),
+        );
+    });
+
+    it('leaves addressed lines alone when no binary filter is in effect', async () => {
+        // Vyper's ordinary output carries a pc and the mnemonic as "opcodes" on every line.
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler([{text: 'PUSH1 0x80', address: 0, opcodes: ['PUSH1']}]);
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({source: 'x', language: 'vyper', compiler: 'vyper'});
+        expect(JSON.parse(result.content[0].text).asm).toBe('PUSH1 0x80');
+    });
+
+    it('formats disassembly when the compiler forces binary mode on unasked', async () => {
+        // TinyGo always produces a binary.
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler([{text: ' ret', address: 0x10, opcodes: ['c3']}]);
+        const baseCompiler = compileHandler.findCompiler('go' as any, 'tinygo');
+        vi.spyOn(baseCompiler!, 'fixFiltersForCompiler').mockImplementation(filters => {
+            filters.binary = true;
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({source: 'x', language: 'go', compiler: 'tinygo'});
+        expect(JSON.parse(result.content[0].text).asm).toBe('10: c3  ret');
+    });
+
+    it.each([
+        ['binary', 'supportsBinary'],
+        ['binaryObject', 'supportsBinaryObject'],
+    ])('errors rather than silently ignoring filters.%s when the compiler drops it', async (filter, flag) => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const baseCompiler = compileHandler.findCompiler('c++' as any, 'g161');
+        const compileSpy = vi.spyOn(baseCompiler!, 'compile');
+        vi.spyOn(baseCompiler!, 'fixFiltersForCompiler').mockImplementation(filters => {
+            delete filters.binary;
+            delete filters.binaryObject;
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'x',
+            language: 'c++',
+            compiler: 'g161',
+            filters: {[filter]: true},
+        });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain(`cannot produce filters.${filter} output`);
+        expect(result.content[0].text).toContain(flag);
+        expect(compileSpy).not.toHaveBeenCalled();
+    });
+
+    it('errors on filters.binary for a compiler class that forces it off despite its config', async () => {
+        // llvm-mos sets supportsBinary=true (so it can execute) but its class always turns binary off.
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['rts']);
+        const baseCompiler = compileHandler.findCompiler('c' as any, 'mos-c64-trunk');
+        vi.spyOn(baseCompiler!, 'fixFiltersForCompiler').mockImplementation(filters => {
+            filters.binary = false;
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'x',
+            language: 'c',
+            compiler: 'mos-c64-trunk',
+            filters: {binary: true},
+        });
+        expect(result.isError).toBe(true);
+    });
+
+    it('probes the filters with the arguments and compiler options the compile will get', async () => {
+        // a compiler class may pick its output from the arguments, as Mach does from -t
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const baseCompiler = compileHandler.findCompiler('c++' as any, 'g161');
+        const fixFilters = vi.spyOn(baseCompiler!, 'fixFiltersForCompiler');
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        await toolHandlers.compile({source: 'x', language: 'c++', compiler: 'g161', options: '-O2 -t "a b"'});
+        expect(fixFilters.mock.calls[0].slice(1)).toEqual([['-O2', '-t', 'a b'], [], {executorRequest: false}]);
     });
 
     it('errors clearly on an unknown library version (neither id nor human form)', async () => {

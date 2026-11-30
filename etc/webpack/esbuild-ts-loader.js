@@ -14,8 +14,8 @@ export default function (source) {
         loader: 'ts',
         format: 'esm',
         target,
-        // Without this esbuild picks class field semantics from `target`; match what tsc does for the frontend.
-        tsconfigRaw: {compilerOptions: {target, useDefineForClassFields: false}},
+        // Must match useDefineForClassFields in tsconfig.frontend.json; esbuild would otherwise infer it from `target`.
+        tsconfigRaw: {compilerOptions: {target, useDefineForClassFields: true}},
         sourcemap: 'external',
         sourcefile: this.resourcePath,
         sourcesContent: true,

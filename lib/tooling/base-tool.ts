@@ -107,6 +107,11 @@ export class BaseTool implements ITool {
         return exec.execute(toolExe, args, options);
     }
 
+    /** The most of any one output file a tool run reads back. */
+    protected maxOutputSize(): number {
+        return this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
+    }
+
     getDefaultExecOptions(): ExecutionOptions {
         return {
             timeoutMs: this.env.ceProps('compileTimeoutMs', 7500) as number,

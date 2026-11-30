@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -32,7 +31,6 @@ import {ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {applyColours} from '../colour.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {MachIrState} from './machir-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -53,8 +51,8 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
     private decorations: Record<string, monaco.editor.IModelDeltaDecoration[]> = {};
     private previousDecorations: string[] = [];
 
-    constructor(hub: Hub, container: Container, state: MachIrState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: MachIrState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.machIrOutput) {
             this.showMachIrResults(state.machIrOutput);
         }

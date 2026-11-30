@@ -2,15 +2,17 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     /* Module resolution */
-    "target": "es2020",
+    "target": "es2022",
     "module": "esnext",
     "moduleResolution": "bundler",
     /* webpack strips types a file at a time (etc/webpack/esbuild-ts-loader.js). */
     "isolatedModules": true,
+    /* Standard class field semantics (the ES2022 default), spelled out because etc/webpack/esbuild-ts-loader.js must match. */
+    "useDefineForClassFields": true,
     /* Code generation */
     "inlineSources": true,
     "strictPropertyInitialization": false,
-    "lib": ["dom", "es2020", "dom.iterable"]
+    "lib": ["dom", "es2022", "dom.iterable"]
   },
   "exclude": [
     "out",

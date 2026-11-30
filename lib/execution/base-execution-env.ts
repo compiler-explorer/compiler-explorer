@@ -47,6 +47,7 @@ import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {Packager} from '../packager.js';
 import {propsFor} from '../properties.js';
+import {addGoogleBenchmarkResults, googleBenchmarkArgs} from '../runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from '../runtime-tools/heaptrack-wrapper.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
@@ -258,6 +259,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     ): Promise<BasicExecutionResult> {
         let runWithHeaptrack: ConfiguredRuntimeTool | undefined;
         let runWithLibSegFault: ConfiguredRuntimeTool | undefined;
+        let runWithGoogleBenchmark = false;
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
@@ -270,9 +272,14 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                     runWithHeaptrack = runtime;
                 } else if (runtime.name === RuntimeToolType.libsegfault) {
                     runWithLibSegFault = runtime;
+                } else if (runtime.name === RuntimeToolType.googlebenchmark) {
+                    runWithGoogleBenchmark = true;
                 }
             }
         }
+
+        // Last, so that they win over anything the user passed.
+        const runArgs = runWithGoogleBenchmark ? [...args, ...googleBenchmarkArgs] : args;
 
         if (runWithLibSegFault) {
             lineParseOptions.add(utils.LineParseOption.AtFileLine);
@@ -309,7 +316,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                 this.environment.ceProps,
                 this.sandboxType,
             );
-            const execResult: UnprocessedExecResult = await wrapper.exec(executable, args, execOptions);
+            const execResult: UnprocessedExecResult = await wrapper.exec(executable, runArgs, execOptions);
             const processed = this.processUserExecutableExecutionResult(
                 execResult,
                 Array.from(lineParseOptions.values()),
@@ -322,11 +329,14 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                     }
                 }
             }
+            if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
 
             return processed;
         }
-        const execResult: UnprocessedExecResult = await exec.sandbox(executable, args, execOptions);
-        return this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
+        const execResult: UnprocessedExecResult = await exec.sandbox(executable, runArgs, execOptions);
+        const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
+        if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
+        return processed;
     }
 
     processUserExecutableExecutionResult(

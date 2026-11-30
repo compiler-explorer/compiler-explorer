@@ -55,8 +55,6 @@ import * as loadSaveLib from '../widgets/load-save.js';
 import '../formatter-registry';
 import '../modes/_all';
 
-import {Container} from 'golden-layout';
-
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
@@ -65,7 +63,6 @@ import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.i
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {DiagnosticSeverity, MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {Hub} from '../hub.js';
 import {Decoration, Motd} from '../motd.interfaces.js';
 import {Compiler} from './compiler.js';
 import {EditorState} from './editor.interfaces.js';
@@ -159,6 +156,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private vimFlag: JQuery<HTMLElement>;
     private loadSaveButton: JQuery<HTMLElement>;
     private addExecutorButton: JQuery<HTMLElement>;
+    private addBenchmarkButton: JQuery<HTMLElement>;
     private conformanceViewerButton: JQuery<HTMLElement>;
     private cppInsightsButton: JQuery<HTMLElement>;
     private abiExplorerButton: JQuery<HTMLElement>;
@@ -172,8 +170,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private debouncedEmitChange: (() => void) & _.Cancelable;
     private revealJumpStackHasElementsCtxKey: editor.IContextKey<boolean>;
 
-    constructor(hub: Hub, state: MonacoPaneState & EditorState, container: Container) {
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & EditorState): void {
+        super.initialize(state);
 
         this.alertSystem = new Alert();
         this.alertSystem.prefixMessage = 'Editor #' + this.id;
@@ -594,9 +592,9 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.hideable = this.domRoot.find('.hideable');
 
         this.loadSaveButton = this.domRoot.find('.load-save');
-        const paneAdderDropdown = this.domRoot.find('.add-pane');
         const addCompilerButton = this.domRoot.find('.btn.add-compiler');
         this.addExecutorButton = this.domRoot.find('.btn.add-executor');
+        this.addBenchmarkButton = this.domRoot.find('.btn.add-benchmark');
         this.conformanceViewerButton = this.domRoot.find('.btn.conformance');
         const addEditorButton = this.domRoot.find('.btn.add-editor');
         const cloneEditorButton = this.domRoot.find('.btn.clone-editor');
@@ -654,6 +652,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             return Components.getExecutor(this.id, this.currentLanguage?.id ?? '');
         };
 
+        const getBenchmarkConfig = () => {
+            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '');
+        };
+
         const getConformanceConfig = () => {
             // TODO: this doesn't pass any treeid introduced by #3360
             return Components.getConformanceView(this.id, 0, this.getSource() ?? '', this.currentLanguage?.id ?? '');
@@ -673,12 +675,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
 
         const addPaneOpener = (dragSource: JQuery<HTMLElement>, dragConfig) => {
-            createDragSource(this.container.layoutManager, dragSource, () => dragConfig()).on('dragStart', () => {
-                const dropdown = BootstrapUtils.getDropdownInstance(paneAdderDropdown);
-                if (dropdown) {
-                    dropdown.toggle();
-                }
-            });
+            createDragSource(this.container.layoutManager, dragSource, () => dragConfig());
 
             dragSource.on('click', () => {
                 this.hub.addToParentRowOrColumn(this.container, dragConfig());
@@ -687,6 +684,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         addPaneOpener(addCompilerButton, getCompilerConfig);
         addPaneOpener(this.addExecutorButton, getExecutorConfig);
+        addPaneOpener(this.addBenchmarkButton, getBenchmarkConfig);
         addPaneOpener(this.conformanceViewerButton, getConformanceConfig);
         addPaneOpener(addEditorButton, getEditorConfig);
         addPaneOpener(cloneEditorButton, getCloneEditorConfig);
@@ -777,6 +775,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
 
         this.addExecutorButton.prop('disabled', !this.currentLanguage?.supportsExecute);
+        this.addBenchmarkButton.toggle(!!this.currentLanguage?.supportsBenchmark);
+        this.addBenchmarkButton.prop('disabled', !this.currentLanguage?.supportsExecute);
     }
 
     b64UTFEncode(str: string): string {
