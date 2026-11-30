@@ -132,7 +132,7 @@ export class NumbaCompiler extends BaseCompiler {
         }
         if (output.code !== 0) {
             return {
-                error: `Invocation failed: ${resultLinesToText(output.stderr)}`,
+                error: `Invocation failed.\n\n${resultLinesToText(output.stderr)}`,
                 results: {},
                 compileTime,
                 ...result,
