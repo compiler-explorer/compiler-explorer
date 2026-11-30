@@ -1644,7 +1644,7 @@ export class BaseCompiler {
             .concat(this.compiler.debugPatched ? ['-mllvm', '--debug-to-stdout'] : []);
 
         const execOptions = this.getDefaultExecOptions();
-        execOptions.maxOutput = 1024 * 1024 * 1024;
+        execOptions.maxOutput = this.maxOptPipelineSize;
 
         const compileStart = performance.now();
         const output = await this.runCompiler(
@@ -4209,22 +4209,17 @@ but nothing was dumped. Possible causes are:
             // Order the drop-down by GCC's global pass-execution counter (stable secondary by name).
             candidates.sort((a, b) => a.pass.nnn - b.pass.nnn || a.pass.name.localeCompare(b.pass.name));
 
-            // One budget for all the dumps, since a compile can produce hundreds of them.
-            let budget = this.maxOutputSize();
+            // A compile can produce hundreds of dumps, so what is kept of them shares one budget. It is charged after
+            // trimming, since header functions can make up most of a raw dump.
+            const maxSize = this.maxOutputSize();
+            let kept = 0;
             for (const {filename, pass} of candidates) {
                 let raw: string | undefined;
+                let tooLarge = false;
                 try {
-                    const buffer = await utils.readOutputFile(path.join(rootDir, filename), budget);
-                    budget -= buffer.length;
-                    raw = buffer.toString('utf8');
+                    raw = await utils.readOutputFile(path.join(rootDir, filename), maxSize, 'utf8');
                 } catch (e) {
-                    if (e instanceof utils.OutputFileTooLargeError) {
-                        const {nnn, ...descriptor} = pass;
-                        output.all.push(descriptor);
-                        output.passDumps[descriptor.filename_suffix] =
-                            `<No output: the GCC dumps were larger than ${this.maxOutputSize()} bytes in all>`;
-                        break;
-                    }
+                    tooLarge = e instanceof utils.OutputFileTooLargeError;
                 }
                 const trimmed = raw
                     ? this.trimGccDumpHeaderFunctions(
@@ -4247,6 +4242,14 @@ but nothing was dumped. Possible causes are:
                 // file, or a pass whose only output was header functions we trimmed away). This
                 // is the real "remove empty GCC dumps" behaviour: keep the drop-down to passes
                 // that actually have content, so selecting one never yields "nothing was dumped".
+                kept += content.length;
+                if (tooLarge || kept > maxSize) {
+                    const {nnn, ...descriptor} = pass;
+                    output.all.push(descriptor);
+                    output.passDumps[descriptor.filename_suffix] =
+                        `<No output: the GCC dumps were larger than ${maxSize} bytes in all>`;
+                    break;
+                }
                 if (/^\s*$/.test(content)) continue;
                 const {nnn, ...descriptor} = pass;
                 output.all.push(descriptor);
@@ -4369,6 +4372,9 @@ but nothing was dumped. Possible causes are:
         }
         return source;
     }
+
+    /** Optimisation pipeline dumps hold the whole IR after every pass, so are allowed far more than other output. */
+    protected readonly maxOptPipelineSize = 1024 * 1024 * 1024;
 
     /** The most of any one output file a compilation reads back. */
     protected maxOutputSize(): number {

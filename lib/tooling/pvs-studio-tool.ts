@@ -142,7 +142,15 @@ export class PvsStudioTool extends BaseTool {
             logger.warn('plog-converter failed', plogConverterResult);
             return this.convertResult(plogConverterResult, inputFilepath);
         }
-        const plogRawOutput = await utils.readOutputFile(plogConverterOutputFilePath, this.maxOutputSize(), 'utf8');
+        let plogRawOutput: string;
+        try {
+            plogRawOutput = await utils.readOutputFile(plogConverterOutputFilePath, this.maxOutputSize(), 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            result.stdout = [{text: `<No output: PVS-Studio report was too large (${e.size} > ${e.maxBytes} bytes)>`}];
+            result.stderr = [];
+            return result;
+        }
 
         // Sometimes if a code fragment can't be analyzed, PVS-Studio makes a warning for a preprocessed file
         // (*.PVS-Studio.i)

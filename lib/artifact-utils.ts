@@ -29,8 +29,8 @@ import {Artifact, ArtifactType} from '../types/tool.interfaces.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import * as utils from './utils.js';
 
-// Artifacts go back base64-encoded in the response. The real ones are ROM and tape images of a few MB at most.
-const maxArtifactSize = 16 * 1024 * 1024;
+// Artifacts go back base64-encoded in the response. The largest are clang time traces and heaptrack flamegraphs.
+const maxArtifactSize = 64 * 1024 * 1024;
 
 export async function addArtifactToResult(
     result: CompilationResult,

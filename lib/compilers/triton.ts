@@ -184,7 +184,7 @@ export class TritonCompiler extends BaseCompiler {
 
         // Read the output file and parse it
         try {
-            const rawText = await readOutputFile(outputFilename, this.maxOutputSize(), 'utf8');
+            const rawText = await readOutputFile(outputFilename, this.maxOptPipelineSize, 'utf8');
             const lines = parseOutput(rawText);
 
             const parseStart = performance.now();

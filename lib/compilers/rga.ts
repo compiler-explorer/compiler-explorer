@@ -217,6 +217,7 @@ Please supply an ASIC from the following options:`,
                 } catch (e) {
                     if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
                     // Leave the ISA uninterleaved: if it's the one too large, postProcess reports that.
+                    rgaResult.stdout += '\nRGA output too large to annotate with register liveness.';
                     rgaResult.execTime = utils.deltaTimeNanoToMili(startTime, process.hrtime.bigint());
                     return rgaResult;
                 }

@@ -847,7 +847,7 @@ export class Dex2OatCompiler extends BaseCompiler {
     ): Promise<OptPipelineOutput | undefined> {
         const dirPath = path.dirname(inputFilename);
         const execOptions = this.getDefaultExecOptions();
-        execOptions.maxOutput = 1024 * 1024 * 1024;
+        execOptions.maxOutput = this.maxOptPipelineSize;
 
         const compileStart = performance.now();
         const output = await this.runCompiler(this.compiler.exe, options, inputFilename, execOptions);
@@ -856,7 +856,7 @@ export class Dex2OatCompiler extends BaseCompiler {
 
         try {
             const classesCfg = dirPath + '/classes.cfg';
-            const rawText = await utils.readOutputFile(classesCfg, this.maxOutputSize(), 'utf8');
+            const rawText = await utils.readOutputFile(classesCfg, this.maxOptPipelineSize, 'utf8');
             const parseStart = performance.now();
             const optPipeline = this.passDumpParser.process(rawText);
             const parseEnd = performance.now();
