@@ -107,51 +107,53 @@ export type GccDumpOutput = {
     passDumps: Record<string, string>;
 };
 
+export type CompilerBackendOptions = {
+    executorRequest?: boolean;
+    skipAsm?: boolean;
+    producePp?: PPOptions | null;
+    produceAst?: boolean;
+    produceGccDump?: GccDumpOptions;
+    produceStackUsageInfo?: boolean;
+    produceOptInfo?: boolean;
+    produceCfg?: {asm: boolean; ir: boolean} | false;
+    produceGnatDebugTree?: boolean;
+    produceGnatDebug?: boolean;
+    produceIr?: LLVMIrBackendOptions | null;
+    produceClangir?: ClangirBackendOptions | null;
+    produceOptPipeline?: OptPipelineBackendOptions | null;
+    produceRustMirOptPipeline?: boolean;
+    produceDevice?: boolean;
+    produceRustMir?: boolean;
+    produceRustMacroExp?: boolean;
+    produceRustHir?: boolean;
+    produceHaskellCore?: boolean;
+    produceHaskellStg?: boolean;
+    produceHaskellCmm?: boolean;
+    produceMachIr?: boolean;
+    produceLeanC?: LeanCOptions | null;
+    produceClojureMacroExp?: boolean;
+    produceYul?: YulBackendOptions | null;
+    produceHandoff?: boolean;
+    // Files of the request to compile as translation units of their own, and link with the source.
+    extraUnits?: string[];
+    // The compile whose hand-off is this compile's source and files, as that compile's own request.
+    upstream?: UpstreamRequest;
+    cmakeArgs?: string;
+    customOutputFilename?: string;
+    overrides?: ConfiguredOverrides;
+    // Whether output is shown on a dark background, so colours made for one suit it better. Only sent to compilers
+    // with `supportsDarkBackgroundColours`, and ignored by any other.
+    darkBackgroundColours?: boolean;
+    // JSON requests may set these directly; the text and query-string forms spell them as flags instead.
+    filterAnsi?: boolean;
+    skipPopArgs?: boolean;
+    // The current name for cmakeArgs, which works for any build system.
+    buildSystemArgs?: string;
+};
+
 export type CompilationRequestOptions = {
     userArguments: string;
-    compilerOptions: {
-        executorRequest?: boolean;
-        skipAsm?: boolean;
-        producePp?: PPOptions | null;
-        produceAst?: boolean;
-        produceGccDump?: GccDumpOptions;
-        produceStackUsageInfo?: boolean;
-        produceOptInfo?: boolean;
-        produceCfg?: {asm: boolean; ir: boolean} | false;
-        produceGnatDebugTree?: boolean;
-        produceGnatDebug?: boolean;
-        produceIr?: LLVMIrBackendOptions | null;
-        produceClangir?: ClangirBackendOptions | null;
-        produceOptPipeline?: OptPipelineBackendOptions | null;
-        produceRustMirOptPipeline?: boolean;
-        produceDevice?: boolean;
-        produceRustMir?: boolean;
-        produceRustMacroExp?: boolean;
-        produceRustHir?: boolean;
-        produceHaskellCore?: boolean;
-        produceHaskellStg?: boolean;
-        produceHaskellCmm?: boolean;
-        produceMachIr?: boolean;
-        produceLeanC?: LeanCOptions | null;
-        produceClojureMacroExp?: boolean;
-        produceYul?: YulBackendOptions | null;
-        produceHandoff?: boolean;
-        // Files of the request to compile as translation units of their own, and link with the source.
-        extraUnits?: string[];
-        // The compile whose hand-off is this compile's source and files, as that compile's own request.
-        upstream?: UpstreamRequest;
-        cmakeArgs?: string;
-        customOutputFilename?: string;
-        overrides?: ConfiguredOverrides;
-        // Whether output is shown on a dark background, so colours made for one suit it better. Only sent to compilers
-        // with `supportsDarkBackgroundColours`, and ignored by any other.
-        darkBackgroundColours?: boolean;
-        // JSON requests may set these directly; the text and query-string forms spell them as flags instead.
-        filterAnsi?: boolean;
-        skipPopArgs?: boolean;
-        // The current name for cmakeArgs, which works for any build system.
-        buildSystemArgs?: string;
-    };
+    compilerOptions: CompilerBackendOptions;
     executeParameters: UnparsedExecutionParams;
     filters: ParseFiltersAndOutputOptions;
     tools: ActiveTool[];
@@ -401,7 +403,7 @@ export type SingleFileCacheKey = {
     compiler: CacheKeyCompiler;
     source: string;
     options: string[];
-    backendOptions: any;
+    backendOptions: CompilerBackendOptions;
     filters?: any;
     tools: any[];
     libraries: SelectedLibraryVersion[];

@@ -41,6 +41,7 @@ import {
     BypassCache,
     CompilationRequestOptions,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -150,7 +151,7 @@ type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: st
 export type ParsedRequest = {
     source: string;
     options: string[];
-    backendOptions: Record<string, any>;
+    backendOptions: CompilerBackendOptions;
     filters: ParseFiltersAndOutputOptions;
     bypassCache: BypassCache;
     tools: ActiveTool[];
@@ -228,7 +229,7 @@ const compilerOptionsSchema = z.object({
     darkBackgroundColours: z.boolean().nullish(),
 } satisfies CompilerOptionsShape);
 
-export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+export function parseCompilerOptions(compilerOptions: unknown): CompilerBackendOptions {
     const input = compilerOptions ?? {};
     const result = compilerOptionsSchema.safeParse(input);
     if (!result.success) {
@@ -609,7 +610,7 @@ export class CompileHandler implements ICompileHandler {
     ): ParsedRequest {
         let source: string;
         let options: string;
-        let backendOptions: Record<string, any> = {};
+        let backendOptions: CompilerBackendOptions = {};
         let filters: ParseFiltersAndOutputOptions;
         let bypassCache = BypassCache.None;
         let inputTools: LegacyCompatibleActiveTool[] = [];

@@ -26,7 +26,7 @@ import path from 'node:path';
 
 import Semver from 'semver';
 
-import {CacheKey, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CacheKey, CompilationResult, CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
@@ -71,7 +71,7 @@ export class TypeScriptNativeCompiler extends BaseCompiler {
         return [];
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string): string[] {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string): string[] {
         const addOpts: string[] = [];
 
         addOpts.push(this.tscAsmOutput ? '--emit=asm' : '--emit=mlir');

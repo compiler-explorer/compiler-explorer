@@ -28,7 +28,12 @@ import path from 'node:path';
 import _ from 'underscore';
 
 import {splitArguments} from '../../shared/common-utils.js';
-import type {BuildResult, CacheKey, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    BuildResult,
+    CacheKey,
+    CompilerBackendOptions,
+    ExecutionOptions,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
@@ -220,7 +225,7 @@ export class Win32Compiler extends BaseCompiler {
     override prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],
