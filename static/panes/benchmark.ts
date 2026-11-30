@@ -34,14 +34,17 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {options} from '../options.js';
 import type {Theme} from '../themes.js';
 import {
     BenchmarkRow,
+    DEFAULT_BENCHMARK_LIB,
     describeRatio,
     divisorFor,
     findNoop,
     formatNs,
     formatNumber,
+    looksOptimised,
     looksOptimisedAway,
     Normalisation,
     ParsedBenchmarks,
@@ -63,7 +66,6 @@ export type BenchmarkState = ExecutorState & {
     showNoop?: boolean;
 };
 
-export const BENCHMARK_LIBRARY = 'benchmark';
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
 // spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
 export const DEFAULT_BENCHMARK_ARGS =
@@ -125,12 +127,13 @@ export class Benchmark extends Executor {
     private chart?: Chart;
     private cached = false;
     private noResultsReason?: string;
+    private unoptimised = false;
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
         const withDefaults: PaneState & BenchmarkState = {
             ...state,
-            libs: state.libs ?? [{name: BENCHMARK_LIBRARY, ver: '162'}],
+            libs: state.libs ?? [DEFAULT_BENCHMARK_LIB],
             execArgs: state.execArgs ?? DEFAULT_BENCHMARK_ARGS,
         };
         this.chartMode = state.chartMode ?? 'auto';
@@ -164,6 +167,8 @@ export class Benchmark extends Executor {
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
+        this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
+        this.redraw();
     }
 
     protected override paneTypeName(): string {
@@ -177,21 +182,26 @@ export class Benchmark extends Executor {
         ];
         // Benchmarks want the library built optimised (#9673); other libraries keep the default.
         for (const lib of options.libraries) {
-            if (lib.id === BENCHMARK_LIBRARY) lib.buildType = 'Release';
+            if (lib.id === DEFAULT_BENCHMARK_LIB.name) lib.buildType = 'Release';
         }
     }
 
-    override onCompileResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        super.onCompileResponse(request, result, cached);
-        const artifact = Benchmark.findArtifact(result);
+    override handleCompileRequestAndResponse(
+        request: CompilationRequest,
+        result: CompilationResult,
+        cached: boolean,
+        wasRealReply: boolean,
+        timeTaken: number,
+    ): void {
+        super.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
+        // A project build nests the execution under execResult; an execution-only compile returns it directly.
+        const exec = result.execResult ?? result;
+        const artifact = exec.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
-        this.cached = cached || !!result.retreivedFromCache;
-        this.noResultsReason = this.parsed?.rows.length ? undefined : whyNoResults(result, !!artifact);
+        this.cached = cached || !!exec.retreivedFromCache;
+        this.noResultsReason = this.parsed?.rows.length ? undefined : whyNoResults(exec, !!artifact);
+        this.unoptimised = !looksOptimised(request.options.userArguments);
         this.redraw();
-    }
-
-    private static findArtifact(result: CompilationResult): Artifact | undefined {
-        return result.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
     }
 
     private static decode(artifact: Artifact): string {
@@ -239,10 +249,16 @@ export class Benchmark extends Executor {
     private redraw(): void {
         const rows = this.parsed?.rows ?? [];
         const noop = findNoop(rows);
-        this.resultsRoot.toggleClass('d-none', rows.length === 0 && !this.noResultsReason);
+        const banner = !!options.benchmarkWarning;
+        this.resultsRoot.toggleClass(
+            'd-none',
+            rows.length === 0 && !this.noResultsReason && !banner && !this.unoptimised,
+        );
+        this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
+        this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !this.unoptimised);
         this.resultsRoot
             .find('.benchmark-no-results')
-            .toggleClass('d-none', rows.length > 0)
+            .toggleClass('d-none', !this.noResultsReason)
             .text(this.noResultsReason ?? '');
         this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0);
         this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
@@ -263,7 +279,7 @@ export class Benchmark extends Executor {
     private renderHost(): void {
         const ctx = this.parsed?.context;
         const parts: string[] = [];
-        if (ctx?.cpuModel) parts.push(ctx.cpuModel);
+        parts.push(`CPU: ${ctx?.cpuModel ?? 'unknown'}`);
         if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
         if (this.cached) parts.push('cached result: use the redo button to run again');

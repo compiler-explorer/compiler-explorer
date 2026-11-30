@@ -30,6 +30,7 @@ import {
     divisorFor,
     formatNs,
     formatNumber,
+    looksOptimised,
     looksOptimisedAway,
     parseBenchmarkJson,
     splitFamily,
@@ -205,13 +206,25 @@ describe('Benchmark no-results reason', () => {
         ...extra,
     });
 
-    it('says nothing when the program never ran', () => {
+    it('says nothing when the program never ran or failed', () => {
         expect(whyNoResults(result({didExecute: false}), false)).toBeUndefined();
+        expect(whyNoResults(result({code: 1}), false)).toBeUndefined();
     });
 
     it('explains a timeout, unreadable results and a non-benchmark program', () => {
-        expect(whyNoResults(result({timedOut: true}), false)).toMatch(/timed out/);
+        expect(whyNoResults(result({timedOut: true, code: -1}), false)).toMatch(/timed out/);
         expect(whyNoResults(result({}), true)).toMatch(/could be read/);
         expect(whyNoResults(result({}), false)).toMatch(/BENCHMARK_MAIN/);
+    });
+});
+
+describe('Benchmark optimisation flag check', () => {
+    it('spots optimisation flags', () => {
+        for (const opts of ['-O2', '-O', '-O3 -march=native', '-g -Ofast', '-Os', '/O2'])
+            expect(looksOptimised(opts)).toBe(true);
+    });
+
+    it('treats -O0, -Og and no flag as unoptimised', () => {
+        for (const opts of ['', '-O0', '-Og', '-g', '-fno-O2', '-DO2']) expect(looksOptimised(opts)).toBe(false);
     });
 });

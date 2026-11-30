@@ -1,7 +1,11 @@
 #benchmark-results
   .benchmark-results.d-none
+    .benchmark-banner.alert.alert-warning.py-1.px-2.mb-2.d-none
+    .benchmark-unoptimised.alert.alert-warning.py-1.px-2.mb-2.d-none
+      | No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
     .benchmark-no-results.d-none.small.text-muted
     .benchmark-has-results
+      .benchmark-host.mb-2
       .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
         select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type")
           option(value="auto") Auto
@@ -20,5 +24,4 @@
       table.table.table-sm.benchmark-table
         thead
         tbody
-      .benchmark-host.small.text-muted
       .benchmark-disclaimer.small.text-muted Shared host: compare results within one run, not across runs.

@@ -27,6 +27,8 @@ import type {CompilationResult} from '../../types/compilation/compilation.interf
 
 // Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
 
+export const DEFAULT_BENCHMARK_LIB = {name: 'benchmark', ver: '162'};
+
 export type Normalisation = 'absolute' | 'baseline' | 'noop';
 
 export type BenchmarkRow = {
@@ -255,11 +257,15 @@ export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undef
     return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
 }
 
-// The pane makes execution-only requests, whose result is the execution result itself.
 export function whyNoResults(result: CompilationResult, hadArtifact: boolean): string | undefined {
-    // A failed compile already explains itself in the output below.
-    if (!result.didExecute) return undefined;
     if (result.timedOut) return 'The program timed out before Google Benchmark wrote its results.';
+    // A failed build, or a program that crashed, already explains itself in the output below.
+    if (result.didExecute === false || result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
     return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
+}
+
+// -O0 and -Og don't count: they're the usual way to get an unoptimised build.
+export function looksOptimised(options: string): boolean {
+    return /(?:^|\s)(?:-O(?:[1-3sz]|fast)?|\/O[12xt])(?=\s|$)/.test(options);
 }
