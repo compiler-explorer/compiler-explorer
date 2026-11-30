@@ -335,10 +335,11 @@ export class Cfg extends Pane<CfgState> {
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== compilerId) return;
         this.functionSelector.clear(true);
-        const cfg = this.state.isircfg ? result.irOutput?.cfg : result.cfg;
+        const compilation = result.result ?? result;
+        const cfg = this.state.isircfg ? compilation.irOutput?.cfg : compilation.cfg;
         if (cfg) {
             this.results = cfg;
-            this.contentsAreIr = !!this.state.isircfg || !!result.compilationOptions?.includes('-emit-llvm');
+            this.contentsAreIr = !!this.state.isircfg || !!compilation.compilationOptions?.includes('-emit-llvm');
             let selectedFunction: string | null = this.state.selectedFunction;
             const keys = Object.keys(cfg);
             replaceOptions(
