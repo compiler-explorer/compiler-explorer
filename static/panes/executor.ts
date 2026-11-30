@@ -1055,12 +1055,16 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onOptionsChange(options: string): void {
+        // The field fires "change" again when it loses focus after typing; running again would only replay the result
+        // from the cache.
+        if (options === this.options) return;
         if (!this.initialStateLoaded) this.optionsChangedBeforeInitialStateLoad = true;
         this.options = options;
         this.doTypicalOnChange();
     }
 
     onExecArgsChange(args: string): void {
+        if (args === this.executionArguments) return;
         this.executionArguments = args;
         this.doTypicalOnChange();
     }
@@ -1074,6 +1078,7 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onExecStdinChange(newStdin: string): void {
+        if (newStdin === this.executionStdin) return;
         this.executionStdin = newStdin;
         this.doTypicalOnChange();
     }

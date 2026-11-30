@@ -49,13 +49,28 @@ export async function getCpuModel(cpuinfoPath = '/proc/cpuinfo'): Promise<string
     }
 }
 
-export function parseBenchmarkOutput(text: string, cpuModel: string | undefined): string | undefined {
-    let parsed: unknown;
+// A program killed part way through, usually at the time limit, leaves the file without its closing brackets. Google
+// Benchmark flushes the file after each benchmark, so everything up to the last complete entry (the only objects closed
+// at this indentation) is good.
+export function closeTruncatedOutput(text: string): string | undefined {
+    const lastEntryEnd = text.lastIndexOf('\n    }');
+    return lastEntryEnd < 0 ? undefined : text.slice(0, lastEntryEnd + 6) + '\n  ]\n}\n';
+}
+
+function parseJson(text: string): unknown {
     try {
         // Google Benchmark writes non-finite values (e.g. the cv of a counter that is always 0) as bare NaN or Infinity.
-        parsed = JSON.parse(text.replace(/:\s*-?(?:NaN|Infinity)\b/g, ': null'));
+        return JSON.parse(text.replace(/:\s*-?(?:NaN|Infinity)\b/g, ': null'));
     } catch {
         return undefined;
+    }
+}
+
+export function parseBenchmarkOutput(text: string, cpuModel: string | undefined): string | undefined {
+    let parsed = parseJson(text);
+    if (parsed === undefined) {
+        const closed = closeTruncatedOutput(text);
+        if (closed !== undefined) parsed = parseJson(closed);
     }
     if (typeof parsed !== 'object' || parsed === null || !Array.isArray((parsed as any).benchmarks)) return undefined;
     const output = parsed as {context?: Record<string, unknown>; benchmarks: unknown[]};
