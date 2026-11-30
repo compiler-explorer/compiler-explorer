@@ -52,9 +52,10 @@ URLs and web logs. Never put the `state` value (or anything decoded from it) in 
 this form never does, but it doesn't touch exception messages: `JSON.parse` errors quote their input, so catch
 conversion failures and report them without the original error text.
 
-CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, and the policy promises they're deleted
-after about a month. That's an S3 lifecycle rule in infra's Terraform (30 days, since S3 expires objects a little
-late); nothing may write there until the rule exists.
+CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, expiring after 30 days via an S3 lifecycle
+rule in infra's Terraform; nothing may write there until the rule exists. The policy treats these like any other
+cached result, which it says can't be traced back to your code. Keep that true: store the annotation keyed by a hash,
+and don't put source lines in it unless the user is creating a short link (which already holds the code).
 
 We also integrate with third-party services with user consent: Claude Explain sends code to Anthropic for analysis, and
 we use Sentry for error reporting (which keeps IP and browser info for up to 90 days - note this is controlled by Sentry's
