@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Dropdown} from 'bootstrap';
+import GoldenLayout from 'golden-layout';
 import {describe, expect, it} from 'vitest';
 
 import {
@@ -37,8 +39,10 @@ import {
 } from '../../static/components.interfaces.js';
 import {
     createComponentConfig,
+    createDragSource,
     createLayoutItem,
     fromGoldenLayoutConfig,
+    getCompiler,
     toGoldenLayoutConfig,
 } from '../../static/components.js';
 
@@ -691,5 +695,43 @@ describe('Components validation', () => {
             const result = fromGoldenLayoutConfig(complexConfig);
             expect(result).toEqual(complexConfig);
         });
+    });
+});
+
+describe('createDragSource', () => {
+    // Golden Layout's own DragSource needs a real layout; all that matters here is the listener it hands back.
+    function fakeLayout(): {layout: GoldenLayout; startDrag: () => void} {
+        const handlers: (() => void)[] = [];
+        const dragListener = {
+            on: (event: string, handler: () => void) => {
+                if (event === 'dragStart') handlers.push(handler);
+            },
+        };
+        const layout = {createDragSource: () => ({_dragListener: dragListener})} as unknown as GoldenLayout;
+        const startDrag = () => {
+            for (const handler of handlers) handler();
+        };
+        return {layout, startDrag};
+    }
+
+    it('closes the dropdown holding the drag source when a drag starts', () => {
+        const group = document.createElement('div');
+        group.innerHTML = `
+            <button class="toggle" data-bs-toggle="dropdown">Add new...</button>
+            <div class="dropdown-menu"><button class="dropdown-item item">Stack Usage</button></div>`;
+        document.body.append(group);
+        const toggle = group.querySelector<HTMLElement>('.toggle')!;
+        const menu = group.querySelector<HTMLElement>('.dropdown-menu')!;
+        try {
+            const {layout, startDrag} = fakeLayout();
+            createDragSource(layout, group.querySelector<HTMLElement>('.item')!, () => getCompiler(1, 'c++'));
+            Dropdown.getOrCreateInstance(toggle).show();
+            expect(menu.classList.contains('show')).toBe(true);
+            startDrag();
+            expect(menu.classList.contains('show')).toBe(false);
+        } finally {
+            Dropdown.getInstance(toggle)?.dispose();
+            group.remove();
+        }
     });
 });
