@@ -18,7 +18,7 @@ Status: written as exploratory research on 2026-11-27, updated 2026-11-30. Secti
 | [#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) | Redirect server for quick-bench.com (interstitial first) | Not started |
 | [#9731](https://github.com/compiler-explorer/compiler-explorer/issues/9731) | v2: dedicated single-tenant benchmark hosts | Later |
 | [#9733](https://github.com/compiler-explorer/compiler-explorer/issues/9733) | Perf annotations: archived for migrated links, live for new runs | Archived part spec'd; live needs exploration |
-| [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) | Docs, privacy policy and announcement | Not started; needed before [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729)/[#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) go live |
+| [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) | Docs, privacy policy and announcement | Privacy policy drafted, waiting on Fred's consent; needed before [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729)/[#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) go live |
 
 **Done:**
 - The dead "Quick-bench" editor button is gone ([#9634](https://github.com/compiler-explorer/compiler-explorer/pull/9634)).
