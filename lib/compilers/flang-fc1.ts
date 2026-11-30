@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
@@ -60,7 +61,7 @@ export class FlangFC1Compiler extends BaseCompiler {
     override prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],

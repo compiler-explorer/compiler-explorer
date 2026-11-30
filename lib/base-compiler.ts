@@ -48,6 +48,7 @@ import {
     CompilationCacheKey,
     CompilationInfo,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptions,
     ExecutionOptionsWithEnv,
     ExecutionParams,
@@ -849,7 +850,7 @@ export class BaseCompiler {
     // Returns a list of additional options that may be required by some backend options.
     // Meant to be overloaded by compiler classes.
     // Default handles the GCC compiler with some debug dump enabled.
-    optionsForBackend(backendOptions: Record<string, any>, outputFilename: string): string[] {
+    optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string): string[] {
         let addOpts: string[] = [];
 
         if (backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump) {
@@ -1307,7 +1308,7 @@ export class BaseCompiler {
     prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],
@@ -2682,7 +2683,7 @@ export class BaseCompiler {
     getCacheKey(
         source: string,
         options: string[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         tools: ActiveTool[],
         libraries: SelectedLibraryVersion[],
@@ -2805,7 +2806,7 @@ export class BaseCompiler {
         key: CacheKey,
         options: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         libraries: SelectedLibraryVersion[],
         tools: ActiveTool[],
     ): Promise<[any, OptRemark[], StackUsage.StackUsageInfo[]]> {
@@ -2869,18 +2870,22 @@ export class BaseCompiler {
         ] = await Promise.all([
             this.runCompiler(this.compiler.exe, options, inputFilenameSafe, execOptions, filters),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
-            makePp ? this.generatePP(inputFilename, options, backendOptions.producePp) : undefined,
-            makeIr
+            makePp && backendOptions.producePp
+                ? this.generatePP(inputFilename, options, backendOptions.producePp)
+                : undefined,
+            makeIr && backendOptions.produceIr
                 ? this.generateIR(
                       inputFilename,
                       options,
                       backendOptions.produceIr,
-                      backendOptions.produceCfg?.ir,
+                      backendOptions.produceCfg ? backendOptions.produceCfg.ir : false,
                       filters,
                   )
                 : undefined,
-            makeClangir ? this.generateClangir(inputFilename, options, backendOptions.produceClangir) : undefined,
-            makeOptPipeline
+            makeClangir && backendOptions.produceClangir
+                ? this.generateClangir(inputFilename, options, backendOptions.produceClangir)
+                : undefined,
+            makeOptPipeline && backendOptions.produceOptPipeline
                 ? this.generateOptPipeline(inputFilename, options, filters, backendOptions.produceOptPipeline)
                 : undefined,
             makeRustMirOptPipeline ? this.generateRustMirOptPipeline(inputFilename, options) : undefined,
@@ -2901,14 +2906,15 @@ export class BaseCompiler {
         const gnatDebugResults =
             makeGnatDebug || makeGnatDebugTree ? await this.processGnatDebugOutput(inputFilenameSafe, asmResult) : '';
 
-        const gccDumpResult = makeGccDump
-            ? await this.processGccDumpOutput(
-                  backendOptions.produceGccDump,
-                  asmResult,
-                  !!this.compiler.removeEmptyGccDump,
-                  outputFilename,
-              )
-            : null;
+        const gccDumpResult =
+            makeGccDump && backendOptions.produceGccDump
+                ? await this.processGccDumpOutput(
+                      backendOptions.produceGccDump,
+                      asmResult,
+                      !!this.compiler.removeEmptyGccDump,
+                      outputFilename,
+                  )
+                : null;
         const rustMirResult = makeRustMir ? await this.processRustMirOutput(outputFilename, asmResult) : undefined;
 
         const haskellCoreResult = makeHaskellCore
@@ -2925,9 +2931,10 @@ export class BaseCompiler {
             ? await this.processLeanCOutput(outputFilename, asmResult, backendOptions.produceLeanC)
             : undefined;
 
-        const yulResult = makeYul
-            ? await this.processYulOutput(outputFilename, asmResult, backendOptions.produceYul)
-            : undefined;
+        const yulResult =
+            makeYul && backendOptions.produceYul
+                ? await this.processYulOutput(outputFilename, asmResult, backendOptions.produceYul)
+                : undefined;
 
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
@@ -3612,7 +3619,7 @@ export class BaseCompiler {
         }
     }
 
-    fixBackendOptionsForCompiler(backendOptions: Record<string, any>) {
+    fixBackendOptionsForCompiler(backendOptions: CompilerBackendOptions) {
         // A compiler whose output is the same on either background isn't told which one it is (for a project build that
         // also lets both themes share a cache entry), and one that varies treats a request that doesn't say like one
         // asking for a light background.
@@ -3626,7 +3633,7 @@ export class BaseCompiler {
     async compile(
         source: string,
         options: string[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         bypassCache: BypassCache,
         tools: ActiveTool[],
@@ -3781,7 +3788,7 @@ export class BaseCompiler {
         compilationCacheKey: CacheKey,
         executeOptions: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,
@@ -3838,7 +3845,7 @@ export class BaseCompiler {
             result = filters.demangle
                 ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
                 : result;
-            if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
+            if (this.compiler.supportsCfg && backendOptions.produceCfg && backendOptions.produceCfg.asm) {
                 const isLlvmIr =
                     this.compiler.instructionSet === 'llvm' ||
                     (options && this.isOutputLikelyLlvmIr(options)) ||
@@ -3917,7 +3924,7 @@ export class BaseCompiler {
         key: CacheKey,
         executeOptions: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,
