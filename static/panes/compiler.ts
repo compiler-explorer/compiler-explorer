@@ -473,6 +473,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     override close(): void {
+        this.container.layoutManager.off('itemDropped', this.onItemDropped, this);
         codeLensHandler.unregister(this.id);
         this.eventHub.unsubscribe();
         this.eventHub.emit('compilerClose', this.id, this.sourceTreeId ?? 0);
@@ -1881,6 +1882,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
+    onItemDropped(): void {
+        // A tool pane created by dragging its button sits outside the layout until it is dropped, so a
+        // compile that finished during the drag could not find it and left its button enabled.
+        if (this.compiler) this.enableToolButtons();
+    }
+
     onToolClosed(compilerId: number, toolSettings: any): void {
         if (this.id === compilerId) {
             const toolId = toolSettings.toolId;
@@ -2937,6 +2944,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('toolSettingsChange', this.onToolSettingsChange, this);
         this.eventHub.on('toolOpened', this.onToolOpened, this);
         this.eventHub.on('toolClosed', this.onToolClosed, this);
+        this.container.layoutManager.on('itemDropped', this.onItemDropped, this);
 
         this.eventHub.on('optViewOpened', this.onOptViewOpened, this);
         this.eventHub.on('optViewClosed', this.onOptViewClosed, this);
