@@ -172,8 +172,7 @@ export class ClientStateExecutor {
         }
 
         if (typeof jsondata.benchmark === 'object' && jsondata.benchmark !== null) {
-            const {chartMode, normalisation, baseline, showNoop} = jsondata.benchmark;
-            this.benchmark = {chartMode, normalisation, baseline, showNoop};
+            this.benchmark = benchmarkSettingsFrom(jsondata.benchmark);
         }
 
         this.compiler = new ClientStateCompiler(jsondata.compiler);
@@ -186,6 +185,11 @@ export type ClientStateBenchmarkSettings = {
     baseline?: string;
     showNoop?: boolean;
 };
+
+export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+    const {chartMode, normalisation, baseline, showNoop} = state;
+    return {chartMode, normalisation, baseline, showNoop};
+}
 
 export class ClientStateConformanceView {
     libs: any[] = [];

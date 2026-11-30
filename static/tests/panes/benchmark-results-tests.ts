@@ -206,8 +206,7 @@ describe('Benchmark no-results reason', () => {
         ...extra,
     });
 
-    it('says nothing when the program never ran or failed', () => {
-        expect(whyNoResults(result({didExecute: false}), false)).toBeUndefined();
+    it('says nothing when the program failed', () => {
         expect(whyNoResults(result({code: 1}), false)).toBeUndefined();
     });
 
@@ -220,11 +219,12 @@ describe('Benchmark no-results reason', () => {
 
 describe('Benchmark optimisation flag check', () => {
     it('spots optimisation flags', () => {
-        for (const opts of ['-O2', '-O', '-O3 -march=native', '-g -Ofast', '-Os', '/O2'])
+        for (const opts of ['-O2', '-O', '-O3 -march=native', '-g -Ofast', '-Os', '/O2', '-O0 -O2'])
             expect(looksOptimised(opts)).toBe(true);
     });
 
     it('treats -O0, -Og and no flag as unoptimised', () => {
-        for (const opts of ['', '-O0', '-Og', '-g', '-fno-O2', '-DO2']) expect(looksOptimised(opts)).toBe(false);
+        for (const opts of ['', '-O0', '-Og', '-g', '-fno-O2', '-DO2', '-O2 -O0'])
+            expect(looksOptimised(opts)).toBe(false);
     });
 });

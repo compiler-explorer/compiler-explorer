@@ -1,4 +1,4 @@
-// Add new... > Benchmark runs this and charts the results.
+// A Google Benchmark program.
 #include <benchmark/benchmark.h>
 
 #include <algorithm>

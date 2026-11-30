@@ -175,13 +175,13 @@ export class Benchmark extends Executor {
         return 'Benchmark';
     }
 
-    protected override adjustCompileOptions(options: CompilationRequestOptions): void {
-        options.executeParameters.runtimeTools = [
-            ...(options.executeParameters.runtimeTools ?? []),
+    protected override adjustCompileOptions(request: CompilationRequestOptions): void {
+        request.executeParameters.runtimeTools = [
+            ...(request.executeParameters.runtimeTools ?? []),
             {name: RuntimeToolType.googlebenchmark, options: []},
         ];
         // Benchmarks want the library built optimised (#9673); other libraries keep the default.
-        for (const lib of options.libraries) {
+        for (const lib of request.libraries) {
             if (lib.id === DEFAULT_BENCHMARK_LIB.name) lib.buildType = 'Release';
         }
     }
@@ -194,13 +194,16 @@ export class Benchmark extends Executor {
         timeTaken: number,
     ): void {
         super.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
-        // A project build nests the execution under execResult; an execution-only compile returns it directly.
-        const exec = result.execResult ?? result;
-        const artifact = exec.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
+        // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither
+        // is there if the build failed.
+        const exec = result.execResult ?? (result.didExecute ? result : undefined);
+        const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
-        this.cached = cached || !!exec.retreivedFromCache;
-        this.noResultsReason = this.parsed?.rows.length ? undefined : whyNoResults(exec, !!artifact);
-        this.unoptimised = !looksOptimised(request.options.userArguments);
+        this.cached = cached || !!exec?.retreivedFromCache;
+        this.noResultsReason = exec && !this.parsed?.rows.length ? whyNoResults(exec, !!artifact) : undefined;
+        // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
+        const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
+        this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
         this.redraw();
     }
 

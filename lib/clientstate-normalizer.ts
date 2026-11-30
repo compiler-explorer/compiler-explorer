@@ -26,6 +26,7 @@ import zlib from 'node:zlib';
 
 import {assert} from './assert.js';
 import {
+    benchmarkSettingsFrom,
     ClientState,
     ClientStateCompiler,
     ClientStateConformanceView,
@@ -188,10 +189,7 @@ export class ClientStateNormalizer {
             executor.runtimeTools = componentState.runtimeTools;
         }
         if (componentState.wrap) executor.wrap = true;
-        if (isBenchmark) {
-            const {chartMode, normalisation, baseline, showNoop} = componentState;
-            executor.benchmark = {chartMode, normalisation, baseline, showNoop};
-        }
+        if (isBenchmark) executor.benchmark = benchmarkSettingsFrom(componentState);
 
         if (componentState.source) {
             const session = this.normalized.findOrCreateSession(componentState.source);

@@ -774,7 +774,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
 
-        const createExecutorLike = <T>(make: (...args: Parameters<typeof Components.getExecutorWith>) => T) => {
+        const createExecutorLike = (make: typeof Components.getExecutorWith | typeof Components.getBenchmarkWith) => {
             const currentState = this.getCurrentState();
             const libs =
                 this.libsWidget?.getLibsInUse().map(item => ({

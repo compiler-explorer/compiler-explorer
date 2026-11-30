@@ -259,13 +259,17 @@ export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undef
 
 export function whyNoResults(result: CompilationResult, hadArtifact: boolean): string | undefined {
     if (result.timedOut) return 'The program timed out before Google Benchmark wrote its results.';
-    // A failed build, or a program that crashed, already explains itself in the output below.
-    if (result.didExecute === false || result.code !== 0) return undefined;
+    // A program that crashed already explains itself in the output below.
+    if (result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
     return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
 }
 
-// -O0 and -Og don't count: they're the usual way to get an unoptimised build.
+// The last -O flag is the one that counts; -O0 and -Og are the usual ways to ask for an unoptimised build.
 export function looksOptimised(options: string): boolean {
-    return /(?:^|\s)(?:-O(?:[1-3sz]|fast)?|\/O[12xt])(?=\s|$)/.test(options);
+    const last = options
+        .split(/\s+/)
+        .filter(arg => /^[-/]O/.test(arg))
+        .at(-1);
+    return last !== undefined && /^(?:-O(?:[1-4sz]|fast)?|\/O[12xt])$/.test(last);
 }
