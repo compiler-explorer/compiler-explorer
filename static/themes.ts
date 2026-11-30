@@ -560,6 +560,10 @@ editor.defineTheme('ce-one-dark', {
     },
 });
 
+// Monaco scopes its theme colour variables to `.monaco-component` (among others), and with fixedOverflowWidgets it hosts
+// context menus in an editor's container, outside `.monaco-editor`.
+editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
+
 export class Themer {
     private currentTheme: Theme | null = null;
 

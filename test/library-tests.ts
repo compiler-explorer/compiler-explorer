@@ -28,7 +28,7 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
 import {ClientOptionsType, OptionsHandlerLibrary} from '../lib/options-handler.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeCompilationEnvironment} from './utils.js';
+import {makeCompilationEnvironment, newTempDir} from './utils.js';
 
 const languages = {
     'c++': {
@@ -441,5 +441,90 @@ describe('Library directories (glibc sysroot)', () => {
         );
         expect(executionLdPaths).not.toContain(glibcRoot + '/lib');
         expect(executionLdPaths).toContain('/opt/compiler-explorer/libs/fmt/1.0/lib');
+    });
+});
+
+describe('Library directories (cross toolchain sysroot)', () => {
+    let compiler: BaseCompiler;
+    let toolchainPath: string;
+    let sysrootLib: string;
+
+    const glibcRoot = '/opt/compiler-explorer/glibc/2.42/aarch64-linux-gnu';
+    const dirPath = '/tmp/compiler-explorer-compiler-123';
+
+    beforeAll(async () => {
+        toolchainPath = path.join(newTempDir(), 'aarch64-unknown-linux-gnu');
+        sysrootLib = path.join(toolchainPath, 'aarch64-unknown-linux-gnu', 'sysroot', 'lib');
+        await fs.mkdir(sysrootLib, {recursive: true});
+        for (const file of ['ld-2.30.so', 'ld-linux-aarch64.so.1', 'libc.so.6', 'libstdc++.so.6']) {
+            await fs.writeFile(path.join(sysrootLib, file), '');
+        }
+
+        const info: Partial<CompilerInfo> = {
+            exe: path.join(toolchainPath, 'bin', 'aarch64-unknown-linux-gnu-g++'),
+            lang: 'c++',
+            ldPath: [],
+            libPath: [],
+            libsArr: ['glibc.242'],
+        };
+        compiler = new BaseCompiler(info as CompilerInfo, makeCompilationEnvironment({languages}));
+        (compiler as any).alwaysResetLdPath = true;
+        compiler.initialiseLibraries({
+            libs: {
+                'c++': {
+                    glibc: {
+                        id: 'glibc',
+                        name: 'glibc',
+                        versions: {
+                            242: {
+                                version: '2.42',
+                                liblink: [],
+                                libpath: [glibcRoot + '/lib'],
+                                path: [],
+                                sysroot: glibcRoot,
+                                dynamicLinker: glibcRoot + '/lib/ld-linux-aarch64.so.1',
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    it('should link against the dynamic linker of the sysroot whose libc runs the program', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments([], undefined, toolchainPath, dirPath);
+        expect(args).toContain('-Wl,--dynamic-linker=' + path.join(sysrootLib, 'ld-linux-aarch64.so.1'));
+        expect(args).toContain('-Wl,-rpath,' + sysrootLib);
+
+        const executionLdPaths = compiler.getSharedLibraryPathsAsLdLibraryPathsForExecution(
+            {
+                libraries: [],
+                compiler: {id: compiler.getInfo().id},
+                source: '',
+                options: [],
+                backendOptions: undefined,
+                tools: [],
+                files: [],
+            },
+            dirPath,
+        );
+        expect(executionLdPaths).toContain(sysrootLib);
+    });
+
+    it('should leave the dynamic linker to a libc library', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments(
+            [{id: 'glibc', version: '242'}],
+            undefined,
+            toolchainPath,
+            dirPath,
+        );
+        const dynamicLinkers = args.filter((arg: string) => arg.startsWith('-Wl,--dynamic-linker='));
+        expect(dynamicLinkers).toEqual(['-Wl,--dynamic-linker=' + glibcRoot + '/lib/ld-linux-aarch64.so.1']);
+        expect(args).not.toContain('-Wl,-rpath,' + sysrootLib);
+    });
+
+    it('should not set a dynamic linker for a toolchain without a sysroot', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments([], undefined, newTempDir(), dirPath);
+        expect(args.some((arg: string) => arg.startsWith('-Wl,--dynamic-linker='))).toBe(false);
     });
 });
