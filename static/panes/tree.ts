@@ -33,7 +33,6 @@ import type {BuildSystemId, TreeBuildSystem} from '../../shared/build-systems.js
 import {escapeHTML} from '../../shared/common-utils.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {EventHub} from '../event-hub.js';
@@ -515,16 +514,7 @@ export class Tree {
     }
 
     private bindClickToOpenPane(dragSource, dragConfig) {
-        createDragSource(this.container.layoutManager, dragSource, () => dragConfig.bind(this)()).on(
-            'dragStart',
-            () => {
-                const dropdown = this.domRoot.find('.add-pane');
-                const dropdownInstance = BootstrapUtils.getDropdownInstance(dropdown);
-                if (dropdownInstance) {
-                    dropdownInstance.toggle();
-                }
-            },
-        );
+        createDragSource(this.container.layoutManager, dragSource, () => dragConfig.bind(this)());
 
         dragSource.on('click', () => {
             this.hub.addInEditorStackIfPossible(dragConfig.bind(this));
