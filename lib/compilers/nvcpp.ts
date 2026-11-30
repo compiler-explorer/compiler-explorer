@@ -116,7 +116,7 @@ export class NvcppCompiler extends BaseCompiler {
                         const type = name.endsWith('.ptx') ? 'PTX' : 'SASS';
                         const {asm} =
                             type === 'PTX'
-                                ? {asm: await this.readOutputText(path.join(dirPath, name), maxSize, 'PTX')}
+                                ? {asm: await this.readOutputText(path.join(dirPath, name), 'PTX', maxSize)}
                                 : await this.nvdisasm(path.join(dirPath, name), maxSize);
                         const archAndCode = name.split('.').slice(1, -1).join(', ') || '';
                         const nameAndArch = type + (archAndCode ? ` (${archAndCode.toLowerCase()})` : '');

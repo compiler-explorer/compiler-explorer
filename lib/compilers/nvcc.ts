@@ -144,7 +144,7 @@ export class NvccCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      result.asm = await this.readOutputText(outputFilename, maxSize);
+                      result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })()
         ).then(asm => {
@@ -238,7 +238,7 @@ export class NvccCompiler extends BaseCompiler {
                         const type = name.endsWith('.ptx') ? 'PTX' : name.endsWith('.tilebc') ? 'Tile IR' : 'SASS';
                         const {asm} =
                             type === 'PTX'
-                                ? {asm: await this.readOutputText(Path.join(dirPath, name), maxSize, 'PTX')}
+                                ? {asm: await this.readOutputText(Path.join(dirPath, name), 'PTX', maxSize)}
                                 : type === 'Tile IR'
                                   ? await this.tileirdisasm(Path.join(dirPath, name), {dirPath}, maxSize)
                                   : await this.nvdisasm(Path.join(dirPath, name), {dirPath}, maxSize);

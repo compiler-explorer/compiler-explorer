@@ -22,13 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {BufferOkFunc, BuildResult, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {Artifact, ArtifactType} from '../types/tool.interfaces.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import * as utils from './utils.js';
+
+// Artifacts go back base64-encoded in the response. The real ones are ROM and tape images of a few MB at most.
+const maxArtifactSize = 16 * 1024 * 1024;
 
 export async function addArtifactToResult(
     result: CompilationResult,
@@ -38,7 +40,13 @@ export async function addArtifactToResult(
     checkFunc?: BufferOkFunc,
 ): Promise<void> {
     if (!(await utils.isRegularFile(filepath))) return;
-    const file_buffer = await fs.readFile(filepath);
+    let file_buffer: Buffer;
+    try {
+        file_buffer = await utils.readOutputFile(filepath, maxArtifactSize);
+    } catch (e) {
+        if (e instanceof utils.OutputFileTooLargeError) return;
+        throw e;
+    }
 
     if (checkFunc && !checkFunc(file_buffer)) return;
 
