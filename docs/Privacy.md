@@ -46,12 +46,6 @@ A takedown is a delete: decode the id to its SHA-1 and remove both `bench/qb/<sh
 for about a day, so a removal takes that long to show everywhere. Delete it from any copy of the original dump that
 still exists too.
 
-Old `quick-bench.com/#<state>` links arrive as a `POST /qb/` with the code in the form body, so that it stays out of
-URLs and web logs. Never put the `state` value (or anything decoded from it) in a log line, an error message or a
-`SentryCapture` context. Sentry's `beforeSend` redacts request bodies unless they carry `allowStoreCodeDebug`, which
-this form never does, but it doesn't touch exception messages: `JSON.parse` errors quote their input, so catch
-conversion failures and report them without the original error text.
-
 CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, expiring after 30 days via an S3 lifecycle
 rule in infra's Terraform; nothing may write there until the rule exists. The policy treats these like any other
 cached result, which it says can't be traced back to your code. Keep that true: store the annotation keyed by a hash,
