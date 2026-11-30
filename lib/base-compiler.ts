@@ -264,7 +264,12 @@ export class BaseCompiler {
         this.delayCleanupTemp = this.env.ceProps('delayCleanupTemp', false);
         this.isCompilationWorker = this.env.ceProps('compilequeue.is_worker', false);
         const toolConcurrency = this.env.ceProps('toolConcurrencyPerRequest', 2);
-        this.toolConcurrencyPerRequest = Number.isInteger(toolConcurrency) && toolConcurrency > 0 ? toolConcurrency : 2;
+        if (Number.isInteger(toolConcurrency) && toolConcurrency > 0) {
+            this.toolConcurrencyPerRequest = toolConcurrency;
+        } else {
+            logger.warn(`Ignoring toolConcurrencyPerRequest=${toolConcurrency}: not a positive integer, using 2`);
+            this.toolConcurrencyPerRequest = 2;
+        }
         this.stubRe = new RegExp(this.compilerProps('stubRe', ''));
         this.stubText = this.compilerProps('stubText', '');
         this.compilerWrapper = this.compilerProps<string>('compiler-wrapper');
