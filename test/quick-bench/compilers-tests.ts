@@ -43,6 +43,7 @@ describe('Parsing Quick Bench compiler names', () => {
         ['clang-11.1', {family: 'clang', version: [11, 1, 0], known: true}],
         ['clang-11.0', {family: 'clang', version: [11, 0, 1], known: true}],
         ['clang++-3.8', {family: 'clang', version: [3, 8, 1], known: true}],
+        ['Clang38', {family: 'clang', version: [3, 8, 1], known: true}],
         ['clang-17.0', {family: 'clang', version: [17, 0, 1], known: true}],
         ['gcc-5.5', {family: 'gcc', version: [5, 5, 0], known: true}],
         ['clang-9.1', {family: 'clang', version: [9, 1, 0], known: false}],

@@ -163,16 +163,27 @@ export function convertStoredQuickBench(
     optJson: string,
     candidates: QuickBenchCandidates,
 ): QuickBenchConversion {
-    const parsed = JSON.parse(optJson);
-    if (typeof parsed?.compiler !== 'string') throw new Error('Quick Bench options have no compiler');
+    return convertImportedQuickBench(unwrapQuickBenchCode(storedCode), JSON.parse(optJson), candidates);
+}
+
+/**
+ * Converts an imported Quick Bench benchmark: its code with the wrapper already stripped, and its parsed .opt file.
+ * Throws if the options have no compiler.
+ */
+export function convertImportedQuickBench(
+    code: string,
+    rawOptions: any,
+    candidates: QuickBenchCandidates,
+): QuickBenchConversion {
+    if (typeof rawOptions?.compiler !== 'string') throw new Error('Quick Bench options have no compiler');
     const options = {
-        compiler: parsed.compiler,
-        optim: String(parsed.optim ?? '3'),
-        cppVersion: String(parsed.cppVersion ?? '17'),
-        lib: parsed.lib,
-        flags: Array.isArray(parsed.flags) ? parsed.flags : [],
+        compiler: rawOptions.compiler,
+        optim: String(rawOptions.optim ?? '3'),
+        cppVersion: String(rawOptions.cppVersion ?? '17'),
+        lib: rawOptions.lib,
+        flags: Array.isArray(rawOptions.flags) ? rawOptions.flags : [],
     };
-    return convert(unwrapQuickBenchCode(storedCode), options, candidates);
+    return convert(code, options, candidates);
 }
 
 /** Quick Bench's front-end defaults for anything a #fragment link left out. */

@@ -108,8 +108,11 @@ export type QuickBenchCompiler = {
 
 const QUICK_BENCH_COMPILER_RE = /^(clang|gcc)(?:\+\+)?-(\d+)\.(\d+)$/;
 
+// Quick Bench's earliest links name clang 3.8 as "Clang38".
+const EARLIEST_COMPILER_RE = /^Clang(\d)(\d)$/;
+
 export function parseQuickBenchCompiler(name: string): QuickBenchCompiler | undefined {
-    const match = QUICK_BENCH_COMPILER_RE.exec(name);
+    const match = QUICK_BENCH_COMPILER_RE.exec(name.replace(EARLIEST_COMPILER_RE, 'clang-$1.$2'));
     if (!match) return undefined;
     const family = match[1] as QuickBenchCompilerFamily;
     const majorMinor = `${Number(match[2])}.${Number(match[3])}`;
