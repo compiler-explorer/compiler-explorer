@@ -20,7 +20,7 @@ html(lang="en")
     h3 The short version
 
     ul
-      li We compile your code then delete it from our servers.
+      li We compile your code then delete it from our servers (performance annotations you ask for are kept for about a month).
       li Short shared links store your code indefinitely if you choose to create them.
       li We keep the benchmarks saved by Quick Bench, so that old Quick Bench links keep working.
       li We keep some logs to help run the service.
@@ -38,6 +38,7 @@ html(lang="en")
       li
         | Benchmarks imported from Quick Bench (code, options, results and any performance annotation) are kept
         | indefinitely, like short links. Contact us if you need one deleted.
+      li Performance annotations from your own benchmark runs on Compiler Explorer are kept for about a month.
       li Web logs contain semi-anonymised IP addresses for up to 32 days.
       li Amazon logs contain full IP addresses for up to 32 days.
       li Compilation analytics (which compilers and settings are used) are kept for up to 1 year to help us improve the service.
@@ -176,6 +177,11 @@ html(lang="en")
       | servers. Execution occurs in a heavily locked-down, isolated environment. We have made reasonable efforts to protect
       | both the Compiler Explorer site and other concurrently-processed requests from information leakage due to rogue
       | executions.
+
+    p
+      | The benchmark view runs your code in the same way. If you ask it for a performance annotation, we store the
+      | annotation (the disassembly of your benchmarks, which can include lines of your source code) for about a month
+      | so that a short link to the run can show it again, and then delete it.
 
     h3 Claude Explain
 

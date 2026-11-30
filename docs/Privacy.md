@@ -52,6 +52,10 @@ message or a `SentryCapture` context. Sentry's `beforeSend` redacts request bodi
 `allowStoreCodeDebug`, which this form never does, but it doesn't touch exception messages: `JSON.parse` errors quote
 their input, so catch conversion failures and report them without the original error text.
 
+CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, and the policy promises they're deleted
+after about a month. That's an S3 lifecycle rule in infra's Terraform (30 days, since S3 expires objects a little
+late); nothing may write there until the rule exists.
+
 We also integrate with third-party services with user consent: Claude Explain sends code to Anthropic for analysis, and
 we use Sentry for error reporting (which keeps IP and browser info for up to 90 days - note this is controlled by Sentry's
 retention settings, not our code). Users can control whether their code is stored for diagnostic purposes through a
