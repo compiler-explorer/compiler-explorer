@@ -23,7 +23,12 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {ClientState} from '../clientstate.js';
-import {QUICK_BENCH_DEFAULT_COMPILER, type QuickBenchCandidates, resolveQuickBenchCompiler} from './compilers.js';
+import {
+    parseQuickBenchCompiler,
+    QUICK_BENCH_DEFAULT_COMPILER,
+    type QuickBenchCandidates,
+    resolveQuickBenchCompiler,
+} from './compilers.js';
 import {stripQuickBenchHashBoilerplate, unwrapQuickBenchCode, wrapQuickBenchCode} from './source.js';
 
 // Turns a Quick Bench benchmark into CE client state: one C++ editor holding the benchmark with Quick Bench's hidden
@@ -63,6 +68,31 @@ const OPTIM_FLAGS: Readonly<Record<string, string>> = {
 const CPP_VERSION_RE = /^(?:c\+\+)?(\d[\da-z])$/;
 const RANGES_V3_RE = /#\s*include\s*[<"]range\/v3\//;
 
+// Each standard by its final and draft names, with the first major of each compiler to accept the draft name and the
+// final name, newest first. Quick Bench's front end gave each compiler a spelling it accepted, and fell back to the
+// newest standard it had, so its own links already match; #fragment links (whose default is "20") need not.
+const CPP_STANDARDS = [
+    {final: '26', draft: '2c', clang: [17, 17], gcc: [14, 14]},
+    {final: '23', draft: '2b', clang: [12, 17], gcc: [11, 11]},
+    {final: '20', draft: '2a', clang: [5, 10], gcc: [8, 10]},
+    {final: '17', draft: '1z', clang: [3, 5], gcc: [5, 5]},
+] as const;
+
+function cppStandardFor(version: string, compiler: string, warnings: string[]): string {
+    const qb = parseQuickBenchCompiler(compiler);
+    const wanted = CPP_STANDARDS.findIndex(std => std.final === version || std.draft === version);
+    if (!qb || wanted === -1) return version;
+    for (const std of CPP_STANDARDS.slice(wanted)) {
+        const [draftFrom, finalFrom] = std[qb.family];
+        const spelling = qb.version[0] >= finalFrom ? std.final : qb.version[0] >= draftFrom ? std.draft : undefined;
+        if (!spelling) continue;
+        if (std !== CPP_STANDARDS[wanted]) warnings.push(`${compiler} has no C++${version}; using C++${spelling}`);
+        return spelling;
+    }
+    warnings.push(`${compiler} has no C++${version}; using C++14`);
+    return '14';
+}
+
 /**
  * Builds the compiler options for a Quick Bench benchmark.
  *
@@ -72,7 +102,7 @@ const RANGES_V3_RE = /#\s*include\s*[<"]range\/v3\//;
 export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: string[] = []): string {
     const result: string[] = [];
     const std = CPP_VERSION_RE.exec(options.cppVersion);
-    if (std) result.push(`-std=c++${std[1]}`);
+    if (std) result.push(`-std=c++${cppStandardFor(std[1], options.compiler, warnings)}`);
     else warnings.push(`Ignored unrecognised C++ version "${options.cppVersion}"`);
 
     const optim = OPTIM_FLAGS[options.optim];
@@ -148,8 +178,8 @@ function stringOr(value: unknown, fallback: string): string {
 
 /**
  * Converts the state in a quick-bench.com/#<base64 JSON> link to CE client state. The JSON is an object or (from
- * Build Bench, which shares the format) an array of them; like Quick Bench, this takes the first. Returns undefined
- * if the fragment holds nothing Quick Bench would have opened.
+ * Build Bench, which shares the format) an array of them; like Quick Bench, this takes the first with code. Returns
+ * undefined if the fragment holds nothing Quick Bench would have opened.
  */
 export function convertQuickBenchHash(
     fragment: string,

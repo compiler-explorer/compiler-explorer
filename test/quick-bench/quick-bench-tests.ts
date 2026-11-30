@@ -155,10 +155,17 @@ describe('Quick Bench compiler options', () => {
     it.each([
         [{compiler: 'gcc-13.2', optim: '0', cppVersion: '11'}, '-std=c++11 -O0'],
         [{compiler: 'gcc-13.2', optim: 'S', cppVersion: 'c++14'}, '-std=c++14 -Os'],
-        [{compiler: 'gcc-13.2', optim: 'G', cppVersion: '2a'}, '-std=c++2a -Og'],
+        [{compiler: 'gcc-13.2', optim: 'G', cppVersion: '2a'}, '-std=c++20 -Og'],
         [{compiler: 'gcc-13.2', optim: '2', cppVersion: '98'}, '-std=c++98 -O2'],
         [{compiler: 'clang-17.0', optim: 'F', cppVersion: 'c++20', lib: 'gnu'}, '-std=c++20 -Ofast'],
         [{compiler: 'clang-17.0', optim: '2', cppVersion: '17', lib: 'llvm'}, '-std=c++17 -O2 -stdlib=libc++'],
+        // Compilers older than a standard's final name get its draft name, as Quick Bench's front end gave them.
+        [{compiler: 'gcc-9.2', optim: '3', cppVersion: '20'}, '-std=c++2a -O3'],
+        [{compiler: 'gcc-10.2', optim: '3', cppVersion: '20'}, '-std=c++20 -O3'],
+        [{compiler: 'gcc-5.5', optim: '3', cppVersion: 'c++17'}, '-std=c++17 -O3'],
+        [{compiler: 'clang-4.0', optim: '3', cppVersion: 'c++17'}, '-std=c++1z -O3'],
+        [{compiler: 'clang-16.0', optim: '3', cppVersion: '23'}, '-std=c++2b -O3'],
+        [{compiler: 'clang-5.0', optim: '3', cppVersion: '20'}, '-std=c++2a -O3'],
         [
             {compiler: 'clang-17.0', optim: '3', cppVersion: '23', flags: ['-fexperimental-library']},
             '-std=c++23 -O3 -fexperimental-library',
@@ -167,6 +174,16 @@ describe('Quick Bench compiler options', () => {
         const warnings: string[] = [];
         expect(quickBenchCompilerOptions(options, warnings)).toEqual(expected);
         expect(warnings).toEqual([]);
+    });
+
+    it.each([
+        ['gcc-7.5', '20', '-std=c++17 -O3'],
+        ['gcc-13.2', 'c++26', '-std=c++23 -O3'],
+        ['clang-11.0', '2b', '-std=c++20 -O3'],
+    ])('falls back from a standard %s lacks, with a warning', (compiler, cppVersion, expected) => {
+        const warnings: string[] = [];
+        expect(quickBenchCompilerOptions({compiler, optim: '3', cppVersion}, warnings)).toEqual(expected);
+        expect(warnings).toHaveLength(1);
     });
 
     it('drops anything it does not recognise, with a warning', () => {
@@ -195,8 +212,8 @@ function onlyExecutor(state: ClientState) {
 describe('Converting stored Quick Bench benchmarks', () => {
     // .opt contents from quick-bench-back-end test/getv1..getv5.test.js, which all store the v1 .cpp.
     it.each([
-        ['v1', OPT_V1, 'clang381', '-std=c++17 -O1', 0],
-        ['v2', OPT_V2, 'clang381', '-std=c++17 -O1', 0],
+        ['v1', OPT_V1, 'clang381', '-std=c++1z -O1', 0],
+        ['v2', OPT_V2, 'clang381', '-std=c++1z -O1', 0],
         // clang-9.1 never existed; the fixture is Quick Bench's own, so it shows the fallback.
         ['v3', OPT_V3, 'clang901', '-std=c++17 -O1 -stdlib=libc++', 1],
         ['v4', OPT_V4, 'clang901', '-std=c++17 -O3 -stdlib=libc++', 0],
