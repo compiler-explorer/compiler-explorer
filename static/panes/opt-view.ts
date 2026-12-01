@@ -185,7 +185,7 @@ export class Opt extends MonacoPane<monaco.editor.IStandaloneCodeEditor, OptStat
                 const domNode = document.createElement('div');
                 domNode.classList.add('view-line', 'opt-line', optType.toLowerCase());
                 this.editor.applyFontInfo(domNode);
-                domNode.innerText = displayString;
+                domNode.textContent = displayString;
                 domNode.style.zIndex = '20';
                 domNode.style.userSelect = 'text';
                 domNode.oncontextmenu = e => e.stopPropagation();
