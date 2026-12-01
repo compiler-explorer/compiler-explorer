@@ -152,6 +152,13 @@ import {
 import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
 
+function removeOption(options: string[], option: string): void {
+    const index = options.indexOf(option);
+    if (index !== -1) {
+        options.splice(index, 2);
+    }
+}
+
 const compilationTimeHistogram = new PromClient.Histogram({
     name: 'ce_base_compiler_compilation_duration_seconds',
     help: 'Time taken to compile code',
@@ -1426,9 +1433,7 @@ export class BaseCompiler {
     ): Promise<{numberOfLinesFiltered: number; output: string}> {
         // -E to dump preprocessor output, remove -o so it is dumped to stdout
         compilerOptions = compilerOptions.concat(['-E']);
-        if (compilerOptions.includes('-o')) {
-            compilerOptions.splice(compilerOptions.indexOf('-o'), 2);
-        }
+        removeOption(compilerOptions, '-o');
 
         // Avoid the warning/error "argument unused during compilation: '-S'"
         compilerOptions = compilerOptions.filter(option => option !== '-S');
@@ -1622,7 +1627,7 @@ export class BaseCompiler {
         newOptions.push('-Xclang', '-emit-cir');
 
         // Replace `-o <name>.s` with `-o <name>.cir`
-        newOptions.splice(options.indexOf('-o'), 2);
+        removeOption(newOptions, '-o');
         newOptions.push('-o', outputFilename);
 
         const execOptions = this.getDefaultExecOptions();
@@ -1923,8 +1928,8 @@ export class BaseCompiler {
         const execOptions = this.getDefaultExecOptions();
 
         const rustcOptions = [...options];
-        rustcOptions.splice(options.indexOf('-o', 2));
-        rustcOptions.push(inputFilename, '-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
+        removeOption(rustcOptions, '-o');
+        rustcOptions.push('-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
 
         const {code} = await this.runCompiler(this.compiler.exe, rustcOptions, inputFilename, execOptions);
         const output = await (async () => {
