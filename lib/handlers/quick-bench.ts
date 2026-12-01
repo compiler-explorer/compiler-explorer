@@ -36,7 +36,7 @@ import {candidatesFromCompilers, QuickBenchCandidates} from '../quick-bench/comp
 import {convertImportedQuickBench, convertQuickBenchHash, quickBenchRanWith} from '../quick-bench/convert.js';
 import {decodeQuickBenchId} from '../quick-bench/id.js';
 import {QuickBenchStore} from '../quick-bench/store.js';
-import {cors, createFormDataHandler} from './middleware.js';
+import {cached, cors, createFormDataHandler, csp} from './middleware.js';
 
 // Serves migrated quick-bench.com links (docs/QuickBenchAdoption.md, section 4). The quick-bench.com redirector sends
 // /q/<id> links to GET /qb/<id>, and posts the state of #<base64 JSON> links to /qb/ as a form, so code never ends
@@ -133,7 +133,9 @@ export class QuickBenchHandler {
         // Not ":id": the page renderer takes req.params.id to be a CE short link, and would point no-JavaScript
         // visitors at /noscript/z/<id>.
         router
-            .get('/qb/:qbid', this.linkHandler.bind(this))
+            // A page like /z/:id, cached the same way: its HTML names this deploy's scripts and templates, so it can't
+            // keep the archive's day.
+            .get('/qb/:qbid', cached, csp, this.linkHandler.bind(this))
             .post('/qb', createFormDataHandler(), this.fragmentHandler.bind(this))
             .get('/api/qb/:qbid', cors, this.coreHandler.bind(this))
             .get('/api/qb/:qbid/perf', cors, this.perfHandler.bind(this));
@@ -153,7 +155,7 @@ export class QuickBenchHandler {
         req: express.Request,
         res: express.Response,
         next: express.NextFunction,
-        onMissing?: () => void,
+        page?: {onMissing: () => void},
     ): Promise<{id: string; data: Buffer} | undefined> {
         const id = String(req.params.qbid);
         const sha1 = decodeQuickBenchId(id);
@@ -168,11 +170,12 @@ export class QuickBenchHandler {
                 next(failure(503, 'The Quick Bench archive is unavailable just now', err));
                 return undefined;
             }
-            if (!data) onMissing?.();
+            if (!data) page?.onMissing();
         }
         if (!data) {
-            // Cached like a hit, so the CDN absorbs repeated requests for missing or made-up ids.
-            res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
+            // Cached like a hit, so the CDN absorbs repeated requests for missing or made-up ids. A page keeps the
+            // caching its route gave it, like a missing /z/ link.
+            if (!page) res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
             next({statusCode: 404, message: `Quick Bench link "${id}" isn't in the archive`});
             return undefined;
         }
@@ -180,7 +183,7 @@ export class QuickBenchHandler {
     }
 
     async linkHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
-        const found = await this.fetch('core', req, res, next, () => QuickBenchMissCounter.inc());
+        const found = await this.fetch('core', req, res, next, {onMissing: () => QuickBenchMissCounter.inc()});
         if (!found) return;
         let layout: GoldenLayoutRootStruct;
         try {
@@ -196,8 +199,7 @@ export class QuickBenchHandler {
             noStore(res);
             return next(failure(500, `Quick Bench link "${found.id}" couldn't be converted (${name})`));
         }
-        // The server's error handler marks a failed render no-store again.
-        res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
+        // The server's error handler marks a failed render no-store.
         this.render(layout, req, res);
         QuickBenchHitCounter.inc();
     }
