@@ -15,7 +15,7 @@ export default function (source) {
         format: 'esm',
         target,
         // Must match useDefineForClassFields in tsconfig.frontend.json; esbuild would otherwise infer it from `target`.
-        tsconfigRaw: {compilerOptions: {target, useDefineForClassFields: false}},
+        tsconfigRaw: {compilerOptions: {target, useDefineForClassFields: true}},
         sourcemap: 'external',
         sourcefile: this.resourcePath,
         sourcesContent: true,

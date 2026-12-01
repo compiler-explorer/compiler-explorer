@@ -2,48 +2,48 @@
 
 Research and plan for taking over [Quick Bench](https://quick-bench.com) and its saved links. Tracked in [#9724](https://github.com/compiler-explorer/compiler-explorer/issues/9724), which is the plan of record: the order of work and the decisions live there. This document is the research record behind it, with a status summary in section 0.
 
-Status: written as exploratory research on 2026-11-27, updated 2026-11-29. Section 0 is the current state. The rest is the original proposal, with a note in place wherever it has been overtaken.
+Status: written as exploratory research on 2026-11-27, updated 2026-11-30. Section 0 is the current state. The rest is the original proposal, with a note in place wherever it has been overtaken.
 
-## 0. Status and tracking (updated 2026-11-29)
+## 0. Status and tracking (updated 2026-12-01)
 
 **Tracking:** master issue [#9724](https://github.com/compiler-explorer/compiler-explorer/issues/9724), with sub-issues:
 
 | Issue | What | State |
 |---|---|---|
-| [#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725) | Benchmark view pane | Spec'd, not started |
-| [#9726](https://github.com/compiler-explorer/compiler-explorer/issues/9726) | Return Google Benchmark results as structured data | Not started |
-| [#9727](https://github.com/compiler-explorer/compiler-explorer/issues/9727) | Make Google Benchmark link on every compiler QB offered | Mostly done (below) |
-| [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728) | Import existing Quick Bench links and results | Dump received and surveyed |
-| [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) | Serve migrated links (`/qb/:id`, `#fragment`); builds on [#9669](https://github.com/compiler-explorer/compiler-explorer/pull/9669) | [#9669](https://github.com/compiler-explorer/compiler-explorer/pull/9669) (decoder/converter) in draft |
-| [#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) | Redirect server for quick-bench.com (interstitial first) | Not started |
+| [#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725) | Benchmark view pane | Merged ([#9812](https://github.com/compiler-explorer/compiler-explorer/pull/9812), [#9815](https://github.com/compiler-explorer/compiler-explorer/pull/9815), [#9824](https://github.com/compiler-explorer/compiler-explorer/pull/9824), [#9825](https://github.com/compiler-explorer/compiler-explorer/pull/9825)); follow-ups listed on the issue |
+| [#9726](https://github.com/compiler-explorer/compiler-explorer/issues/9726) | Return Google Benchmark results as structured data | Done in [#9812](https://github.com/compiler-explorer/compiler-explorer/pull/9812): a runtime tool writes the JSON to a file (`lib/runtime-tools/google-benchmark.ts`) |
+| [#9727](https://github.com/compiler-explorer/compiler-explorer/issues/9727) | Make Google Benchmark link on every compiler QB offered | Done except clang 3.8 (section 11) |
+| [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728) | Import existing Quick Bench links and results | Imported 2026-11-30 into `storage.godbolt.org/bench/qb/` (section 4) |
+| [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) | Serve migrated links (`/qb/:id`, `#fragment`) | Merged ([#9669](https://github.com/compiler-explorer/compiler-explorer/pull/9669), [#9817](https://github.com/compiler-explorer/compiler-explorer/pull/9817)), with archived results in the pane |
+| [#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) | Redirect server for quick-bench.com | Built and running on the test host `qb.compiler-explorer.com` (section 5); waiting on quick-bench.com's DNS |
 | [#9731](https://github.com/compiler-explorer/compiler-explorer/issues/9731) | v2: dedicated single-tenant benchmark hosts | Later |
-| [#9733](https://github.com/compiler-explorer/compiler-explorer/issues/9733) | Perf annotations: archived for migrated links, live for new runs | Archived part spec'd; live needs exploration |
-| [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) | Docs, privacy policy and announcement | Not started; needed before [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729)/[#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730) go live |
+| [#9733](https://github.com/compiler-explorer/compiler-explorer/issues/9733) | Perf annotations: archived for migrated links, live for new runs | Archived annotations are served at `/api/qb/:id/perf`; the pane doesn't show them yet. Live needs exploration |
+| [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) | Docs, privacy policy and announcement | Privacy policy merged with Fred's consent ([#9816](https://github.com/compiler-explorer/compiler-explorer/pull/9816)); announcement not yet |
 
-**Done:**
+**Rollout:** the pane and `/qb/` ship dark: deployed, but nothing links to `/qb/` until quick-bench.com's DNS points at the redirector, which is the real go-live. Before that, a sample of real public Quick Bench links gets checked on `/qb/` (the go-live check on [#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725)).
+
+**Done earlier:**
 - The dead "Quick-bench" editor button is gone ([#9634](https://github.com/compiler-explorer/compiler-explorer/pull/9634)).
 - Google Benchmark Release packages: [infra#2615](https://github.com/compiler-explorer/infra/pull/2615) and [infra#2624](https://github.com/compiler-explorer/infra/pull/2624) build Release alongside Debug, and [#9673](https://github.com/compiler-explorer/compiler-explorer/pull/9673) lets a compile request ask for `buildType: "Release"` per library. Deployed on prod and verified: the run reports `library_build_type: release` (section 11).
 - Release coverage for every QB compiler on benchmark 1.6.1, except clang 3.8 (section 11, [#9727](https://github.com/compiler-explorer/compiler-explorer/issues/9727)). clang 11.1.0, 14.0.6 and 15.0.7 were added to CE so every QB image maps to its exact release ([#9677](https://github.com/compiler-explorer/compiler-explorer/pull/9677)).
-- Fred's dump has arrived and been surveyed ([#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728)): 1,786,486 ids, but only 948,832 have a result (`.out`), and only those were ever loadable links. 86% of those have a perf annotation (15.6 GB). No Build Bench data, no request logs. We'll store the import in our own S3.
+- Fred's dump was surveyed ([#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728)): 1,786,486 ids, but only 948,832 have a result (`.out`), and only those were ever loadable links. No Build Bench data, no request logs.
 - [infra#2648](https://github.com/compiler-explorer/infra/pull/2648) made the library builder honour `needsMulti`, so gcc 6.3, 7.1 and 7.2 can build compiled libraries. Their benchmark packages are rebuilt, and gcc 7.2 links with Release on prod. (Their 32-bit builds still fail, as 32-bit code does on prod with these compilers, for lack of a 32-bit libstdc++.)
 - The domain is `quick-bench.com` (with a hyphen). It's registered at IONOS until 2027-02-26, with DNS currently in Fred's Route53 pointing at an HTTP-only S3 "Quick Bench is down" page.
 
 **Decided so far:**
 - v1 makes no promise about which host type a run lands on; disclaimer plus the CPU model on every result (Matt, 2026-11-27).
 - Perf annotations are wanted both archived (migrated links) and live (new runs); live needs exploration (Matt, 2026-11-29, [#9733](https://github.com/compiler-explorer/compiler-explorer/issues/9733)).
+- Storage for the import and for CE's own benchmark annotations: per-id gzipped objects in `storage.godbolt.org` under `bench/qb/` (permanent) and `bench/ce/` (perf only, expiring after about a month); see section 4 (Matt, 2026-11-30, [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728)).
+- Normalisation: absolute CPU time by default; ratio to a chosen baseline, or to `Noop` when one exists, are options. Migrated links open in ratio-to-Noop mode (2026-11-30, [#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725)).
 
 **Fred's suggestions so far (on the issues):** drop the Noop handling to keep things simpler ([#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725)), and parsing the console output may not be so bad ([#9726](https://github.com/compiler-explorer/compiler-explorer/issues/9726); Matt prefers redirecting the JSON to a file so it's unambiguous).
 
 **Gates for going live:**
-- Fred's consent to move the stored code and results under CE's privacy policy (section 8, question 2). [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) can't be written until that's answered, and [#9734](https://github.com/compiler-explorer/compiler-explorer/issues/9734) gates [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) and [#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730).
 - The domain expires on 2027-02-26. That's the one hard date in the plan. A registrar transfer takes days and needs Fred's action, and if the registration lapses the links are gone whatever state the CE work is in. Settle transfer vs DNS delegation well before then.
 
 **Still open:**
 - The v1 execution time budget. Section 11 shows how quickly the 20 s limit bites, and section 6 lists what each option costs.
-- Normalisation and Noop. Section 3.3 and [#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725) still describe a ratio-to-Noop mode and Noop-based "optimised away" detection, while Fred suggests dropping Noop handling altogether. The design also has to say what happens when a user deletes the template's `Noop`: there's then nothing to normalise against or to flag optimised-away code.
-- Whether migrated links auto-run. This interacts with the time budget: auto-running every Stack Overflow click-through is a different load from users pressing Run, and the execution cache only helps for identical requests.
-- The import's storage and sharing decisions (section 4).
-- Whether [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) waits for the benchmark pane. [#9669](https://github.com/compiler-explorer/compiler-explorer/pull/9669)'s converter currently emits a plain executor pane, with no `chartMode` or `archived`, because the pane doesn't exist yet. [#9724](https://github.com/compiler-explorer/compiler-explorer/issues/9724) puts [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) last, so [#9669](https://github.com/compiler-explorer/compiler-explorer/pull/9669) will need a follow-up to emit the benchmark pane's state.
+- The `bench/ce/` lifecycle rule (expire after about a month) isn't in Terraform yet. Nothing may write to `bench/ce/` until it is (section 4).
 - clang 3.5 to 3.8.1, and the other questions for Fred in section 8.
 
 ## TL;DR
@@ -190,15 +190,31 @@ Original text: v1 should skip it. It needs `perf_event_open` inside nsjail's sec
 
 1. *(Done: received; findings on [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728).)* **Get a dump** from Fred: a tarball of `/data`, or rsync from the box if it still exists. Also ask for build-bench data separately if it's in the same tree. Explicitly *not* the request logs.
 2. *(Added 2026-11-29, from [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728).)* **What to import:** only ids with a non-empty `.out` (about 949k of 1.79M), since only those were ever loadable. Skip the `.cont`, `.cid` and `.lock` runner leftovers, NFS silly-rename and temp files, empty files, and the two ids whose `.out`/`.perf` are empty directories. Treat an empty `.perf` as missing. The dump is held privately by the maintainers, so a contributor can write the importer but can't run it; ask on [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728).
-   **Decisions before writing the importer:**
-   - Which bucket, and whether the prefix is public. Parts of the `compiler-explorer` bucket are served publicly. A private prefix read by CE needs an instance-role Terraform change.
-   - Per-view reads: each `/qb/:id` hit is an S3 GET, plus another for a lazily loaded `.perf`. Say whether CE caches them, and add a route for fetching the `.perf` (there's none in [#9729](https://github.com/compiler-explorer/compiler-explorer/issues/9729) yet).
-   - What sharing copies. Step 3 puts `archived` (the raw `.out`, a few KB) into the pane state, so sharing from a migrated link copies it into CE's short-link storage. The alternative is to store only the QB id and re-fetch. Either is fine, but it should be a decision rather than a side effect.
+   **Storage** *(decided 2026-11-30; the measurements and the options weighed are on [#9728](https://github.com/compiler-explorer/compiler-explorer/issues/9728)).* The same place holds CE's own benchmark annotations, not only the import.
+   - The dump is a single xz block, so it can't be read in place: the import is one streaming pass that writes the objects below.
+   - One pair of objects per id, not packed shards. The whole loadable set is about 3.7 GB gzipped (core about 1.3 KB per id, perf about 3 KB on average), so costs are negligible either way: about $9 of PUTs once and $0.09 a month. Per-id objects keep reads to one plain GET, make a takedown a delete, and let CE write new objects at runtime, which packs can't.
+   - Bucket: `storage.godbolt.org`. It's private and unversioned, and the CE instance role can already read and write it, so reading and writing it needs no Terraform change (only the `bench/ce/` expiry does, below). Not the `compiler-explorer` bucket: its policy allows anonymous listing, which would publish every QB id.
+   - Layout:
+     ```
+     bench/qb/<sha1hex>.json.gz    imported core: {protocolVersion, options (raw .opt), code (unwrapped), result (raw GB JSON), func?, ranAt, migratedAt}; permanent
+     bench/qb/<sha1hex>.perf.gz    imported perf annotation, when non-empty; permanent
+     bench/qb/manifest.json        counts from the import (plain JSON, not gzipped)
+     bench/ce/<key>.perf.gz        perf annotation from a CE run; expires
+     ```
+     `ranAt` is the `.out` file's mtime in the dump, the closest thing QB kept to a run date. The id objects are stored gzipped with `ContentEncoding: gzip`, so CE can pass them straight through to the browser.
+   - `bench/ce/` holds only perf data. This half is provisional: live annotations still need exploring ([#9733](https://github.com/compiler-explorer/compiler-explorer/issues/9733)), and this only fixes where they'd go. A CE run's result already reaches the pane in the execution response, and a share copies it into the short-link state. Perf is the part too large to carry in state, so it alone is stored. `<key>` is a random id chosen when the run writes its annotation; the run's response returns it, and a share carries it in the pane state. Short links themselves are permanent. After expiry, a shared link still shows its numbers. When the state has a key but the object is gone, the annotation view says it has expired and offers a re-run; with no key, there was never an annotation. *(TODO, not yet in Terraform: a lifecycle rule expiring `bench/ce/` after about a month. Nothing should write there until it exists.)*
+   - Sharing from a migrated link stores only the QB id, and the pane re-fetches the archived result. The archive is permanent, and the archived numbers always come from our copy, never from link state. (A crafted link can still pair a real id with different code, so the pane should say when the editor's code no longer matches the archived code.)
 
-   **Import** with an infra script (`ce quickbench import`) into S3 under `s3://compiler-explorer/quickbench/<sha1hex>.json`. Each object holds `{protocolVersion, options, code (unwrapped), result (raw GB JSON), annotation?, migratedAt}`. S3 rather than DynamoDB because `.perf` files can be large and DynamoDB items cap at 400 KB. The key is the sha1, so the 27-character id decodes straight to it and no index table is needed.
+   **Configuration** *(Matt, 2026-11-30)*. Benchmarking has to work on a local machine with no S3 and no QB data:
+   - QB support (the `/qb/:id` route, `/api/qb/...` and reading `bench/qb/`) is behind a property and **off by default**. godbolt.org turns it on in its `amazon` properties.
+   - Where CE's own benchmark data (the `bench/ce/` perf objects) goes is a pluggable backend, like the short-link storage (`storageSolution=local|s3`, `localStorageFolder`). The default is files in a local subdirectory, and godbolt.org configures S3 with the layout above. A local backend doesn't expire anything, which is fine for a dev machine.
+
+   **Reads:** nobody types or shares a `/qb/:id` link. It's only where the quick-bench.com redirector sends old `quick-bench.com/q/<id>` links ([#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730)); the redirector stays a plain 301 (a CloudFront Function can't read S3, and the converter is CE code that should live in one place). `/qb/:id` works like `/z/:id` (`storedStateHandler` in `lib/handlers/route-api.ts`): one GET of the core object on the server, convert, then render through the same path, so link unfurls get the usual Open Graph source preview. It's the only new top-level route. Sharing from there produces an ordinary `/z/` link, and a pane restored from one fetches the archived result as JSON from `GET /api/qb/:id`. The annotation comes from a separate `GET /api/qb/:id/perf` (and a matching route for `bench/ce/`), fetched only when it's opened. Cache both for about a day (`Cache-Control: public, max-age=86400`) rather than marking them immutable: a takedown deletes the objects, and a year-long CDN or browser cache would outlive the delete. Treat only `NoSuchKey` as a miss, and never cache an S3 error as a 404.
+
+   **Import** with an infra script (`ce quickbench import`): stream-decompress the tar once, buffering one `data/<xx>/` directory at a time (the tar keeps each directory together); write the objects above with bounded concurrency (about 1.76M PUTs); write the manifest last. Keys are deterministic, so re-running just overwrites. The key is the sha1, so the 27-character id decodes straight to it and no index table is needed.
 3. **Convert at read time, not import time.** `GET /qb/:id` decodes the id, fetches the object, and builds a CE client state:
    - one C++ editor with the re-wrapped source;
-   - a Benchmark pane with the mapped compiler id, options `-std=<v> -O<x> [-stdlib=libc++] <flags>`, libs `benchmark` 1.6.1 (plus `rangesv3` 0.3.0 when the code includes `range/v3`), chart mode `noop-ratio`, and `archived` set to the original result and date.
+   - a Benchmark pane with the mapped compiler id, options `-std=<v> -O<x> [-stdlib=libc++] <flags>`, libs `benchmark` 1.6.1 (plus `rangesv3` 0.3.0 when the code includes `range/v3`), chart mode `noop-ratio`, and `archived` set to the QB id (the pane fetches the original result and `ranAt` from `/api/qb/:id`; see step 2).
    - It then renders that page through the existing unstored-state path (as `/clientstate/` does). No CE short link is minted, so page views don't write to storage. Sharing from there produces a normal `/z/` link.
 
    Keeping the conversion in CE, as a pure function with tests, means the compiler mapping can be fixed later without re-importing.
@@ -211,9 +227,10 @@ Original text: v1 should skip it. It needs `perf_event_open` inside nsjail's sec
 - *(2026-11-29: `quick-bench.com` is registered at IONOS until 2027-02-26; its DNS is in Fred's Route53, serving an HTTP-only S3 page. Matt expects to adopt the DNS record, with a temporary interstitial first: [#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730).)* DNS: either Fred transfers the domain, or he points it at a CloudFront distribution we own. Prefer transfer, so renewal doesn't depend on someone else's card.
 - A CloudFront distribution with a **CloudFront Function** (viewer request) and no origin needed:
   - `/q/<id>` and `/<id>` (27-character base64url) → `301 https://godbolt.org/qb/<id>`
-  - `/` (and anything else) → `301 https://godbolt.org/qb/`. The browser re-attaches the original `#fragment` to a `Location` that has none (RFC 9110 §10.2.2), so `quick-bench.com/#eyJ0ZXh0Ijo...` lands on `godbolt.org/qb/#eyJ0ZXh0Ijo...`. There, a tiny client-side handler decodes QB's hash JSON and builds the same state as above, with no archived result. A dedicated path matters because the CE root page has its own legacy hash formats.
+  - `/` serves a small page. A `quick-bench.com/#<state>` link's fragment never reaches a server, so the page's script reads it and auto-submits it as a form `POST` to `https://godbolt.org/qb/` (field `state`). CE decodes QB's hash JSON and renders the same state as above, with no archived result, and nothing is stored. A POST rather than a 301 keeps the code out of URLs and logs ([infra#2684](https://github.com/compiler-explorer/infra/pull/2684)).
+  - A leading `/staging` or `/beta` is kept, so `qb.compiler-explorer.com/staging/q/<id>` goes to `godbolt.org/staging/qb/<id>` ([infra#2687](https://github.com/compiler-explorer/infra/pull/2687)).
+  - Built as [infra#2681](https://github.com/compiler-explorer/infra/pull/2681) (`terraform/modules/quick_bench_redirect`, documented in infra's `docs/quick_bench_redirect.md`), on the test host `qb.compiler-explorer.com` until quick-bench.com's DNS is ours.
   - `/quick/<id>` → either 410, or a small JSON shim if Fred knows of API consumers.
-- During the interstitial phase ([#9730](https://github.com/compiler-explorer/compiler-explorer/issues/9730)), `quick-bench.com/#...` links would otherwise just lose their fragment. The interstitial is static, so a few lines of JS can read the fragment and say "this link will work at godbolt.org/qb/#..." (or redirect there once `/qb/` exists).
 - Terraform: a sibling of `modules/domain_redirect` (ACM, CloudFront, Route53) with a function association instead of the S3 website origin. Done the same way, `build-bench.com` would be a second instance.
 - Metrics: count hits per shape and misses (a missing id, an unmappable compiler). The goo.gl handler has Prometheus counters to copy.
 

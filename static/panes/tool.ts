@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as fileSaver from 'file-saver';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -36,7 +35,6 @@ import * as AnsiToHtml from '../ansi-to-html.js';
 import {CompilerService} from '../compiler-service.js';
 import {ComponentConfig, NewToolSettings, TOOL_INPUT_VIEW_COMPONENT_NAME, ToolState} from '../components.interfaces.js';
 import * as Components from '../components.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {type ToolEntry, toolsService} from '../services/tools.service.js';
 import * as utils from '../utils.js';
@@ -84,15 +82,15 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
 
     options: Toggles;
 
-    constructor(hub: Hub, container: Container, state: ToolState & MonacoPaneState) {
+    override initialize(state: ToolState & MonacoPaneState): void {
         // canonicalize state
         if ((state as any).compiler) state.id = (state as any).compiler;
         if ((state as any).editor) state.editorid = (state as any).editor;
         if ((state as any).tree) state.treeid = (state as any).tree;
-        super(hub, container, state);
+        super.initialize(state);
 
         this.toolId = state.toolId;
-        this.compilerService = hub.compilerService;
+        this.compilerService = this.hub.compilerService;
 
         this.monacoStdin = state.monacoStdin || false;
         this.monacoEditorOpen = state.monacoEditorOpen || false;

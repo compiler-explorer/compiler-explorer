@@ -157,9 +157,15 @@ export class ClangCompiler extends BaseCompiler {
         }
 
         if (jsonFilepath) {
-            addArtifactToResult(result, jsonFilepath, ArtifactType.timetrace, 'Trace events JSON', (buffer: Buffer) => {
-                return buffer.toString('utf8').startsWith('{"traceEvents":[');
-            });
+            await addArtifactToResult(
+                result,
+                jsonFilepath,
+                ArtifactType.timetrace,
+                'Trace events JSON',
+                (buffer: Buffer) => {
+                    return buffer.toString('utf8').startsWith('{"traceEvents":[');
+                },
+            );
         }
     }
 
@@ -339,7 +345,7 @@ export class ClangCompiler extends BaseCompiler {
                 return disassembleResult.stderr;
             }
 
-            return await fs.promises.readFile(llvmirFile, 'utf8');
+            return await this.readOutputText(llvmirFile, 'LLVM IR');
         }
         return '<error: no llvm-dis found to disassemble bitcode>';
     }
