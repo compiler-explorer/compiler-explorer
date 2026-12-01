@@ -231,29 +231,34 @@ export class Benchmark extends Executor {
     override initializeStateDependentProperties(state: PaneState & BenchmarkState): void {
         super.initializeStateDependentProperties(state);
         this.resultsRoot = this.domRoot.find('.benchmark-results');
-        this.resultsRoot.find('.benchmark-chart-mode').on('change', e => {
-            this.chartMode = $(e.target).val() as ChartMode;
+        const menu = this.resultsRoot.find('.benchmark-chart-menu');
+        menu.find('[data-chart-mode]').on('click', e => {
+            this.chartMode = $(e.currentTarget).data('chart-mode') as ChartMode;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-normalisation').on('change', e => {
-            this.normalisation = $(e.target).val() as Normalisation;
+        menu.find('[data-normalisation]').on('click', e => {
+            this.normalisation = $(e.currentTarget).data('normalisation') as Normalisation;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-time-metric').on('change', e => {
-            this.timeMetric = $(e.target).val() as TimeMetric;
+        menu.find('[data-time-metric]').on('click', e => {
+            this.timeMetric = $(e.currentTarget).data('time-metric') as TimeMetric;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-show-noop').on('change', e => {
-            this.showNoop = $(e.target).prop('checked');
+        menu.find('.benchmark-show-noop').on('click', () => {
+            this.showNoop = !this.showNoop;
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
         this.resultsRoot.find('.benchmark-source button').on('click', e => {
             this.resultSource = $(e.currentTarget).data('source') as ResultSource;
+            // The annotation is only of Quick Bench's run, so leaving that run leaves the annotation too.
+            if (this.resultSource === 'live') this.view = 'chart';
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-view button').on('click', e => {
             this.view = $(e.currentTarget).data('view') as ResultView;
+            // The annotation is of Quick Bench's run, so asking for it shows that run.
+            if (this.view === 'perf') this.resultSource = 'archive';
             // A failed fetch is tried again each time the view is asked for, never from a redraw, which a fetch's own
             // completion triggers.
             if (
@@ -268,7 +273,7 @@ export class Benchmark extends Executor {
             this.perfFunction = Number($(e.target).val());
             this.renderPerf();
         });
-        this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
+        this.resultsRoot.find('.benchmark-banner .benchmark-note-text').text(options.benchmarkWarning);
         this.redraw();
     }
 
@@ -328,7 +333,10 @@ export class Benchmark extends Executor {
         this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
         // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
         // load; any other run is the user's own, which they'll want to see.
-        if (++this.liveRuns > this.automaticRuns()) this.resultSource = 'live';
+        if (++this.liveRuns > this.automaticRuns()) {
+            this.resultSource = 'live';
+            this.view = 'chart';
+        }
         this.redraw();
     }
 
@@ -467,46 +475,47 @@ export class Benchmark extends Executor {
         const archive = this.archive;
         const source = this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !applies);
         const ranOn = archive?.date ? ` on ${archive.date}` : '';
-        source
-            .find('[data-source=archive]')
-            .text(archive?.year ? `Quick Bench, ${archive.year}` : 'Quick Bench')
-            .attr(
-                'title',
-                `The results quick-bench.com recorded when it last ran this exact code${ranOn}, on its own machine, ` +
-                    "before it closed. They're kept for reference: Compiler Explorer's machines differ, so compare the " +
-                    'shape of the chart (which benchmark is faster, and by roughly how much), not the times.',
-            );
+        const archiveButton = source.find('[data-source=archive]');
+        archiveButton.find('.benchmark-label').text(archive?.year ? `Quick Bench ${archive.year}` : 'Quick Bench');
+        archiveButton.attr(
+            'title',
+            `The results quick-bench.com recorded when it last ran this exact code${ranOn}, on its own machine, ` +
+                "before it closed. They're kept for reference: Compiler Explorer's machines differ, so compare the " +
+                'shape of the chart (which benchmark is faster, and by roughly how much), not the times.',
+        );
         const shownSource = this.showingArchive() ? 'archive' : 'live';
         source.find('button').each((_, button) => {
             const on = $(button).data('source') === shownSource;
             $(button).toggleClass('active', on).attr('aria-pressed', String(on));
         });
-        this.resultsRoot
-            .find('.benchmark-provenance')
-            .toggleClass('d-none', !showing)
-            .text(showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '');
+        this.note(
+            '.benchmark-provenance',
+            showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '',
+        );
         const differs =
             showing &&
             (this.compiler?.id !== this.archiveCompilerId ||
                 (this.options ?? '').trim() !== this.archiveOptions?.trim());
         const now = [this.compiler?.name ?? 'another compiler', (this.options ?? '').trim()].filter(Boolean).join(' ');
-        this.resultsRoot
-            .find('.benchmark-archive-differs')
-            .toggleClass('d-none', !differs)
-            .text(
-                differs
-                    ? `This pane uses ${now}, not what Quick Bench ran: compare the chart's shape, not the times.`
-                    : '',
-            );
+        this.note(
+            '.benchmark-archive-differs',
+            differs
+                ? `This pane uses ${now}, not Quick Bench's setup: compare the shapes of the charts, not the times.`
+                : '',
+        );
         const when = archive?.year ? ` ${archive.year}` : '';
-        this.resultsRoot
-            .find('.benchmark-archive-hidden')
-            .toggleClass('d-none', !archive || applies || this.archiveSource === undefined)
-            .text(
-                archive && !applies && this.archiveSource !== undefined
-                    ? `Quick Bench's${when} results were for the code before your edits. Undo them to see those results again.`
-                    : '',
-            );
+        this.note(
+            '.benchmark-archive-hidden',
+            archive && !applies && this.archiveSource !== undefined
+                ? `Quick Bench's${when} results were for the code before your edits. Undo them to see those results again.`
+                : '',
+        );
+    }
+
+    // Shows one of the notes above the results with the given text, or hides it if there's none.
+    private note(selector: string, text: string): void {
+        const note = this.resultsRoot.find(selector).toggleClass('d-none', !text);
+        note.find('.benchmark-note-text').text(text);
     }
 
     // The annotation is of Quick Bench's run, so it's on offer only alongside Quick Bench's results.
@@ -546,54 +555,57 @@ export class Benchmark extends Executor {
         );
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
         this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
-        this.resultsRoot
-            .find('.benchmark-notice')
-            .toggleClass('d-none', !notice)
-            .text(notice ?? '');
+        this.note('.benchmark-notice', notice ?? '');
         this.resultsRoot
             .find('.benchmark-debug-library')
             .toggleClass('d-none', !live || rows.length === 0 || !linkedDebugLibrary(this.parsed?.context ?? {}));
         this.archiveApplied = this.archiveApplies();
         this.renderArchiveNotes();
-        // The archive's notes and switch live in here, so it stays visible while an archive exists even if this run has
-        // no results.
-        this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0 && !this.archive);
-        this.resultsRoot
-            .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
-            .toggleClass('d-none', rows.length === 0);
+        // The toolbar holds the archive's switch, so it stays while the archive applies even if this run has no results.
+        this.resultsRoot.find('.benchmark-toolbar').toggleClass('d-none', rows.length === 0 && !this.archiveApplies());
         const perf = this.showingPerf();
-        const view = this.resultsRoot.find('.benchmark-view').toggleClass('d-none', !this.perfOffered());
+        // Offered whenever the archive is, whichever results are shown, so the toolbar keeps its shape.
+        const view = this.resultsRoot
+            .find('.benchmark-view')
+            .toggleClass('d-none', !this.archiveApplies() || !this.archive?.hasPerf);
         view.find('button').each((_, button) => {
             const on = $(button).data('view') === (perf ? 'perf' : 'chart');
             $(button).toggleClass('active', on).attr('aria-pressed', String(on));
         });
-        this.resultsRoot.find('.benchmark-chart-control').toggleClass('d-none', perf);
-        this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop || perf);
+        this.resultsRoot.find('.benchmark-chart-control').toggleClass('d-none', perf || rows.length === 0);
+        this.resultsRoot.find('.benchmark-chart-view').toggleClass('d-none', perf || rows.length === 0);
         this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
-        this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
-        this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
-        this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
-        this.resultsRoot.find('.benchmark-time-metric').val(this.timeMetric);
-        this.resultsRoot.find('.benchmark-show-noop').prop('checked', this.showNoop);
-        if (rows.length === 0) {
+        if (!perf) this.resultsRoot.find('.benchmark-perf-function').addClass('d-none');
+        this.renderChartMenu(!!noop);
+        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
+        const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
+        this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
+        if (rows.length === 0 || perf) {
             this.chart?.destroy();
             this.chart = undefined;
-            this.resultsRoot.find('.benchmark-host').text(notice ? '' : this.emptyLiveText());
-            this.resultsRoot.find('.benchmark-cached').addClass('d-none');
-            return;
         }
-        this.renderHost();
+        if (rows.length === 0) return;
         if (perf) {
-            this.resultsRoot
-                .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
-                .addClass('d-none');
-            this.chart?.destroy();
-            this.chart = undefined;
             this.renderPerf();
             return;
         }
+        this.renderHost();
         this.renderChart();
         this.renderTable();
+    }
+
+    private renderChartMenu(hasNoop: boolean): void {
+        const menu = this.resultsRoot.find('.benchmark-chart-menu');
+        const check = (attr: string, value: string) =>
+            menu.find(`[${attr}]`).each((_, item) => {
+                $(item).attr('aria-checked', String($(item).attr(attr) === value));
+            });
+        check('data-chart-mode', this.chartMode);
+        check('data-normalisation', this.normalisation);
+        check('data-time-metric', this.timeMetric);
+        menu.find('[data-normalisation=noop]').prop('disabled', !hasNoop);
+        menu.find('.benchmark-noop-controls').toggleClass('d-none', !hasNoop);
+        menu.find('.benchmark-show-noop').attr('aria-checked', String(this.showNoop));
     }
 
     private renderPerf(): void {
@@ -606,7 +618,7 @@ export class Benchmark extends Executor {
             loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
         }[perf?.state ?? 'loading'];
         root.find('.benchmark-perf-status').text(status);
-        const select = root.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
+        const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
         if (functions.length === 0) return;
 
@@ -688,10 +700,9 @@ export class Benchmark extends Executor {
         const ctx = this.shown()?.context;
         const parts: string[] = [];
         parts.push(`CPU: ${ctx?.cpuModel ?? (this.showingArchive() ? "Quick Bench's, not recorded" : 'unknown')}`);
-        if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
+        if (ctx?.numCpus) parts.push(ctx.numCpus === 1 ? '1 CPU' : `${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
-        this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
-        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || this.showingArchive());
+        this.resultsRoot.find('.benchmark-host').text(`${parts.join(' · ')}.`);
     }
 
     private effectiveChartMode(rows: BenchmarkRow[]): 'bar' | 'line' {
