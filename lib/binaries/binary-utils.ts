@@ -42,7 +42,8 @@ export type BinaryInfo = {
 export class BinaryInfoLinux {
     static getInstructionSetForArchText(value: string): InstructionSet {
         switch (value) {
-            case 'x86-64': {
+            case 'x86-64':
+            case 'x86_64': {
                 return 'amd64';
             }
             case 'intel 80386': {
@@ -51,7 +52,8 @@ export class BinaryInfoLinux {
             case 'intel i386': {
                 return 'x86';
             }
-            case '80386': {
+            case '80386':
+            case 'i386': {
                 return 'x86';
             }
             case 'arm aarch64': {
@@ -63,7 +65,8 @@ export class BinaryInfoLinux {
             case 'arm': {
                 return 'arm32';
             }
-            case 'arm64': {
+            case 'arm64':
+            case 'arm64e': {
                 return 'aarch64';
             }
             case 'atmel avr 8-bit': {
@@ -128,10 +131,12 @@ export class BinaryInfoLinux {
             };
         }
         if (isMachO) {
-            const parts: string[] = output.split(' ').map(part => part.trim());
+            // a thin binary reads `Mach-O [64-bit] <arch> <filetype>`
+            const words = csv[0].split(' ');
+            const arch = /^\d+-bit$/.test(words[1]) ? words[2] : words[1];
             return {
                 os: OSType.osx,
-                instructionSet: BinaryInfoLinux.getInstructionSetForArchText(parts[3]),
+                instructionSet: BinaryInfoLinux.getInstructionSetForArchText(arch),
             };
         }
 
