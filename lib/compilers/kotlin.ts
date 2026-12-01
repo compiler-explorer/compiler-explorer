@@ -67,10 +67,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
             execOptions.customCwd = path.dirname(inputFilename);
         }
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
-        // Look for the source file itself: a classpath entry or user option may also end in .kt.
-        const exactIndex = options.lastIndexOf(inputFilename);
-        const sourceFileOptionIndex =
-            exactIndex >= 0 ? exactIndex : options.findIndex(option => option.endsWith('.kt'));
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
         const kotlinOptions = _.compact([...userOptions, inputFilename]);
         const result = await this.exec(compiler, kotlinOptions, execOptions);
