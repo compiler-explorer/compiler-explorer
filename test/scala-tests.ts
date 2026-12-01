@@ -100,6 +100,14 @@ describe('Scala execution', () => {
         await expect(compiler.getRuntimeLibraryJars()).resolves.toEqual(inRoot(rootDir, scala2Library, scala3Library));
     });
 
+    it('finds the runtime libraries of a release candidate', async () => {
+        const scala2Library = 'maven2/org/scala-lang/scala-library/2.13.16/scala-library-2.13.16.jar';
+        const scala3Library = 'maven2/org/scala-lang/scala3-library_3/3.3.6-RC1/scala3-library_3-3.3.6-RC1.jar';
+        const {rootDir, compiler} = makeDistribution(scala2Library, scala3Library);
+
+        await expect(compiler.getRuntimeLibraryJars()).resolves.toEqual(inRoot(rootDir, scala2Library, scala3Library));
+    });
+
     it('passes the classpath before the main class and the program arguments after it', async () => {
         const {rootDir, compiler} = makeDistribution('lib/scala-library.jar');
         const dirPath = newTempDir();
