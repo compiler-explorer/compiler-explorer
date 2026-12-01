@@ -40,6 +40,7 @@ const CODE = 'static void BM_x(benchmark::State& state) {\n  for (auto _ : state
 const SHA1 = '0123456789abcdef0123456789abcdef01234567';
 const MISSING_SHA1 = 'fedcba9876543210fedcba9876543210fedcba98';
 const NO_PERF_SHA1 = '00000000000000000000000000000000000000aa';
+const HUGE_SHA1 = '00000000000000000000000000000000000000bb';
 
 // Quick Bench's id: the SHA-1's base64 with "/" as "-" and "+" as "_", unpadded.
 function idOf(sha1: string) {
@@ -89,6 +90,10 @@ describe('Quick Bench routes', () => {
         fs.writeFileSync(path.join(dir, `${SHA1}.perf.gz`), zlib.gzipSync('-----------\n  12.50 │  mov eax, 1\n'));
         fs.writeFileSync(path.join(dir, `${NO_PERF_SHA1}.json.gz`), zlib.gzipSync(JSON.stringify(CORE)));
         fs.writeFileSync(path.join(dir, `${NO_PERF_SHA1}.perf.gz`), zlib.gzipSync('-----------\n-----------\n'));
+        // A few KB that unzip to 32 MB, past the handler's cap.
+        const huge = zlib.gzipSync(Buffer.alloc(32 * 1024 * 1024, ' '));
+        fs.writeFileSync(path.join(dir, `${HUGE_SHA1}.json.gz`), huge);
+        fs.writeFileSync(path.join(dir, `${HUGE_SHA1}.perf.gz`), huge);
         const local = openQuickBenchStore(dir, 'us-east-1');
         store = {
             getCore: sha1 => (failing ? Promise.reject(new Error('S3 is down')) : local.getCore(sha1)),
@@ -197,6 +202,20 @@ describe('Quick Bench routes', () => {
         expect(perf.text).toContain('mov eax, 1');
         expect((await request(app).get(`/api/qb/${idOf(NO_PERF_SHA1)}/perf`)).status).toBe(404);
         expect((await request(app).get(`/api/qb/${idOf(MISSING_SHA1)}/perf`)).status).toBe(404);
+    });
+
+    it('refuses an object that unzips to too much, without caching the failure', async () => {
+        const link = await request(app).get(`/qb/${idOf(HUGE_SHA1)}`);
+        expect(link.status).toBe(500);
+        expect(link.headers['cache-control']).toBe('no-store');
+        const core = await request(app)
+            .get(`/api/qb/${idOf(HUGE_SHA1)}`)
+            .set('Accept-Encoding', 'identity');
+        expect(core.status).toBe(500);
+        expect(core.headers['cache-control']).toBe('no-store');
+        const perf = await request(app).get(`/api/qb/${idOf(HUGE_SHA1)}/perf`);
+        expect(perf.status).toBe(500);
+        expect(perf.headers['cache-control']).toBe('no-store');
     });
 });
 

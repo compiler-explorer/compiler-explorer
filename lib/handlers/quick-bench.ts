@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {promisify} from 'node:util';
 import zlib from 'node:zlib';
 
 import express from 'express';
@@ -105,6 +106,15 @@ function failure(statusCode: number, message: string, cause?: unknown) {
     return Object.assign(new Error(message, {cause}), {statusCode});
 }
 
+// The archive's objects are a few KB; the cap only matters if one is ever damaged or not what the importer wrote.
+const MAX_UNZIPPED_BYTES = 16 * 1024 * 1024;
+const gunzipAsync = promisify(zlib.gunzip);
+
+/** Unzips off the event loop, refusing anything that unzips to more than MAX_UNZIPPED_BYTES. */
+function gunzip(data: Buffer): Promise<Buffer> {
+    return gunzipAsync(data, {maxOutputLength: MAX_UNZIPPED_BYTES});
+}
+
 function noStore(res: express.Response) {
     res.set('Cache-Control', 'no-store');
 }
@@ -174,7 +184,7 @@ export class QuickBenchHandler {
         let layout: GoldenLayoutRootStruct;
         try {
             // The importer stores the code with Quick Bench's wrapper already stripped.
-            const core = JSON.parse(zlib.gunzipSync(found.data).toString('utf8'));
+            const core = JSON.parse((await gunzip(found.data)).toString('utf8'));
             if (typeof core?.code !== 'string') throw new Error('no code');
             const {state, warnings} = convertImportedQuickBench(core.code, core.options, this.getCandidates());
             if (warnings.length > 0) logger.info(`Quick Bench ${found.id}: ${warnings.join('; ')}`);
@@ -201,9 +211,24 @@ export class QuickBenchHandler {
     }
 
     // Headers go on only once the body is ready, so a failure can't leave a cacheable error page.
-    private send(req: express.Request, res: express.Response, gzipped: Buffer, contentType: string, plain?: Buffer) {
+    private async send(
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction,
+        found: {id: string; data: Buffer},
+        contentType: string,
+        plain?: Buffer,
+    ) {
         const gzip = !!req.acceptsEncodings('gzip');
-        const body = gzip ? gzipped : (plain ?? zlib.gunzipSync(gzipped));
+        let body = found.data;
+        if (!gzip) {
+            try {
+                body = plain ?? (await gunzip(found.data));
+            } catch (err) {
+                noStore(res);
+                return next(failure(500, `Quick Bench link "${found.id}" is damaged`, err));
+            }
+        }
         res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
         res.set('Content-Type', contentType);
         res.vary('Accept-Encoding');
@@ -213,7 +238,7 @@ export class QuickBenchHandler {
 
     async coreHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
         const found = await this.fetch('core', req, res, next);
-        if (found) this.send(req, res, found.data, 'application/json; charset=utf-8');
+        if (found) await this.send(req, res, next, found, 'application/json; charset=utf-8');
     }
 
     async perfHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -221,7 +246,7 @@ export class QuickBenchHandler {
         if (!found) return;
         let plain: Buffer;
         try {
-            plain = zlib.gunzipSync(found.data);
+            plain = await gunzip(found.data);
         } catch (err) {
             noStore(res);
             return next(failure(500, `Quick Bench link "${found.id}" has a damaged annotation`, err));
@@ -230,6 +255,6 @@ export class QuickBenchHandler {
             res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
             return next({statusCode: 404, message: `Quick Bench link "${found.id}" has no annotation`});
         }
-        this.send(req, res, found.data, 'text/plain; charset=utf-8', plain);
+        await this.send(req, res, next, found, 'text/plain; charset=utf-8', plain);
     }
 }
