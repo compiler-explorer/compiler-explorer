@@ -157,7 +157,8 @@ export class QuickBenchHandler {
             if (!data) onMissing?.();
         }
         if (!data) {
-            noStore(res);
+            // Cached like a hit, so the CDN absorbs repeated requests for missing or made-up ids.
+            res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
             next({statusCode: 404, message: `Quick Bench link "${id}" isn't in the archive`});
             return undefined;
         }
@@ -223,7 +224,7 @@ export class QuickBenchHandler {
             return next(failure(500, `Quick Bench link "${found.id}" has a damaged annotation`, err));
         }
         if (isEmptyPerfAnnotation(plain.toString('utf8'))) {
-            noStore(res);
+            res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
             return next({statusCode: 404, message: `Quick Bench link "${found.id}" has no annotation`});
         }
         this.send(req, res, found.data, 'text/plain; charset=utf-8', plain);

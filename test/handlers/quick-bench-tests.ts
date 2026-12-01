@@ -142,10 +142,10 @@ describe('Quick Bench routes', () => {
     it.each([
         ['missing', idOf(MISSING_SHA1)],
         ['malformed', 'not-a-quick-bench-id'],
-    ])('gives an uncached 404 for a %s id', async (_, id) => {
+    ])('gives a cached 404 for a %s id', async (_, id) => {
         const response = await request(app).get(`/qb/${id}`);
         expect(response.status).toBe(404);
-        expect(response.headers['cache-control']).toBe('no-store');
+        expect(response.headers['cache-control']).toBe('public, max-age=86400');
     });
 
     it("doesn't pass an archive failure off as a missing link", async () => {
