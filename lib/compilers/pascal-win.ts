@@ -32,7 +32,6 @@ import type {
 } from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {MapFileReaderDelphi} from '../mapfiles/map-file-delphi.js';
@@ -192,14 +191,23 @@ export class PascalWinCompiler extends BaseCompiler {
     override optionsForFilter(filters: ParseFiltersAndOutputOptions) {
         filters.binary = true;
         filters.dontMaskFilenames = true;
-        filters.preProcessBinaryAsmLines = (asmLines: string[]) => {
-            const mapFileReader = new MapFileReaderDelphi(unwrap(this.mapFilename));
-            const reconstructor = new PELabelReconstructor(asmLines, false, mapFileReader, false);
-            reconstructor.run('output');
-
-            return reconstructor.asmLines;
-        };
 
         return [];
+    }
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        const isErrorDoc =
+            typeof result.asm === 'string' && result.asm.startsWith('<') && utils.splitLines(result.asm).length === 1;
+        if (filters.binary && this.mapFilename && !isErrorDoc) {
+            const mapFileReader = new MapFileReaderDelphi(this.mapFilename);
+            await mapFileReader.run();
+            filters.preProcessBinaryAsmLines = (asmLines: string[]) => {
+                const reconstructor = new PELabelReconstructor(asmLines, false, mapFileReader, false);
+                reconstructor.run('output');
+
+                return reconstructor.asmLines;
+            };
+        }
+        return super.processAsm(result, filters, options);
     }
 }
