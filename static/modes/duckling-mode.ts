@@ -23,9 +23,9 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as monaco from 'monaco-editor';
-import {ILanguageConfigurationService} from 'monaco-editor/esm/vs/editor/common/languages/languageConfigurationRegistry.js';
-import {getReindentEditOperations} from 'monaco-editor/esm/vs/editor/contrib/indentation/common/indentation.js';
-import {StandaloneServices} from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js';
+import {ILanguageConfigurationService} from 'monaco-editor/editor/common/languages/languageConfigurationRegistry.js';
+import {getReindentEditOperations} from 'monaco-editor/editor/contrib/indentation/common/indentation.js';
+import {StandaloneServices} from 'monaco-editor/editor/standalone/browser/standaloneServices.js';
 
 monaco.languages.register({id: 'duckling'});
 
