@@ -37,6 +37,7 @@ import {
     parseBenchmarkJson,
     resultsNotice,
     sameSource,
+    sourceFingerprint,
     splitFamily,
     suitsLineChart,
 } from '../../panes/benchmark-results.js';
@@ -193,6 +194,14 @@ describe('Matching source', () => {
     it('notices any other change', () => {
         expect(sameSource('int a;', 'int b;')).toBe(false);
         expect(sameSource('int a;', 'int a; // note')).toBe(false);
+        expect(sameSource('int a;', 'inta;')).toBe(false);
+        expect(sameSource('"a b"', '"ab"')).toBe(false);
+    });
+
+    it('fingerprints the same way', () => {
+        expect(sourceFingerprint('if(x){y();}')).toEqual(sourceFingerprint('if (x) {\n    y();\n}\n'));
+        expect(sourceFingerprint('int a;')).not.toEqual(sourceFingerprint('int b;'));
+        expect(sourceFingerprint('int a;')).toMatch(/^[0-9a-f]{8}$/);
     });
 });
 

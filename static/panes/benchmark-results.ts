@@ -161,12 +161,28 @@ export function describeArchive(archive: ArchivedBenchmarks, options: string): s
     return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
 }
 
-/**
- * Compares two versions of the source, ignoring whitespace: reformatting doesn't change what a benchmark measures, and
- * format-on-compile can reformat the code the moment it loads.
- */
+// Reformatting doesn't change what a benchmark measures, and format-on-compile can reformat the code the moment it
+// loads, so whitespace only counts where it separates two words ("int a" from "inta").
+function withoutLayout(text: string): string {
+    return text
+        .replace(/\s+/g, ' ')
+        .replace(/ (?=\W)|(?<=\W) /g, '')
+        .trim();
+}
+
 export function sameSource(a: string, b: string): boolean {
-    return a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
+    return withoutLayout(a) === withoutLayout(b);
+}
+
+/** A short fingerprint of the source, ignoring layout as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+    let hash = 0x811c9dc5;
+    for (const ch of withoutLayout(text)) {
+        hash ^= ch.codePointAt(0)!;
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
 }
 
 function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {

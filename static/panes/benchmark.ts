@@ -56,6 +56,7 @@ import {
     pickTimeUnit,
     resultsNotice,
     sameSource,
+    sourceFingerprint,
     stddevOf,
     suitsLineChart,
     TimeMetric,
@@ -73,9 +74,15 @@ export type BenchmarkState = ExecutorState & {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: TimeMetric;
-    // A Quick Bench id whose original results the pane can show alongside its own runs. Only /qb/ links set it, and the
-    // pane doesn't save it: a share or restore is of the user's code, which the archived results no longer describe.
+    // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
+    // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
+    // with, which is what Quick Bench ran.
     archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    // A fingerprint of the code Quick Bench ran. Saved state can lag an edit by the editor's change delay, so a restored
+    // pane checks its code against this rather than trusting that the two were saved together.
+    archivedCode?: string;
 };
 
 type ResultSource = 'archive' | 'live';
@@ -153,6 +160,8 @@ export class Benchmark extends Executor {
     private archiveCompilerId?: string;
     private archiveOptions?: string;
     private archiveApplied = false;
+    private archiveSaved = false;
+    private archiveFingerprint?: string;
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -168,8 +177,10 @@ export class Benchmark extends Executor {
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.archived = state.archived;
         if (this.archived) {
-            this.archiveCompilerId = state.compiler;
-            this.archiveOptions = state.options ?? '';
+            this.archiveSaved = true;
+            this.archiveFingerprint = state.archivedCode;
+            this.archiveCompilerId = state.archivedCompiler ?? state.compiler;
+            this.archiveOptions = state.archivedOptions ?? state.options ?? '';
         }
         super.initialize(withDefaults);
         if (this.archived) void this.loadArchive(this.archived);
@@ -179,7 +190,10 @@ export class Benchmark extends Executor {
         try {
             const response = await getQuickBenchArchive(id);
             if (!response.ok) return;
-            this.archive = parseArchivedQuickBench(await response.json());
+            const archive = parseArchivedQuickBench(await response.json());
+            // The pane may have dropped the archive meanwhile, finding its code isn't what Quick Bench ran.
+            if (this.archived !== id) return;
+            this.archive = archive;
         } catch {
             return;
         }
@@ -275,7 +289,29 @@ export class Benchmark extends Executor {
             baseline: this.baseline,
             showNoop: this.showNoop,
             timeMetric: this.timeMetric,
+            ...(this.archiveStillMatches()
+                ? {
+                      archived: this.archived,
+                      archivedCompiler: this.archiveCompilerId,
+                      archivedOptions: this.archiveOptions,
+                      archivedCode: this.archiveFingerprint,
+                  }
+                : {}),
         };
+    }
+
+    private forgetArchive(): void {
+        this.archived = undefined;
+        this.archive = undefined;
+        this.archiveSaved = false;
+        this.updateState();
+        this.redraw();
+    }
+
+    // Before the editor's first broadcast there's nothing to compare, and the pane still holds what it loaded with.
+    private archiveStillMatches(): boolean {
+        if (!this.archived) return false;
+        return this.archiveSource === undefined || sameSource(this.source ?? '', this.archiveSource);
     }
 
     override onThemeChange(newTheme: Theme | null): void {
@@ -311,9 +347,23 @@ export class Benchmark extends Executor {
         super.onEditorChange(editor, source, langId, compilerId);
         if (!this.archived) return;
         // The editor's first broadcast is the code the link converted to.
-        if (this.archiveSource === undefined && this.source) this.archiveSource = this.source;
-        // Only a change in whether the archive applies needs the chart rebuilt.
-        if (this.archive && this.archiveApplies() !== this.archiveApplied) this.redraw();
+        if (this.archiveSource === undefined && this.source) {
+            // A /qb/ page's code comes straight from the conversion; restored code must match what was saved with it.
+            if (this.archiveFingerprint !== undefined && sourceFingerprint(this.source) !== this.archiveFingerprint) {
+                this.forgetArchive();
+                return;
+            }
+            this.archiveSource = this.source;
+            this.archiveFingerprint = sourceFingerprint(this.source);
+        }
+        // Saved state and the chart only change when the code starts or stops matching; updateState redraws as needed.
+        const matches = this.archiveStillMatches();
+        if (matches !== this.archiveSaved) {
+            this.archiveSaved = matches;
+            this.updateState();
+        } else if (this.archive && this.archiveApplies() !== this.archiveApplied) {
+            this.redraw();
+        }
     }
 
     override updateState(): void {
@@ -327,7 +377,7 @@ export class Benchmark extends Executor {
     // The archived results describe the code Quick Bench ran, so they're on offer only while the editor still holds it;
     // undoing an edit brings them back.
     private archiveApplies(): boolean {
-        return !!this.archive && this.archiveSource !== undefined && sameSource(this.source ?? '', this.archiveSource);
+        return !!this.archive && this.archiveSource !== undefined && this.archiveStillMatches();
     }
 
     private showingArchive(): boolean {
