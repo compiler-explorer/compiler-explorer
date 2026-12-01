@@ -56,6 +56,7 @@ import {
     LibsAndOptions,
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
+    WithOptions,
 } from '../types/compilation/compilation.interfaces.js';
 import {
     CompilerOverrideOption,
@@ -1933,32 +1934,35 @@ export class BaseCompiler {
         unprettyOpt: string,
         outputFilename: string,
         outputFriendlyName: string,
-    ): Promise<ResultLine[]> {
+    ): Promise<WithOptions<ResultLine[]>> {
         const execOptions = this.getDefaultExecOptions();
 
         const rustcOptions = [...options];
         rustcOptions.splice(options.indexOf('-o', 2));
         rustcOptions.push(inputFilename, '-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
 
-        const output = await this.runCompiler(this.compiler.exe, rustcOptions, inputFilename, execOptions);
-        if (output.code !== 0) {
-            return [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
-        }
-        if (await utils.isRegularFile(outputFilename)) {
-            const content = await this.readOutputText(outputFilename);
-            return content.split('\n').map(line => ({
-                text: line,
-            }));
-        }
-        return [{text: 'Internal error; unable to open output path'}];
+        const {code} = await this.runCompiler(this.compiler.exe, rustcOptions, inputFilename, execOptions);
+        const output = await (async () => {
+            if (code !== 0) {
+                return [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
+            }
+            if (await utils.isRegularFile(outputFilename)) {
+                const content = await this.readOutputText(outputFilename);
+                return content.split('\n').map(line => ({
+                    text: line,
+                }));
+            }
+            return [{text: 'Internal error; unable to open output path'}];
+        })();
+        return {output, code, compilationOptions: rustcOptions};
     }
 
-    async generateRustMacroExpansion(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    async generateRustMacroExpansion(inputFilename: string, options: string[]): Promise<WithOptions<ResultLine[]>> {
         const macroExpPath = this.getRustMacroExpansionOutputFilename(inputFilename);
         return this.generateRustUnprettyOutput(inputFilename, options, 'expanded', macroExpPath, 'Macro Expansion');
     }
 
-    async generateRustHir(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    async generateRustHir(inputFilename: string, options: string[]): Promise<WithOptions<ResultLine[]>> {
         const hirPath = this.getRustHirOutputFilename(inputFilename);
         return this.generateRustUnprettyOutput(inputFilename, options, 'hir-tree', hirPath, 'HIR');
     }
