@@ -720,7 +720,7 @@ export async function sleep(ms: number) {
 }
 
 export function resultLinesToText(lines: ResultLine[]): string {
-    return lines.map(line => line.text).join('\n');
+    return lines.map(line => filterEscapeSequences(line.text)).join('\n');
 }
 
 /**
