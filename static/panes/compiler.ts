@@ -1630,7 +1630,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                         inlineClassName: 'asm-label-link',
                         hoverMessage: [
                             {
-                                value: 'Ctrl + Left click to follow the label',
+                                value: `${utils.isMacintosh ? 'Cmd' : 'Ctrl'} + Left click to follow the label`,
                             },
                         ],
                     },
@@ -3504,7 +3504,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     onMouseUp(e: any): void {
         if (e === null || e.target === null || e.target.position === null) return;
 
-        if (e.event.ctrlKey && e.event.leftButton) {
+        const followLabel = utils.isMacintosh ? e.event.metaKey : e.event.ctrlKey;
+        if (followLabel && e.event.leftButton) {
             this.jumpToLabel(e.target.position);
         }
     }
