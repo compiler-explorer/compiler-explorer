@@ -32,6 +32,7 @@ import {
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
+import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -43,6 +44,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
 import {KnownBuildMethod} from '../stats.js';
 import {sleep} from '../utils.js';
+import {withDefaultFilters} from './compilation-request-parser.js';
 
 export type RemoteCompilationRequest = {
     guid: string;
@@ -185,8 +187,8 @@ export class SqsCompilationQueueBase {
             );
         }
 
-        this.sqs = new SQS({region: region});
-        this.s3 = new S3({region: region});
+        this.sqs = new SQS({region: region, credentials: awsCredentials()});
+        this.s3 = new S3({region: region, credentials: awsCredentials()});
     }
 }
 
@@ -515,7 +517,7 @@ async function doOneCompilation(
                 sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     buildSystem.id,
                 );
@@ -530,7 +532,7 @@ async function doOneCompilation(
                 sqsCompileCounter.inc({language: compiler.lang.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     KnownBuildMethod.Compile,
                 );

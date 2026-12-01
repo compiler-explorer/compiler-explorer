@@ -39,6 +39,12 @@ export type Remote = {
      */
     buildPath?: string;
     basePath: string;
+    /**
+     * Where the browser reaches this remote's API (e.g. its library list). A root-relative path (just `basePath`) when
+     * the remote is served from the same origin as this site, so browsers go through the site's own front door rather
+     * than `target`. Absent on compilers discovered by older versions, in which case `target + basePath` is used.
+     */
+    browserUrl?: string;
 };
 
 // What kind of release a compiler represents. Inferred from isSemVer/isNightly/semver
@@ -110,11 +116,15 @@ export type CompilerInfo = {
     supportsHaskellStgView?: boolean;
     supportsHaskellCmmView?: boolean;
     supportsLeanCView?: boolean;
+    supportsJvmBytecodeView?: boolean;
     supportsClojureMacroExpView?: boolean;
     supportsYulView?: boolean;
     supportsCfg?: boolean;
     supportsGnatDebugViews?: boolean;
     supportsLibraryCodeFilter?: boolean;
+    // Whether the compiler colours its output differently when asked for colours that suit a dark background. Only
+    // these compilers cache a compilation separately for light and dark themes.
+    supportsDarkBackgroundColours?: boolean;
     supportsMarch?: boolean;
     supportsTarget?: boolean;
     supportsTargetIs?: boolean;
@@ -144,6 +154,7 @@ export type CompilerInfo = {
     tools: Record<ToolInfo['id'], Tool>;
     unwiseOptions: string[];
     hidden: boolean;
+    skipExeCheck: boolean;
     buildenvsetup?: {
         id: string;
         props: (name: string, def?: any) => any;
@@ -168,23 +179,28 @@ export type CompilerInfo = {
     removeEmptyGccDump?: boolean;
     irArg?: string[];
     minIrArgs?: string[];
-    optPipeline?: {
-        groupName?: string;
-        supportedOptions?: string[];
-        supportedFilters?: string[];
+    optPipeline?: OptPipelineOptions & {
         arg?: string[];
         moduleScopeArg?: string[];
         noDiscardValueNamesArg?: string[];
-        monacoLanguage?: string;
-        initialOptionsState?: Record<string, boolean>;
-        initialFiltersState?: Record<string, boolean>;
     };
+    rustMirOptPipeline?: OptPipelineOptions;
     cachedPossibleArguments?: any;
     cachedMachTargets?: MachTarget[];
     nvdisasm?: string;
+    tileirdisasm?: string;
     ptxas?: string;
     mtime?: any;
     $order: number;
+};
+
+type OptPipelineOptions = {
+    groupName?: string;
+    supportedOptions?: string[];
+    supportedFilters?: string[];
+    monacoLanguage?: string;
+    initialOptionsState?: Record<string, boolean>;
+    initialFiltersState?: Record<string, boolean>;
 };
 
 /** One platform tuple a Mach compiler supports, keyed by the name a user passes to `--target`. */

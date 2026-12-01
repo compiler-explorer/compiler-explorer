@@ -1,0 +1,367 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {isString} from '../../shared/common-utils.js';
+import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+
+// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
+
+export const DEFAULT_BENCHMARK_LIB = {name: 'benchmark', ver: '162'};
+
+export type Normalisation = 'absolute' | 'baseline' | 'noop';
+
+// CPU time by default: on a shared host real time includes time spent descheduled, and is far noisier. Real time is
+// the honest measure for a multithreaded or blocking benchmark.
+export type TimeMetric = 'cpu' | 'real';
+
+export type BenchmarkRow = {
+    name: string;
+    // Family and argument, for `name/N` benchmarks. Only the last path component counts as the argument.
+    family: string;
+    arg?: number;
+    iterations?: number;
+    // Nanoseconds. With repetitions these are the medians.
+    cpuTime: number;
+    realTime: number;
+    // Standard deviations over repetitions, if there were any.
+    cpuStddev?: number;
+    realStddev?: number;
+    counters: Record<string, number>;
+};
+
+export type BenchmarkContext = {
+    cpuModel?: string;
+    numCpus?: number;
+    libraryBuildType?: string;
+};
+
+export type ParsedBenchmarks = {
+    context: BenchmarkContext;
+    rows: BenchmarkRow[];
+};
+
+// A Map, so a unit like "constructor" can't find anything on Object.prototype.
+const NS_PER_UNIT = new Map([
+    ['ns', 1],
+    ['us', 1e3],
+    ['ms', 1e6],
+    ['s', 1e9],
+]);
+
+// Keys Google Benchmark puts on every entry; anything else numeric is a user counter.
+const STANDARD_KEYS = new Set([
+    'name',
+    'family_index',
+    'per_family_instance_index',
+    'run_name',
+    'run_type',
+    'repetitions',
+    'repetition_index',
+    'threads',
+    'iterations',
+    'real_time',
+    'cpu_time',
+    'time_unit',
+    'aggregate_name',
+    'aggregate_unit',
+    'error_occurred',
+    'error_message',
+    'label',
+]);
+
+function asNumber(v: unknown): number | undefined {
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function asString(v: unknown): string | undefined {
+    return isString(v) ? v : undefined;
+}
+
+export function splitFamily(name: string): {family: string; arg?: number} {
+    const slash = name.lastIndexOf('/');
+    if (slash <= 0) return {family: name};
+    const tail = name.substring(slash + 1);
+    if (!/^\d+$/.test(tail)) return {family: name};
+    return {family: name.substring(0, slash), arg: Number.parseInt(tail, 10)};
+}
+
+function toNs(value: number, unit: string | undefined): number {
+    return value * (NS_PER_UNIT.get(unit ?? 'ns') ?? 1);
+}
+
+function countersOf(entry: Record<string, unknown>): Record<string, number> {
+    // No prototype, so a counter called "__proto__" is just a counter.
+    const counters: Record<string, number> = Object.create(null);
+    for (const [key, value] of Object.entries(entry)) {
+        const n = asNumber(value);
+        if (!STANDARD_KEYS.has(key) && n !== undefined) counters[key] = n;
+    }
+    return counters;
+}
+
+export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
+    try {
+        return parseBenchmarkResults(JSON.parse(text));
+    } catch {
+        return undefined;
+    }
+}
+
+export type ArchivedBenchmarks = {
+    parsed: ParsedBenchmarks;
+    // Quick Bench's own name for the compiler, such as "clang-6.0".
+    compiler?: string;
+    // When Quick Bench last ran it, in UTC: "14 Oct 2018" and "2018".
+    date?: string;
+    year?: string;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Reads a Quick Bench archive record (as served by /api/qb/:id) into its results and where they came from. */
+export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undefined {
+    if (typeof record !== 'object' || record === null) return undefined;
+    const parsed = parseBenchmarkResults(record.result);
+    if (!parsed?.rows.length) return undefined;
+    const archive: ArchivedBenchmarks = {parsed, compiler: asString(record.options?.compiler)};
+    const ranAt = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(record.ranAt) ?? '');
+    const month = ranAt ? MONTHS[Number(ranAt[2]) - 1] : undefined;
+    if (ranAt && month) {
+        archive.date = `${Number(ranAt[3])} ${month} ${ranAt[1]}`;
+        archive.year = ranAt[1];
+    }
+    return archive;
+}
+
+/** Says what the archived results are: Quick Bench's run of this code, when, and with what. */
+export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
+    const when = archive.date ? `, ${archive.date}` : '';
+    const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
+    return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
+}
+
+// Only line endings are allowed to differ: they depend on the platform, not on what the user wrote.
+function withoutLayout(text: string): string {
+    return text.replace(/\r\n?/g, '\n');
+}
+
+export function sameSource(a: string, b: string): boolean {
+    return withoutLayout(a) === withoutLayout(b);
+}
+
+/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+    let hash = 0x811c9dc5;
+    for (const ch of withoutLayout(text)) {
+        hash ^= ch.codePointAt(0)!;
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
+}
+
+function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
+    if (typeof json !== 'object' || json === null || !Array.isArray(json.benchmarks)) return undefined;
+
+    const ctx = typeof json.context === 'object' && json.context !== null ? json.context : {};
+    const context: BenchmarkContext = {
+        cpuModel: asString(ctx.ce_cpu_model),
+        numCpus: asNumber(ctx.num_cpus),
+        libraryBuildType: asString(ctx.library_build_type),
+    };
+
+    // With repetitions there's one "iteration" entry per repetition plus aggregates (mean, median, stddev, cv), or only
+    // the aggregates with --benchmark_report_aggregates_only. Prefer the median and stddev aggregates when present.
+    const order: string[] = [];
+    const byRun = new Map<
+        string,
+        {iterations: Record<string, unknown>[]; aggregates: Map<string, Record<string, unknown>>}
+    >();
+    for (const entry of json.benchmarks) {
+        if (typeof entry !== 'object' || entry === null) continue;
+        if (entry.error_occurred === true) continue;
+        const runName = asString(entry.run_name) ?? asString(entry.name);
+        if (runName === undefined) continue;
+        let run = byRun.get(runName);
+        if (!run) {
+            run = {iterations: [], aggregates: new Map()};
+            byRun.set(runName, run);
+            order.push(runName);
+        }
+        if (entry.run_type === 'aggregate') {
+            const agg = asString(entry.aggregate_name);
+            if (agg) run.aggregates.set(agg, entry);
+        } else {
+            run.iterations.push(entry);
+        }
+    }
+
+    const rows: BenchmarkRow[] = [];
+    for (const name of order) {
+        const run = byRun.get(name)!;
+        const median = run.aggregates.get('median');
+        const stddev = run.aggregates.get('stddev');
+        const source = median ?? run.iterations[run.iterations.length - 1];
+        if (!source) continue;
+        const cpu = asNumber(source.cpu_time);
+        const real = asNumber(source.real_time);
+        if (cpu === undefined || real === undefined) continue;
+        const unit = asString(source.time_unit);
+        const stddevUnit = asString(stddev?.time_unit) ?? unit;
+        const stddevCpu = stddev ? asNumber(stddev.cpu_time) : undefined;
+        const stddevReal = stddev ? asNumber(stddev.real_time) : undefined;
+        rows.push({
+            name,
+            ...splitFamily(name),
+            // An aggregate's iterations field is the repetition count, so only an iteration entry knows the real one.
+            iterations: run.iterations.length > 0 ? asNumber(run.iterations[0].iterations) : undefined,
+            cpuTime: toNs(cpu, unit),
+            realTime: toNs(real, unit),
+            cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, stddevUnit),
+            realStddev: stddevReal === undefined ? undefined : toNs(stddevReal, stddevUnit),
+            counters: countersOf(source),
+        });
+    }
+    return {context, rows};
+}
+
+// A line chart (log x axis) can show every row only if each has a positive argument, and is only worth it if some
+// family has at least two.
+export function suitsLineChart(rows: BenchmarkRow[]): boolean {
+    if (!rows.every(row => row.arg !== undefined && row.arg > 0)) return false;
+    const counts = new Map<string, number>();
+    for (const row of rows) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
+    return [...counts.values()].some(c => c > 1);
+}
+
+export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
+    return metric === 'real' ? row.realTime : row.cpuTime;
+}
+
+export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefined {
+    return metric === 'real' ? row.realStddev : row.cpuStddev;
+}
+
+export function findNoop(rows: BenchmarkRow[]): BenchmarkRow | undefined {
+    return rows.find(r => r.name === 'Noop');
+}
+
+// The divisor for each normalisation, or undefined when the chosen mode can't apply (e.g. no Noop benchmark). An
+// unusable mode falls back to absolute times rather than showing nothing.
+export function divisorFor(
+    rows: BenchmarkRow[],
+    mode: Normalisation,
+    baseline: string | undefined,
+    metric: TimeMetric = 'cpu',
+): {mode: Normalisation; divisor: number; against?: string} {
+    if (mode === 'noop') {
+        const noop = findNoop(rows);
+        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: 'Noop'};
+    } else if (mode === 'baseline') {
+        const base = rows.find(r => r.name === baseline) ?? rows.find(r => r.name !== 'Noop');
+        if (base && timeOf(base, metric) > 0) return {mode, divisor: timeOf(base, metric), against: base.name};
+    }
+    return {mode: 'absolute', divisor: 1};
+}
+
+export function pickTimeUnit(maxNs: number): {unit: string; scale: number} {
+    if (maxNs >= 1e9) return {unit: 's', scale: 1e9};
+    if (maxNs >= 1e6) return {unit: 'ms', scale: 1e6};
+    if (maxNs >= 1e3) return {unit: 'µs', scale: 1e3};
+    return {unit: 'ns', scale: 1};
+}
+
+// Three significant figures, with SI prefixes for big numbers (counters like items_per_second run to 1e10).
+export function formatNumber(value: number): string {
+    if (!Number.isFinite(value)) return String(value);
+    const abs = Math.abs(value);
+    if (abs !== 0 && abs < 0.001) return value < 0 ? '>-0.001' : '<0.001';
+    // Plain digits up to 9999, so a ratio like 1234 isn't shown as 1.23k.
+    for (const [threshold, divisor, suffix] of [
+        [1e12, 1e12, 'T'],
+        [1e9, 1e9, 'G'],
+        [1e6, 1e6, 'M'],
+        [1e4, 1e3, 'k'],
+    ] as const) {
+        if (abs >= threshold) return `${Number((value / divisor).toPrecision(3))}${suffix}`;
+    }
+    if (abs >= 1000) return String(Math.round(value));
+    return String(Number(value.toPrecision(3)));
+}
+
+export function formatNs(ns: number): string {
+    const {unit, scale} = pickTimeUnit(ns);
+    return `${formatNumber(ns / scale)} ${unit}`;
+}
+
+export function describeRatio(value: number, other: number, otherName: string): string {
+    if (!(value > 0) || !(other > 0)) return '';
+    const r = value / other;
+    if (r > 0.99 && r < 1.01) return `about the same as ${otherName}`;
+    if (r > 1) return `${r.toPrecision(2)}x slower than ${otherName}`;
+    return `${(1 / r).toPrecision(2)}x faster than ${otherName}`;
+}
+
+// Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been
+// optimised away.
+export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undefined): boolean {
+    return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
+}
+
+// A Release request quietly falls back to a Debug package when a compiler has no Release one. Google Benchmark's timing
+// loop is inline in its header, so most results barely change, but calls into the library (PauseTiming and the like)
+// are slower.
+export function linkedDebugLibrary(context: BenchmarkContext): boolean {
+    return context.libraryBuildType?.toLowerCase() === 'debug';
+}
+
+// Shown above the results, or in place of them when there are none.
+export function resultsNotice(result: CompilationResult, hadArtifact: boolean, rowCount: number): string | undefined {
+    if (rowCount > 0) {
+        // A crash, or being killed for too much output, can also leave only the first benchmarks' results.
+        if (!result.timedOut) {
+            return result.code === 0
+                ? undefined
+                : 'The program failed part way through, so these results may be incomplete.';
+        }
+        return (
+            `The program ran out of time, so only ${rowCount} of the benchmarks finished. ` +
+            'Fewer benchmarks or repetitions would fit.'
+        );
+    }
+    if (result.timedOut) return 'The program ran out of time before any benchmark finished.';
+    // A program that crashed already explains itself in the output below.
+    if (result.code !== 0) return undefined;
+    if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
+    return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
+}
+
+// The last -O flag is the one that counts; -O0 and -Og are the usual ways to ask for an unoptimised build.
+export function looksOptimised(options: string): boolean {
+    const last = options
+        .split(/\s+/)
+        .filter(arg => /^[-/]O/.test(arg))
+        .at(-1);
+    return last !== undefined && /^(?:-O(?:[1-4sz]|fast)?|\/O[12xt])$/.test(last);
+}

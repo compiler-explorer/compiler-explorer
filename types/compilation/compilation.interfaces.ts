@@ -123,6 +123,7 @@ export type CompilationRequestOptions = {
         produceIr?: LLVMIrBackendOptions | null;
         produceClangir?: ClangirBackendOptions | null;
         produceOptPipeline?: OptPipelineBackendOptions | null;
+        produceRustMirOptPipeline?: boolean;
         produceDevice?: boolean;
         produceRustMir?: boolean;
         produceRustMacroExp?: boolean;
@@ -136,6 +137,14 @@ export type CompilationRequestOptions = {
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
+        // Whether output is shown on a dark background, so colours made for one suit it better. Only sent to compilers
+        // with `supportsDarkBackgroundColours`, and ignored by any other.
+        darkBackgroundColours?: boolean;
+        // JSON requests may set these directly; the text and query-string forms spell them as flags instead.
+        filterAnsi?: boolean;
+        skipPopArgs?: boolean;
+        // The current name for cmakeArgs, which works for any build system.
+        buildSystemArgs?: string;
     };
     executeParameters: UnparsedExecutionParams;
     filters: ParseFiltersAndOutputOptions;
@@ -222,17 +231,19 @@ export type CompilationResult = {
     clangirOutput?: ResultLine[];
 
     optPipelineOutput?: OptPipelineOutput;
+    rustMirOptPipelineOutput?: OptPipelineOutput;
 
     cfg?: CFGResult;
 
     rustMirOutput?: ResultLine[];
-    rustMacroExpOutput?: ResultLine[];
-    rustHirOutput?: ResultLine[];
+    rustMacroExpOutput?: WithOptions<ResultLine[]>;
+    rustHirOutput?: WithOptions<ResultLine[]>;
 
     haskellCoreOutput?: ResultLine[];
     haskellStgOutput?: ResultLine[];
     haskellCmmOutput?: ResultLine[];
     leanCOutput?: ResultLine[];
+    jvmBytecodeOutput?: ParsedAsmResultLine[];
 
     clojureMacroExpOutput?: ResultLine[];
 
@@ -309,10 +320,25 @@ export type BuildStep = BasicExecutionResult & {
     step: string;
 };
 
-export type CompilationInfo = CacheKey &
+// The compiler settings a tool may read. Add a field here when a tool needs it.
+export type ToolCompilerInfo = Pick<
+    CompilerInfo,
+    | 'id'
+    | 'exe'
+    | 'options'
+    | 'lang'
+    | 'instructionSet'
+    | 'includePath'
+    | 'libPath'
+    | 'envVars'
+    | 'group'
+    | 'compilerType'
+>;
+
+export type CompilationInfo = Omit<CacheKey, 'compiler'> &
     CompilationResult & {
         mtime: Date | null;
-        compiler: CompilerInfo & Record<string, unknown>;
+        compiler: ToolCompilerInfo;
         args: string[];
         options: string[];
         outputFilename: string;
@@ -331,8 +357,10 @@ export type CompilationCacheKey = {
     options: ExecutionOptions;
 };
 
+export type CacheKeyCompiler = {id: string};
+
 export type SingleFileCacheKey = {
-    compiler: any;
+    compiler: CacheKeyCompiler;
     source: string;
     options: string[];
     backendOptions: any;
@@ -343,7 +371,7 @@ export type SingleFileCacheKey = {
 };
 
 export type CmakeCacheKey = Omit<SingleFileCacheKey, 'tools'> & {
-    compiler: CompilerInfo;
+    compiler: CacheKeyCompiler;
     files: FiledataPair[];
     api: string;
 };
@@ -366,3 +394,5 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // Set to 1 day to provide sufficient time for retrieval while ensuring
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
+
+export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;

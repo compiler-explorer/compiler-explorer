@@ -61,6 +61,34 @@ describe('AsmParser comment filtering', () => {
     });
 });
 
+describe('AsmParser Windows symbol declarations', () => {
+    it.each(['_line', '_square@4', '@cube@4', 'tesseract@@4'])(
+        'should keep the global symbol %s when filtering unused labels',
+        symbol => {
+            const parser = new AsmParser();
+            const result = parser.processAsm(`.globl ${symbol}\n${symbol}:\n    ret`, {
+                labels: true,
+                directives: true,
+                commentOnly: true,
+            });
+            expect(result.asm.map(line => line.text)).toEqual([`${symbol}:`, '    ret']);
+        },
+    );
+
+    it.each(['_square@4', '@cube@4', 'tesseract@@4'])(
+        'should keep the weak symbol %s when filtering unused labels',
+        symbol => {
+            const parser = new AsmParser();
+            const result = parser.processAsm(`.weak ${symbol}\n${symbol}:\n    ret`, {
+                labels: true,
+                directives: true,
+                commentOnly: true,
+            });
+            expect(result.asm.map(line => line.text)).toEqual([`${symbol}:`, '    ret']);
+        },
+    );
+});
+
 describe('AsmParser binary line records', () => {
     const parser = new AsmParser();
     const gnuObjdump = `0000000000000000 <main>:
@@ -649,6 +677,42 @@ describe('AsmParser numeric local labels', () => {
     });
 });
 
+describe('AsmParser indented labels', () => {
+    const parser = new AsmParser();
+    // GCC for Xtensa emits the end label of a zero-overhead loop indented like an instruction.
+    const xtensaLoop = `foo:
+	entry	sp, 32
+	movi.n	a9, 0xa
+	loop	a9, .L2_LEND
+.L2:
+	add.n	a2, a2, a10
+	.L2_LEND:
+	retw.n`;
+
+    it('should keep a used indented label when filtering directives', () => {
+        const result = parser.processAsm(xtensaLoop, {directives: true, labels: true, commentOnly: true});
+        expect(result.asm.map(line => line.text)).toContain('.L2_LEND:');
+        expect(result.labelDefinitions).toHaveProperty('.L2_LEND');
+    });
+
+    it('should still drop an unused indented label', () => {
+        const result = parser.processAsm(xtensaLoop.replace('loop\ta9, .L2_LEND', 'nop'), {labels: true});
+        expect(result.asm.map(line => line.text.trim())).not.toContain('.L2_LEND:');
+    });
+
+    it('should leave indented lines that are not local labels alone outside #APP', () => {
+        // Some output still carries source text, e.g. V8 echoing the JS source.
+        const source = `foo:
+  key: 1,
+  default:
+	ret`;
+        const result = parser.processAsm(source, {labels: true});
+        expect(result.asm.map(line => line.text).slice(0, 3)).toEqual(['foo:', '  key: 1,', '  default:']);
+        expect(result.labelDefinitions).not.toHaveProperty('key');
+        expect(result.labelDefinitions).not.toHaveProperty('default');
+    });
+});
+
 describe('PTXAsmParser tests', () => {
     const parser = new PTXAsmParser();
 
@@ -870,6 +934,22 @@ vprintf,
             const lines = result.asm.map(line => line.text);
             expect(lines.length).toBe(1);
             expect(lines[0]).toBe('');
+        });
+    });
+
+    describe('Library code filter', () => {
+        it('should end an extern declaration that has no parameters at its semicolon', () => {
+            const ptx = [
+                '.extern .func  (.param .b32 func_retval0) __kmpc_get_hardware_num_threads_in_block',
+                '()',
+                ';',
+                '.visible .entry kernel()',
+                '{',
+                '        ret;',
+                '}',
+            ].join('\n');
+            const result = parser.process(ptx, {libraryCode: true, directives: true});
+            expect(result.asm.map(line => line.text.trim())).toEqual(['.visible .entry kernel()', '{', 'ret;', '}']);
         });
     });
 });

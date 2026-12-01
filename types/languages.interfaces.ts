@@ -56,6 +56,7 @@ export type LanguageKey =
     | 'cutedsl'
     | 'd'
     | 'dart'
+    | 'duckling'
     | 'elixir'
     | 'erlang'
     | 'fortran'
@@ -76,13 +77,16 @@ export type LanguageKey =
     | 'julia'
     | 'javascript'
     | 'kotlin'
+    | 'lapila'
     | 'lean'
     | 'llvm'
     | 'llvm_mir'
     | 'lua'
+    | 'mielia'
     | 'mach'
     | 'makefile'
     | 'maven'
+    | 'metal'
     | 'mlir'
     | 'modula2'
     | 'mojo'
@@ -102,7 +106,7 @@ export type LanguageKey =
     | 'ptx'
     | 'racket'
     | 'raku'
-    | 'razorforge'
+    | 'revare'
     | 'ruby'
     | 'rust'
     | 'sail'
@@ -164,4 +168,6 @@ export interface Language {
     digitSeparator?: string;
     /** Hint to display when no assembly is generated (e.g., for inlined functions) */
     noAsmHint?: string;
+    /** Whether the benchmark pane supports this language. */
+    supportsBenchmark?: boolean;
 }

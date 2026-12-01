@@ -30,7 +30,7 @@ import _ from 'underscore';
 
 import {splitArguments} from '../../shared/common-utils.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {Argument} from '../../types/compiler-arguments.interfaces.js';
+import type {Argument, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {logger} from '../logger.js';
 import {getExamplesRoot} from '../sources/builtin.js';
@@ -285,9 +285,8 @@ export class ClangParser extends BaseParser {
             this.compiler.compiler.minIrArgs = ['-emit-llvm'];
         }
 
-        // if (this.hasSupport(options, '-emit-cir')) {
-        // #7265: clang-trunk supposedly has '-emit-cir', but it's not doing much. Checking explicitly
-        // for clangir in the compiler name instead.
+        // -emit-cir is a cc1 option, so it never shows up in --help, and only recent trunk builds have ClangIR.
+        // Compilers opt in with the supportsClangirView property; compilers named "clangir" still get it for free.
         if (this.compiler.compiler.name?.includes('clangir')) {
             this.compiler.compiler.supportsClangirView = true;
         }
@@ -486,6 +485,13 @@ export class GCCCParser extends GCCParser {
 export class ClangCParser extends ClangParser {
     override getStdVersHelpOptions(): string[] {
         return ['-std=c9999999', '-x', 'c', '/dev/null', '-c'];
+    }
+}
+
+export class ClangCLParser extends ClangCParser {
+    // clang-cl ignores --help with a warning, then fails for lack of input files
+    override getMainHelpOptions(): string[] {
+        return ['-help'];
     }
 }
 
@@ -1369,5 +1375,40 @@ export class GlslangParser extends BaseParser {
         const options = this.parseLines(result.stdout + result.stderr, optionFinder1, optionFinder2);
         this.compiler.possibleArguments.populateOptions(options);
         return options;
+    }
+}
+
+export class DucklingParser extends BaseParser {
+    override async parse() {
+        const optionWithDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)\s{2,}(.*)$/;
+        const optionWithoutDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)/;
+        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, ['compile_module', '--help']);
+        const discoveredOptions =
+            result.code === 0
+                ? this.parseLines(result.stdout + result.stderr, optionWithDescription, optionWithoutDescription)
+                : {};
+        const options: PossibleArguments = {};
+        if (discoveredOptions['--asm-syntax <dialect>']) {
+            this.compiler.compiler.intelAsm = '--asm-syntax intel';
+            this.compiler.compiler.supportsIntel = true;
+        }
+        const llvmOpt = discoveredOptions['--llvm-opt <level>'];
+        if (llvmOpt) {
+            options['-O 2'] = {
+                ...llvmOpt,
+                description: `${llvmOpt.description.replace(/ See https?:\/\/\S+/g, '')} -O is short for --llvm-opt.`,
+            };
+        }
+        const printIr = discoveredOptions['--print-ir <categories>'];
+        if (printIr) {
+            options['--print-ir hir'] = {
+                ...printIr,
+                description:
+                    'Print intermediate representations to Compiler Output. Values: hir, mir, lir (comma-separated).',
+            };
+        }
+        this.compiler.compiler.cachedPossibleArguments = options;
+        this.compiler.possibleArguments.populateOptions(options);
+        return this.compiler;
     }
 }

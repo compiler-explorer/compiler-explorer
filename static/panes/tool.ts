@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as fileSaver from 'file-saver';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -36,9 +35,8 @@ import * as AnsiToHtml from '../ansi-to-html.js';
 import {CompilerService} from '../compiler-service.js';
 import {ComponentConfig, NewToolSettings, TOOL_INPUT_VIEW_COMPONENT_NAME, ToolState} from '../components.interfaces.js';
 import * as Components from '../components.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
-import {toolsService} from '../services/tools.service.js';
+import {type ToolEntry, toolsService} from '../services/tools.service.js';
 import * as utils from '../utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -70,6 +68,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
     optionsField: JQuery;
     localStdinField: JQuery;
     createToolInputView: () => ComponentConfig<typeof TOOL_INPUT_VIEW_COMPONENT_NAME>;
+    private argChoicesApplied = false;
 
     wrapButton: JQuery;
     wrapTitle: JQuery;
@@ -83,15 +82,15 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
 
     options: Toggles;
 
-    constructor(hub: Hub, container: Container, state: ToolState & MonacoPaneState) {
+    override initialize(state: ToolState & MonacoPaneState): void {
         // canonicalize state
         if ((state as any).compiler) state.id = (state as any).compiler;
         if ((state as any).editor) state.editorid = (state as any).editor;
         if ((state as any).tree) state.treeid = (state as any).tree;
-        super(hub, container, state);
+        super.initialize(state);
 
         this.toolId = state.toolId;
-        this.compilerService = hub.compilerService;
+        this.compilerService = this.hub.compilerService;
 
         this.monacoStdin = state.monacoStdin || false;
         this.monacoEditorOpen = state.monacoEditorOpen || false;
@@ -224,6 +223,33 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
         }
     }
 
+    private applyArgChoices(toolInfo: ToolEntry) {
+        const choices = toolInfo.argChoices;
+        if (this.argChoicesApplied || !choices || choices.length === 0) return;
+        this.argChoicesApplied = true;
+
+        const current = unwrapString(this.optionsField.val());
+        const defaultArg = toolInfo.args ?? '';
+        // The backend matches stages case-insensitively, so a saved or hand-typed value in any case is kept.
+        const matching = (arg: string) => choices.find(choice => choice.toLowerCase() === arg.trim().toLowerCase());
+        const initial = matching(current) ?? matching(defaultArg) ?? choices[0];
+
+        const select = $(
+            '<select class="tool-arg-choices form-select form-select-sm" aria-label="Tool mode"></select>',
+        );
+        for (const choice of choices) {
+            select.append($('<option></option>').val(choice).text(choice));
+        }
+        select.val(initial);
+        select.on('change', () => {
+            this.optionsField.val(unwrapString(select.val())).trigger('change');
+        });
+
+        this.optionsField.val(initial).addClass('d-none').after(select);
+        this.showPanel(this.toggleArgs, this.panelArgs);
+        if (initial !== current) this.optionsField.trigger('change');
+    }
+
     getInputArgs() {
         return unwrapString(this.optionsField.val());
     }
@@ -262,9 +288,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
         this.monacoEditorHasBeenAutoOpened = true; // just in case we get here in an unexpected way
         this.monacoEditorOpen = true;
         this.toggleStdin.addClass('active');
-        const insertPoint =
-            this.hub.findParentRowOrColumn(this.container.parent) || this.container.layoutManager.root.contentItems[0];
-        insertPoint.addChild(this.createToolInputView());
+        this.hub.addToParentRowOrColumn(this.container, this.createToolInputView());
         this.onOptionsChange();
         this.eventHub.emit('setToolInput', this.compilerInfo.compilerId, this.toolId, this.monacoStdinField);
     }
@@ -433,6 +457,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
                 : undefined;
 
             if (toolInfo) {
+                this.applyArgChoices(toolInfo);
                 this.toggleStdin.prop('disabled', false);
 
                 if (this.monacoStdin && !this.monacoEditorOpen && !this.monacoEditorHasBeenAutoOpened) {

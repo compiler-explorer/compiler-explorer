@@ -49,6 +49,7 @@ export type LibsPerRemote = Record<string, LanguageLibs>;
 
 export type Options = {
     defaultFontScale: number;
+    formatStyles: string[];
     sentryDsn?: string;
     release?: string;
     sentryEnvironment?: string;
@@ -57,6 +58,7 @@ export type Options = {
     cookieDomainRe: string;
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
     mobileViewer: boolean;
     readOnly: boolean;
     policies: {

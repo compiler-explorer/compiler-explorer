@@ -22,13 +22,18 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
+
 import express, {Express} from 'express';
 import request from 'supertest';
-import {beforeAll, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
+import type {BaseCompiler} from '../../lib/base-compiler.js';
+import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
 import {fakeProps} from '../../lib/properties.js';
 import {ActiveTool, BypassCache, LegacyCompatibleActiveTool} from '../../types/compilation/compilation.interfaces.js';
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {makeCompilationEnvironment} from '../utils.js';
 
 SetTestMode();
@@ -272,11 +277,86 @@ describe('Compiler tests', () => {
         }
 
         it('rejects an output filename that escapes the compilation directory as a bad request', async () => {
-            for (const customOutputFilename of ['../../escape', '../out.s', '../ce-compilation-dir/x', 5]) {
+            for (const customOutputFilename of ['../../escape', '../out.s', '../ce-compilation-dir/x']) {
                 await makeFakeJson('I am a program', {compilerOptions: {customOutputFilename}})
                     .expect('Content-Type', /json/)
                     .expect(400, {error: true, message: 'Invalid filename'});
             }
+            const res = await makeFakeJson('I am a program', {compilerOptions: {customOutputFilename: 5}})
+                .expect('Content-Type', /json/)
+                .expect(400);
+            expect(res.body.message).toContain('customOutputFilename');
+        });
+
+        it('passes known compilerOptions through unchanged and in request order', async () => {
+            await setFakeResult();
+            const compilerOptions = {
+                skipAsm: false,
+                producePp: null,
+                produceGccDump: {opened: false, pass: {name: 'x', filename_suffix: null}},
+                produceCfg: false,
+                produceIr: {filterDebugInfo: true, demangle: true},
+                executorRequest: false,
+                overrides: [
+                    {name: 'stdver', value: 'c++20'},
+                    {name: 'env', values: [{name: 'FOO', value: '1'}]},
+                ],
+                cmakeArgs: '-DFOO=1',
+            };
+            const res = await makeFakeJson('I am a program', {compilerOptions}).expect(200);
+            expect(res.body.input.backendOptions).toEqual(compilerOptions);
+            expect(Object.keys(res.body.input.backendOptions)).toEqual(Object.keys(compilerOptions));
+        });
+
+        it('drops compilerOptions it does not know about', async () => {
+            await setFakeResult();
+            const res = await makeFakeJson('I am a program', {
+                compilerOptions: {skipAsm: true, notARealOption: {lots: 'of stuff'}},
+            }).expect(200);
+            expect(res.body.input.backendOptions).toEqual({skipAsm: true});
+        });
+
+        it('rejects compilerOptions of the wrong type as a bad request', async () => {
+            const bad = [
+                {skipAsm: 'false'},
+                {produceGccDump: true},
+                {produceCfg: true},
+                {overrides: 'stdver'},
+                {cmakeArgs: ['-DFOO=1']},
+                {overrides: [{name: 'env', values: [{name: 5, value: 'x'}]}]},
+                {overrides: [{name: 'env', values: 'FOO=1'}]},
+                {overrides: [{name: 'stdver', value: 20}]},
+                {overrides: [{name: 'arch', value: null}]},
+                {overrides: [{name: 'arch'}]},
+            ];
+            for (const compilerOptions of bad) {
+                const res = await makeFakeJson('I am a program', {compilerOptions})
+                    .expect('Content-Type', /json/)
+                    .expect(400);
+                expect(res.body.message).toContain('Invalid compilerOptions');
+                expect(res.body.message).toContain(Object.keys(compilerOptions)[0]);
+            }
+            const cfg = await makeFakeJson('I am a program', {compilerOptions: {produceCfg: true}}).expect(400);
+            expect(cfg.body.message).toEqual('Invalid compilerOptions: produceCfg: expected an object or false');
+            for (const compilerOptions of ['skipAsm', false, 0, '']) {
+                const res = await makeFakeJson('I am a program', {compilerOptions}).expect(400);
+                expect(res.body.message).toContain('Invalid compilerOptions');
+            }
+        });
+
+        it('treats null compilerOptions as none', async () => {
+            await setFakeResult();
+            const res = await makeFakeJson('I am a program', {compilerOptions: null}).expect(200);
+            expect(res.body.input.backendOptions).toEqual({});
+        });
+
+        it('rejects an unknown library build type as a bad request', async () => {
+            await makeFakeJson('I am a program', {libraries: [{id: 'fmt', version: '100', buildType: 'Fast'}]})
+                .expect('Content-Type', /json/)
+                .expect(400, {
+                    error: true,
+                    message: 'Unknown library buildType "Fast" for fmt: use one of Debug, Release',
+                });
         });
 
         it('lets a CMake output filename reach the project root, which is one level above the build', async () => {
@@ -325,6 +405,19 @@ describe('Compiler tests', () => {
                     stderr: [{text: 'Something from stderr'}],
                     stdout: [{text: 'Something from stdout'}],
                 });
+        });
+
+        it('responds with an error when the result cannot be serialised', async () => {
+            await setFakeResult({
+                code: 0,
+                toJSON() {
+                    throw new RangeError('Invalid string length');
+                },
+            });
+            const res = await makeFakeJson('I am a program').expect(200);
+            const body = JSON.parse(res.text);
+            expect(body.code).toEqual(-1);
+            expect(body.stderr[0].text).toContain('RangeError: Invalid string length');
         });
 
         it('parses options and filters', async () => {
@@ -466,7 +559,8 @@ describe('Compiler tests', () => {
 
         it('error on empty request body', async () => {
             await setFakeResult();
-            await request(app).post('/fake-for-test/compile').set('Accept', 'application/json').expect(500);
+            const res = await request(app).post('/fake-for-test/compile').set('Accept', 'application/json').expect(400);
+            expect(res.body).toEqual({error: true, message: 'No source found in request'});
         });
 
         it('handles filters set directly', async () => {
@@ -558,6 +652,42 @@ describe('Compiler tests', () => {
             await setFakeCompilers();
             const res = await makeFakeJson('a', 'b');
             expect(res.body.asm).toEqual([{text: 'LANG B but A'}]);
+        });
+    });
+
+    describe('Compiler executable discovery', () => {
+        afterEach(() => vi.restoreAllMocks());
+
+        function makeCompiler(skipExeCheck: boolean): PreliminaryCompilerInfo {
+            return {
+                id: 'remote-only',
+                lang: 'a',
+                exe: '/remote-only/compiler',
+                compilerType: 'fake-for-test',
+                skipExeCheck,
+            } as unknown as PreliminaryCompilerInfo;
+        }
+
+        it('initialises a compiler that skips the exe check without statting it', async () => {
+            const stat = vi.spyOn(fs, 'stat');
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise').mockResolvedValue({} as BaseCompiler);
+
+            const compiler = await compileHandler.create(makeCompiler(true));
+
+            expect(compiler).not.toBeNull();
+            expect(stat).not.toHaveBeenCalled();
+            expect(initialise).toHaveBeenCalledWith(expect.any(Date), null, false);
+        });
+
+        it('still rejects a missing local compiler exe', async () => {
+            const stat = vi.spyOn(fs, 'stat').mockRejectedValue(new Error('ENOENT'));
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise');
+
+            const compiler = await compileHandler.create(makeCompiler(false));
+
+            expect(compiler).toBeNull();
+            expect(stat).toHaveBeenCalledWith('/remote-only/compiler');
+            expect(initialise).not.toHaveBeenCalled();
         });
     });
 });

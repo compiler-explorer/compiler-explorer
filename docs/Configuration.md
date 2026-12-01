@@ -255,10 +255,27 @@ compilers=local1:local2:remote@hostname:port
 When a compiler ID contains the `@` symbol followed by a hostname and port, it is interpreted as a remote compiler. This
 allows running compilers on separate machines and accessing them through the main Compiler Explorer instance.
 
+Compilations are proxied by the server, but the browser fetches a remote compiler's library list itself, by default
+from the remote's own address (e.g. `https://hostname:port/path/api/libraries/<lang>`). If the remote's path is also
+served by the same site the browser is on (for example, a load balancer that routes `/gpu` to another instance), list
+its hostname in `sameOriginRemoteHosts` (colon-separated) in `compiler-explorer.*.properties`. Browsers then fetch from
+the remote's path on the current origin (e.g. `/gpu/api/libraries/<lang>`) instead of contacting `hostname` directly.
+
+### Branding
+
+A deployment can use its own logo and favicon by putting them under `public/` and setting `siteLogo` and `favicon` (paths
+relative to `public/`) in its `compiler-explorer.*.properties`. A custom logo is shown as an image, so themes don't
+recolour it. An environment's own `favicon-<extraBodyClass>.ico` still takes priority over `favicon`.
+
 ### Orphaned Property Detection
 
 The system has built-in detection for "orphaned" properties - configurations for compilers or groups that are not
 referenced anywhere. This helps maintain configuration cleanliness by identifying unused configuration entries.
+
+A file that's layered on top of another and only tweaks compilers or groups the other defines (say
+`c++.foo-bar.properties` for an `--env foo --env foo-bar` deployment) can mark itself as an overlay by starting with a
+`# Overlay` comment, e.g. `# Overlay: tweaks c++.foo.properties`. Overlays skip the orphan checks, as their references
+are defined elsewhere, but everything else is still checked.
 
 ## Configuration System Implementation
 

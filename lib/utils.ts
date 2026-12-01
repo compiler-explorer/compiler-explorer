@@ -37,7 +37,12 @@ import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.
 import type {CacheableValue} from '../types/cache.interfaces.js';
 import {BasicExecutionResult, UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
-import type {Fix, ResultLine, ResultLineTag} from '../types/resultline/resultline.interfaces.js';
+import {
+    DiagnosticSeverity,
+    type Fix,
+    type ResultLine,
+    type ResultLineTag,
+} from '../types/resultline/resultline.interfaces.js';
 
 export {ce_temp_prefix, maskRootdirKeepingAppPrefix} from '../shared/common-utils.js';
 
@@ -134,10 +139,10 @@ function _parseOutputLine(line: string, inputFilename?: string, pathPrefix?: str
     return line;
 }
 
-function parseSeverity(message: string): number {
-    if (message.startsWith('warning')) return 2;
-    if (message.startsWith('note') || message.startsWith('help')) return 1;
-    return 3;
+export function parseSeverity(message: string): DiagnosticSeverity {
+    if (message.startsWith('warning')) return DiagnosticSeverity.Warning;
+    if (message.startsWith('note') || message.startsWith('help')) return DiagnosticSeverity.Note;
+    return DiagnosticSeverity.Error;
 }
 
 const SOURCE_RE = /^\s*<source>[(:](\d+)(:?,?(\d+):?)?[):]*\s*(.*)/;
@@ -199,7 +204,7 @@ function applyParse_AtFileLine(lineObj: ResultLine, filteredLine: string) {
                 line: Number.parseInt(match[2], 10),
                 column: 0,
                 text: filteredLine,
-                severity: 3,
+                severity: DiagnosticSeverity.Error,
             };
         } else if (!match[1].startsWith('/')) {
             lineObj.tag = {
@@ -207,7 +212,7 @@ function applyParse_AtFileLine(lineObj: ResultLine, filteredLine: string) {
                 line: Number.parseInt(match[2], 10),
                 column: 0,
                 text: filteredLine,
-                severity: 3,
+                severity: DiagnosticSeverity.Error,
             };
         }
     }
@@ -260,7 +265,7 @@ function diagnosticFile(filename: string, inputFilename?: string): string | unde
 }
 
 export function parseRustOutput(lines: string, inputFilename?: string, pathPrefix?: string) {
-    const quickfixes: {re: RegExp; makeFix: (match: string[]) => Fix}[] = [
+    const quickfixes: {re: RegExp; makeFix: (match: string[]) => Fix | undefined}[] = [
         {
             re: / *help: add `#!\[feature\((.*?)\)]`/,
             makeFix: ([_, featureName]) => ({
@@ -290,6 +295,24 @@ export function parseRustOutput(lines: string, inputFilename?: string, pathPrefi
                     },
                 ],
             }),
+        },
+        {
+            re: /consider adding a `main` function to `[^`]+`/,
+            makeFix: ([_]) =>
+                currentDiagnostic?.tag
+                    ? {
+                          title: 'Add a `main` function',
+                          edits: [
+                              {
+                                  line: currentDiagnostic.tag.line,
+                                  column: currentDiagnostic.tag.column,
+                                  endline: currentDiagnostic.tag.line,
+                                  endcolumn: currentDiagnostic.tag.column,
+                                  text: '\n\npub fn main() {}',
+                              },
+                          ],
+                      }
+                    : undefined,
         },
     ];
 
@@ -333,13 +356,13 @@ export function parseRustOutput(lines: string, inputFilename?: string, pathPrefi
                     line,
                     column,
                     text: '', // Left empty so that it does not show up in the editor
-                    severity: 3,
+                    severity: DiagnosticSeverity.Error,
                 };
                 relatedFrame = primary ? undefined : lineObj.tag;
             } else if (relatedFrame) {
                 const label = filteredLine.match(labelRe);
                 if (label?.groups) {
-                    lineObj.tag = {...relatedFrame, text: label.groups.label, severity: 1};
+                    lineObj.tag = {...relatedFrame, text: label.groups.label, severity: DiagnosticSeverity.Note};
                     relatedFrame = undefined;
                 } else if (/^[A-Za-z]/.test(filteredLine)) {
                     // the next headline: the related location had no label
@@ -350,7 +373,8 @@ export function parseRustOutput(lines: string, inputFilename?: string, pathPrefi
             const fixes = quickfixes.flatMap(({re, makeFix}) => {
                 const match = filteredLine.match(re);
                 if (match) {
-                    return [makeFix(match)];
+                    const fix = makeFix(match);
+                    return fix ? [fix] : [];
                 } else {
                     return [];
                 }
@@ -379,6 +403,11 @@ export function anonymizeIp(ip: string): string {
         return ip;
     }
     if (ip.includes(':')) {
+        // An IPv4-mapped IPv6 address such as ::ffff:203.0.113.42, which is what req.ip looks
+        // like for IPv4 clients of a dual-stack server
+        if (ip.includes('.')) {
+            return ip.replace(/\.\d{1,3}$/, '.0');
+        }
         // IPv6
         return ip.replace(/(?::[\dA-Fa-f]{0,4}){3}$/, ':0:0:0');
     }
@@ -591,6 +620,19 @@ export async function fileExists(filename: string): Promise<boolean> {
     }
 }
 
+/**
+ * True only for a regular file. Symlinks are not followed: a link, FIFO, device or directory left where a compiler
+ * output was expected is treated as no output, so reading it can't block or pull in a file from elsewhere.
+ */
+export async function isRegularFile(filename: string): Promise<boolean> {
+    try {
+        const stat = await fs.lstat(filename);
+        return stat.isFile();
+    } catch {
+        return false;
+    }
+}
+
 export async function dirExists(dir: string): Promise<boolean> {
     try {
         const stat = await fs.stat(dir);
@@ -678,7 +720,7 @@ export async function sleep(ms: number) {
 }
 
 export function resultLinesToText(lines: ResultLine[]): string {
-    return lines.map(line => line.text).join('\n');
+    return lines.map(line => filterEscapeSequences(line.text)).join('\n');
 }
 
 /**
@@ -689,6 +731,47 @@ export async function tryReadTextFile(filename: string): Promise<string | undefi
         return await fs.readFile(filename, 'utf8');
     } catch {
         return undefined;
+    }
+}
+
+export class OutputFileTooLargeError extends Error {
+    constructor(
+        readonly size: number,
+        readonly maxBytes: number,
+    ) {
+        super(`Output file too large (${size} > ${maxBytes} bytes)`);
+        this.name = 'OutputFileTooLargeError';
+    }
+}
+
+/**
+ * Read a file whose size user code or flags control, such as a compiler's output, throwing `OutputFileTooLargeError`
+ * rather than reading more than `maxBytes`. FIFOs and symlinks are dealt with for every request directory by the
+ * sweep in request-dir-sweep.ts and the nosymfollow temp mount, so only size is checked here.
+ */
+export async function readOutputFile(filename: string, maxBytes: number): Promise<Buffer>;
+export async function readOutputFile(filename: string, maxBytes: number, encoding: BufferEncoding): Promise<string>;
+export async function readOutputFile(
+    filename: string,
+    maxBytes: number,
+    encoding?: BufferEncoding,
+): Promise<Buffer | string> {
+    const handle = await fs.open(filename, 'r');
+    try {
+        const {size} = await handle.stat();
+        if (size > maxBytes) throw new OutputFileTooLargeError(size, maxBytes);
+        // Read no more than the size just checked, so a file that grows after the stat still can't exceed the cap.
+        const buffer = Buffer.alloc(size);
+        let offset = 0;
+        while (offset < size) {
+            const {bytesRead} = await handle.read(buffer, offset, size - offset, offset);
+            if (bytesRead === 0) break;
+            offset += bytesRead;
+        }
+        const contents = buffer.subarray(0, offset);
+        return encoding ? contents.toString(encoding) : contents;
+    } finally {
+        await handle.close();
     }
 }
 
