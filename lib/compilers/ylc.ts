@@ -25,6 +25,7 @@
 import path from 'node:path';
 
 import {splitArguments} from '../../shared/common-utils.js';
+import type {CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -48,7 +49,7 @@ export class YLCCompiler extends BaseCompiler {
     override prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],

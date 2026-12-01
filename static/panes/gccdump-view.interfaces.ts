@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 // Extra information used to serialize the state
-export interface GccDumpViewSelectedPass {
+export type GccDumpViewSelectedPass = {
     // FIXME(dkm): this type needs to be refactored.
     // In particular, see in gccdump-view.ts:{constructor, getCurrentState}
     // There is a mix of 'selectedPass' being a filename_prefix and a
@@ -32,7 +32,7 @@ export interface GccDumpViewSelectedPass {
     name: string | null;
     command_prefix: string | null;
     selectedPass: string | null;
-}
+};
 
 // This should reflect the corresponding UI widget in gccdump.pug
 // Each optionButton should have a matching boolean here.

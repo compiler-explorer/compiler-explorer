@@ -37,7 +37,7 @@ import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {BypassCache, CompilationResult, CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
@@ -1207,7 +1207,7 @@ describe('Execution results', () => {
 });
 
 describe('Dark background colours given to the compiler', () => {
-    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: CompilerBackendOptions) {
         const compiler = new BaseCompiler(
             makeFakeCompilerInfo({exe: '/dev/null', lang: 'c++', options: '', supportsDarkBackgroundColours}),
             makeCompilationEnvironment({languages}),

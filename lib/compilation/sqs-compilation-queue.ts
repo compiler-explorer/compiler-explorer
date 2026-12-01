@@ -28,6 +28,7 @@ import {Counter, Histogram} from 'prom-client';
 
 import {
     CompilationResult,
+    CompilerBackendOptions,
     FiledataPair,
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
@@ -51,7 +52,7 @@ export type RemoteCompilationRequest = {
     compilerId: string;
     source: string;
     options: any;
-    backendOptions: any;
+    backendOptions: CompilerBackendOptions;
     filters: any;
     bypassCache: any;
     tools: any;

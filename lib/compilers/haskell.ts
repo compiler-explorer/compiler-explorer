@@ -24,6 +24,7 @@
 
 import path from 'node:path';
 
+import type {CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -43,7 +44,7 @@ export class HaskellCompiler extends BaseCompiler {
         this.compiler.supportsHaskellCmmView = true;
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string) {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string) {
         const opts = super.optionsForBackend(backendOptions, outputFilename);
 
         const anydump =
