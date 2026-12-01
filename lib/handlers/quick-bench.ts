@@ -97,8 +97,7 @@ export function isEmptyPerfAnnotation(text: string): boolean {
     return text.split('\n').every(line => /^\s*$|^-+( .*)?$/.test(line));
 }
 
-// Sentry's Express handler and the server's error handler report and log every 5xx passed to next(), so these
-// routes don't do either themselves.
+// Sentry's Express handler reports every 5xx passed to next(), cause included, so these routes don't report again.
 function failure(statusCode: number, message: string, cause?: unknown) {
     return Object.assign(new Error(message, {cause}), {statusCode});
 }
@@ -149,6 +148,8 @@ export class QuickBenchHandler {
             try {
                 data = what === 'core' ? await this.store.getCore(sha1) : await this.store.getPerf(sha1);
             } catch (err) {
+                // The server's error log prints an error's cause as {}, so the S3 error is logged here.
+                logger.error(`Failed to read Quick Bench ${what} for ${id}`, err);
                 noStore(res);
                 next(failure(503, 'The Quick Bench archive is unavailable just now', err));
                 return undefined;
