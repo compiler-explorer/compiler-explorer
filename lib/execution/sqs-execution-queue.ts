@@ -24,7 +24,11 @@
 
 import {SQS} from '@aws-sdk/client-sqs';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {
+    ExecutionParams,
+    TEMP_STORAGE_TTL_DAYS,
+    WEBSOCKET_SIZE_THRESHOLD,
+} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -171,15 +175,58 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
     }
 }
 
+/** An execution result as sent over the events websocket: either whole, or where to fetch it. */
+export type SentExecutionResult = BasicExecutionResult & {s3Key?: string};
+
+/**
+ * The result to send for an execution. Over WEBSOCKET_SIZE_THRESHOLD, API Gateway closes the connection rather
+ * than refusing the frame, and that connection carries every result this worker has in flight, so a large result
+ * is stored and the requester is sent its key instead.
+ */
+export async function resultToSend(
+    compilationEnvironment: CompilationEnvironment,
+    guid: string,
+    result: BasicExecutionResult,
+): Promise<SentExecutionResult> {
+    const json = JSON.stringify(result);
+    if (json.length <= WEBSOCKET_SIZE_THRESHOLD) return result;
+
+    let s3Key: string | undefined;
+    try {
+        s3Key = await compilationEnvironment.tempCachePutWithTTL(
+            `${guid}_execution`,
+            json,
+            TEMP_STORAGE_TTL_DAYS,
+            undefined,
+        );
+    } catch (e) {
+        logger.error(`Failed to store the ${json.length} byte result of execution ${guid}:`, e);
+    }
+    const stub = {
+        stdout: [],
+        okToCache: false,
+        timedOut: result.timedOut,
+        filenameTransform: (f: string) => f,
+        execTime: result.execTime,
+    };
+    if (s3Key) return {...stub, code: result.code, stderr: [], s3Key};
+    return {
+        ...stub,
+        code: -1,
+        stderr: [{text: `The execution's output (${json.length} bytes) was too large to return`}],
+    };
+}
+
 async function sendResultViaWebsocket(
     persistentSender: PersistentEventsSender,
+    compilationEnvironment: CompilationEnvironment,
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
     sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, result, sentTimestampMs);
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
@@ -211,7 +258,14 @@ async function doOneExecution(
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendResultViaWebsocket(persistentSender, msg.guid, result, duration, msg.sentTimestampMs);
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+            );
         } catch (e) {
             // todo: e is undefined somehow?
             logger.error(e);
@@ -221,6 +275,7 @@ async function doOneExecution(
 
             await sendResultViaWebsocket(
                 persistentSender,
+                compilationEnvironment,
                 msg.guid,
                 {
                     code: -1,

@@ -32,7 +32,7 @@ import * as utils from '../utils.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {EventsWsWaiter} from './events-websocket.js';
 import {IExecutionEnvironment} from './execution-env.interfaces.js';
-import {SqsExecuteRequester} from './sqs-execution-queue.js';
+import {SentExecutionResult, SqsExecuteRequester} from './sqs-execution-queue.js';
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private packageHash: string;
@@ -75,7 +75,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
 
             await this.queueRemoteExecution(params);
 
-            const result = await waiter.data();
+            const result = await this.fetchStoredResult(await waiter.data());
 
             await waiter.close();
 
@@ -98,6 +98,14 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
                 filenameTransform: f => f,
             };
         }
+    }
+
+    /** A worker sends the key of a result too large for the websocket rather than the result itself. */
+    private async fetchStoredResult(result: SentExecutionResult): Promise<BasicExecutionResult> {
+        if (!result.s3Key) return result;
+        const stored = await this.environment.tempCacheGet(result.s3Key);
+        if (stored === undefined) throw new Error(`Remote execution result ${result.s3Key} could not be fetched`);
+        return JSON.parse(stored) as BasicExecutionResult;
     }
 
     async execBinary(
