@@ -148,6 +148,7 @@ describe('Server Config Module', () => {
             const mockReq = {} as Request;
             const mockRes = {
                 status: vi.fn().mockReturnThis(),
+                set: vi.fn(),
                 render: vi.fn(),
             } as unknown as Response;
             const mockNext = vi.fn() as NextFunction;
@@ -158,12 +159,14 @@ describe('Server Config Module', () => {
 
             expect(mockRes.status).toHaveBeenCalledWith(404);
             expect(mockRes.render).toHaveBeenCalledWith('error', expect.any(Object));
+            expect(mockRes.set).not.toHaveBeenCalled();
 
             // Test with status code 500 (server error)
             const serverError = {message: 'Internal Error'};
             errorHandler(serverError, mockReq, mockRes, mockNext);
 
             expect(mockRes.status).toHaveBeenCalledWith(500);
+            expect(mockRes.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
             expect(logger.logger.error).toHaveBeenCalled();
         });
     });

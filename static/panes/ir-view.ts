@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
@@ -37,7 +36,6 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {applyColours} from '../colour.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
 import {Alert} from '../widgets/alert.js';
@@ -78,8 +76,8 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
     private wrapButton: JQuery<HTMLElement>;
     private wrapTitle: JQuery<HTMLElement>;
 
-    constructor(hub: Hub, container: Container, state: IrState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: IrState & MonacoPaneState): void {
+        super.initialize(state);
         new CompilationOptions(this, this.compilerInfo.compilerId, result => result.irOutput);
         if (state.irOutput) {
             this.showIrResults(state.irOutput ?? []);

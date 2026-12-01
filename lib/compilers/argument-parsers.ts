@@ -285,9 +285,8 @@ export class ClangParser extends BaseParser {
             this.compiler.compiler.minIrArgs = ['-emit-llvm'];
         }
 
-        // if (this.hasSupport(options, '-emit-cir')) {
-        // #7265: clang-trunk supposedly has '-emit-cir', but it's not doing much. Checking explicitly
-        // for clangir in the compiler name instead.
+        // -emit-cir is a cc1 option, so it never shows up in --help, and only recent trunk builds have ClangIR.
+        // Compilers opt in with the supportsClangirView property; compilers named "clangir" still get it for free.
         if (this.compiler.compiler.name?.includes('clangir')) {
             this.compiler.compiler.supportsClangirView = true;
         }

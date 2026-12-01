@@ -39,9 +39,21 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {executeDirect} from '../exec.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {exemptFromSweep} from '../request-dir-sweep.js';
+import * as utils from '../utils.js';
 import {BaseRuntimeTool} from './base-runtime-tool.js';
 
 const O_NONBLOCK = fsConstants.O_NONBLOCK;
+
+// Synchronous so that the open can't wait in the thread pool's queue; O_NONBLOCK keeps it from blocking the event loop.
+function openChecked(filePath: string, flags: number, kind: 'isFile' | 'isFIFO'): number {
+    const fd = oldfs.openSync(filePath, flags, 0o666);
+    if (!oldfs.fstatSync(fd)[kind]()) {
+        oldfs.closeSync(fd);
+        throw new Error(`${filePath} is not what heaptrack expects`);
+    }
+    return fd;
+}
 
 // At roughly 36 bytes per allocation event this is about 7M allocations.
 const DEFAULT_MAX_RAW_OUTPUT = 256 * 1024 * 1024;
@@ -123,11 +135,26 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
     }
 
     private async mkfifo(path: string, rights: number) {
-        await executeDirect(this.mkfifoPath, ['-m', rights.toString(8), path], {});
+        const result = await executeDirect(this.mkfifoPath, ['-m', rights.toString(8), path], {});
+        if (result.code !== 0) throw new Error(`mkfifo ${path} failed: ${result.stderr.trim()}`);
     }
 
-    private async makePipe() {
+    // Returns the read end of a FIFO this call made. Whatever an earlier run left at the path is replaced first, and the
+    // open is checked to be a FIFO, so a regular file there can't be mistaken for one and leak its descriptor.
+    private async openPipe(): Promise<number> {
+        await fs.rm(this.pipe, {recursive: true, force: true});
         await this.mkfifo(this.pipe, 0o666);
+        return openChecked(this.pipe, O_NONBLOCK | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 'isFIFO');
+    }
+
+    // Opened now, before the run starts, rather than lazily by a WriteStream: a lazy open sits in the thread pool's
+    // queue, and a FIFO the program makes at this path meanwhile would block it for good. O_EXCL after the unlink means
+    // the descriptor is a regular file this call made.
+    private async openRawOutput(): Promise<number> {
+        await fs.rm(this.rawOutput, {recursive: true, force: true});
+        const flags =
+            fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW | O_NONBLOCK;
+        return openChecked(this.rawOutput, flags, 'isFile');
     }
 
     private addToEnv(execOptions: ExecutionOptions) {
@@ -228,12 +255,33 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
         interpretOptions.maxOutput = this.maxRawOutput;
         this.addToEnv(runOptions);
 
-        await this.makePipe();
+        // The pipe is in the directory the run is jailed in, so it has to be kept from the sweep that follows the run.
+        const releasePipe = exemptFromSweep(this.pipe);
+        try {
+            return await this.recordAndReport(filepath, args, execOptions, runOptions, interpretOptions);
+        } finally {
+            releasePipe();
+        }
+    }
 
-        const fd = oldfs.openSync(this.pipe, O_NONBLOCK | fsConstants.O_RDWR);
+    private async recordAndReport(
+        filepath: string,
+        args: string[],
+        execOptions: ExecutionOptions,
+        runOptions: ExecutionOptions,
+        interpretOptions: ExecutionOptions,
+    ): Promise<UnprocessedExecResult> {
+        const fd = await this.openPipe();
+        let rawFd: number;
+        try {
+            rawFd = await this.openRawOutput();
+        } catch (e) {
+            oldfs.closeSync(fd);
+            throw e;
+        }
         const socket = new net.Socket({fd: fd, readable: true, writable: true});
 
-        const file = createWriteStream(this.rawOutput);
+        const file = createWriteStream('', {fd: rawFd});
         const recording: {error: Error | null} = {error: null};
         const pipelineDone = new Promise<void>(resolve => {
             pipeline(socket, new ByteLimitTransform(this.maxRawOutput), file, err => {
@@ -245,9 +293,20 @@ export class HeaptrackWrapper extends BaseRuntimeTool {
             });
         });
 
-        const result = await this.sandboxFunc(filepath, args, runOptions);
+        let result: UnprocessedExecResult;
+        try {
+            result = await this.sandboxFunc(filepath, args, runOptions);
+        } catch (e) {
+            // Nothing will write to the pipe again, but its read end stays open until we close it.
+            await this.finishPipesAndStreams(fd, file, socket, pipelineDone);
+            await fs.unlink(this.pipe).catch(() => {});
+            throw e;
+        }
 
         await this.finishPipesAndStreams(fd, file, socket, pipelineDone);
+
+        // A directory the run left unsweepable has been moved away, trace and all; the run's result already says so.
+        if (!(await utils.dirExists(this.dirPath))) return result;
 
         await fs.unlink(this.pipe);
 

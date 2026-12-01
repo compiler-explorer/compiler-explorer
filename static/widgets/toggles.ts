@@ -36,11 +36,14 @@ const settings = {
 };
 
 export class Toggles extends EventEmitter {
+    private readonly root: JQuery;
     private readonly buttons: JQuery;
     private readonly state: Record<string, boolean> = {};
+    private readonly hidden: Set<string> = new Set();
 
     constructor(root: JQuery, state: Record<string, boolean> | undefined) {
         super();
+        this.root = root;
         this.buttons = root.find('.button-checkbox');
 
         for (const element of this.buttons) {
@@ -110,14 +113,21 @@ export class Toggles extends EventEmitter {
     }
 
     enableToggle(key: string, enable: boolean) {
+        if (enable) {
+            this.hidden.delete(key);
+        } else {
+            this.hidden.add(key);
+        }
         for (const element of this.buttons) {
             const widget = $(element);
             const button = widget.find('button');
             const bind = button.data('bind');
             if (bind === key) {
-                button.prop('disabled', !enable);
+                button.toggle(enable);
             }
         }
+        const allHidden = Object.keys(this.state).every(key => this.hidden.has(key));
+        this.root.children('button').prop('disabled', allHidden);
     }
 
     override emit(type: string, oldState: Record<string, boolean>, newState: Record<string, boolean>): boolean {

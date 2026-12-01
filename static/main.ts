@@ -22,10 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-// Setup sentry before anything else so we can capture errors
-import {SentryCapture, SetupSentry, setSentryLayout} from './sentry.js';
-
-SetupSentry();
+// Setup sentry before anything else so we can capture errors. This must stay the first import.
+import './sentry-init.js';
+import {SentryCapture, setSentryLayout} from './sentry.js';
 
 // Then configure the options so that window.staticRoot/httpRoot are set
 import './options.js';
@@ -723,13 +722,7 @@ async function start() {
     }
 
     function setupAdd<K extends keyof ComponentStateMap>(thing: JQuery, func: () => ComponentConfig<K>) {
-        createDragSource(layout, thing, func).on('dragStart', () => {
-            const addDropdown = unwrap(
-                BootstrapUtils.getDropdownInstance('#addDropdown'),
-                'Dropdown instance not found for #addDropdown',
-            );
-            addDropdown.toggle();
-        });
+        createDragSource(layout, thing, func);
 
         thing.on('click', () => {
             const config = func();

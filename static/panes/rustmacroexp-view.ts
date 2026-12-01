@@ -22,14 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -37,8 +35,8 @@ import {MonacoPane} from './pane.js';
 import {RustMacroExpState} from './rustmacroexp-view.interfaces.js';
 
 export class RustMacroExp extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustMacroExpState> {
-    constructor(hub: Hub, container: Container, state: RustMacroExpState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: RustMacroExpState & MonacoPaneState): void {
+        super.initialize(state);
         new CompilationOptions(this, this.compilerInfo.compilerId, result => result.rustMacroExpOutput);
         if (state.rustMacroExpOutput) {
             this.showRustMacroExpResults(state.rustMacroExpOutput.output ?? state.rustMacroExpOutput);

@@ -28,7 +28,6 @@ import path from 'node:path';
 import {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import * as utils from '../utils.js';
 
-const read = async (filename: string) => utils.splitLines(await fs.readFile(filename, 'utf8'));
 const beforeMir = '.before.mir';
 
 export class MirDumpTooLargeError extends Error {
@@ -38,20 +37,25 @@ export class MirDumpTooLargeError extends Error {
     }
 }
 
-export async function parseMirPassDump(mirDumpDir: string, maxBytes?: number): Promise<OptPipelineResults> {
+export async function parseMirPassDump(
+    mirDumpDir: string,
+    maxBytes = Number.POSITIVE_INFINITY,
+): Promise<OptPipelineResults> {
     const beforeFiles: string[] = [];
-    let totalBytes = 0;
-    for await (const filename of fs.glob(path.join(mirDumpDir, `*${beforeMir}`))) {
-        beforeFiles.push(filename);
-        if (maxBytes !== undefined) {
-            const afterFilename = `${filename.slice(0, -beforeMir.length)}.after.mir`;
-            const [beforeStat, afterStat] = await Promise.all([fs.stat(filename), fs.stat(afterFilename)]);
-            totalBytes += beforeStat.size + afterStat.size;
-            if (totalBytes > maxBytes) {
-                throw new MirDumpTooLargeError(totalBytes, maxBytes);
-            }
+    for await (const filename of fs.glob(path.join(mirDumpDir, `*${beforeMir}`))) beforeFiles.push(filename);
+
+    // One budget for all the dumps, since there is a pair of them for every pass over every function.
+    let used = 0;
+    const read = async (filename: string) => {
+        try {
+            const contents = await utils.readOutputFile(filename, maxBytes - used);
+            used += contents.length;
+            return utils.splitLines(contents.toString('utf8'));
+        } catch (e) {
+            if (e instanceof utils.OutputFileTooLargeError) throw new MirDumpTooLargeError(used + e.size, maxBytes);
+            throw e;
         }
-    }
+    };
 
     const results: Record<string, (Pass & {passId: string})[]> = {};
     for (const filename of beforeFiles) {

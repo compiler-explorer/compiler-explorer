@@ -55,8 +55,6 @@ import * as loadSaveLib from '../widgets/load-save.js';
 import '../formatter-registry';
 import '../modes/_all';
 
-import {Container} from 'golden-layout';
-
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
@@ -65,10 +63,10 @@ import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.i
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {DiagnosticSeverity, MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {Hub} from '../hub.js';
 import {Decoration, Motd} from '../motd.interfaces.js';
 import {Compiler} from './compiler.js';
 import {EditorState} from './editor.interfaces.js';
+import {Executor} from './executor.js';
 import {MonacoPaneState, PaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 
@@ -158,6 +156,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private vimFlag: JQuery<HTMLElement>;
     private loadSaveButton: JQuery<HTMLElement>;
     private addExecutorButton: JQuery<HTMLElement>;
+    private addBenchmarkButton: JQuery<HTMLElement>;
     private conformanceViewerButton: JQuery<HTMLElement>;
     private cppInsightsButton: JQuery<HTMLElement>;
     private abiExplorerButton: JQuery<HTMLElement>;
@@ -171,8 +170,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private debouncedEmitChange: (() => void) & _.Cancelable;
     private revealJumpStackHasElementsCtxKey: editor.IContextKey<boolean>;
 
-    constructor(hub: Hub, state: MonacoPaneState & EditorState, container: Container) {
-        super(hub, container, state);
+    override initialize(state: MonacoPaneState & EditorState): void {
+        super.initialize(state);
 
         this.alertSystem = new Alert();
         this.alertSystem.prefixMessage = 'Editor #' + this.id;
@@ -593,9 +592,9 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.hideable = this.domRoot.find('.hideable');
 
         this.loadSaveButton = this.domRoot.find('.load-save');
-        const paneAdderDropdown = this.domRoot.find('.add-pane');
         const addCompilerButton = this.domRoot.find('.btn.add-compiler');
         this.addExecutorButton = this.domRoot.find('.btn.add-executor');
+        this.addBenchmarkButton = this.domRoot.find('.btn.add-benchmark');
         this.conformanceViewerButton = this.domRoot.find('.btn.conformance');
         const addEditorButton = this.domRoot.find('.btn.add-editor');
         const cloneEditorButton = this.domRoot.find('.btn.clone-editor');
@@ -653,6 +652,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             return Components.getExecutor(this.id, this.currentLanguage?.id ?? '');
         };
 
+        const getBenchmarkConfig = () => {
+            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '');
+        };
+
         const getConformanceConfig = () => {
             // TODO: this doesn't pass any treeid introduced by #3360
             return Components.getConformanceView(this.id, 0, this.getSource() ?? '', this.currentLanguage?.id ?? '');
@@ -672,12 +675,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
 
         const addPaneOpener = (dragSource: JQuery<HTMLElement>, dragConfig) => {
-            createDragSource(this.container.layoutManager, dragSource, () => dragConfig()).on('dragStart', () => {
-                const dropdown = BootstrapUtils.getDropdownInstance(paneAdderDropdown);
-                if (dropdown) {
-                    dropdown.toggle();
-                }
-            });
+            createDragSource(this.container.layoutManager, dragSource, () => dragConfig());
 
             dragSource.on('click', () => {
                 this.hub.addToParentRowOrColumn(this.container, dragConfig());
@@ -686,6 +684,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         addPaneOpener(addCompilerButton, getCompilerConfig);
         addPaneOpener(this.addExecutorButton, getExecutorConfig);
+        addPaneOpener(this.addBenchmarkButton, getBenchmarkConfig);
         addPaneOpener(this.conformanceViewerButton, getConformanceConfig);
         addPaneOpener(addEditorButton, getEditorConfig);
         addPaneOpener(cloneEditorButton, getCloneEditorConfig);
@@ -776,6 +775,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
 
         this.addExecutorButton.prop('disabled', !this.currentLanguage?.supportsExecute);
+        this.addBenchmarkButton.toggle(!!this.currentLanguage?.supportsBenchmark);
+        this.addBenchmarkButton.prop('disabled', !this.currentLanguage?.supportsExecute);
     }
 
     b64UTFEncode(str: string): string {
@@ -1401,23 +1402,37 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.emit('colours', this.id, colours, this.settings.colourScheme);
     }
 
+    // A link can carry the source without its language. Take the language the first compiler or executor pane
+    // that opens on this editor resolves to: its own language if it has one, otherwise its compiler's.
+    private async takeLanguageFromPane(pane: Compiler | Executor | undefined): Promise<void> {
+        if (!pane) return;
+        // With neither, processFromLangAndCompiler would answer with the first language there is.
+        const result =
+            pane.originalLang || pane.originalCompilerId
+                ? await this.hub.compilerService.processFromLangAndCompiler(
+                      pane.originalLang ?? null,
+                      pane.originalCompilerId,
+                  )
+                : null;
+        if (!this.waitingForLanguage) return;
+        if (result?.langId && result.langId !== this.currentLanguage?.id) {
+            // onLanguageChange stops the wait, and has to see it still on to keep the link's source.
+            this.changeLanguage(result.langId);
+        } else {
+            // Nothing will change, so no change event will stop the wait.
+            this.waitingForLanguage = false;
+        }
+    }
+
     async onCompilerOpen(compilerId: number, editorId: number, treeId: number | boolean): Promise<void> {
         if (editorId === this.id) {
             // On any compiler open, rebroadcast our state in case they need to know it.
             if (this.waitingForLanguage) {
-                const glCompiler = _.find(
+                const glCompiler: Compiler | undefined = _.find(
                     this.container.layoutManager.root.getComponentsByName('compiler'),
                     c => c.id === compilerId,
                 );
-                if (glCompiler) {
-                    const result = await this.hub.compilerService.processFromLangAndCompiler(
-                        null,
-                        glCompiler.originalCompilerId,
-                    );
-                    if (result?.compiler) {
-                        this.changeLanguage(result.compiler.lang);
-                    }
-                }
+                await this.takeLanguageFromPane(glCompiler);
             }
 
             if (typeof treeId === 'number' && treeId > 0) {
@@ -1453,10 +1468,21 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
     }
 
-    onExecutorOpen(executorId: number, editorId: boolean | number): void {
+    async onExecutorOpen(executorId: number, editorId: boolean | number): Promise<void> {
         if (editorId === this.id) {
-            this.maybeEmitChange(true);
+            // Before the lookup, so an executorClose that arrives while it is pending is not undone.
             this.ourExecutors[executorId] = true;
+            if (this.waitingForLanguage) {
+                const glExecutor: Executor | undefined = _.find(
+                    [
+                        ...this.container.layoutManager.root.getComponentsByName('executor'),
+                        ...this.container.layoutManager.root.getComponentsByName('benchmark'),
+                    ],
+                    e => e.id === executorId,
+                );
+                await this.takeLanguageFromPane(glExecutor);
+            }
+            this.maybeEmitChange(true);
         }
     }
 
@@ -1941,7 +1967,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                     this.maybeEmitChange(true);
                 }
             }
-            this.waitingForLanguage = false;
+            // The constructor sets the initial language through here: keep waiting for a pane to name the real one.
+            if (!firstTime) this.waitingForLanguage = false;
         }
     }
 

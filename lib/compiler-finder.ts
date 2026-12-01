@@ -302,6 +302,7 @@ export class CompilerFinder {
             llvmObjdumper: props('llvmObjdumper', ''),
             intelAsm: props('intelAsm', ''),
             supportsAsmDocs: props('supportsAsmDocs', true),
+            supportsClangirView: !!props('supportsClangirView', false),
             instructionSet: instructionSet === '' ? null : instructionSet,
             needsMulti: !!props('needsMulti', true),
             adarts: props('adarts', ''),

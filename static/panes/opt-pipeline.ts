@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as sifter from '@orchidjs/sifter';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import scrollIntoView from 'scroll-into-view-if-needed';
@@ -35,7 +34,6 @@ import {escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {disposeDiffEditor, extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
 import {replaceOptions} from '../tom-select-utils.js';
@@ -47,6 +45,8 @@ import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 
 const MIN_SIDEBAR_WIDTH = 100;
+
+const PANE_NAME_PREFIXES: Record<OptPipelineKind, string> = {optPipeline: '', rustMirOptPipeline: 'MIR '};
 
 export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor, OptPipelineViewState> {
     results: OptPipelineResults = {};
@@ -80,8 +80,8 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     resizeDragEndBind: (e: MouseEvent) => void;
     firstResults = true;
 
-    constructor(hub: Hub, container: Container, state: OptPipelineViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: OptPipelineViewState & MonacoPaneState): void {
+        super.initialize(state);
         new CompilationOptions(this, this.compilerInfo.compilerId, result => result[`${this.kind}Output`]);
         this.groupName = this.domRoot.find('.opt-group-name');
         this.updateGroupName();
@@ -133,6 +133,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         this.eventHub.emit('requestSettings');
         this.emitOptions(true);
         this.passesFilter.on('input', _.debounce(this.onFiltersChange.bind(this), 250));
+        this.updateTitle();
         this.updateButtons();
     }
 
@@ -205,7 +206,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     override getDefaultPaneName(): string {
-        return 'Opt Pipeline Viewer';
+        return `${PANE_NAME_PREFIXES[this.kind]}Opt Pipeline Viewer`;
     }
 
     override registerButtons(state: OptPipelineViewState) {
@@ -543,6 +544,6 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     private get kind(): OptPipelineKind {
-        return this.state.kind ?? 'optPipeline';
+        return this.state?.kind ?? 'optPipeline';
     }
 }
