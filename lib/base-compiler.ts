@@ -207,6 +207,8 @@ type ProjectBuild = {
     executeOptions: ExecutableExecutionOptions;
 };
 
+type IrPaneResult = NonNullable<CompilationResult['irOutput']> & Pick<CompilationResult, 'okToCache'>;
+
 const flattenedClangirHeader = '// -----// IR Dump After CIRFlattenCFG';
 
 // Pulls the module printed by --mlir-print-ir-after=cir-flatten-cfg out of stderr, which also holds the compiler's
@@ -1536,7 +1538,7 @@ export class BaseCompiler {
         irOptions: LLVMIrBackendOptions,
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
-    ) {
+    ): Promise<IrPaneResult> {
         const newOptions: string[] = [];
 
         if (irOptions.noDiscardValueNames && this.compiler.optPipeline?.noDiscardValueNamesArg) {
@@ -1565,26 +1567,14 @@ export class BaseCompiler {
         irOptions: LLVMIrBackendOptions,
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<NonNullable<CompilationResult['irOutput']>> {
+    ): Promise<IrPaneResult> {
+        const compilation = {code: output.code, compilationOptions: options, okToCache: output.okToCache};
         if (output.code !== 0) {
-            return {
-                code: output.code,
-                compilationOptions: options,
-                asm: [{text: 'Failed to run compiler to get IR code'}],
-            };
+            return {...compilation, asm: [{text: 'Failed to run compiler to get IR code'}]};
         }
-        const ir = await this.processIrOutput(output, irOptions, filters);
 
-        const result: {
-            code: number;
-            compilationOptions?: string[];
-            asm: ParsedAsmResultLine[];
-            cfg?: Record<string, cfg.CFG>;
-        } = {
-            code: output.code,
-            compilationOptions: options,
-            asm: ir.asm,
-        };
+        const ir = await this.processIrOutput(output, irOptions, filters);
+        const result: IrPaneResult = {...compilation, asm: ir.asm};
 
         if (result.asm.length > 0 && result.asm[result.asm.length - 1].text === '[truncated; too many lines]') {
             return result;
@@ -1602,15 +1592,16 @@ export class BaseCompiler {
     }
 
     private async runIrPaneTask(
-        run: () => Promise<NonNullable<CompilationResult['irOutput']>>,
+        run: () => Promise<IrPaneResult>,
         compilationOptions?: string[],
-    ): Promise<NonNullable<CompilationResult['irOutput']>> {
+    ): Promise<IrPaneResult> {
         try {
             return await run();
         } catch (error) {
             return {
                 code: 1,
                 compilationOptions,
+                okToCache: false,
                 asm: [{text: `Failed to process LLVM IR: ${String(error)}`}],
             };
         }
@@ -3983,7 +3974,9 @@ export class BaseCompiler {
         this.cleanupResult(result);
 
         // Assembly processing also uses okToCache, so only clear it after that work is done.
-        if (result.irOutput?.code) result.okToCache = false;
+        const irOutput: IrPaneResult | undefined = result.irOutput;
+        if (irOutput?.okToCache === false) result.okToCache = false;
+        if (irOutput) delete irOutput.okToCache;
 
         if (result.okToCache && !delayCaching) {
             await this.env.cachePut(compilationCacheKey, result, undefined);

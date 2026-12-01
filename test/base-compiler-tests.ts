@@ -188,7 +188,6 @@ describe('LLVM IR compilation', () => {
         }
     }
 
-    const ce = makeCompilationEnvironment({languages, props: {cacheConfig: 'InMemory(10)'}});
     const assembly = 'main:\n\tret\n';
     const ir = '; a comment\ndefine i32 @main() {\nentry:\n  ret i32 0\n}\n';
     const irOptions = makeFakeLlvmIrBackendOptions({filterComments: true});
@@ -200,6 +199,7 @@ describe('LLVM IR compilation', () => {
     afterEach(() => vi.restoreAllMocks());
 
     function makeCompiler(Compiler: typeof BaseCompiler) {
+        const ce = makeCompilationEnvironment({languages, props: {cacheConfig: 'InMemory(10)'}});
         const compiler = new Compiler(
             makeFakeCompilerInfo({
                 exe: 'fake-compiler',
@@ -223,7 +223,21 @@ describe('LLVM IR compilation', () => {
             }
             return {code: 0, stdout: [], stderr: [], timedOut: false, okToCache: true, inputFilename, dirPath};
         });
-        return {compiler, runCompiler};
+        return {ce, compiler, runCompiler};
+    }
+
+    function compile(compiler: BaseCompiler) {
+        return compiler.compile(
+            'int main() {}',
+            ['-O2'],
+            {produceIr: irOptions},
+            makeFakeParseFiltersAndOutputOptions({}),
+            BypassCache.None,
+            [],
+            {},
+            [],
+            [],
+        );
     }
 
     function doCompilation(compiler: BaseCompiler, dirPath: string, produceIr = true) {
@@ -294,34 +308,44 @@ describe('LLVM IR compilation', () => {
         });
     });
 
+    it.each([
+        {name: 'the main compiler exits nonzero', mainCode: 1, irCode: 0, okToCache: true},
+        {name: 'the IR compiler exits nonzero', mainCode: 0, irCode: 1, okToCache: true},
+        {name: 'the IR compiler times out', mainCode: 0, irCode: -1, okToCache: false},
+    ])('honours compiler cacheability when $name', async ({mainCode, irCode, okToCache}) => {
+        const {compiler, runCompiler} = makeCompiler(BaseCompiler);
+        const runNormally = runCompiler.getMockImplementation()!;
+        runCompiler.mockImplementation(async (...args) => {
+            const [, options, inputFilename] = args;
+            const code = options.includes('-emit-llvm') ? irCode : mainCode;
+            if (code === 0) return runNormally(...args);
+            return {code, okToCache, timedOut: code === -1, stdout: [], stderr: [], inputFilename};
+        });
+
+        const result = await compile(compiler);
+
+        expect(result).toMatchObject({code: mainCode, okToCache, irOutput: {code: irCode}});
+        const repeated = await compile(compiler);
+        expect(Boolean(repeated.retreivedFromCache)).toBe(okToCache);
+        expect(runCompiler).toHaveBeenCalledTimes(okToCache ? 2 : 4);
+    });
+
     it('returns parsed assembly after an IR failure and caches the successful retry', async () => {
-        const {compiler} = makeCompiler(BaseCompiler);
+        const {ce, compiler} = makeCompiler(BaseCompiler);
         const cachePut = vi.spyOn(ce, 'cachePut');
         vi.spyOn(compiler, 'processIrOutput').mockRejectedValueOnce(new Error('Unreadable IR'));
 
-        const compile = () =>
-            compiler.compile(
-                'int main() {}',
-                ['-O2'],
-                {produceIr: irOptions},
-                makeFakeParseFiltersAndOutputOptions({}),
-                BypassCache.None,
-                [],
-                {},
-                [],
-                [],
-            );
-        const failed = await compile();
+        const failed = await compile(compiler);
 
         expect(failed.asm).toContainEqual(expect.objectContaining({text: expect.stringMatching(/^\s*ret$/)}));
         expect(failed.irOutput?.code).toBe(1);
         expect(cachePut).not.toHaveBeenCalled();
 
-        const retried = await compile();
+        const retried = await compile(compiler);
 
         expect(retried.irOutput?.code).toBe(0);
         expect(cachePut).toHaveBeenCalledOnce();
-        expect((await compile()).retreivedFromCache).toBe(true);
+        expect((await compile(compiler)).retreivedFromCache).toBe(true);
     });
 });
 
