@@ -1587,7 +1587,7 @@ export class BaseCompiler {
                 asm: [{text: 'Failed to run compiler to get IR code'}],
             };
         }
-        const ir = await this.processIrOutput(output, irOptions, filters);
+        const ir = await this.processIrOutput(output, irOptions, filters, newOptions);
 
         const result: {
             code: number;
@@ -1619,11 +1619,12 @@ export class BaseCompiler {
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
         filters: ParseFiltersAndOutputOptions,
+        options?: string[],
     ): Promise<{
         asm: ParsedAsmResultLine[];
         languageId: string;
     }> {
-        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
+        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions, options);
         if (await utils.isRegularFile(irPath)) {
             const output = await this.readOutputText(irPath, 'LLVM IR');
             return await this.llvmIr.process(output, irOptions);
@@ -2083,11 +2084,13 @@ export class BaseCompiler {
      * @param inputFilename Input filename.
      * @param filters Can be used if this base method is overridden. E.g. in order to know whether a binary is being produced (used by Rust).
      * @param irOptions Can be used if this base method is overridden. E.g. in order return an output file based on `irOptions` (used by Resolc).
+     * @param options The options the IR was generated with, when known. E.g. Spice names its IR file after the optimisation level.
      */
     getIrOutputFilename(
         inputFilename: string,
         filters?: ParseFiltersAndOutputOptions,
         irOptions?: LLVMIrBackendOptions,
+        options?: string[],
     ): string {
         return utils.changeExtension(inputFilename, '.ll');
     }
@@ -2464,6 +2467,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths(key.libraries, dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
 
@@ -2907,6 +2911,17 @@ export class BaseCompiler {
         return overrides;
     }
 
+    /**
+     * Called with a request's own execution options once its build environment is set up, before the compiler runs.
+     * One compiler object serves overlapping requests, so anything runCompiler needs from the request (such as which
+     * libraries it selected or got) has to travel with these options rather than be kept on the compiler.
+     */
+    protected prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
+        key: CacheKey,
+        downloads: BuildEnvDownloadInfo[],
+    ): void {}
+
     applyOverridesToExecOptions(execOptions: ExecutionOptions, overrides: ConfiguredOverrides): void {
         if (!execOptions.env) execOptions.env = {};
 
@@ -2958,6 +2973,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([], dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
         const makePp = backendOptions.producePp && this.compiler.supportsPpView;
