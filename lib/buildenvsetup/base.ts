@@ -36,6 +36,17 @@ import {VersionInfo} from '../options-handler.js';
 import * as utils from '../utils.js';
 import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
 
+// Setting up a compilation's libraries failed: the user gets this message as the compilation's result, not as an
+// internal error, and the result is not cached since the cause (e.g. the conan server) may be transient.
+export class BuildEnvSetupError extends Error {
+    constructor(cause: unknown) {
+        // Shown to the user, so without this host's paths (e.g. from an extraction error).
+        const reason = utils.maskRootdir(cause instanceof Error ? cause.message : String(cause ?? 'unknown error'));
+        super(`Library setup failed: ${reason}`, {cause});
+        this.name = 'BuildEnvSetupError';
+    }
+}
+
 export type ExecCompilerCachedFunc = (
     compiler: string,
     args: string[],

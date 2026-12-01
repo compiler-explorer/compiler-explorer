@@ -49,6 +49,7 @@ import {MonacoPaneState, PaneState} from './panes/pane.interfaces.js';
  */
 export const COMPILER_COMPONENT_NAME = 'compiler' as const;
 export const EXECUTOR_COMPONENT_NAME = 'executor' as const;
+export const BENCHMARK_COMPONENT_NAME = 'benchmark' as const;
 export const EDITOR_COMPONENT_NAME = 'codeEditor' as const;
 export const TREE_COMPONENT_NAME = 'tree' as const;
 export const OUTPUT_COMPONENT_NAME = 'output' as const;
@@ -99,6 +100,7 @@ export type PopulatedCompilerState = StateWithEditor & {
     libs?: unknown;
     lang?: string;
     overrides?: ConfiguredOverrides;
+    tree?: number;
 };
 export type CompilerForTreeState = StateWithLanguage & StateWithTree;
 
@@ -387,6 +389,7 @@ export type PopulatedYulViewState = StateWithId & {
 export interface ComponentStateMap {
     [COMPILER_COMPONENT_NAME]: EmptyCompilerState | PopulatedCompilerState | CompilerForTreeState;
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
+    [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;

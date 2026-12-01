@@ -24,7 +24,12 @@
 
 import path from 'node:path';
 
-import type {Fix, ResultLine, ResultLineTag} from '../../types/resultline/resultline.interfaces.js';
+import {
+    DiagnosticSeverity,
+    type Fix,
+    type ResultLine,
+    type ResultLineTag,
+} from '../../types/resultline/resultline.interfaces.js';
 import {eachLine} from '../utils.js';
 
 /** A span of mach's diagnostic records (doc/language/diagnostics-json.md): 1-based lines, UTF-8 byte columns. */
@@ -60,7 +65,11 @@ type Location = {file: string; line: number; column: number; endline?: number; e
 /** The text of one line of a source file, by its path from `src/`, or undefined when it cannot be read. */
 export type MachSourceLine = (file: string, line: number) => string | undefined;
 
-const severities: Record<string, number> = {error: 3, warning: 2, note: 1};
+const severities: Record<string, DiagnosticSeverity> = {
+    error: DiagnosticSeverity.Error,
+    warning: DiagnosticSeverity.Warning,
+    note: DiagnosticSeverity.Note,
+};
 
 /** The one schema this reader knows; a record of any other schema is shown as the line mach wrote. */
 const schema = 1;
@@ -127,7 +136,7 @@ function quickFixes(record: Diagnostic, primary: Location): Fix[] {
  *     = fix: <label>                                     offered as a quick fix on the headline's marker
  */
 function renderDiagnostic(record: Diagnostic): ResultLine[] {
-    const severity = severities[record.severity] ?? 3;
+    const severity = severities[record.severity] ?? DiagnosticSeverity.Error;
     const headline = `${record.severity}[${record.code}]: ${record.message}`;
     const lines: ResultLine[] = [{text: headline}];
 
@@ -149,7 +158,7 @@ function renderDiagnostic(record: Diagnostic): ResultLine[] {
         const line: ResultLine = {text: span.label ? `${where}: ${span.label}` : where};
         const location = locate(span);
         // a related site shown without a label is marked with what the diagnostic says about it
-        if (location) line.tag = {...location, text: span.label ?? headline, severity: 1};
+        if (location) line.tag = {...location, text: span.label ?? headline, severity: DiagnosticSeverity.Note};
         lines.push(line);
     }
 
