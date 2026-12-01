@@ -23,10 +23,61 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
+import TomSelect from 'tom-select';
 import {afterEach, describe, expect, it} from 'vitest';
 
+import type {CFGResult} from '../../../types/compilation/cfg.interfaces.js';
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {Cfg} from '../../panes/cfg-view.js';
 import {Toggles} from '../../widgets/toggles.js';
+
+const GCC = {id: 'g142', name: 'x86-64 gcc 14.2'} as CompilerInfo;
+
+const cfg: CFGResult = {
+    'square(int):': {nodes: [], edges: []},
+    'main:': {nodes: [], edges: []},
+};
+
+function makeView() {
+    const select = document.createElement('select');
+    document.body.append(select);
+    const view = Object.create(Cfg.prototype) as Cfg;
+    const selected: (string | null)[] = [];
+    Object.assign(view, {
+        compilerInfo: {compilerId: 1},
+        state: {isircfg: false, selectedFunction: ''},
+        functionSelector: new TomSelect(select, {valueField: 'value', labelField: 'title', options: [], items: []}),
+        selectFunction: async (name: string | null) => {
+            selected.push(name);
+        },
+    });
+    return {view, selected};
+}
+
+describe('Cfg view', () => {
+    it('shows the graphs of a compilation', () => {
+        const {view, selected} = makeView();
+
+        view.onCompileResult(1, GCC, {code: 0, cfg} as CompilationResult);
+
+        expect(Object.keys(view.functionSelector.options)).toEqual(['square(int):', 'main:']);
+        expect(selected).toEqual(['square(int):']);
+    });
+
+    it('shows the graphs of a CMake build, which come back in the inner result', () => {
+        const {view, selected} = makeView();
+
+        view.onCompileResult(1, GCC, {
+            code: 0,
+            buildsteps: [],
+            result: {code: 0, cfg, compilationOptions: ['-O1', '-g']},
+        } as unknown as CompilationResult);
+
+        expect(Object.keys(view.functionSelector.options)).toEqual(['square(int):', 'main:']);
+        expect(selected).toEqual(['square(int):']);
+    });
+});
 
 describe('CFG wheel zoom', () => {
     afterEach(() => {
