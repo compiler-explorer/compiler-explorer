@@ -107,18 +107,45 @@ describe('setHtmlPopoverContent', () => {
         expect(shownTip?.querySelector('.popover-body')?.textContent).toBe('new');
     });
 
-    it('sanitizes HTML written into an open popover like Bootstrap does', () => {
+    it('renders HTML written into an open popover exactly as Bootstrap renders a new popover', () => {
+        const html = '<b onclick="alert(1)">ok</b><script>alert(2)</script><a href="javascript:alert(3)">x</a><i>y</i>';
+        const other = document.createElement('button');
+        document.body.append(other);
+
+        const fresh = setHtmlPopoverContent(other, {body: html});
+        fresh?.show();
+        vi.advanceTimersByTime(1000);
+        const expected = document
+            .getElementById(other.getAttribute('aria-describedby') ?? '')
+            ?.querySelector('.popover-body')?.innerHTML;
+        getPopoverInstance(other)?.dispose();
+        other.remove();
+
         const popover = setHtmlPopoverContent(trigger, {body: 'old'});
         popover?.show();
         vi.advanceTimersByTime(1000);
-        setHtmlPopoverContent(trigger, {
-            body: '<b onclick="alert(1)">ok</b><script>alert(2)</script><a href="javascript:alert(3)">x</a>',
-        });
-        const body = tip()?.querySelector('.popover-body');
-        expect(body?.querySelector('script')).toBeNull();
-        expect(body?.querySelector('b')?.hasAttribute('onclick')).toBe(false);
-        expect(body?.querySelector('a')?.hasAttribute('href')).toBe(false);
-        expect(body?.textContent).toContain('ok');
+        setHtmlPopoverContent(trigger, {body: html});
+
+        expect(expected).toContain('<i>y</i>');
+        expect(expected).not.toContain('<script');
+        expect(tip()?.querySelector('.popover-body')?.innerHTML).toBe(expected);
+    });
+
+    it('leaves nothing behind from rendering an update', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'old'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        const before = document.body.children.length;
+        const events: string[] = [];
+        trigger.addEventListener('show.bs.popover', () => events.push('show'));
+        trigger.addEventListener('hide.bs.popover', () => events.push('hide'));
+
+        setHtmlPopoverContent(trigger, {body: 'new'});
+        vi.advanceTimersByTime(1000);
+
+        expect(document.body.children.length).toBe(before);
+        expect(document.querySelectorAll('.popover')).toHaveLength(1);
+        expect(events).toEqual([]);
     });
 
     it('falls back to setContent when the title appears while the popover is open', () => {

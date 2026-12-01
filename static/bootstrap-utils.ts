@@ -309,43 +309,46 @@ export type HtmlPopoverContent = {
 
 const htmlPopoverContents = new WeakMap<HTMLElement, HtmlPopoverContent>();
 
-const SAFE_URL_PATTERN = /^(?!javascript:)(?:[a-z0-9+.-]+:|[^&:/?#]*(?:[/?#]|$))/i;
-const URI_ATTRIBUTES = new Set(['background', 'cite', 'href', 'itemtype', 'longdesc', 'poster', 'src', 'xlink:href']);
-
-// Mirrors Bootstrap's (non-exported) HTML sanitizer, using the same allow list, so that content written directly into
-// a visible popover is filtered exactly as it would be if Bootstrap had rendered it.
-function sanitizePopoverHtml(html: string): string {
-    const allowList = Popover.Default.allowList as Record<string, (string | RegExp)[]>;
-    const body = new DOMParser().parseFromString(html, 'text/html').body;
-    for (const el of Array.from(body.querySelectorAll('*'))) {
-        const tag = el.nodeName.toLowerCase();
-        if (!(tag in allowList)) {
-            el.remove();
-            continue;
-        }
-        const allowed = [...(allowList['*'] ?? []), ...(allowList[tag] ?? [])];
-        for (const attrName of el.getAttributeNames()) {
-            const name = attrName.toLowerCase();
-            const ok = allowed.some(a => (typeof a === 'string' ? a === name : a.test(name)));
-            if (!ok || (URI_ATTRIBUTES.has(name) && !SAFE_URL_PATTERN.test(el.getAttribute(attrName) ?? ''))) {
-                el.removeAttribute(attrName);
-            }
-        }
-    }
-    return body.innerHTML;
+function htmlPopoverOptions(getContent: () => HtmlPopoverContent | undefined): Partial<Popover.Options> {
+    return {
+        html: true,
+        title: () => getContent()?.title ?? '',
+        content: () => getContent()?.body ?? '',
+        template: HTML_POPOVER_TEMPLATE,
+        customClass: () => getContent()?.className ?? '',
+    };
 }
 
-function setPopoverPart(part: Element, value: string | Element): void {
-    if (typeof value === 'string') {
-        part.innerHTML = sanitizePopoverHtml(value);
-    } else {
-        part.replaceChildren(value);
+/**
+ * Have Bootstrap render (and sanitize) some popover content, by showing a throwaway popover with it, so we don't need
+ * our own copy of Bootstrap's HTML sanitizer. Bootstrap doesn't export one, nor any way to update a visible popover.
+ *
+ * @param use Called with the rendered header and body, either of which is null if Bootstrap left it out because it is
+ * empty. They are only valid during the call.
+ */
+function withRenderedPopover<T>(
+    content: HtmlPopoverContent,
+    originalTitle: string,
+    use: (header: Element | null, body: Element | null) => T,
+): T {
+    const scratch = document.createElement('span');
+    if (originalTitle) scratch.setAttribute('data-bs-original-title', originalTitle);
+    document.body.append(scratch);
+    const popover = new Popover(scratch, {...htmlPopoverOptions(() => content), animation: false, trigger: 'manual'});
+    try {
+        popover.show();
+        const tipId = scratch.getAttribute('aria-describedby');
+        const tip = tipId ? document.getElementById(tipId) : null;
+        return use(tip?.querySelector('.popover-header') ?? null, tip?.querySelector('.popover-body') ?? null);
+    } finally {
+        popover.dispose();
+        scratch.remove();
     }
 }
 
 /**
  * Bootstrap's setContent() on a visible popover removes the popover element and calls show() again, so the popover
- * visibly fades out and back in. Instead, write the new title and body straight into the element that is on screen.
+ * visibly fades out and back in. Instead, move the newly rendered title and body into the element that is on screen.
  *
  * @returns false if the popover isn't currently shown, or its structure would change (title or body appearing or
  * disappearing); the caller should then fall back to setContent()
@@ -358,14 +361,15 @@ function updateShownPopover(element: HTMLElement, content: HtmlPopoverContent, p
     const header = tip.querySelector('.popover-header');
     const body = tip.querySelector('.popover-body');
     // Bootstrap falls back to the element's original title attribute (plain text) when no title is given
-    const fallbackTitle = element.getAttribute('data-bs-original-title') || '';
-    if (!body || !content.body || !!header !== !!(content.title || fallbackTitle)) return false;
+    const originalTitle = element.getAttribute('data-bs-original-title') || '';
+    const updated = withRenderedPopover(content, originalTitle, (newHeader, newBody) => {
+        if (!body || !newBody || !!header !== !!newHeader) return false;
+        header?.replaceChildren(...(newHeader?.childNodes ?? []));
+        body.replaceChildren(...newBody.childNodes);
+        return true;
+    });
+    if (!updated) return false;
 
-    if (header) {
-        if (content.title) setPopoverPart(header, content.title);
-        else header.textContent = fallbackTitle;
-    }
-    setPopoverPart(body, content.body);
     for (const cls of (previous?.className ?? '').split(' ').filter(Boolean)) tip.classList.remove(cls);
     for (const cls of (content.className ?? '').split(' ').filter(Boolean)) tip.classList.add(cls);
     return true;
@@ -401,13 +405,10 @@ export function setHtmlPopoverContent(
         return existing;
     }
 
-    return new Popover(element, {
-        html: true,
-        title: () => htmlPopoverContents.get(element)?.title ?? '',
-        content: () => htmlPopoverContents.get(element)?.body ?? '',
-        template: HTML_POPOVER_TEMPLATE,
-        customClass: () => htmlPopoverContents.get(element)?.className ?? '',
-    });
+    return new Popover(
+        element,
+        htmlPopoverOptions(() => htmlPopoverContents.get(element)),
+    );
 }
 
 /**
