@@ -42,8 +42,9 @@ They're public to anyone with the link, as they were on Quick Bench, and kept in
 had no request logs or other data about the people who made them; keep it that way, and don't import anything else
 from it.
 
-A takedown is a delete: decode the id to its SHA-1 and remove both `bench/qb/<sha1>` objects. The routes are cached
-for about a day, so a removal takes that long to show everywhere.
+A takedown is a delete: decode the id to its SHA-1 (hex) and remove `bench/qb/<sha1>.json.gz`, and
+`bench/qb/<sha1>.perf.gz` if there is one. The routes are cached for about a day, so a removal takes that long to
+show everywhere.
 
 The original dump is the only other copy, kept as a backup of the import until the first takedown. At that first
 takedown, delete the whole dump: it's a single xz stream, so taking one id out means re-packing all of it, and after
