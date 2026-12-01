@@ -24,7 +24,11 @@
 
 import path from 'node:path';
 
-import type {ExecutionOptions, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    CacheKey,
+    ExecutionOptions,
+    ExecutionOptionsWithEnv,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
@@ -55,7 +59,7 @@ export class z88dkCompiler extends BaseCompiler {
         return ['+<value>'];
     }
 
-    public override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
+    public override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey): string {
         let filename;
         if (key?.backendOptions?.customOutputFilename) {
             filename = key.backendOptions.customOutputFilename;

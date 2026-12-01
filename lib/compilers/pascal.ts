@@ -27,12 +27,7 @@ import path from 'node:path';
 
 import _ from 'underscore';
 
-import type {
-    CacheKey,
-    CompilationCacheKey,
-    ExecutionOptionsWithEnv,
-    FiledataPair,
-} from '../../types/compilation/compilation.interfaces.js';
+import type {CacheKey, ExecutionOptionsWithEnv, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
@@ -131,8 +126,8 @@ export class FPCCompiler extends BaseCompiler {
         return path.join(dirPath, `${baseFilename}.s`);
     }
 
-    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
-        const source = (key && (key as CacheKey).source) || '';
+    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
+        const source = key?.source || '';
         if (key && pascalUtils.isProgram(source)) {
             return path.join(dirPath, pascalUtils.getProgName(source));
         }

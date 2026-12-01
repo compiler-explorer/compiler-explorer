@@ -24,6 +24,7 @@
 
 import path from 'node:path';
 
+import type {CacheKey} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -44,7 +45,7 @@ export class V8Compiler extends BaseCompiler {
         return this.filename(path.dirname(inputFilename) + '/code.asm');
     }
 
-    public override getOutputFilename(dirPath: string, outputFilebase: string, key?: any) {
+    public override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
         let filename;
         if (key?.backendOptions?.customOutputFilename) {
             filename = key.backendOptions.customOutputFilename;

@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import type {CacheKey, CompilationCacheKey} from '../../types/compilation/compilation.interfaces.js';
+import type {CacheKey} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -71,7 +71,7 @@ export class RazorForgeCompiler extends BaseCompiler {
     }
 
     // The primary output is the emitted LLVM IR itself.
-    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
+    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey): string {
         return path.join(dirPath, `${outputFilebase}.ll`);
     }
 

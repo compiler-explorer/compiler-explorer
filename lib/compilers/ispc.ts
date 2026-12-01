@@ -26,12 +26,7 @@ import fs from 'node:fs/promises';
 
 import Semver from 'semver';
 
-import {
-    CacheKey,
-    CompilationCacheKey,
-    CompilationResult,
-    ExecutionOptionsWithEnv,
-} from '../../types/compilation/compilation.interfaces.js';
+import {CacheKey, CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
@@ -63,9 +58,9 @@ export class ISPCCompiler extends BaseCompiler {
         return Semver.gte(asSafeVer(this.compiler.semver), '1.18.0', true);
     }
 
-    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
+    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey): string {
         const outputFilename = super.getOutputFilename(dirPath, outputFilebase, key);
-        if (this.isCacheKey(key)) {
+        if (key) {
             // ispc gets a bit annoyed about the output filename extension. If we're in binary object mode we _have_ to
             // output a `.o` file, else ispc complains.
             if (key.filters.binary || key.filters.binaryObject) {
@@ -75,7 +70,7 @@ export class ISPCCompiler extends BaseCompiler {
         return outputFilename;
     }
 
-    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
+    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
         // ispc gets a bit annoyed about the output filename extension. If we're in binary object mode we _have_ to
         // output a `.o` file, else ispc complains. We can't defer this to getOutputFilename, else we'll rename the
         // output of executed but non-binary, non-binary-object files, which need to remain `.s`.

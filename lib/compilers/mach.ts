@@ -27,7 +27,6 @@ import path from 'node:path';
 
 import type {
     CacheKey,
-    CompilationCacheKey,
     CompilationResult,
     ExecutionOptionsWithEnv,
     FiledataPair,
@@ -332,14 +331,13 @@ export class MachCompiler extends BaseCompiler {
         return {inputFilename};
     }
 
-    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
-        if (this.isCacheKey(key) && key.filters?.binary)
-            return this.getExecutableFilename(dirPath, outputFilebase, key);
+    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
+        if (key?.filters?.binary) return this.getExecutableFilename(dirPath, outputFilebase, key);
         const id = this.projectId;
         return path.join(dirPath, 'out', 'obj', id, `${id}.o`);
     }
 
-    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
+    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey) {
         return path.join(dirPath, 'out', 'bin', this.projectId);
     }
 
