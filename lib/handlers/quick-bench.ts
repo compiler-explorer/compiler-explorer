@@ -35,7 +35,6 @@ import {candidatesFromCompilers, QuickBenchCandidates} from '../quick-bench/comp
 import {convertImportedQuickBench, convertQuickBenchHash} from '../quick-bench/convert.js';
 import {decodeQuickBenchId} from '../quick-bench/id.js';
 import {QuickBenchStore} from '../quick-bench/store.js';
-import {SentryCapture} from '../sentry.js';
 import {cors, createFormDataHandler} from './middleware.js';
 
 // Serves migrated quick-bench.com links (docs/QuickBenchAdoption.md, section 4). The quick-bench.com redirector sends
@@ -98,6 +97,12 @@ export function isEmptyPerfAnnotation(text: string): boolean {
     return text.split('\n').every(line => /^\s*$|^-+( .*)?$/.test(line));
 }
 
+// Sentry's Express handler and the server's error handler report and log every 5xx passed to next(), so these
+// routes don't do either themselves.
+function failure(statusCode: number, message: string, cause?: unknown) {
+    return Object.assign(new Error(message, {cause}), {statusCode});
+}
+
 function noStore(res: express.Response) {
     res.set('Cache-Control', 'no-store');
 }
@@ -144,10 +149,8 @@ export class QuickBenchHandler {
             try {
                 data = what === 'core' ? await this.store.getCore(sha1) : await this.store.getPerf(sha1);
             } catch (err) {
-                logger.error(`Failed to read Quick Bench ${what} for ${id}`, err);
-                SentryCapture(err, 'QuickBenchHandler');
                 noStore(res);
-                next({statusCode: 503, message: 'The Quick Bench archive is unavailable just now'});
+                next(failure(503, 'The Quick Bench archive is unavailable just now', err));
                 return undefined;
             }
             if (!data) onMissing?.();
@@ -172,20 +175,14 @@ export class QuickBenchHandler {
             if (warnings.length > 0) logger.info(`Quick Bench ${found.id}: ${warnings.join('; ')}`);
             layout = quickBenchLayout(state, found.id);
         } catch (err) {
-            // Only the error's name: a parse error's message can quote the benchmark's code.
-            const error = new Error(`Couldn't convert Quick Bench ${found.id} (${(err as Error)?.name})`);
-            logger.error(error.message);
-            SentryCapture(error, 'QuickBenchHandler');
+            // Only the error's name, with no cause: a parse error's message can quote the benchmark's code.
+            const name = (err as Error)?.name;
             noStore(res);
-            return next({statusCode: 500, message: `Quick Bench link "${found.id}" couldn't be converted`});
+            return next(failure(500, `Quick Bench link "${found.id}" couldn't be converted (${name})`));
         }
+        // The server's error handler marks a failed render no-store again.
         res.set('Cache-Control', ARCHIVE_CACHE_CONTROL);
-        try {
-            this.render(layout, req, res);
-        } catch (err) {
-            noStore(res);
-            throw err;
-        }
+        this.render(layout, req, res);
         QuickBenchHitCounter.inc();
     }
 
@@ -221,10 +218,8 @@ export class QuickBenchHandler {
         try {
             plain = zlib.gunzipSync(found.data);
         } catch (err) {
-            logger.error(`Corrupt Quick Bench annotation for ${found.id}`, err);
-            SentryCapture(err, 'QuickBenchHandler');
             noStore(res);
-            return next({statusCode: 500, message: `Quick Bench link "${found.id}" has a damaged annotation`});
+            return next(failure(500, `Quick Bench link "${found.id}" has a damaged annotation`, err));
         }
         if (isEmptyPerfAnnotation(plain.toString('utf8'))) {
             noStore(res);

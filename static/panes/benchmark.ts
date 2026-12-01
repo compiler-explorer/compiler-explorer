@@ -71,7 +71,8 @@ export type BenchmarkState = ExecutorState & {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: TimeMetric;
-    // A Quick Bench id whose original results the pane can show alongside its own runs.
+    // A Quick Bench id whose original results the pane can show alongside its own runs. Only /qb/ links set it, and the
+    // pane doesn't save it: a share or restore is of the user's code, which the archived results no longer describe.
     archived?: string;
 };
 
@@ -243,9 +244,9 @@ export class Benchmark extends Executor {
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
         const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
         this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
-        // A Quick Bench link opens on its archived results, but the first run is the automatic one on load: anything
-        // after that is the user running their own changes, which they'll want to see.
-        if (++this.liveRuns > 1) this.resultSource = 'live';
+        // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
+        // load; any other run is the user's own, which they'll want to see.
+        if (++this.liveRuns > this.automaticRuns()) this.resultSource = 'live';
         this.redraw();
     }
 
@@ -263,7 +264,6 @@ export class Benchmark extends Executor {
             baseline: this.baseline,
             showNoop: this.showNoop,
             timeMetric: this.timeMetric,
-            archived: this.archived,
         };
     }
 
@@ -286,7 +286,14 @@ export class Benchmark extends Executor {
 
     private emptyLiveText(): string {
         if (!this.archive) return '';
-        return this.liveRuns === 0 ? "This run hasn't finished yet." : 'No results from this run.';
+        if (this.liveRuns > 0) return 'No results from this run.';
+        return this.automaticRuns() > 0
+            ? "This run hasn't finished yet."
+            : 'Run the benchmark to see its results here.';
+    }
+
+    private automaticRuns(): number {
+        return this.settings.compileOnChange ? 1 : 0;
     }
 
     private showingArchive(): boolean {
