@@ -33,6 +33,7 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
+import {allSettledOrThrow} from '../utils.js';
 
 export class NvcppCompiler extends BaseCompiler {
     protected deviceAsmParser: SassAsmParser;
@@ -109,7 +110,7 @@ export class NvcppCompiler extends BaseCompiler {
         if (dirPath) {
             const files = await fs.readdir(dirPath);
             const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-            await Promise.all(
+            await allSettledOrThrow(
                 files
                     .filter(f => f.endsWith('.ptx') || f.endsWith('.cubin'))
                     .map(async name => {

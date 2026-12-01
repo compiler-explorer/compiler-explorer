@@ -473,6 +473,30 @@ export class BaseCompiler {
         return await temp.mkdir(utils.ce_temp_prefix, options);
     }
 
+    /**
+     * Remove a temporary directory this compiler is finished with, rather than leaving it for the sweep: that only
+     * runs when the queue is idle, which a busy server seldom is. Safe to call more than once, and on a directory
+     * that is already gone. Compilers that delay cleanup keep everything for the sweep.
+     */
+    async removeTempDir(dirPath: string) {
+        if (this.delayCleanupTemp) return;
+        await fs.rm(dirPath, {recursive: true, force: true}).catch(() => {});
+    }
+
+    /**
+     * Run `fn` in a fresh temporary directory that is removed once it returns or throws. For work that is done with
+     * its directory by the time it answers; anything that hands the directory on (see getOrBuildExecutable) cannot
+     * use this.
+     */
+    async withTempDir<T>(fn: (dirPath: string) => Promise<T>): Promise<T> {
+        const dirPath = await this.newTempDir();
+        try {
+            return await fn(dirPath);
+        } finally {
+            await this.removeTempDir(dirPath);
+        }
+    }
+
     optOutputRequested(options: string[]) {
         return options.includes('-fsave-optimization-record');
     }
@@ -521,45 +545,47 @@ export class BaseCompiler {
             options.customCwd = await this.newTempDir({hold: true});
         }
 
-        const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
-        const hash = BaseCache.hash(key);
+        try {
+            const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
+            const hash = BaseCache.hash(key);
 
-        let result = await this.env.compilerCacheGet(key);
-        if (result) {
-            if (exec.hasNsjailPermissionsIssue(result)) {
-                logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
-                result = undefined;
+            let result = await this.env.compilerCacheGet(key);
+            if (result) {
+                if (exec.hasNsjailPermissionsIssue(result)) {
+                    logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
+                    result = undefined;
+                }
+            }
+
+            if (!result && this.env.willBeInCacheSoon(hash)) {
+                result = await this.env.enqueue(async () => {
+                    return await this.env.compilerCacheGet(key);
+                });
+            }
+
+            if (!result) {
+                this.env.setCachingInProgress(hash);
+                result = await this.env.enqueue(async () => {
+                    const res = await this.exec(compiler, args, options);
+                    if (res.okToCache) {
+                        try {
+                            await this.env.compilerCachePut(key, res, undefined);
+                        } catch (e) {
+                            logger.info('Uncaught exception caching compilation results', e);
+                        }
+                    }
+                    this.env.clearCachingInProgress(hash);
+                    return res;
+                });
+            }
+
+            return result;
+        } finally {
+            if (options.createAndUseTempDir) {
+                temp.release(options.customCwd!);
+                fs.rm(options.customCwd!, {recursive: true, force: true}).catch(() => {});
             }
         }
-
-        if (!result && this.env.willBeInCacheSoon(hash)) {
-            result = await this.env.enqueue(async () => {
-                return await this.env.compilerCacheGet(key);
-            });
-        }
-
-        if (!result) {
-            this.env.setCachingInProgress(hash);
-            result = await this.env.enqueue(async () => {
-                const res = await this.exec(compiler, args, options);
-                if (res.okToCache) {
-                    try {
-                        await this.env.compilerCachePut(key, res, undefined);
-                    } catch (e) {
-                        logger.info('Uncaught exception caching compilation results', e);
-                    }
-                }
-                this.env.clearCachingInProgress(hash);
-                return res;
-            });
-        }
-
-        if (options.createAndUseTempDir) {
-            temp.release(options.customCwd!);
-            fs.rm(options.customCwd!, {recursive: true, force: true}).catch(() => {});
-        }
-
-        return result;
     }
 
     protected getExtraPaths(): string[] {
@@ -2333,7 +2359,7 @@ export class BaseCompiler {
         const tooling: Promise<ToolResult>[] = [];
         if (tools) {
             const queue = new PQueue({concurrency: this.toolConcurrencyPerRequest});
-            // The caller's Promise.all gives up on the first failure, so once a tool has failed, don't go on to start
+            // The caller fails the request on the first failure, so once a tool has failed, don't go on to start
             // tools whose results nobody will read.
             let firstFailure: {error: unknown} | undefined;
             for (const tool of tools) {
@@ -2403,16 +2429,13 @@ export class BaseCompiler {
     }
 
     protected async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
-        const filesToWrite: Promise<void>[] = [];
-
-        for (const file of files) {
+        // Every name is checked before any write starts, and every write settles before this rejects: the caller
+        // removes the directory as soon as it does, which must not race a write still making its subdirectory.
+        const fullpaths = files.map(file => {
             if (!file.filename) throw new Error('One of more files do not have a filename');
-
-            const fullpath = utils.resolveWithinDir(dirPath, file.filename);
-            filesToWrite.push(utils.outputTextFile(fullpath, file.contents));
-        }
-
-        return Promise.all(filesToWrite);
+            return utils.resolveWithinDir(dirPath, file.filename);
+        });
+        return utils.allSettledOrThrow(files.map((file, i) => utils.outputTextFile(fullpaths[i], file.contents)));
     }
 
     protected async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
@@ -2505,7 +2528,23 @@ export class BaseCompiler {
         executablePackageHash: string,
     ): Promise<BuildResult> {
         const dirPath = await this.newTempDir();
+        try {
+            const buildResult = await this.getOrBuildExecutableIn(key, bypassCache, executablePackageHash, dirPath);
+            // However the build went, the directory is the caller's from here: it runs what is in it, and removes it.
+            if (!buildResult.dirPath) buildResult.dirPath = dirPath;
+            return buildResult;
+        } catch (e) {
+            await this.removeTempDir(dirPath);
+            throw e;
+        }
+    }
 
+    private async getOrBuildExecutableIn(
+        key: CacheKey,
+        bypassCache: BypassCache,
+        executablePackageHash: string,
+        dirPath: string,
+    ): Promise<BuildResult> {
         if (!bypassCompilationCache(bypassCache)) {
             const buildResult = await this.loadPackageWithExecutable(key, executablePackageHash, dirPath);
             if (buildResult) return buildResult;
@@ -2530,10 +2569,6 @@ export class BaseCompiler {
         await this.storePackageWithExecutable(executablePackageHash, dirPath, buildResult);
         const packageStoreEnd = process.hrtime.bigint();
         buildResult.packageStoreTime = utils.deltaTimeNanoToMili(packageStoreStart, packageStoreEnd);
-
-        if (!buildResult.dirPath) {
-            buildResult.dirPath = dirPath;
-        }
 
         return buildResult;
     }
@@ -2666,8 +2701,7 @@ export class BaseCompiler {
 
     async handleInterpreting(key: CacheKey, executeParameters: ExecutableExecutionOptions): Promise<CompilationResult> {
         const source = key.source;
-        const dirPath = await this.newTempDir();
-        try {
+        return await this.withTempDir(async dirPath => {
             const outputFilename = this.getExecutableFilename(dirPath, this.outputFilebase);
 
             // cant use this.writeAllFiles here because outputFilename is used as the file to execute
@@ -2694,9 +2728,7 @@ export class BaseCompiler {
                     compilationOptions: [],
                 },
             };
-        } finally {
-            await this.removeTempDir(dirPath);
-        }
+        });
     }
 
     async doExecution(
@@ -2709,8 +2741,37 @@ export class BaseCompiler {
         }
 
         const executablePackageHash = this.getExecutablePackageHash(key);
+        return await this.withBuiltExecutable(key, bypassCache, executablePackageHash, buildResult =>
+            this.executeBuildResult(key, executeParameters, executablePackageHash, buildResult),
+        );
+    }
 
+    /**
+     * Build (or fetch) the executable for `key` and hand it to `fn` to run. The result `fn` returns carries the
+     * build directory for the caller to remove once it has finished with it (see doTempfolderCleanup); if `fn`
+     * throws instead, this is the last chance to remove it.
+     */
+    protected async withBuiltExecutable(
+        key: CacheKey,
+        bypassCache: BypassCache,
+        executablePackageHash: string,
+        fn: (buildResult: BuildResult) => Promise<CompilationResult>,
+    ): Promise<CompilationResult> {
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
+        try {
+            return await fn(buildResult);
+        } catch (e) {
+            if (buildResult.dirPath) await this.removeTempDir(buildResult.dirPath);
+            throw e;
+        }
+    }
+
+    private async executeBuildResult(
+        key: CacheKey,
+        executeParameters: ExecutableExecutionOptions,
+        executablePackageHash: string,
+        buildResult: BuildResult,
+    ): Promise<CompilationResult> {
         if (buildResult.code !== 0) {
             return {
                 code: -1,
@@ -3017,7 +3078,7 @@ export class BaseCompiler {
             rustMacroExpResult,
             clojureMacroExpResult,
             toolsResult,
-        ] = await Promise.all([
+        ] = await utils.allSettledOrThrow([
             this.runCompiler(this.compiler.exe, options, inputFilenameSafe, execOptions, filters),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
             makePp ? this.generatePP(inputFilename, options, backendOptions.producePp) : undefined,
@@ -3038,7 +3099,7 @@ export class BaseCompiler {
             makeRustHir ? this.generateRustHir(inputFilename, options) : undefined,
             makeRustMacroExp ? this.generateRustMacroExpansion(inputFilename, options) : undefined,
             makeClojureMacroExp ? this.generateClojureMacroExpansion(inputFilename, options) : undefined,
-            Promise.all(
+            utils.allSettledOrThrow(
                 this.runToolsOfType(
                     tools,
                     'independent',
@@ -3141,12 +3202,6 @@ export class BaseCompiler {
         }
 
         return this.checkOutputFileAndDoPostProcess(asmResult, outputFilename, filters, backendOptions.produceOptInfo);
-    }
-
-    async removeTempDir(dirPath: string) {
-        if (!this.delayCleanupTemp) {
-            await fs.rm(dirPath, {recursive: true, force: true}).catch(() => {});
-        }
     }
 
     async doTempfolderCleanup(buildResult: BuildResult | CompilationResult) {
@@ -3405,8 +3460,9 @@ export class BaseCompiler {
                 async () => {
                     compilationQueueTimeHistogram.observe((performance.now() - queueTime) / 1000);
 
-                    const dirPath = await this.newTempDir();
-                    try {
+                    // Removed only once everything is done with it: the executable is run from it, and the tools
+                    // and post-processing in finishProjectBuild read from it.
+                    return await this.withTempDir(async dirPath => {
                         const build = await this.prepareProjectBuild(
                             buildSystem,
                             parsedRequest,
@@ -3439,7 +3495,8 @@ export class BaseCompiler {
                         }
                         if (!fullResult) fullResult = await this.runProjectBuild(build, parsedRequest);
 
-                        // Wanted by the cleanup at the end whether or not there is anything to run.
+                        // Where the post-processing finds what was built, whichever way it got here: a package
+                        // carries the path of the directory it was made in, not the one it was unpacked into.
                         if (fullResult.result) fullResult.result.dirPath = dirPath;
                         if (doExecute) await this.executeProjectArtifact(build, fullResult);
 
@@ -3450,16 +3507,14 @@ export class BaseCompiler {
                             libsAndOptions,
                             bypassCache,
                         );
-                    } finally {
-                        await this.removeTempDir(dirPath);
-                    }
+                    });
                 },
                 {abandonIfStale: !packaged},
             ),
         );
     }
 
-    /** What a project build in `dirPath` is building and how, worked out before any of it starts. */
+    /** What a project build is building and how, worked out before any of it starts in the directory given. */
     private async prepareProjectBuild(
         buildSystem: BuildSystemDriver,
         parsedRequest: ParsedRequest,
@@ -3729,6 +3784,8 @@ export class BaseCompiler {
             buildContext.buildPath,
         );
 
+        // The directory itself is removed by buildProject once this returns; only the paths go from the result.
+        delete fullResult.dirPath;
         if (fullResult.result) delete fullResult.result.dirPath;
 
         this.cleanupResult(fullResult);
@@ -3871,52 +3928,54 @@ export class BaseCompiler {
                         return execResult;
                     }
 
-                    const dirPath = await this.newTempDir();
-
-                    let writeSummary;
-                    try {
-                        writeSummary = await this.writeAllFiles(dirPath, source, files);
-                    } catch (e) {
-                        return this.handleUserError(e, dirPath);
-                    }
-                    const inputFilename = writeSummary.inputFilename;
-
-                    let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
-                    try {
-                        compilation = await this.doCompilation(
-                            inputFilename,
-                            dirPath,
-                            adaptedRequest,
-                            options,
-                            filters,
-                            backendOptions,
-                            libraries,
-                            tools,
-                        );
-                    } catch (e) {
-                        if (e instanceof BuildEnvSetupError) {
-                            // Setup has stopped all its downloads before rejecting, so nothing still writes here.
-                            await this.removeTempDir(dirPath);
+                    // Ordinarily gone before this returns, afterCompilation having removed it once everything that
+                    // reads from it was done; withTempDir catches the paths that return or throw before that.
+                    return await this.withTempDir(async dirPath => {
+                        let writeSummary;
+                        try {
+                            writeSummary = await this.writeAllFiles(dirPath, source, files);
+                        } catch (e) {
                             return {...this.handleUserError(e, dirPath), dirPath: undefined};
                         }
-                        throw e;
-                    }
-                    const [result, optOutput, stackUsageOutput] = compilation;
+                        const inputFilename = writeSummary.inputFilename;
 
-                    return await this.afterCompilation(
-                        result,
-                        doExecute!,
-                        adaptedRequest,
-                        compilationCacheKey,
-                        executeOptions,
-                        tools,
-                        backendOptions,
-                        filters,
-                        options,
-                        optOutput,
-                        stackUsageOutput,
-                        bypassCache,
-                    );
+                        let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
+                        try {
+                            compilation = await this.doCompilation(
+                                inputFilename,
+                                dirPath,
+                                adaptedRequest,
+                                options,
+                                filters,
+                                backendOptions,
+                                libraries,
+                                tools,
+                            );
+                        } catch (e) {
+                            if (e instanceof BuildEnvSetupError) {
+                                // Setup has stopped all its downloads before rejecting, so nothing still writes here,
+                                // and withTempDir removes the directory on the way out.
+                                return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                            }
+                            throw e;
+                        }
+                        const [result, optOutput, stackUsageOutput] = compilation;
+
+                        return await this.afterCompilation(
+                            result,
+                            doExecute!,
+                            adaptedRequest,
+                            compilationCacheKey,
+                            executeOptions,
+                            tools,
+                            backendOptions,
+                            filters,
+                            options,
+                            optOutput,
+                            stackUsageOutput,
+                            bypassCache,
+                        );
+                    });
                 })();
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
                 return res;
@@ -3959,7 +4018,7 @@ export class BaseCompiler {
 
         result.tools = _.union(
             result.tools || [],
-            await Promise.all(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
+            await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
         );
 
         result = await this.extractDeviceCode(result, filters, compilationInfo);
@@ -4590,7 +4649,7 @@ but nothing was dumped. Possible causes are:
                       result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })();
-        return Promise.all([asmPromise, optPromise, stackUsagePromise]);
+        return utils.allSettledOrThrow([asmPromise, optPromise, stackUsagePromise]);
     }
 
     handlePostProcessResult(result, postResult: UnprocessedExecResult): CompilationResult {
