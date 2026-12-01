@@ -29,10 +29,109 @@ const debugOpenRe = /^\s*debug\s*\{\s*$/;
 const debugDirRe = /^(\s*directory\s*=\s*")((?:[^"\\]|\\.)*)(";\s*)$/;
 const debugFileRe = /^(\s*file\s+([A-Za-z_]\w*)\s*=\s*")((?:[^"\\]|\\.)*)(";\s*)$/;
 const debugLocRe = /^\s*loc\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*):(\d+):(\d+);\s*$/;
-const funHeadRe = /(?:^|\s|])(?:pub\s+)?fun\s+(?:[A-Za-z_][\w.]*|"(?:[^"\\]|\\.)*")\s*\([^{]*\{\s*$/;
-const instLocRe = /\bat\s+([A-Za-z_]\w*)(?:\s+in\s+[A-Za-z_]\w*)?(?:\s+holds\s+\[[^\]]*](?:\[\d+,\s*\d+])?)?;\s*$/;
 
 type Location = {file: string; line: number; column: number};
+
+type Token = {kind: 'word' | 'string' | 'punct'; text: string};
+
+const wordChar = /[\w.]/;
+
+/**
+ * Splits one line into MIRL tokens in a single pass. A string is one token, so nothing inside a literal is read as
+ * structure, and a `#` that does not open a decorator ends the line as a comment.
+ */
+function lex(line: string): Token[] {
+    const tokens: Token[] = [];
+    let i = 0;
+    while (i < line.length) {
+        const ch = line[i];
+        if (ch === ' ' || ch === '\t' || ch === '\r') {
+            i++;
+        } else if (ch === '"') {
+            const start = i++;
+            while (i < line.length && line[i] !== '"') i += line[i] === '\\' ? 2 : 1;
+            tokens.push({kind: 'string', text: line.slice(start, ++i)});
+        } else if (ch === '#') {
+            if (line[i + 1] !== '[') break;
+            tokens.push({kind: 'punct', text: '#['});
+            i += 2;
+        } else if (wordChar.test(ch)) {
+            const start = i;
+            while (i < line.length && wordChar.test(line[i])) i++;
+            tokens.push({kind: 'word', text: line.slice(start, i)});
+        } else {
+            tokens.push({kind: 'punct', text: ch});
+            i++;
+        }
+    }
+    return tokens;
+}
+
+function opens(token: Token) {
+    return (
+        token.kind === 'punct' &&
+        (token.text === '(' || token.text === '[' || token.text === '#[' || token.text === '{')
+    );
+}
+
+function closes(token: Token) {
+    return token.kind === 'punct' && (token.text === ')' || token.text === ']' || token.text === '}');
+}
+
+function isWord(token: Token | undefined, text?: string) {
+    return token?.kind === 'word' && (text === undefined || token.text === text);
+}
+
+function isPunct(token: Token | undefined, text: string) {
+    return token?.kind === 'punct' && token.text === text;
+}
+
+/** The index past the bracketed group that opens at `start`, or -1 when the line ends inside it. */
+function skipGroup(tokens: Token[], start: number): number {
+    let depth = 0;
+    for (let i = start; i < tokens.length; i++) {
+        if (opens(tokens[i])) depth++;
+        else if (closes(tokens[i]) && --depth === 0) return i + 1;
+    }
+    return -1;
+}
+
+/** `{ decorator } [ "pub" ] "fun" name "(" ... "{"`, the head of a function with a body. */
+function isFunctionHead(tokens: Token[]): boolean {
+    let i = 0;
+    while (isPunct(tokens[i], '#[')) {
+        i = skipGroup(tokens, i);
+        if (i < 0) return false;
+    }
+    if (isWord(tokens[i], 'pub')) i++;
+    if (!isWord(tokens[i], 'fun')) return false;
+    const name = tokens[i + 1];
+    return (isWord(name) || name?.kind === 'string') && isPunct(tokens[i + 2], '(') && isPunct(tokens.at(-1), '{');
+}
+
+/**
+ * The location id an instruction is tagged with: `"at" ident [ "in" ident ] [ "holds" "[" ... "]" [ "[" n "," n "]" ] ]`
+ * closing the line before its `;`. Only an `at` outside every bracket can start it, so a value or block named `at`
+ * among the operands is never taken for one.
+ */
+function instructionLoc(tokens: Token[]): string | undefined {
+    if (!isPunct(tokens.at(-1), ';')) return undefined;
+    let at = -1;
+    let depth = 0;
+    for (let i = 0; i < tokens.length; i++) {
+        if (opens(tokens[i])) depth++;
+        else if (closes(tokens[i])) depth--;
+        else if (depth === 0 && isWord(tokens[i], 'at') && isWord(tokens[i + 1])) at = i;
+    }
+    if (at < 0) return undefined;
+    let i = at + 2;
+    if (isWord(tokens[i], 'in') && isWord(tokens[i + 1])) i += 2;
+    if (isWord(tokens[i], 'holds') && isPunct(tokens[i + 1], '[')) {
+        i = skipGroup(tokens, i + 1);
+        if (i >= 0 && isPunct(tokens[i], '[')) i = skipGroup(tokens, i);
+    }
+    return i === tokens.length - 1 ? tokens[at + 1].text : undefined;
+}
 
 function unescapeMirlString(raw: string): string {
     return raw.replace(/\\(\\|"|x[0-9a-fA-F]{2})/g, (_, seq: string) => {
@@ -107,16 +206,16 @@ export class MachIrParser {
                     continue;
                 }
 
-                for (const ch of line) {
-                    if (ch === '{') debugDepth++;
-                    else if (ch === '}') debugDepth--;
+                for (const token of lex(line)) {
+                    if (isPunct(token, '{')) debugDepth++;
+                    else if (isPunct(token, '}')) debugDepth--;
                 }
                 if (debugDepth <= 0) inDebug = false;
                 result.push({text: line});
                 continue;
             }
 
-            if (!inFunction && funHeadRe.test(line)) {
+            if (!inFunction && isFunctionHead(lex(line))) {
                 inFunction = true;
                 funDepth = 1;
                 result.push({text: line});
@@ -132,8 +231,8 @@ export class MachIrParser {
                     continue;
                 }
 
-                const instMatch = line.match(instLocRe);
-                const loc = instMatch ? locs.get(instMatch[1]) : undefined;
+                const locId = instructionLoc(lex(line));
+                const loc = locId === undefined ? undefined : locs.get(locId);
                 if (loc) {
                     result.push({text: line, source: this.source(loc)});
                 } else {

@@ -1032,4 +1032,24 @@ describe('Mach MIRL output', () => {
         );
         expect(withHolds[5].source).toEqual({file: null, line: 9, column: 13, mainsource: true});
     });
+
+    it('reads structure past string literals, decorator strings and values named like keywords', () => {
+        const lines = new MachIrParser('src/example.mach').process(
+            [
+                'debug {',
+                '    file f0 = "src/example.mach";',
+                '    loc l0 = f0:2:5;',
+                '    site s0 = "}" at l0;',
+                '    loc l1 = f0:3:5;',
+                '}',
+                'pub val example.S: [10]i8 = "pub fun x(";',
+                '#[section(".text]{", code)] pub fun "a b"(at: i64) {',
+                '    val _0: ptr = copy("at l0;") at l1;',
+                '    call example.g("at l0;");',
+                '    br at(at) at l0;',
+                '}',
+            ].join('\n'),
+        );
+        expect(lines.map(line => line.source?.line)).toEqual([...Array(8).fill(undefined), 3, undefined, 2, undefined]);
+    });
 });
