@@ -166,3 +166,14 @@ describe('Compiler pane context menu', () => {
         );
     });
 });
+
+describe('Editor context menu', () => {
+    beforeEach(visitPage);
+
+    // The support file's CSS variable check does the real work once the menu is open.
+    it('opens', () => {
+        waitForEditors();
+        sourceEditor().find('.view-lines').rightclick();
+        cy.contains('.monaco-menu .action-label', 'Copy', {includeShadowDom: true}).should('be.visible');
+    });
+});

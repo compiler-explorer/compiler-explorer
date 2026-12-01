@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {splitArguments} from '../../shared/common-utils.js';
@@ -143,7 +142,15 @@ export class PvsStudioTool extends BaseTool {
             logger.warn('plog-converter failed', plogConverterResult);
             return this.convertResult(plogConverterResult, inputFilepath);
         }
-        const plogRawOutput = await fs.readFile(plogConverterOutputFilePath, 'utf8');
+        let plogRawOutput: string;
+        try {
+            plogRawOutput = await utils.readOutputFile(plogConverterOutputFilePath, this.maxOutputSize(), 'utf8');
+        } catch (e) {
+            if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
+            result.stdout = [{text: `<No output: PVS-Studio report was too large (${e.size} > ${e.maxBytes} bytes)>`}];
+            result.stderr = [];
+            return result;
+        }
 
         // Sometimes if a code fragment can't be analyzed, PVS-Studio makes a warning for a preprocessed file
         // (*.PVS-Studio.i)

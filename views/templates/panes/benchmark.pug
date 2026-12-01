@@ -1,0 +1,42 @@
+#benchmark-results
+  .benchmark-results.d-none
+    .benchmark-banner.alert.alert-warning.py-1.px-2.mb-2.d-none
+    .benchmark-unoptimised.alert.alert-warning.py-1.px-2.mb-2.d-none
+      | No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
+    .benchmark-notice.alert.alert-warning.py-1.px-2.mb-2.d-none
+    .benchmark-debug-library.alert.alert-warning.py-1.px-2.mb-2.d-none
+      | This ran with a Debug build of Google Benchmark. From the libraries menu, that usually means there's no Release
+      | build for this compiler; in a CMake project, check CMAKE_BUILD_TYPE. Most timings are unaffected, but calls into
+      | the library, such as PauseTiming, are slower.
+    .benchmark-has-results
+      .benchmark-provenance.alert.alert-secondary.py-1.px-2.mb-2.d-none
+      .benchmark-archive-differs.alert.alert-warning.py-1.px-2.mb-2.d-none
+      .benchmark-archive-hidden.small.opacity-75.mb-2.d-none
+      .benchmark-host-line.d-flex.mb-2
+        .benchmark-host
+        .benchmark-cached.ms-auto.ps-2.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
+      .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
+        .btn-group.btn-group-sm.benchmark-source.d-none(role="group" aria-label="Results shown")
+          button.btn.btn-outline-secondary(type="button" data-source="archive") Quick Bench
+          button.btn.btn-outline-secondary(type="button" data-source="live" title="The results of running this code on Compiler Explorer, from this pane's latest run") Compiler Explorer, now
+        select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type" title="Auto draws a line chart, time against argument on log scales, when every benchmark shown takes an argument and at least one runs at several (such as ->Range(8, 512)), and a bar chart otherwise. Bar always draws one bar per benchmark.")
+          option(value="auto") Auto
+          option(value="bar") Bar
+        select.form-select.form-select-sm.benchmark-normalisation(aria-label="Normalisation" title="Absolute time shows each benchmark's measured time. Ratio to baseline divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is. Ratio to Noop divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is.")
+          option(value="absolute") Absolute time
+          option(value="baseline") Ratio to baseline
+          option(value="noop") Ratio to Noop
+        select.form-select.form-select-sm.benchmark-time-metric(aria-label="Time measured" title="CPU time counts only time the benchmark spent running on a CPU. Real time is wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine).")
+          option(value="cpu") CPU time
+          option(value="real") Real time
+        label.benchmark-noop-controls.d-none(title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
+          input.form-check-input.benchmark-show-noop(type="checkbox")
+          |  Show Noop
+        button.btn.btn-sm.btn-light.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
+          span.fas.fa-download
+      .benchmark-chart-container
+        canvas.benchmark-chart
+      table.table.table-sm.benchmark-table
+        thead
+        tbody
+      .benchmark-disclaimer.small.opacity-75 Shared host: compare results within one run, not across runs.

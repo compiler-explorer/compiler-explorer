@@ -1,0 +1,689 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {Chart, ChartConfiguration, Plugin} from 'chart.js';
+import 'chart.js/auto';
+
+import $ from 'jquery';
+
+import {
+    CompilationRequest,
+    CompilationRequestOptions,
+    CompilationResult,
+} from '../../types/compilation/compilation.interfaces.js';
+import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
+import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive} from '../api/api.js';
+import {options} from '../options.js';
+import type {Theme} from '../themes.js';
+import {
+    ArchivedBenchmarks,
+    BenchmarkRow,
+    DEFAULT_BENCHMARK_LIB,
+    describeArchive,
+    describeRatio,
+    divisorFor,
+    findNoop,
+    formatNs,
+    formatNumber,
+    linkedDebugLibrary,
+    looksOptimised,
+    looksOptimisedAway,
+    Normalisation,
+    ParsedBenchmarks,
+    parseArchivedQuickBench,
+    parseBenchmarkJson,
+    pickTimeUnit,
+    resultsNotice,
+    sameSource,
+    sourceFingerprint,
+    stddevOf,
+    suitsLineChart,
+    TimeMetric,
+    timeOf,
+} from './benchmark-results.js';
+import {ExecutorState} from './executor.interfaces.js';
+import {Executor} from './executor.js';
+import {PaneState} from './pane.interfaces.js';
+
+export type ChartMode = 'auto' | 'bar';
+
+export type BenchmarkState = ExecutorState & {
+    chartMode?: ChartMode;
+    normalisation?: Normalisation;
+    baseline?: string;
+    showNoop?: boolean;
+    timeMetric?: TimeMetric;
+    // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
+    // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
+    // with, which is what Quick Bench ran.
+    archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    // A fingerprint of the code Quick Bench ran. Saved state can lag an edit by the editor's change delay, so a restored
+    // pane checks its code against this rather than trusting that the two were saved together.
+    archivedCode?: string;
+};
+
+type ResultSource = 'archive' | 'live';
+
+// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
+// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
+export const DEFAULT_BENCHMARK_ARGS =
+    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
+
+const PALETTE = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f'];
+const NOOP_COLOUR = '#888888';
+
+// Draws a stddev whisker on each bar or point; chart.js has no error bars of its own.
+function errorBarPlugin(getStddev: (datasetIndex: number, index: number) => number | undefined): Plugin {
+    return {
+        id: 'ceErrorBars',
+        afterDatasetsDraw(chart) {
+            const ctx = chart.ctx;
+            const yScale = chart.scales.y;
+            ctx.save();
+            ctx.strokeStyle = (chart.options.color as string) || '#000';
+            ctx.lineWidth = 1;
+            chart.data.datasets.forEach((dataset, di) => {
+                const meta = chart.getDatasetMeta(di);
+                if (meta.hidden) return;
+                meta.data.forEach((element, i) => {
+                    const sd = getStddev(di, i);
+                    const raw = dataset.data[i] as number | {x: number; y: number} | null;
+                    const value = typeof raw === 'number' ? raw : raw?.y;
+                    if (sd === undefined || value === undefined || !(sd > 0)) return;
+                    const x = element.x;
+                    const top = yScale.getPixelForValue(value + sd);
+                    const bottom = yScale.getPixelForValue(Math.max(value - sd, yScale.min));
+                    ctx.beginPath();
+                    ctx.moveTo(x, top);
+                    ctx.lineTo(x, bottom);
+                    ctx.moveTo(x - 4, top);
+                    ctx.lineTo(x + 4, top);
+                    ctx.moveTo(x - 4, bottom);
+                    ctx.lineTo(x + 4, bottom);
+                    ctx.stroke();
+                });
+            });
+            ctx.restore();
+        },
+    };
+}
+
+// Labels only the 1, 2 and 5 ticks of a log axis; labelling every minor tick makes them overlap.
+function logTickLabel(value: number): string {
+    if (!(value > 0)) return '';
+    const mantissa = Math.round(value / 10 ** Math.floor(Math.log10(value)));
+    return [1, 2, 5].includes(mantissa) ? formatNumber(value) : '';
+}
+
+export class Benchmark extends Executor {
+    private chartMode: ChartMode = 'auto';
+    private normalisation: Normalisation = 'absolute';
+    private baseline?: string;
+    private showNoop = false;
+    private timeMetric: TimeMetric = 'cpu';
+    private parsed?: ParsedBenchmarks;
+    private resultsRoot: JQuery<HTMLElement>;
+    private chart?: Chart;
+    private cached = false;
+    private notice?: string;
+    private unoptimised = false;
+    private archived?: string;
+    private archive?: ArchivedBenchmarks;
+    private resultSource: ResultSource = 'archive';
+    private closed = false;
+    private liveRuns = 0;
+    // What the pane loaded with from the /qb/ link, which is what the archived results are for.
+    private archiveSource?: string;
+    private archiveCompilerId?: string;
+    private archiveOptions?: string;
+    private archiveApplied = false;
+    private archiveSaved = false;
+    private archiveFingerprint?: string;
+
+    override initialize(state: PaneState & BenchmarkState): void {
+        // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
+        const withDefaults: PaneState & BenchmarkState = {
+            ...state,
+            libs: state.libs ?? [DEFAULT_BENCHMARK_LIB],
+            execArgs: state.execArgs ?? DEFAULT_BENCHMARK_ARGS,
+        };
+        this.chartMode = state.chartMode ?? 'auto';
+        this.normalisation = state.normalisation ?? 'absolute';
+        this.baseline = state.baseline;
+        this.showNoop = state.showNoop ?? false;
+        this.timeMetric = state.timeMetric ?? 'cpu';
+        this.archived = state.archived;
+        if (this.archived) {
+            this.archiveSaved = true;
+            this.archiveFingerprint = state.archivedCode;
+            this.archiveCompilerId = state.archivedCompiler ?? state.compiler;
+            this.archiveOptions = state.archivedOptions ?? state.options ?? '';
+        }
+        super.initialize(withDefaults);
+        if (this.archived) void this.loadArchive(this.archived);
+    }
+
+    private async loadArchive(id: string): Promise<void> {
+        try {
+            const response = await getQuickBenchArchive(id);
+            if (!response.ok) return;
+            const archive = parseArchivedQuickBench(await response.json());
+            // The pane may have dropped the archive meanwhile, finding its code isn't what Quick Bench ran.
+            if (this.archived !== id) return;
+            this.archive = archive;
+        } catch {
+            return;
+        }
+        if (!this.closed) this.redraw();
+    }
+
+    override getInitialHTML(): string {
+        // The executor's layout, with the results area at the top of the scrolling output so the program's own
+        // output (and any compile errors) stay underneath it.
+        const root = $('<div/>').html($('#executor').html());
+        root.find('pre.content').prepend($('#benchmark-results').html());
+        return root.html();
+    }
+
+    override initializeStateDependentProperties(state: PaneState & BenchmarkState): void {
+        super.initializeStateDependentProperties(state);
+        this.resultsRoot = this.domRoot.find('.benchmark-results');
+        this.resultsRoot.find('.benchmark-chart-mode').on('change', e => {
+            this.chartMode = $(e.target).val() as ChartMode;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-normalisation').on('change', e => {
+            this.normalisation = $(e.target).val() as Normalisation;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-time-metric').on('change', e => {
+            this.timeMetric = $(e.target).val() as TimeMetric;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-show-noop').on('change', e => {
+            this.showNoop = $(e.target).prop('checked');
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
+        this.resultsRoot.find('.benchmark-source button').on('click', e => {
+            this.resultSource = $(e.currentTarget).data('source') as ResultSource;
+            this.redraw();
+        });
+        this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
+        this.redraw();
+    }
+
+    protected override paneTypeName(): string {
+        return 'Benchmark';
+    }
+
+    protected override adjustCompileOptions(request: CompilationRequestOptions): void {
+        request.executeParameters.runtimeTools = [
+            ...(request.executeParameters.runtimeTools ?? []),
+            {name: RuntimeToolType.googlebenchmark, options: []},
+        ];
+        // Benchmarks want the library built optimised (#9673); other libraries keep the default.
+        for (const lib of request.libraries) {
+            if (lib.id === DEFAULT_BENCHMARK_LIB.name) lib.buildType = 'Release';
+        }
+    }
+
+    override handleCompileRequestAndResponse(
+        request: CompilationRequest,
+        result: CompilationResult,
+        cached: boolean,
+        wasRealReply: boolean,
+        timeTaken: number,
+    ): void {
+        super.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
+        // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither
+        // is there if the build failed.
+        const exec = result.execResult ?? (result.didExecute ? result : undefined);
+        const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
+        this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
+        this.cached = cached || !!exec?.retreivedFromCache;
+        this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
+        // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
+        const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
+        this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
+        // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
+        // load; any other run is the user's own, which they'll want to see.
+        if (++this.liveRuns > this.automaticRuns()) this.resultSource = 'live';
+        this.redraw();
+    }
+
+    private static decode(artifact: Artifact): string {
+        const binary = atob(artifact.content);
+        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+        return new TextDecoder().decode(bytes);
+    }
+
+    override getCurrentState(): BenchmarkState & PaneState {
+        return {
+            ...super.getCurrentState(),
+            chartMode: this.chartMode,
+            normalisation: this.normalisation,
+            baseline: this.baseline,
+            showNoop: this.showNoop,
+            timeMetric: this.timeMetric,
+            ...(this.archiveStillMatches()
+                ? {
+                      archived: this.archived,
+                      archivedCompiler: this.archiveCompilerId,
+                      archivedOptions: this.archiveOptions,
+                      archivedCode: this.archiveFingerprint,
+                  }
+                : {}),
+        };
+    }
+
+    private forgetArchive(): void {
+        this.archived = undefined;
+        this.archive = undefined;
+        this.archiveSaved = false;
+        this.updateState();
+        this.redraw();
+    }
+
+    // Before the editor's first broadcast there's nothing to compare, and the pane still holds what it loaded with.
+    private archiveStillMatches(): boolean {
+        if (!this.archived) return false;
+        return this.archiveSource === undefined || sameSource(this.source ?? '', this.archiveSource);
+    }
+
+    override onThemeChange(newTheme: Theme | null): void {
+        super.onThemeChange(newTheme);
+        this.redraw();
+    }
+
+    override resize(): void {
+        super.resize();
+        this.chart?.resize();
+    }
+
+    override close(): void {
+        this.closed = true;
+        this.chart?.destroy();
+        this.chart = undefined;
+        super.close();
+    }
+
+    private emptyLiveText(): string {
+        if (!this.archive) return '';
+        if (this.liveRuns > 0) return 'No results from this run.';
+        return this.automaticRuns() > 0
+            ? "This run hasn't finished yet."
+            : 'Run the benchmark to see its results here.';
+    }
+
+    private automaticRuns(): number {
+        return this.settings.compileOnChange ? 1 : 0;
+    }
+
+    override onEditorChange(editor: number, source: string, langId: string, compilerId?: number): void {
+        super.onEditorChange(editor, source, langId, compilerId);
+        if (!this.archived) return;
+        // The editor's first broadcast is the code the link converted to.
+        if (this.archiveSource === undefined && this.source) {
+            // A /qb/ page's code comes straight from the conversion; restored code must match what was saved with it.
+            if (this.archiveFingerprint !== undefined && sourceFingerprint(this.source) !== this.archiveFingerprint) {
+                this.forgetArchive();
+                return;
+            }
+            this.archiveSource = this.source;
+            const saveFingerprint = this.archiveFingerprint === undefined;
+            this.archiveFingerprint = sourceFingerprint(this.source);
+            // The pane saved its state before this broadcast; save again so a share made now carries the fingerprint.
+            if (saveFingerprint) this.updateState();
+        }
+        // Saved state and the chart only change when the code starts or stops matching; updateState redraws as needed.
+        const matches = this.archiveStillMatches();
+        if (matches !== this.archiveSaved) {
+            this.archiveSaved = matches;
+            this.updateState();
+        } else if (this.archive && this.archiveApplies() !== this.archiveApplied) {
+            this.redraw();
+        }
+    }
+
+    override updateState(): void {
+        super.updateState();
+        // Compiler and option changes land here, and only change what the archive's notes say.
+        if (!this.archive || !this.resultsRoot) return;
+        if (this.archiveApplies() !== this.archiveApplied) this.redraw();
+        else this.renderArchiveNotes();
+    }
+
+    // The archived results describe the code Quick Bench ran, so they're on offer only while the editor still holds it;
+    // undoing an edit brings them back.
+    private archiveApplies(): boolean {
+        return !!this.archive && this.archiveSource !== undefined && this.archiveStillMatches();
+    }
+
+    private showingArchive(): boolean {
+        return this.resultSource === 'archive' && this.archiveApplies();
+    }
+
+    private renderArchiveNotes(): void {
+        const applies = this.archiveApplies();
+        const showing = this.showingArchive();
+        const archive = this.archive;
+        const source = this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !applies);
+        const ranOn = archive?.date ? ` on ${archive.date}` : '';
+        source
+            .find('[data-source=archive]')
+            .text(archive?.year ? `Quick Bench, ${archive.year}` : 'Quick Bench')
+            .attr(
+                'title',
+                `The results quick-bench.com recorded when it last ran this exact code${ranOn}, on its own machine, ` +
+                    "before it closed. They're kept for reference: Compiler Explorer's machines differ, so compare the " +
+                    'shape of the chart (which benchmark is faster, and by roughly how much), not the times.',
+            );
+        const shownSource = this.showingArchive() ? 'archive' : 'live';
+        source.find('button').each((_, button) => {
+            const on = $(button).data('source') === shownSource;
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot
+            .find('.benchmark-provenance')
+            .toggleClass('d-none', !showing)
+            .text(showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '');
+        const differs =
+            showing &&
+            (this.compiler?.id !== this.archiveCompilerId ||
+                (this.options ?? '').trim() !== this.archiveOptions?.trim());
+        const now = [this.compiler?.name ?? 'another compiler', (this.options ?? '').trim()].filter(Boolean).join(' ');
+        this.resultsRoot
+            .find('.benchmark-archive-differs')
+            .toggleClass('d-none', !differs)
+            .text(
+                differs
+                    ? `This pane uses ${now}, not what Quick Bench ran: compare the chart's shape, not the times.`
+                    : '',
+            );
+        const when = archive?.year ? ` ${archive.year}` : '';
+        this.resultsRoot
+            .find('.benchmark-archive-hidden')
+            .toggleClass('d-none', !archive || applies || this.archiveSource === undefined)
+            .text(
+                archive && !applies && this.archiveSource !== undefined
+                    ? `Quick Bench's${when} results were for the code before your edits. Undo them to see those results again.`
+                    : '',
+            );
+    }
+
+    private shown(): ParsedBenchmarks | undefined {
+        return this.showingArchive() ? this.archive?.parsed : this.parsed;
+    }
+
+    private visibleRows(): BenchmarkRow[] {
+        const rows = this.shown()?.rows ?? [];
+        return this.showNoop ? rows : rows.filter(r => r.name !== 'Noop');
+    }
+
+    private onUserChange(): void {
+        this.updateState();
+        this.redraw();
+    }
+
+    private redraw(): void {
+        const rows = this.shown()?.rows ?? [];
+        const noop = findNoop(rows);
+        const banner = !!options.benchmarkWarning;
+        // The notices describe this pane's own run, so they don't apply to archived results.
+        const live = !this.showingArchive();
+        const notice = live ? this.notice : undefined;
+        const unoptimised = live && this.unoptimised;
+        this.resultsRoot.toggleClass(
+            'd-none',
+            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive,
+        );
+        this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
+        this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
+        this.resultsRoot
+            .find('.benchmark-notice')
+            .toggleClass('d-none', !notice)
+            .text(notice ?? '');
+        this.resultsRoot
+            .find('.benchmark-debug-library')
+            .toggleClass('d-none', !live || rows.length === 0 || !linkedDebugLibrary(this.parsed?.context ?? {}));
+        this.archiveApplied = this.archiveApplies();
+        this.renderArchiveNotes();
+        // The archive's notes and switch live in here, so it stays visible while an archive exists even if this run has
+        // no results.
+        this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0 && !this.archive);
+        this.resultsRoot
+            .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
+            .toggleClass('d-none', rows.length === 0);
+        this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
+        this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
+        this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
+        this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
+        this.resultsRoot.find('.benchmark-time-metric').val(this.timeMetric);
+        this.resultsRoot.find('.benchmark-show-noop').prop('checked', this.showNoop);
+        if (rows.length === 0) {
+            this.chart?.destroy();
+            this.chart = undefined;
+            this.resultsRoot.find('.benchmark-host').text(notice ? '' : this.emptyLiveText());
+            this.resultsRoot.find('.benchmark-cached').addClass('d-none');
+            return;
+        }
+        this.renderHost();
+        this.renderChart();
+        this.renderTable();
+    }
+
+    private renderHost(): void {
+        const ctx = this.shown()?.context;
+        const parts: string[] = [];
+        parts.push(`CPU: ${ctx?.cpuModel ?? (this.showingArchive() ? "Quick Bench's, not recorded" : 'unknown')}`);
+        if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
+        if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
+        this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
+        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || this.showingArchive());
+    }
+
+    private effectiveChartMode(rows: BenchmarkRow[]): 'bar' | 'line' {
+        return this.chartMode === 'auto' && suitsLineChart(rows) ? 'line' : 'bar';
+    }
+
+    private renderChart(): void {
+        const rows = this.visibleRows();
+        const all = this.shown()?.rows ?? [];
+        const metric = this.timeMetric;
+        const time = (row: BenchmarkRow) => timeOf(row, metric);
+        const norm = divisorFor(all, this.normalisation, this.baseline, metric);
+        const mode = this.effectiveChartMode(rows);
+        const maxNs = Math.max(...rows.map(time));
+        const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
+        const label = metric === 'real' ? 'Real time' : 'CPU time';
+        const yTitle =
+            norm.mode === 'absolute' ? `${label} (${unit}), lower is faster` : `${label} / ${norm.against} ${label}`;
+        const spread = (row: BenchmarkRow) => {
+            const sd = stddevOf(row, metric);
+            return sd === undefined ? undefined : sd / scale;
+        };
+        // The results area inherits the theme's text colour; the pane root doesn't always.
+        const colour = getComputedStyle(this.resultsRoot[0]).color || '#000';
+        const grid = 'rgba(128, 128, 128, 0.25)';
+        const stddevs: (number | undefined)[][] = [];
+
+        let config: ChartConfiguration;
+        if (mode === 'line') {
+            const families = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.family))];
+            const args = new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!));
+            const datasets = families.map((family, i) => {
+                const members = rows.filter(r => r.family === family && r.arg !== undefined);
+                stddevs.push(members.map(spread));
+                return {
+                    label: family,
+                    data: members.map(r => ({x: r.arg!, y: time(r) / scale})),
+                    borderColor: PALETTE[i % PALETTE.length],
+                    backgroundColor: PALETTE[i % PALETTE.length],
+                };
+            });
+            config = {
+                type: 'line',
+                data: {datasets},
+                options: {
+                    animation: false,
+                    maintainAspectRatio: false,
+                    color: colour,
+                    scales: {
+                        x: {
+                            type: 'logarithmic',
+                            // Ticks at the benchmark arguments themselves, rather than chart.js's 1-2-5 log ticks.
+                            afterBuildTicks: axis => {
+                                axis.ticks = [...args].map(value => ({value}));
+                            },
+                            title: {display: true, text: 'argument', color: colour},
+                            // The log scale's default formatter blanks anything that isn't 1, 2 or 5 times a power of 10.
+                            ticks: {color: colour, callback: value => formatNumber(Number(value))},
+                            grid: {color: grid},
+                        },
+                        y: {
+                            type: 'logarithmic',
+                            title: {display: true, text: yTitle, color: colour},
+                            ticks: {color: colour, callback: value => logTickLabel(Number(value))},
+                            grid: {color: grid},
+                        },
+                    },
+                    plugins: {legend: {labels: {color: colour}}},
+                },
+            };
+        } else {
+            const colours = rows.map((r, i) => (r.name === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
+            stddevs.push(rows.map(spread));
+            config = {
+                type: 'bar',
+                data: {
+                    labels: rows.map(r => r.name),
+                    datasets: [{label, data: rows.map(r => time(r) / scale), backgroundColor: colours}],
+                },
+                options: {
+                    animation: false,
+                    maintainAspectRatio: false,
+                    color: colour,
+                    onClick: (_event, elements) => {
+                        if (elements.length === 0) return;
+                        this.baseline = rows[elements[0].index].name;
+                        this.normalisation = 'baseline';
+                        this.onUserChange();
+                    },
+                    scales: {
+                        x: {ticks: {color: colour}, grid: {color: grid}},
+                        y: {
+                            beginAtZero: true,
+                            title: {display: true, text: yTitle, color: colour},
+                            ticks: {color: colour},
+                            grid: {color: grid},
+                        },
+                    },
+                    plugins: {
+                        legend: {display: false},
+                        tooltip: {
+                            callbacks: {
+                                label: item => formatNs(time(rows[item.dataIndex])),
+                                afterBody: items => {
+                                    const row = rows[items[0].dataIndex];
+                                    return rows
+                                        .filter(other => other !== row)
+                                        .map(other => describeRatio(time(row), time(other), other.name));
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+        }
+        config.plugins = [errorBarPlugin((di, i) => stddevs[di]?.[i])];
+
+        this.chart?.destroy();
+        const canvas = this.resultsRoot.find('canvas.benchmark-chart')[0] as HTMLCanvasElement;
+        this.chart = new Chart(canvas, config);
+    }
+
+    private renderTable(): void {
+        const all = this.shown()?.rows ?? [];
+        const rows = this.visibleRows();
+        const metric = this.timeMetric;
+        const norm = divisorFor(all, this.normalisation, this.baseline, metric);
+        const noop = findNoop(all);
+        const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))];
+        const table = this.resultsRoot.find('table.benchmark-table');
+        const fmt = (ns: number | undefined) => (ns === undefined ? '' : formatNs(ns));
+        // Leave out columns that would be empty for every row.
+        const columns: {title: string; cell: (row: BenchmarkRow) => string}[] = [
+            // The charted time first, with its spread.
+            ...(metric === 'real'
+                ? [
+                      {title: 'Real time', cell: (row: BenchmarkRow) => fmt(row.realTime)},
+                      {title: '± stddev', cell: (row: BenchmarkRow) => fmt(row.realStddev)},
+                      {title: 'CPU time', cell: (row: BenchmarkRow) => fmt(row.cpuTime)},
+                  ]
+                : [
+                      {title: 'CPU time', cell: (row: BenchmarkRow) => fmt(row.cpuTime)},
+                      {title: '± stddev', cell: (row: BenchmarkRow) => fmt(row.cpuStddev)},
+                      {title: 'Real time', cell: (row: BenchmarkRow) => fmt(row.realTime)},
+                  ]),
+            {title: 'Iterations', cell: row => row.iterations?.toLocaleString() ?? ''},
+            {
+                title: norm.against ? `Ratio to ${norm.against}` : 'Ratio',
+                cell: row => (norm.mode === 'absolute' ? '' : formatNumber(timeOf(row, metric) / norm.divisor)),
+            },
+            ...counterNames.map(c => ({
+                title: c,
+                cell: (row: BenchmarkRow) => (row.counters[c] === undefined ? '' : formatNumber(row.counters[c])),
+            })),
+        ].filter(col => rows.some(row => col.cell(row) !== ''));
+        const headRow = $('<tr/>').append($('<th/>').text('Benchmark'));
+        for (const col of columns) headRow.append($('<th/>').text(col.title));
+        table.find('thead').empty().append(headRow);
+        const body = table.find('tbody').empty();
+        for (const row of rows) {
+            const name = $('<td/>').text(row.name);
+            if (looksOptimisedAway(row, noop)) {
+                name.append(
+                    $('<span class="benchmark-warning"/>')
+                        .text(' ⚠')
+                        .attr('title', 'Within a few cycles of Noop: possibly optimised away'),
+                );
+            }
+            const tr = $('<tr/>').append(name);
+            for (const col of columns) tr.append($('<td/>').text(col.cell(row)));
+            body.append(tr);
+        }
+    }
+
+    private downloadChart(): void {
+        if (!this.chart) return;
+        const link = document.createElement('a');
+        link.href = this.chart.toBase64Image();
+        link.download = 'benchmark.png';
+        link.click();
+    }
+}

@@ -27,7 +27,7 @@ import path from 'node:path';
 
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -40,6 +40,7 @@ import {splitArguments} from '../shared/common-utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
 import {
     makeCompilationEnvironment,
@@ -72,6 +73,19 @@ describe('Basic compiler invariants', () => {
     beforeAll(() => {
         ce = makeCompilationEnvironment({languages});
         compiler = new BaseCompiler(info as CompilerInfo, ce);
+    });
+
+    it('drops binaryObject for a compiler that does not support it, without needing -E', () => {
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true, intel: true};
+        compiler.fixFiltersForCompiler(filters, ['-O2'], []);
+        expect(filters).toEqual({intel: true});
+    });
+
+    it('keeps binaryObject for a compiler that supports it', () => {
+        const supporting = new BaseCompiler({...info, supportsBinaryObject: true} as CompilerInfo, ce);
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
+        supporting.fixFiltersForCompiler(filters, ['-O2'], []);
+        expect(filters).toEqual({binaryObject: true});
     });
 
     it('should recognize when optOutput has been request', () => {
@@ -1285,5 +1299,137 @@ describe('Rust MIR opt pipeline output cap', () => {
         expect(output.error).toBe('Exceeded max output limit');
         expect(output.results).toEqual({});
         expect(fs.existsSync(capturedDumpDir)).toBe(false);
+    });
+});
+
+describe('Flat ClangIR', () => {
+    const header = '// -----// IR Dump After CIRFlattenCFG: cir-flatten-cfg //----- //';
+    const module = ['!s32i = !cir.int<s, 32>', 'module @"<source>" {', '  cir.func @f() {', '  }', '}'];
+    const stderr = [
+        "<source>:1:18: warning: unused variable 'y' [-Wunused-variable]",
+        `\x1b[0m${header}`,
+        ...module,
+        '',
+        '',
+        '1 warning generated.',
+    ].join('\n');
+
+    it('pulls the flattened module out of the diagnostics', () => {
+        expect(extractFlattenedClangir(stderr)).toEqual(module);
+    });
+
+    it('returns null when there is no dump', () => {
+        expect(extractFlattenedClangir('error: unknown argument')).toBeNull();
+    });
+
+    function makeClangCompiler() {
+        return new ClangCompiler(
+            makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+    }
+
+    it('dumps after cir-flatten-cfg instead of using -emit-cir-flat', async () => {
+        const compiler = makeClangCompiler();
+        const run = vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr,
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir(
+            '/tmp/example.cpp',
+            ['-S', '-fcolor-diagnostics', '-fsave-optimization-record', '-o', '/tmp/output.s', '/tmp/example.cpp'],
+            {flatCFG: true},
+        );
+
+        expect(result.map(line => line.text)).toEqual(module);
+        const args = run.mock.calls[0][1];
+        expect(args).not.toContain('-emit-cir-flat');
+        expect(args).not.toContain('-fcolor-diagnostics');
+        expect(args).not.toContain('-fsave-optimization-record');
+        expect(args).not.toContain('/tmp/output.s');
+        const clangir = args.indexOf('-fclangir');
+        expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
+        const printAfter = args.indexOf('--mlir-print-ir-after=cir-flatten-cfg');
+        expect(args.slice(printAfter - 1, printAfter + 1)).toEqual(['-mmlir', '--mlir-print-ir-after=cir-flatten-cfg']);
+        const emitLlvm = args.indexOf('-emit-llvm');
+        expect(args.slice(emitLlvm - 1, emitLlvm + 2)).toEqual([
+            '-S',
+            '-emit-llvm',
+            '-Wno-unused-command-line-argument',
+        ]);
+        expect(args.slice(-2)).toEqual(['-o', '/tmp/example.cir']);
+    });
+
+    it('still shows the dump when a later stage fails', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: `${stderr}\nerror: lowering failed`,
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result.map(line => line.text)).toEqual(module);
+    });
+
+    it('reports a failure when the compiler fails without a dump', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: 'error: unknown argument',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result).toEqual([
+            {text: 'Failed to run compiler to get ClangIR code'},
+            {text: 'error: unknown argument'},
+        ]);
+    });
+
+    it('treats a dump with no end as missing', () => {
+        expect(extractFlattenedClangir(`${header}\n${module.slice(0, 3).join('\n')}\nKilled`)).toBeNull();
+    });
+
+    it('copes with CRLF line endings', () => {
+        expect(extractFlattenedClangir(stderr.replaceAll('\n', '\r\n'))).toEqual(module);
+    });
+
+    it('reports truncated output', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: true,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result).toEqual([{text: 'Exceeded max output limit'}]);
     });
 });
