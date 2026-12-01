@@ -46,7 +46,7 @@
     "events": "^3.3.0",
     "express": "^5.3.0",
     "file-saver": "^2.0.5",
-    "golden-layout": "npm:@compiler-explorer/golden-layout@^1.7.0",
+    "golden-layout": "npm:@compiler-explorer/golden-layout@^1.7.1",
     "http-proxy": "^1.18.1",
     "jquery": "^4.1.0",
     "js-cookie": "^3.0.8",
@@ -143,7 +143,7 @@
   "scripts": {
     "cypress": "cypress run",
     "lint": "biome check . --write",
-    "lint-check": "biome check .",
+    "lint-check": "biome check . --error-on-warnings",
     "test-coverage": "vitest run --coverage",
     "test": "vitest run",
     "test:watch": "vitest",

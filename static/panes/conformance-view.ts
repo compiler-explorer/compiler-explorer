@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
@@ -37,7 +36,6 @@ import {CompilerService} from '../compiler-service.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {SourceAndFiles} from '../download-service.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
 import {options} from '../options.js';
@@ -74,7 +72,7 @@ type AddCompilerPickerConfig = {
 export class Conformance extends Pane<ConformanceViewState> {
     private libsWidget: LibsWidget;
     private compilerService: CompilerService;
-    private readonly maxCompilations: number;
+    private maxCompilations: number;
     private langId: string;
     private source: string;
     private sourceNeedsExpanding: boolean;
@@ -82,7 +80,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     private expandedSourceAndFiles: SourceAndFiles | null;
     private currentLibs: Lib[];
     private librariesReady: Promise<void>;
-    private readonly stateByLang: Record<string, ConformanceViewState>;
+    private stateByLang: Record<string, ConformanceViewState>;
     private libsButton: JQuery<HTMLElement>;
     private conformanceContentRoot: JQuery<HTMLElement>;
     private selectorList: JQuery<HTMLElement>;
@@ -90,9 +88,9 @@ export class Conformance extends Pane<ConformanceViewState> {
     private selectorTemplate: JQuery<HTMLElement>;
     private lastState?: ConformanceViewState;
 
-    constructor(hub: Hub, container: Container, state: PaneState & ConformanceViewState) {
-        super(hub, container, state);
-        this.compilerService = hub.compilerService;
+    override initialize(state: PaneState & ConformanceViewState): void {
+        super.initialize(state);
+        this.compilerService = this.hub.compilerService;
         this.maxCompilations = options.cvCompilerCountMax;
         this.langId = state.langId || _.keys(languagesService.getLanguagesOrFail())[0];
         this.source = state.source ?? '';
@@ -101,7 +99,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
         this.stateByLang = {};
 
-        this.paneRenaming = new PaneRenaming(this, state, hub);
+        this.paneRenaming = new PaneRenaming(this, state, this.hub);
 
         this.initButtons();
         this.initCallbacks();

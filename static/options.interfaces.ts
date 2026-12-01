@@ -58,6 +58,7 @@ export type Options = {
     cookieDomainRe: string;
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
     mobileViewer: boolean;
     readOnly: boolean;
     policies: {

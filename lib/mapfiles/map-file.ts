@@ -24,6 +24,7 @@
 
 import fs from 'node:fs';
 
+import {logger} from '../logger.js';
 import * as utils from '../utils.js';
 
 type SegmentOffset = {
@@ -85,6 +86,8 @@ export class MapFileReader {
     reconstructedSegments: ReconstructedSegment[] = [];
 
     regexEntryPoint = /^\sentry point at\s*([\da-f]*):([\da-f]*)$/i;
+
+    maxMapFileSize = 64 * 1024 * 1024;
 
     /**
      * constructor of MapFileReader
@@ -450,6 +453,12 @@ export class MapFileReader {
      * Reads the actual mapfile from disk synchronously and load it into this class
      */
     loadMap() {
+        // The map's size is under user control (source and linker flags); without one, labels just aren't reconstructed.
+        const {size} = fs.statSync(this.mapFilename);
+        if (size > this.maxMapFileSize) {
+            logger.warn(`Skipping map file ${this.mapFilename}: ${size} bytes exceeds ${this.maxMapFileSize}`);
+            return;
+        }
         const data = fs.readFileSync(this.mapFilename);
 
         this.loadMapFromString(data.toString());

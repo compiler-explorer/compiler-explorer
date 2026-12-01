@@ -43,7 +43,7 @@ describe('rust mir opt view snapshot tests', async () => {
         });
     }
 
-    it('rejects MIR dumps exceeding maxBytes before parsing', async () => {
+    it('rejects MIR dumps exceeding maxBytes', async () => {
         const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-mir-limit-'));
         try {
             const payload = '// mir pass\n'.repeat(16);

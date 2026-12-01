@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import type {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -64,6 +64,18 @@ export class GnuCobolCompiler extends BaseCompiler {
 
     override getCompilerResultLanguageId(filters?: ParseFiltersAndOutputOptions): string | undefined {
         return 'asm';
+    }
+
+    // cobc emits `X` as an entry wrapper and `X_` with the program body. The CFG view preselects
+    // the first function, so list the program bodies first.
+    override postCompilationPreCacheHook(result: CompilationResult): CompilationResult {
+        if (!result.cfg) return result;
+        const cfg = result.cfg;
+        const isProgramBody = (name: string) => name.endsWith('_:') && `${name.slice(0, -2)}:` in cfg;
+        const names = Object.keys(cfg);
+        const ordered = [...names.filter(isProgramBody), ...names.filter(name => !isProgramBody(name))];
+        result.cfg = Object.fromEntries(ordered.map(name => [name, cfg[name]]));
+        return result;
     }
 
     override getDefaultExecOptions(): ExecutionOptionsWithEnv {

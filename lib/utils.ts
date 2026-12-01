@@ -720,7 +720,7 @@ export async function sleep(ms: number) {
 }
 
 export function resultLinesToText(lines: ResultLine[]): string {
-    return lines.map(line => line.text).join('\n');
+    return lines.map(line => filterEscapeSequences(line.text)).join('\n');
 }
 
 /**
@@ -731,6 +731,47 @@ export async function tryReadTextFile(filename: string): Promise<string | undefi
         return await fs.readFile(filename, 'utf8');
     } catch {
         return undefined;
+    }
+}
+
+export class OutputFileTooLargeError extends Error {
+    constructor(
+        readonly size: number,
+        readonly maxBytes: number,
+    ) {
+        super(`Output file too large (${size} > ${maxBytes} bytes)`);
+        this.name = 'OutputFileTooLargeError';
+    }
+}
+
+/**
+ * Read a file whose size user code or flags control, such as a compiler's output, throwing `OutputFileTooLargeError`
+ * rather than reading more than `maxBytes`. FIFOs and symlinks are dealt with for every request directory by the
+ * sweep in request-dir-sweep.ts and the nosymfollow temp mount, so only size is checked here.
+ */
+export async function readOutputFile(filename: string, maxBytes: number): Promise<Buffer>;
+export async function readOutputFile(filename: string, maxBytes: number, encoding: BufferEncoding): Promise<string>;
+export async function readOutputFile(
+    filename: string,
+    maxBytes: number,
+    encoding?: BufferEncoding,
+): Promise<Buffer | string> {
+    const handle = await fs.open(filename, 'r');
+    try {
+        const {size} = await handle.stat();
+        if (size > maxBytes) throw new OutputFileTooLargeError(size, maxBytes);
+        // Read no more than the size just checked, so a file that grows after the stat still can't exceed the cap.
+        const buffer = Buffer.alloc(size);
+        let offset = 0;
+        while (offset < size) {
+            const {bytesRead} = await handle.read(buffer, offset, size - offset, offset);
+            if (bytesRead === 0) break;
+            offset += bytesRead;
+        }
+        const contents = buffer.subarray(0, offset);
+        return encoding ? contents.toString(encoding) : contents;
+    } finally {
+        await handle.close();
     }
 }
 

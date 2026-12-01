@@ -29,6 +29,7 @@ import {LanguageKey} from '../types/languages.interfaces.js';
 import {CompilerService} from './compiler-service.js';
 import {
     AST_VIEW_COMPONENT_NAME,
+    BENCHMARK_COMPONENT_NAME,
     CFG_VIEW_COMPONENT_NAME,
     CLANGIR_VIEW_COMPONENT_NAME,
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -68,6 +69,7 @@ import {EventHub} from './event-hub.js';
 import {EventMap} from './event-map.js';
 import {IdentifierSet} from './identifier-set.js';
 import {Ast as AstView} from './panes/ast-view.js';
+import {Benchmark} from './panes/benchmark.js';
 import {Cfg as CfgView} from './panes/cfg-view.js';
 import {Clangir as ClangirView} from './panes/clangir-view.js';
 import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
@@ -91,6 +93,7 @@ import {LeanC as LeanCView} from './panes/leanc-view.js';
 import {OptPipeline} from './panes/opt-pipeline.js';
 import {Opt as OptView} from './panes/opt-view.js';
 import {Output} from './panes/output.js';
+import {Pane} from './panes/pane.js';
 import {PP as PreProcessorView} from './panes/pp-view.js';
 import {RustHir as RustHirView} from './panes/rusthir-view.js';
 import {RustMacroExp as RustMacroExpView} from './panes/rustmacroexp-view.js';
@@ -146,6 +149,9 @@ export class Hub {
         layout.registerComponentFactoryFunction(EXECUTOR_COMPONENT_NAME, (c: GLC, s: any) =>
             this.executorFactory(c, s),
         );
+        layout.registerComponentFactoryFunction(BENCHMARK_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.benchmarkFactory(c, s),
+        );
         layout.registerComponentFactoryFunction(OUTPUT_COMPONENT_NAME, (c: GLC, s: any) => this.outputFactory(c, s));
         layout.registerComponentFactoryFunction(TOOL_COMPONENT_NAME, (c: GLC, s: any) => this.toolFactory(c, s));
         layout.registerComponentFactoryFunction(TOOL_INPUT_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
@@ -187,9 +193,8 @@ export class Hub {
         layout.registerComponentFactoryFunction(HASKELL_CMM_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.haskellCmmViewFactory(c, s),
         );
-        layout.registerComponentFactoryFunction(
-            JVM_BYTECODE_VIEW_COMPONENT_NAME,
-            (c: GLC, s: any) => new JvmBytecode(this, c, s),
+        layout.registerComponentFactoryFunction(JVM_BYTECODE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.createPane(JvmBytecode, c, s),
         );
         layout.registerComponentFactoryFunction(LEAN_C_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.leanCViewFactory(c, s),
@@ -494,6 +499,17 @@ export class Hub {
 
     // Component Factories
 
+    /** Constructs a pane and runs its setup; a pane's constructor leaves that to `initialize`. */
+    private createPane<P extends Pane<any>>(
+        ctor: new (hub: Hub, container: GoldenLayout.Container) => P,
+        container: GoldenLayout.Container,
+        state: InferComponentState<P>,
+    ): P {
+        const pane = new ctor(this, container);
+        pane.initialize(state);
+        return pane;
+    }
+
     private codeEditorFactory(container: GoldenLayout.Container, state: InferComponentState<Editor>): Editor {
         // Ensure editors are closable: some older versions had 'isClosable' false.
         // NB there doesn't seem to be a better way to do this than reach into the config and rely on the fact nothing
@@ -502,7 +518,7 @@ export class Hub {
         _.defer(() => {
             this.updateCloseButtons(container);
         });
-        const editor = new Editor(this, state, container);
+        const editor = this.createPane(Editor, container, state);
         this.editors.push(editor);
         return editor;
     }
@@ -514,154 +530,158 @@ export class Hub {
     }
 
     public compilerFactory(container: GoldenLayout.Container, state: InferComponentState<Compiler>): Compiler {
-        return new Compiler(this, container, state);
+        return this.createPane(Compiler, container, state);
     }
 
     public executorFactory(container: GoldenLayout.Container, state: InferComponentState<Executor>): Executor {
-        return new Executor(this, container, state);
+        return this.createPane(Executor, container, state);
+    }
+
+    public benchmarkFactory(container: GoldenLayout.Container, state: InferComponentState<Benchmark>): Benchmark {
+        return this.createPane(Benchmark, container, state);
     }
 
     public outputFactory(container: GoldenLayout.Container, state: InferComponentState<Output>): Output {
-        return new Output(this, container, state);
+        return this.createPane(Output, container, state);
     }
 
     public toolFactory(container: GoldenLayout.Container, state: InferComponentState<Tool>): Tool {
-        return new Tool(this, container, state);
+        return this.createPane(Tool, container, state);
     }
 
     public diffFactory(container: GoldenLayout.Container, state: InferComponentState<Diff>): Diff {
-        return new Diff(this, container, state);
+        return this.createPane(Diff, container, state);
     }
 
     public toolInputViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<ToolInputView>,
     ): ToolInputView {
-        return new ToolInputView(this, container, state);
+        return this.createPane(ToolInputView, container, state);
     }
 
     public optViewFactory(container: GoldenLayout.Container, state: InferComponentState<OptView>): OptView {
-        return new OptView(this, container, state);
+        return this.createPane(OptView, container, state);
     }
 
     public stackUsageViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<StackUsageView>,
     ): StackUsageView {
-        return new StackUsageView(this, container, state);
+        return this.createPane(StackUsageView, container, state);
     }
 
     public flagsViewFactory(container: GoldenLayout.Container, state: InferComponentState<FlagsView>): FlagsView {
-        return new FlagsView(this, container, state);
+        return this.createPane(FlagsView, container, state);
     }
 
     public ppViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<PreProcessorView>,
     ): PreProcessorView {
-        return new PreProcessorView(this, container, state);
+        return this.createPane(PreProcessorView, container, state);
     }
 
     public astViewFactory(container: GoldenLayout.Container, state: InferComponentState<AstView>): AstView {
-        return new AstView(this, container, state);
+        return this.createPane(AstView, container, state);
     }
 
     public irViewFactory(container: GoldenLayout.Container, state: InferComponentState<IrView>): IrView {
-        return new IrView(this, container, state);
+        return this.createPane(IrView, container, state);
     }
 
     public clangirViewFactory(container: GoldenLayout.Container, state: InferComponentState<ClangirView>): ClangirView {
-        return new ClangirView(this, container, state);
+        return this.createPane(ClangirView, container, state);
     }
 
     public optPipelineFactory(container: GoldenLayout.Container, state: InferComponentState<OptPipeline>): OptPipeline {
-        return new OptPipeline(this, container, state);
+        return this.createPane(OptPipeline, container, state);
     }
 
     public deviceViewFactory(container: GoldenLayout.Container, state: InferComponentState<DeviceView>): DeviceView {
-        return new DeviceView(this, container, state);
+        return this.createPane(DeviceView, container, state);
     }
 
     public gnatDebugTreeViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<GnatDebugTreeView>,
     ): GnatDebugTreeView {
-        return new GnatDebugTreeView(this, container, state);
+        return this.createPane(GnatDebugTreeView, container, state);
     }
 
     public gnatDebugViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<GnatDebugView>,
     ): GnatDebugView {
-        return new GnatDebugView(this, container, state);
+        return this.createPane(GnatDebugView, container, state);
     }
 
     public rustMirViewFactory(container: GoldenLayout.Container, state: InferComponentState<RustMirView>): RustMirView {
-        return new RustMirView(this, container, state);
+        return this.createPane(RustMirView, container, state);
     }
 
     public rustMacroExpViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<RustMacroExpView>,
     ): RustMacroExpView {
-        return new RustMacroExpView(this, container, state);
+        return this.createPane(RustMacroExpView, container, state);
     }
 
     public rustHirViewFactory(container: GoldenLayout.Container, state: InferComponentState<RustHirView>): RustHirView {
-        return new RustHirView(this, container, state);
+        return this.createPane(RustHirView, container, state);
     }
 
     public haskellCoreViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<HaskellCoreView>,
     ): HaskellCoreView {
-        return new HaskellCoreView(this, container, state);
+        return this.createPane(HaskellCoreView, container, state);
     }
 
     public haskellStgViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<HaskellStgView>,
     ): HaskellStgView {
-        return new HaskellStgView(this, container, state);
+        return this.createPane(HaskellStgView, container, state);
     }
     public haskellCmmViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<HaskellCmmView>,
     ): HaskellCmmView {
-        return new HaskellCmmView(this, container, state);
+        return this.createPane(HaskellCmmView, container, state);
     }
 
     public leanCViewFactory(container: GoldenLayout.Container, state: InferComponentState<LeanCView>): LeanCView {
-        return new LeanCView(this, container, state);
+        return this.createPane(LeanCView, container, state);
     }
 
     public clojureMacroExpViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<ClojureMacroExpView>,
     ): ClojureMacroExpView {
-        return new ClojureMacroExpView(this, container, state);
+        return this.createPane(ClojureMacroExpView, container, state);
     }
 
     public gccDumpViewFactory(container: GoldenLayout.Container, state: InferComponentState<GCCDumpView>): GCCDumpView {
-        return new GCCDumpView(this, container, state);
+        return this.createPane(GCCDumpView, container, state);
     }
 
     public cfgViewFactory(container: GoldenLayout.Container, state: InferComponentState<CfgView>): CfgView {
-        return new CfgView(this, container, state);
+        return this.createPane(CfgView, container, state);
     }
 
     public conformanceViewFactory(
         container: GoldenLayout.Container,
         state: InferComponentState<ConformanceView>,
     ): ConformanceView {
-        return new ConformanceView(this, container, state);
+        return this.createPane(ConformanceView, container, state);
     }
 
     public explainViewFactory(container: GoldenLayout.Container, state: any): ExplainView {
-        return new ExplainView(this, container, state);
+        return this.createPane(ExplainView, container, state);
     }
 
     public yulViewFactory(container: GoldenLayout.Container, state: InferComponentState<YulView>): YulView {
-        return new YulView(this, container, state);
+        return this.createPane(YulView, container, state);
     }
 }

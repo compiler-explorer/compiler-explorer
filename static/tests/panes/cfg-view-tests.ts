@@ -22,13 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import TomSelect from 'tom-select';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it} from 'vitest';
 
 import type {CFGResult} from '../../../types/compilation/cfg.interfaces.js';
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {Cfg} from '../../panes/cfg-view.js';
+import {Toggles} from '../../widgets/toggles.js';
 
 const GCC = {id: 'g142', name: 'x86-64 gcc 14.2'} as CompilerInfo;
 
@@ -74,5 +76,35 @@ describe('Cfg view', () => {
 
         expect(Object.keys(view.functionSelector.options)).toEqual(['square(int):', 'main:']);
         expect(selected).toEqual(['square(int):']);
+    });
+});
+
+describe('CFG wheel zoom', () => {
+    afterEach(() => {
+        $('body').off('click');
+    });
+
+    it.each([
+        [WheelEvent.DOM_DELTA_PIXEL, -5, 1.005],
+        [WheelEvent.DOM_DELTA_PIXEL, -100, 1.1],
+        [WheelEvent.DOM_DELTA_PIXEL, 5, 0.995],
+        [WheelEvent.DOM_DELTA_LINE, -3, 1.1],
+        [WheelEvent.DOM_DELTA_PAGE, -1, 1.1],
+    ])('scales wheel delta %s:%s to zoom %s', (deltaMode, deltaY, expectedZoom) => {
+        const cfg = Object.assign(Object.create(Cfg.prototype) as Cfg, {
+            graphContainer: document.createElement('div'),
+            graphElement: document.createElement('div'),
+            zoom: 1,
+            extraTransforms: '',
+            currentPosition: {x: 0, y: 0},
+            toggles: new Toggles($('<div>'), {}),
+            exportPNGButton: $('<button>'),
+            exportSVGButton: $('<button>'),
+        });
+        cfg.registerCallbacks();
+
+        cfg.graphContainer.dispatchEvent(new WheelEvent('wheel', {deltaMode, deltaY, cancelable: true}));
+
+        expect(cfg.zoom).toBeCloseTo(expectedZoom, 5);
     });
 });
