@@ -62,6 +62,14 @@ describe('dex2oat', () => {
             new Dex2OatCompiler(androidJavaInfo, env);
         });
 
+        it('Finds the source file itself, not a user option ending in .java', () => {
+            const compiler = new Dex2OatCompiler(androidJavaInfo, env) as any;
+            const input = '/tmp/ce/Square.java';
+            const options = ['-Dnotes=Notes.java', '--min-api', '28', input, '/opt/lib.jar'];
+            expect(compiler.sourceFileIndex(options, input)).toEqual(3);
+            expect(() => compiler.sourceFileIndex(['-g', 'Other.kt'], input)).toThrow(/missing/);
+        });
+
         it('Output is shown as-is if full output mode is enabled', () => {
             return testParseOatdump(androidJavaInfo, 'test/android/java', true);
         });

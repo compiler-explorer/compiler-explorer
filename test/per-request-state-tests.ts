@@ -179,6 +179,28 @@ describe('Per-request state on shared compiler objects', () => {
         expect(args.at(-1)).toEqual(input);
     });
 
+    it('Scala passes its source once and keeps a user option ending in .java', async () => {
+        const compiler = new ScalaCompiler(compilerInfo('scala'), env);
+        vi.spyOn(compiler, 'findLibVersion').mockImplementation(
+            () => ({path: ['/opt/libs/cats.jar'], liblink: [], staticliblink: [], libpath: [], options: []}) as any,
+        );
+        const exec = vi.spyOn(compiler, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: '',
+            stderr: '',
+            filenameTransform: (f: string) => f,
+        } as any);
+        const input = isolate('first', 'example.scala');
+        const options = compiler.prepareArguments(['Helper.java'], {}, {}, input, '', [{id: 'cats', version: '1'}], []);
+
+        await compiler.runCompiler('scalac', options, input, {} as any);
+
+        const args = exec.mock.calls[0][1];
+        expect(args).toContain('Helper.java');
+        expect(args.filter(arg => arg === input)).toHaveLength(1);
+        expect(args.at(-1)).toEqual(input);
+    });
+
     it('Spice reads the IR file each request produced, through generateIR', async () => {
         const compiler = new SpiceCompiler(compilerInfo('spice'), env);
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'ce-spice-overlap-'));

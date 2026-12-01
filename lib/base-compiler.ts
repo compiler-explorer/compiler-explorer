@@ -793,6 +793,17 @@ export class BaseCompiler {
         return fn;
     }
 
+    /**
+     * Index of the source file in a compiler's argument list, for compilers that treat the arguments before it as the
+     * user's own options. Matching on the file itself, not its extension, keeps a user option such as
+     * `-Dnotes=Notes.java` from being taken for the source.
+     */
+    protected sourceFileIndex(options: string[], inputFilename: string): number {
+        const index = options.lastIndexOf(this.filename(inputFilename));
+        if (index < 0) throw new Error(`Source file ${inputFilename} is missing from the compiler arguments`);
+        return index;
+    }
+
     getGccDumpFileName(outputFilename: string) {
         return utils.changeExtension(outputFilename, '.dump');
     }

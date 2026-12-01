@@ -125,9 +125,7 @@ export class R8Compiler extends D8Compiler implements SimpleOutputFilenameCompil
         let useDefaultMinApi = true;
 
         // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = options.findIndex(option => {
-            return option.endsWith('.java') || option.endsWith('.kt');
-        });
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         let userOptions = options.slice(0, sourceFileOptionIndex);
         const syspropOptions: string[] = [];
         for (const option of userOptions) {
