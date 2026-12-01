@@ -1838,6 +1838,11 @@ span.lib-info {
         margin: 0.5rem 0;
     }
 
+    // Its numbers don't wrap, so a narrow pane scrolls the table rather than clipping it (Wrap lines hides overflow).
+    .benchmark-table-scroll {
+        overflow-x: auto;
+    }
+
     .benchmark-table {
         width: auto;
         color: inherit;

@@ -78,9 +78,10 @@ mixin chartOption(attr, value, text, title)
     .benchmark-chart-view
       .benchmark-chart-container
         canvas.benchmark-chart
-      table.table.table-sm.benchmark-table
-        thead
-        tbody
+      .benchmark-table-scroll
+        table.table.table-sm.benchmark-table
+          thead
+          tbody
       .benchmark-footer.small.opacity-75
         span.benchmark-host
         |  Shared host: compare results within one run, not across runs.
