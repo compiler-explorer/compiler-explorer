@@ -22,11 +22,77 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it} from 'vitest';
 
 import {BinaryInfoLinux} from '../lib/binaries/binary-utils.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from '../lib/execution/base-execution-triple.js';
-import {getExecutionTriplesForCurrentHost, matchesCurrentHost} from '../lib/execution/execution-triple.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
+import {
+    getExecutionTriplesForCurrentHost,
+    initHostSpecialties,
+    matchesCurrentHost,
+    parseSpecialtyProperty,
+} from '../lib/execution/execution-triple.js';
+import {PropertyGetter} from '../lib/properties.interfaces.js';
+import {ExecutableExecutionOptions, RuntimeToolType} from '../types/execution/execution.interfaces.js';
+
+function propsWith(values: Record<string, string>): PropertyGetter {
+    return ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as PropertyGetter;
+}
+
+function tripleFor(text: string) {
+    const triple = new BaseExecutionTriple();
+    triple.parse(text);
+    return triple;
+}
+
+const benchmarkRun: ExecutableExecutionOptions = {
+    args: [],
+    stdin: '',
+    ldPath: [],
+    env: {},
+    runtimeTools: [{name: RuntimeToolType.googlebenchmark, options: []}],
+};
+const plainRun: ExecutableExecutionOptions = {args: [], stdin: '', ldPath: [], env: {}};
+
+describe('Execution specialties', () => {
+    afterEach(async () => {
+        await initHostSpecialties(propsWith({}));
+    });
+
+    it('parses the profile specialty', () => {
+        expect(tripleFor('amd64-linux-profile').specialty).toEqual(ExecutionSpecialty.profile);
+    });
+
+    it('reads a specialty from a property, and refuses one it does not know', () => {
+        expect(parseSpecialtyProperty('p', '')).toBeUndefined();
+        expect(parseSpecialtyProperty('p', 'profile')).toEqual(ExecutionSpecialty.profile);
+        expect(() => parseSpecialtyProperty('p', 'proflie')).toThrow('p=proflie is not an execution specialty');
+    });
+
+    it('lets a host say it is a profile host', async () => {
+        await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
+        expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.profile);
+        expect(matchesCurrentHost(tripleFor('amd64-linux-profile'))).toBe(true);
+        expect(matchesCurrentHost(tripleFor('amd64-linux-cpu'))).toBe(true);
+    });
+
+    it('goes back to plain CPU when nothing is configured', async () => {
+        await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
+        await initHostSpecialties(propsWith({}));
+        expect(matchesCurrentHost(tripleFor('amd64-linux-profile'))).toBe(false);
+    });
+
+    it('sends benchmarks to the configured specialty and nothing else', () => {
+        const props = propsWith({'execqueue.benchmark_specialty': 'profile'});
+        expect(RemoteExecutionQuery.benchmarkSpecialty(props, benchmarkRun)).toEqual(ExecutionSpecialty.profile);
+        expect(RemoteExecutionQuery.benchmarkSpecialty(props, plainRun)).toBeUndefined();
+    });
+
+    it('leaves benchmarks alone when no specialty is configured', () => {
+        expect(RemoteExecutionQuery.benchmarkSpecialty(propsWith({}), benchmarkRun)).toBeUndefined();
+    });
+});
 
 describe('Execution triple utils', () => {
     it('default always matches', () => {

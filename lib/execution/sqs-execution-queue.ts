@@ -250,10 +250,13 @@ export function startExecutionWorkerThread(
     // Create persistent WebSocket sender (execution workers don't require acknowledgments)
     const persistentSender = new PersistentEventsSender(compilationEnvironment.ceProps, false);
 
-    // allow 2 executions at the same time
+    // Executions at the same time. A benchmarking host runs one, so nothing else competes with it.
     // Note: With WaitTimeSeconds=20, the receiveMessage call will wait up to 20 seconds
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
+    const numThreads = ceProps<number>('execqueue.worker_threads', 2);
+    if (!Number.isInteger(numThreads) || numThreads < 1)
+        throw new Error(`execqueue.worker_threads must be a positive whole number, not ${numThreads}`);
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
@@ -261,7 +264,7 @@ export function startExecutionWorkerThread(
             await sleep(100);
         }
     };
-    const threads = [runThread(1500), runThread(1530)];
+    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
     // and running executions finish first. Graceful bounds how long this may take.

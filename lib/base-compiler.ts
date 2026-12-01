@@ -2815,6 +2815,8 @@ export class BaseCompiler {
             .join(path.delimiter);
 
         const execTriple = await RemoteExecutionQuery.guessExecutionTripleForBuildresult(buildResult);
+        const benchmarkSpecialty = RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters);
+        if (benchmarkSpecialty) execTriple.specialty = benchmarkSpecialty;
         if (!this.compiler.emulated && !matchesCurrentHost(execTriple)) {
             if (await RemoteExecutionQuery.isPossible(execTriple)) {
                 const result = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
@@ -3729,6 +3731,8 @@ export class BaseCompiler {
             executableFilename: outputFilename,
             compilationOptions: fullResult.compilationOptions || [],
         });
+        const benchmarkSpecialty = RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeOptions);
+        if (benchmarkSpecialty) execTriple.specialty = benchmarkSpecialty;
 
         if (matchesCurrentHost(execTriple)) {
             // Ahead of the user's own, which is where a JVM wants its flags and the class to start from.

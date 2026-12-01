@@ -29,6 +29,8 @@ export enum ExecutionSpecialty {
     cpu = 'cpu',
     nvgpu = 'nvgpu',
     amdgpu = 'amdgpu',
+    // A dedicated benchmarking host: one job at a time, no CPU quota, perf available.
+    profile = 'profile',
 }
 
 export class BaseExecutionTriple {
