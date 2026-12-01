@@ -121,12 +121,67 @@ function countersOf(entry: Record<string, unknown>): Record<string, number> {
 }
 
 export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
-    let json: any;
     try {
-        json = JSON.parse(text);
+        return parseBenchmarkResults(JSON.parse(text));
     } catch {
         return undefined;
     }
+}
+
+export type ArchivedBenchmarks = {
+    parsed: ParsedBenchmarks;
+    // Quick Bench's own name for the compiler, such as "clang-6.0".
+    compiler?: string;
+    // When Quick Bench last ran it, in UTC: "14 Oct 2018" and "2018".
+    date?: string;
+    year?: string;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Reads a Quick Bench archive record (as served by /api/qb/:id) into its results and where they came from. */
+export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undefined {
+    if (typeof record !== 'object' || record === null) return undefined;
+    const parsed = parseBenchmarkResults(record.result);
+    if (!parsed?.rows.length) return undefined;
+    const archive: ArchivedBenchmarks = {parsed, compiler: asString(record.options?.compiler)};
+    const ranAt = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(record.ranAt) ?? '');
+    const month = ranAt ? MONTHS[Number(ranAt[2]) - 1] : undefined;
+    if (ranAt && month) {
+        archive.date = `${Number(ranAt[3])} ${month} ${ranAt[1]}`;
+        archive.year = ranAt[1];
+    }
+    return archive;
+}
+
+/** Says what the archived results are: Quick Bench's run of this code, when, and with what. */
+export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
+    const when = archive.date ? `, ${archive.date}` : '';
+    const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
+    return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
+}
+
+// Only line endings are allowed to differ: they depend on the platform, not on what the user wrote.
+function withoutLayout(text: string): string {
+    return text.replace(/\r\n?/g, '\n');
+}
+
+export function sameSource(a: string, b: string): boolean {
+    return withoutLayout(a) === withoutLayout(b);
+}
+
+/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+    let hash = 0x811c9dc5;
+    for (const ch of withoutLayout(text)) {
+        hash ^= ch.codePointAt(0)!;
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
+}
+
+function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     if (typeof json !== 'object' || json === null || !Array.isArray(json.benchmarks)) return undefined;
 
     const ctx = typeof json.context === 'object' && json.context !== null ? json.context : {};

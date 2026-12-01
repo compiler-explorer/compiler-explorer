@@ -26,6 +26,7 @@ import {describe, expect, it} from 'vitest';
 
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {
+    describeArchive,
     describeRatio,
     divisorFor,
     formatNs,
@@ -33,8 +34,11 @@ import {
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
+    parseArchivedQuickBench,
     parseBenchmarkJson,
     resultsNotice,
+    sameSource,
+    sourceFingerprint,
     splitFamily,
     suitsLineChart,
 } from '../../panes/benchmark-results.js';
@@ -144,6 +148,63 @@ describe('Benchmark result parsing', () => {
         expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
+    });
+});
+
+describe('Quick Bench archive records', () => {
+    const record = {
+        id: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
+        options: {compiler: 'clang-17.0', optim: '0'},
+        result: {context: {num_cpus: 1}, benchmarks: [entry('BM_A', 10), entry('Noop', 1)]},
+        ranAt: '2024-12-25T02:26:08Z',
+    };
+
+    it('reads the original results and where they came from', () => {
+        const archive = parseArchivedQuickBench(record)!;
+        expect(archive.parsed.rows.map(r => r.name)).toEqual(['BM_A', 'Noop']);
+        expect(archive.parsed.context.numCpus).toEqual(1);
+        expect(archive.compiler).toEqual('clang-17.0');
+        expect(archive.date).toEqual('25 Dec 2024');
+        expect(archive.year).toEqual('2024');
+        expect(describeArchive(archive, '-std=c++20 -O0 ')).toEqual(
+            "Quick Bench's own run of this code, 25 Dec 2024, on its machine: clang-17.0 -std=c++20 -O0.",
+        );
+    });
+
+    it('leaves out what the record lacks', () => {
+        const archive = parseArchivedQuickBench({result: record.result, ranAt: '2024-13-01'})!;
+        expect(archive.year).toBeUndefined();
+        expect(describeArchive(archive, '')).toEqual("Quick Bench's own run of this code, on its machine.");
+    });
+
+    it.each([
+        ['nothing', null],
+        ['no result', {options: record.options}],
+        ['no benchmarks', {result: {benchmarks: []}}],
+    ])('gives nothing for a record with %s', (_, value) => {
+        expect(parseArchivedQuickBench(value)).toBeUndefined();
+    });
+});
+
+describe('Matching source', () => {
+    it('ignores line endings', () => {
+        expect(sameSource('int a;\r\nint b;\r', 'int a;\nint b;\n')).toBe(true);
+    });
+
+    it('notices any other change', () => {
+        expect(sameSource('int a;', 'int b;')).toBe(false);
+        expect(sameSource('int a;', 'int a; // note')).toBe(false);
+        expect(sameSource('int a;', 'inta;')).toBe(false);
+        expect(sameSource('"a b"', '"ab"')).toBe(false);
+        expect(sameSource('"a  b"', '"a b"')).toBe(false);
+        // Reformatting is a change too.
+        expect(sameSource('if(x){y();}', 'if (x) {\n    y();\n}\n')).toBe(false);
+    });
+
+    it('fingerprints the same way', () => {
+        expect(sourceFingerprint('int a;\r\n')).toEqual(sourceFingerprint('int a;\n'));
+        expect(sourceFingerprint('int a;')).not.toEqual(sourceFingerprint('int b;'));
+        expect(sourceFingerprint('int a;')).toMatch(/^[0-9a-f]{8}$/);
     });
 });
 
