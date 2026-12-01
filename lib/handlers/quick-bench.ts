@@ -65,10 +65,10 @@ export type RenderQuickBenchLayout = (
 
 type Component = {type: string; componentName?: string; componentState?: any; content?: Component[]};
 
-function* components(items: Component[] | undefined): Generator<Component> {
+export function* layoutComponents(items: Component[] | undefined): Generator<Component> {
     for (const item of items ?? []) {
         if (item.type === 'component') yield item;
-        yield* components(item.content);
+        yield* layoutComponents(item.content);
     }
 }
 
@@ -78,7 +78,7 @@ function* components(items: Component[] | undefined): Generator<Component> {
  */
 export function quickBenchLayout(state: ClientState, archive?: {id: string; ranWith: string}): GoldenLayoutRootStruct {
     const layout = goldenLayoutFromClientState(state);
-    for (const component of components(layout.content as Component[])) {
+    for (const component of layoutComponents(layout.content as Component[])) {
         if (component.componentName !== 'executor') continue;
         component.componentName = BENCHMARK_COMPONENT;
         component.componentState.normalisation = 'noop';

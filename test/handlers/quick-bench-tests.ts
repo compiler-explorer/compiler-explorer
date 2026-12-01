@@ -32,9 +32,9 @@ import request from 'supertest';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 
 import {GoldenLayoutRootStruct} from '../../lib/clientstate-normalizer.js';
-import {isEmptyPerfAnnotation, QuickBenchHandler} from '../../lib/handlers/quick-bench.js';
+import {isEmptyPerfAnnotation, layoutComponents, QuickBenchHandler} from '../../lib/handlers/quick-bench.js';
 import {openQuickBenchStore, QuickBenchStore} from '../../lib/quick-bench/store.js';
-import type {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {makeFakeCompilerInfo} from '../utils.js';
 
 const CODE = 'static void BM_x(benchmark::State& state) {\n  for (auto _ : state) {}\n}\nBENCHMARK(BM_x);\n';
 const SHA1 = '0123456789abcdef0123456789abcdef01234567';
@@ -47,9 +47,9 @@ function idOf(sha1: string) {
 }
 
 const COMPILERS = [
-    {id: 'g132', group: 'gcc86', semver: '13.2', lang: 'c++'},
-    {id: 'clang1701', group: 'clang', semver: '17.0.1', lang: 'c++'},
-] as unknown as CompilerInfo[];
+    makeFakeCompilerInfo({id: 'g132', group: 'gcc86', semver: '13.2', lang: 'c++'}),
+    makeFakeCompilerInfo({id: 'clang1701', group: 'clang', semver: '17.0.1', lang: 'c++'}),
+];
 
 const CORE = {
     id: idOf(SHA1),
@@ -62,13 +62,7 @@ const CORE = {
 };
 
 function findComponent(layout: GoldenLayoutRootStruct, name: string): any {
-    const stack: any[] = [...(layout.content ?? [])];
-    while (stack.length > 0) {
-        const item = stack.pop();
-        if (item.type === 'component' && item.componentName === name) return item;
-        stack.push(...(item.content ?? []));
-    }
-    return undefined;
+    return [...layoutComponents(layout.content as any)].find(c => c.componentName === name);
 }
 
 describe('Quick Bench perf annotations', () => {
