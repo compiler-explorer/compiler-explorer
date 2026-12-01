@@ -929,6 +929,21 @@ export class BaseCompiler {
         return copiedResult;
     }
 
+    /** Whether any of these library versions is unknown to this compiler, and so was left out of the compilation. */
+    private hasUnresolvedLibraries(libraries: SelectedLibraryVersion[] | undefined): boolean {
+        return !!libraries?.some(library => this.findLibVersion(library) === null);
+    }
+
+    /**
+     * Where an executable built for this key is packaged. A library version this compiler does not have is left out
+     * of the build, so it is left out of the hash too: the package is then exactly what was built, and a later
+     * request for that version, once it resolves, does not find an executable built without it.
+     */
+    protected getExecutablePackageHash(key: CacheKey): string {
+        const libraries = key.libraries?.filter(library => this.findLibVersion(library) !== null);
+        return this.env.getExecutableHash(libraries ? {...key, libraries} : key);
+    }
+
     protected optionsForDemangler(filters?: ParseFiltersAndOutputOptions): string[] {
         return [...this.compiler.demanglerArgs];
     }
@@ -2678,7 +2693,7 @@ export class BaseCompiler {
             return this.handleInterpreting(key, executeParameters);
         }
 
-        const executablePackageHash = this.env.getExecutableHash(key);
+        const executablePackageHash = this.getExecutablePackageHash(key);
 
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
         if (buildResult.code !== 0) {
@@ -2775,11 +2790,13 @@ export class BaseCompiler {
         this.cleanupResult(result);
 
         // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
-        // host can cause one.
+        // host can cause one. Nor when a requested library version did not resolve: the key holds the version
+        // asked for, not the one used.
         if (
             !bypassExecutionCache(bypassCache) &&
             result.buildResult?.okToCache !== false &&
-            result.okToCache !== false
+            result.okToCache !== false &&
+            !this.hasUnresolvedLibraries(key.libraries)
         ) {
             await this.env.cachePut(execKey, result, undefined);
         }
@@ -3336,7 +3353,7 @@ export class BaseCompiler {
         const doExecute = parsedRequest.filters.execute;
         this.fixBackendOptionsForCompiler(parsedRequest.backendOptions);
         const cacheKey = this.getBuildProjectCacheKey(buildSystem, parsedRequest, files);
-        const executablePackageHash = this.env.getExecutableHash(cacheKey);
+        const executablePackageHash = this.getExecutablePackageHash(cacheKey);
 
         // Asked before any slot is waited for, and before there is anywhere to put the answer: nothing here needs a
         // directory or a compiler, and knowing whether this was built before is what decides if either is needed.
@@ -3976,6 +3993,12 @@ export class BaseCompiler {
         }
 
         this.cleanupResult(result);
+
+        // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
+        // without one.
+        if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
+            result.okToCache = false;
+        }
 
         if (result.okToCache && !delayCaching) {
             await this.env.cachePut(compilationCacheKey, result, undefined);
