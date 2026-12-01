@@ -23,10 +23,10 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as monaco from 'monaco-editor';
-import {getEnterAction} from 'monaco-editor/esm/vs/editor/common/languages/enterAction.js';
-import {ILanguageConfigurationService} from 'monaco-editor/esm/vs/editor/common/languages/languageConfigurationRegistry.js';
-import {ILanguageFeaturesService} from 'monaco-editor/esm/vs/editor/common/services/languageFeatures.js';
-import {StandaloneServices} from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js';
+import {getEnterAction} from 'monaco-editor/editor/common/languages/enterAction.js';
+import {ILanguageConfigurationService} from 'monaco-editor/editor/common/languages/languageConfigurationRegistry.js';
+import {ILanguageFeaturesService} from 'monaco-editor/editor/common/services/languageFeatures.js';
+import {StandaloneServices} from 'monaco-editor/editor/standalone/browser/standaloneServices.js';
 import {describe, expect, it} from 'vitest';
 
 import '../../modes/duckling-mode.js';
