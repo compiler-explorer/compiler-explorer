@@ -85,7 +85,7 @@ export class SolidityZKsyncCompiler extends BaseCompiler {
 
         if (orderedArtifacts.length > 0) {
             const output = await Promise.all(
-                orderedArtifacts.map(artifact => fs.readFile(path.join(outputDirectory, artifact), 'utf8')),
+                orderedArtifacts.map(artifact => this.readOutputText(path.join(outputDirectory, artifact), 'assembly')),
             );
             await fs.writeFile(outputFilename, output.join('\n'));
         }

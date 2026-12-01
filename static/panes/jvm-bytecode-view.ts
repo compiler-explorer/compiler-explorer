@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
@@ -30,7 +29,6 @@ import type {ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfac
 import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {applyColours} from '../colour.js';
-import type {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import type {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
@@ -44,8 +42,8 @@ export class JvmBytecode extends MonacoPane<monaco.editor.IStandaloneCodeEditor,
     private sourceColours: Record<number, number> = {};
     private colourScheme = '';
 
-    constructor(hub: Hub, container: Container, state: JvmBytecodeState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: JvmBytecodeState & MonacoPaneState): void {
+        super.initialize(state);
         this.showResults(state.jvmBytecodeOutput ?? []);
         this.eventHub.emit('resendCompilation', this.compilerInfo.compilerId);
     }

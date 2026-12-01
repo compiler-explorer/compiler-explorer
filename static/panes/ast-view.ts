@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -32,7 +31,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {AstState} from './ast-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -64,8 +62,8 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
     astCode?: AstCodeEntry[] = undefined;
     linkedFadeTimeoutId?: NodeJS.Timeout = undefined;
 
-    constructor(hub: Hub, container: Container, state: AstState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: AstState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.astOutput) {
             this.showAstResults(state.astOutput);

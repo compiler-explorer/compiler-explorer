@@ -31,6 +31,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {NativeImageCompiler, parseNativeImageDisassembly} from '../lib/compilers/native-image.js';
+import * as utils from '../lib/utils.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -128,9 +129,9 @@ describe('Native Image compiler pipeline', () => {
         );
         vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
         vi.spyOn(fs, 'readdir').mockResolvedValue(['Square.class'] as never);
-        vi.spyOn(fs, 'stat').mockResolvedValue({size: 500} as Awaited<ReturnType<typeof fs.stat>>);
-        vi.spyOn(fs, 'readFile').mockResolvedValue(
-            JSON.stringify({version: 1, architecture: 'amd64', methods: [method]}),
+        vi.spyOn(fs, 'readFile').mockResolvedValue('feature jar');
+        vi.spyOn(utils, 'readOutputFile').mockResolvedValue(
+            JSON.stringify({version: 1, architecture: 'amd64', methods: [method]}) as never,
         );
         vi.spyOn(fs, 'writeFile').mockResolvedValue(undefined);
     });
@@ -275,7 +276,7 @@ describe('Native Image compiler pipeline', () => {
 
     it('requires a completion manifest even when native-image exits successfully', async () => {
         vi.spyOn(compiler, 'exec').mockResolvedValue(execResult());
-        vi.mocked(fs.stat).mockRejectedValue(new Error('ENOENT'));
+        vi.mocked(utils.readOutputFile).mockRejectedValue(new Error('ENOENT'));
         const result = await compiler.runCompiler(compiler.compiler.exe, [], input, compiler.getDefaultExecOptions());
         expect(result.code).toBe(-1);
         expect(result.okToCache).toBe(false);
@@ -284,8 +285,8 @@ describe('Native Image compiler pipeline', () => {
 
     it('rejects unsupported architectures instead of disassembling with the wrong instruction set', async () => {
         vi.spyOn(compiler, 'exec').mockResolvedValue(execResult());
-        vi.mocked(fs.readFile).mockResolvedValue(
-            JSON.stringify({version: 1, architecture: 'aarch64', methods: [method]}),
+        vi.mocked(utils.readOutputFile).mockResolvedValue(
+            JSON.stringify({version: 1, architecture: 'aarch64', methods: [method]}) as never,
         );
         const result = await compiler.runCompiler(compiler.compiler.exe, [], input, compiler.getDefaultExecOptions());
         expect(result.code).toBe(-1);
