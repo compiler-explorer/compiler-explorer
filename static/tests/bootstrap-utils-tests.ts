@@ -22,10 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Popover, Tooltip} from 'bootstrap';
+import {Dropdown, Popover, Tooltip} from 'bootstrap';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {flashTooltip, getPopoverInstance, setHtmlPopoverContent} from '../bootstrap-utils.js';
+import {
+    flashTooltip,
+    getDropdownToggleForMenu,
+    getPopoverInstance,
+    hideDropdown,
+    hideDropdownContaining,
+    setHtmlPopoverContent,
+} from '../bootstrap-utils.js';
 
 describe('setHtmlPopoverContent', () => {
     let trigger: HTMLElement;
@@ -145,5 +152,80 @@ describe('flashTooltip', () => {
 
     it('does nothing when the element does not exist', () => {
         expect(() => flashTooltip('#does-not-exist', 'x')).not.toThrow();
+    });
+});
+
+describe('dropdown helpers', () => {
+    let root: HTMLElement;
+
+    beforeEach(() => {
+        root = document.createElement('div');
+        root.innerHTML = `
+            <div class="btn-group first">
+                <button class="toggle" data-bs-toggle="dropdown">Add new...</button>
+                <div class="dropdown-menu"><button class="dropdown-item item">Stack Usage</button></div>
+            </div>
+            <div class="btn-group second">
+                <div class="dropdown-menu"><button class="dropdown-item item">Tool</button></div>
+                <button class="toggle" data-bs-toggle="dropdown">Add tool...</button>
+            </div>
+            <button class="not-in-a-menu">Output</button>`;
+        document.body.append(root);
+    });
+
+    afterEach(() => {
+        for (const toggle of root.querySelectorAll<HTMLElement>('.toggle')) Dropdown.getInstance(toggle)?.dispose();
+        root.remove();
+    });
+
+    function find(selector: string): HTMLElement {
+        const element = root.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`No ${selector}`);
+        return element;
+    }
+
+    function open(group: string): HTMLElement {
+        const toggle = find(`.${group} .toggle`);
+        Dropdown.getOrCreateInstance(toggle).show();
+        expect(find(`.${group} .dropdown-menu`).classList.contains('show')).toBe(true);
+        return toggle;
+    }
+
+    it('finds the toggle for a menu that follows it', () => {
+        expect(getDropdownToggleForMenu(find('.first .dropdown-menu'))).toBe(find('.first .toggle'));
+    });
+
+    it('finds the toggle for a menu that precedes it', () => {
+        expect(getDropdownToggleForMenu(find('.second .dropdown-menu'))).toBe(find('.second .toggle'));
+    });
+
+    it('hides a dropdown given its toggle', () => {
+        const toggle = open('first');
+        hideDropdown(toggle);
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides a dropdown given its menu', () => {
+        open('first');
+        hideDropdown(find('.first .dropdown-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides only the dropdown whose menu holds the element', () => {
+        open('second');
+        hideDropdownContaining(find('.first .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(true);
+        hideDropdownContaining(find('.second .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('ignores an element that is not in a menu', () => {
+        open('first');
+        hideDropdownContaining(find('.not-in-a-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(true);
+    });
+
+    it('ignores a menu that was never opened', () => {
+        expect(() => hideDropdownContaining(find('.first .item'))).not.toThrow();
     });
 });

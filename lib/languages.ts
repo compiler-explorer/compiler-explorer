@@ -39,7 +39,8 @@ type DefKeys =
     | 'monacoDisassembly'
     | 'tooltip'
     | 'digitSeparator'
-    | 'noAsmHint';
+    | 'noAsmHint'
+    | 'supportsBenchmark';
 type LanguageDefinition = Pick<Language, DefKeys>;
 
 const definitions: Record<LanguageKey, LanguageDefinition> = {
@@ -65,6 +66,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
         digitSeparator: "'",
+        supportsBenchmark: true,
         noAsmHint:
             '# Tip: Inline or template functions may not generate code.\n' +
             '# Use __attribute__((noinline)) or instantiate templates explicitly.',
@@ -718,6 +720,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
+    },
+    metal: {
+        name: 'Metal Shading Language',
+        monaco: 'metal',
+        extensions: ['.metal'],
+        alias: ['msl'],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: 'clangformat',
+        previewFilter: null,
+        monacoDisassembly: null,
     },
     modula2: {
         name: 'Modula-2',
