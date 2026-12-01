@@ -274,6 +274,13 @@ export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undef
     return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
 }
 
+// A Release request quietly falls back to a Debug package when a compiler has no Release one. Google Benchmark's timing
+// loop is inline in its header, so most results barely change, but calls into the library (PauseTiming and the like)
+// are slower.
+export function linkedDebugLibrary(context: BenchmarkContext): boolean {
+    return context.libraryBuildType?.toLowerCase() === 'debug';
+}
+
 // Shown above the results, or in place of them when there are none.
 export function resultsNotice(result: CompilationResult, hadArtifact: boolean, rowCount: number): string | undefined {
     if (rowCount > 0) {
