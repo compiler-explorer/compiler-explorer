@@ -106,7 +106,8 @@ function failure(statusCode: number, message: string, cause?: unknown) {
     return Object.assign(new Error(message, {cause}), {statusCode});
 }
 
-// The archive's objects are a few KB; the cap only matters if one is ever damaged or not what the importer wrote.
+// The largest object in the archive, a perf annotation, unzips to 8.7 MB; most are a few KB. The cap only matters if
+// one is ever damaged or isn't what the importer wrote.
 const MAX_UNZIPPED_BYTES = 16 * 1024 * 1024;
 const gunzipAsync = promisify(zlib.gunzip);
 
