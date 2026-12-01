@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,7 +29,6 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult, PPOutput} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -40,8 +38,8 @@ import {PPViewState} from './pp-view.interfaces.js';
 export class PP extends MonacoPane<monaco.editor.IStandaloneCodeEditor, PPViewState> {
     options: any;
 
-    constructor(hub: Hub, container: Container, state: PPViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: PPViewState & MonacoPaneState): void {
+        super.initialize(state);
         this.eventHub.emit('ppViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
         this.onOptionsChange();

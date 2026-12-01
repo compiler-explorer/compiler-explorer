@@ -22,10 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Popover} from 'bootstrap';
+import {Dropdown, Popover, Tooltip} from 'bootstrap';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {getPopoverInstance, setHtmlPopoverContent} from '../bootstrap-utils.js';
+import {
+    flashTooltip,
+    getDropdownToggleForMenu,
+    getPopoverInstance,
+    hideDropdown,
+    hideDropdownContaining,
+    setHtmlPopoverContent,
+} from '../bootstrap-utils.js';
 
 describe('setHtmlPopoverContent', () => {
     let trigger: HTMLElement;
@@ -90,5 +97,135 @@ describe('setHtmlPopoverContent', () => {
         popover?.hide();
         setHtmlPopoverContent(trigger, {body: 'after'});
         expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
+    });
+});
+
+describe('flashTooltip', () => {
+    let target: HTMLElement;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        target = document.createElement('div');
+        document.body.append(target);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        Tooltip.getInstance(target)?.dispose();
+        target.remove();
+    });
+
+    function tipText(): string | null | undefined {
+        return document.querySelector('.tooltip')?.querySelector('.tooltip-inner')?.textContent;
+    }
+
+    it('shows the message and hides it after the given time', () => {
+        flashTooltip(target, 'copied', 1500);
+        expect(tipText()).toBe('copied');
+        vi.advanceTimersByTime(1499);
+        expect(tipText()).toBe('copied');
+        vi.advanceTimersByTime(100);
+        expect(document.querySelector('.tooltip')).toBeNull();
+    });
+
+    it('replaces a message that is still showing', () => {
+        flashTooltip(target, 'first');
+        flashTooltip(target, 'second');
+        expect(tipText()).toBe('second');
+        expect(document.querySelectorAll('.tooltip')).toHaveLength(1);
+    });
+
+    it('restarts the countdown for a later message', () => {
+        flashTooltip(target, 'first', 1500);
+        vi.advanceTimersByTime(1000);
+        flashTooltip(target, 'second', 1500);
+        vi.advanceTimersByTime(1000);
+        expect(tipText()).toBe('second');
+    });
+
+    it('survives a new message while the previous one is fading out', () => {
+        flashTooltip(target, 'first', 1500);
+        vi.advanceTimersByTime(1501);
+        flashTooltip(target, 'second', 1500);
+        expect(() => vi.advanceTimersByTime(2000)).not.toThrow();
+    });
+
+    it('does nothing when the element does not exist', () => {
+        expect(() => flashTooltip('#does-not-exist', 'x')).not.toThrow();
+    });
+});
+
+describe('dropdown helpers', () => {
+    let root: HTMLElement;
+
+    beforeEach(() => {
+        root = document.createElement('div');
+        root.innerHTML = `
+            <div class="btn-group first">
+                <button class="toggle" data-bs-toggle="dropdown">Add new...</button>
+                <div class="dropdown-menu"><button class="dropdown-item item">Stack Usage</button></div>
+            </div>
+            <div class="btn-group second">
+                <div class="dropdown-menu"><button class="dropdown-item item">Tool</button></div>
+                <button class="toggle" data-bs-toggle="dropdown">Add tool...</button>
+            </div>
+            <button class="not-in-a-menu">Output</button>`;
+        document.body.append(root);
+    });
+
+    afterEach(() => {
+        for (const toggle of root.querySelectorAll<HTMLElement>('.toggle')) Dropdown.getInstance(toggle)?.dispose();
+        root.remove();
+    });
+
+    function find(selector: string): HTMLElement {
+        const element = root.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`No ${selector}`);
+        return element;
+    }
+
+    function open(group: string): HTMLElement {
+        const toggle = find(`.${group} .toggle`);
+        Dropdown.getOrCreateInstance(toggle).show();
+        expect(find(`.${group} .dropdown-menu`).classList.contains('show')).toBe(true);
+        return toggle;
+    }
+
+    it('finds the toggle for a menu that follows it', () => {
+        expect(getDropdownToggleForMenu(find('.first .dropdown-menu'))).toBe(find('.first .toggle'));
+    });
+
+    it('finds the toggle for a menu that precedes it', () => {
+        expect(getDropdownToggleForMenu(find('.second .dropdown-menu'))).toBe(find('.second .toggle'));
+    });
+
+    it('hides a dropdown given its toggle', () => {
+        const toggle = open('first');
+        hideDropdown(toggle);
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides a dropdown given its menu', () => {
+        open('first');
+        hideDropdown(find('.first .dropdown-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides only the dropdown whose menu holds the element', () => {
+        open('second');
+        hideDropdownContaining(find('.first .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(true);
+        hideDropdownContaining(find('.second .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('ignores an element that is not in a menu', () => {
+        open('first');
+        hideDropdownContaining(find('.not-in-a-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(true);
+    });
+
+    it('ignores a menu that was never opened', () => {
+        expect(() => hideDropdownContaining(find('.first .item'))).not.toThrow();
     });
 });

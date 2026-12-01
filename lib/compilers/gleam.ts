@@ -259,7 +259,9 @@ gleam_stdlib = { path = ${JSON.stringify(this.stdlib)} }
     private async getJavascriptOutput(projectDir: string): Promise<ParsedAsmResultLine[]> {
         const outputPath = path.join(this.targetBuildPath(projectDir), `${packageName}.mjs`);
         try {
-            return utils.splitLines(await fs.readFile(outputPath, 'utf8')).map(text => ({text, source: null}));
+            return utils
+                .splitLines(await this.readOutputText(outputPath, 'JavaScript'))
+                .map(text => ({text, source: null}));
         } catch (error) {
             return [{text: `<Unable to find generated Gleam JavaScript: ${(error as Error).message}>`, source: null}];
         }

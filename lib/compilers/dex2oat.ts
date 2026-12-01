@@ -344,7 +344,18 @@ export class Dex2OatCompiler extends BaseCompiler {
         const smaliFiles = files.filter(f => f.endsWith('.smali'));
         const profileLines: string[] = [];
         for (const smaliFile of smaliFiles) {
-            const rawSmaliText = await fs.readFile(path.join(d8DirPath, smaliFile), 'utf8');
+            let rawSmaliText: string;
+            try {
+                rawSmaliText = await utils.readOutputFile(
+                    path.join(d8DirPath, smaliFile),
+                    this.maxOutputSize(),
+                    'utf8',
+                );
+            } catch (e) {
+                // Profile what fits: the smali view itself reports the oversized file.
+                if (e instanceof utils.OutputFileTooLargeError) continue;
+                throw e;
+            }
             this.parseSmaliForDefaultProfile(profileLines, rawSmaliText.split(/\n/));
         }
         await fs.writeFile(profilePath, profileLines.join('\n') + '\n', 'utf8');
@@ -678,7 +689,7 @@ export class Dex2OatCompiler extends BaseCompiler {
             const classesCfg = path.join(this.cwd, 'classes.cfg');
             let methodsAndOffsetsToDexPcs: Record<string, Record<number, number>> = {};
             try {
-                const rawCfgText = await fs.readFile(classesCfg, {encoding: 'utf8'});
+                const rawCfgText = await utils.readOutputFile(classesCfg, this.maxOutputSize(), 'utf8');
                 methodsAndOffsetsToDexPcs = this.passDumpParser.parsePassDumpsForDexPcs(rawCfgText.split(/\n/));
             } catch (e) {
                 // This is expected if this is running in a test. If this fails for another reason, we just won't see
@@ -694,7 +705,11 @@ export class Dex2OatCompiler extends BaseCompiler {
                 const files = await fs.readdir(this.cwd);
                 const smaliFiles = files.filter(f => f.endsWith('.smali'));
                 for (const smaliFile of smaliFiles) {
-                    const rawSmaliText = await fs.readFile(path.join(this.cwd, smaliFile), 'utf-8');
+                    const rawSmaliText = await utils.readOutputFile(
+                        path.join(this.cwd, smaliFile),
+                        this.maxOutputSize(),
+                        'utf8',
+                    );
                     this.parseSmaliForLineNumbers(dexPcsToLines, rawSmaliText.split(/\n/));
                 }
             } catch (e) {
@@ -832,7 +847,7 @@ export class Dex2OatCompiler extends BaseCompiler {
     ): Promise<OptPipelineOutput | undefined> {
         const dirPath = path.dirname(inputFilename);
         const execOptions = this.getDefaultExecOptions();
-        execOptions.maxOutput = 1024 * 1024 * 1024;
+        execOptions.maxOutput = this.maxOptPipelineSize;
 
         const compileStart = performance.now();
         const output = await this.runCompiler(this.compiler.exe, options, inputFilename, execOptions);
@@ -841,7 +856,7 @@ export class Dex2OatCompiler extends BaseCompiler {
 
         try {
             const classesCfg = dirPath + '/classes.cfg';
-            const rawText = await fs.readFile(classesCfg, {encoding: 'utf8'});
+            const rawText = await utils.readOutputFile(classesCfg, this.maxOptPipelineSize, 'utf8');
             const parseStart = performance.now();
             const optPipeline = this.passDumpParser.process(rawText);
             const parseEnd = performance.now();
