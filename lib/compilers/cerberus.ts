@@ -90,7 +90,7 @@ export class CerberusCompiler extends BaseCompiler {
     }
 
     override async handleInterpreting(key: CacheKey, executeParameters: ExecutableExecutionOptions) {
-        const executionPackageHash = this.env.getExecutableHash(key);
+        const executionPackageHash = this.getExecutablePackageHash(key);
         return await this.withBuiltExecutable(key, BypassCache.None, executionPackageHash, async compileResult => {
             assert(compileResult.dirPath !== undefined);
             if (compileResult.code === 0) {

@@ -92,7 +92,7 @@ export class Executor extends Pane<ExecutorState> {
     private alertSystem: Alert;
     private normalAnsiToHtml: AnsiToHtml;
     private errorAnsiToHtml: AnsiToHtml;
-    private fontScale: FontScale;
+    protected fontScale: FontScale;
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
     private initialStateLoaded = false;
