@@ -262,7 +262,8 @@ pre.content.wrap {
     white-space: pre-wrap;
 }
 
-pre.content.wrap * {
+// Monaco lays out its own fixed-height lines (the benchmark pane's annotation sits in here), so it keeps its own wrapping.
+pre.content.wrap :not(.monaco-editor, .monaco-editor *) {
     word-wrap: break-word;
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
