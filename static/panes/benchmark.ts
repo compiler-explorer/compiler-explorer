@@ -393,7 +393,16 @@ export class Benchmark extends Executor {
         const showing = this.showingArchive();
         const archive = this.archive;
         const source = this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !applies);
-        source.find('[data-source=archive]').text(archive?.year ? `Quick Bench, ${archive.year}` : 'Quick Bench');
+        const ranOn = archive?.date ? ` on ${archive.date}` : '';
+        source
+            .find('[data-source=archive]')
+            .text(archive?.year ? `Quick Bench, ${archive.year}` : 'Quick Bench')
+            .attr(
+                'title',
+                `The results quick-bench.com recorded when it last ran this exact code${ranOn}, on its own machine, ` +
+                    "before it closed. They're kept for reference: Compiler Explorer's machines differ, so compare the " +
+                    'shape of the chart (which benchmark is faster, and by roughly how much), not the times.',
+            );
         const shownSource = this.showingArchive() ? 'archive' : 'live';
         source.find('button').each((_, button) => {
             const on = $(button).data('source') === shownSource;
