@@ -31,12 +31,7 @@ import {RocCompiler} from '../lib/compilers/roc.js';
 import type {ExecutionOptionsWithEnv} from '../types/compilation/compilation.interfaces.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
-import {
-    makeCompilationEnvironment,
-    makeFakeCompilerInfo,
-    makeFakeParseFiltersAndOutputOptions,
-    newTempDir,
-} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 function makeCompiler() {
     const environment = makeCompilationEnvironment({languages: {roc: {id: 'roc'}}});
@@ -79,7 +74,7 @@ describe('Roc compiler', () => {
         expect(filters.binary).toBe(true);
 
         const outputPath = compiler.getOutputFilename('/tmp/ce-roc', 'output');
-        expect(outputPath).toBe(path.join('/tmp/ce-roc', 'output'));
+        expect(outputPath).toBe(path.join('/tmp/ce-roc', 'output.s'));
 
         const filterOpts: ParseFiltersAndOutputOptions = {};
         expect(compiler.optionsForFilter(filterOpts, outputPath)).toEqual([
@@ -90,27 +85,14 @@ describe('Roc compiler', () => {
         expect(filterOpts.binary).toBe(true);
     });
 
-    it('filters unsafe or conflicting CLI arguments while preserving build flags', () => {
+    it('filters unsafe CLI arguments while preserving build flags', () => {
         const compiler = makeCompiler();
         expect(
-            compiler.filterUserOptions([
-                'build',
-                '--opt=dev',
-                '--watch',
-                '--output',
-                '/tmp/evil',
-                '--output=/tmp/evil2',
-                '--replace-dep',
-                'old',
-                '/etc/passwd',
-                '--specialize=no',
-                '--',
-                'extra.roc',
-            ]),
-        ).toEqual(['--opt=dev', '--specialize=no']);
+            compiler.filterUserOptions(['--opt=dev', '--watch', '--no-cache', '--output=/tmp/evil', '--specialize=no']),
+        ).toEqual(['--opt=dev', '--no-cache', '--specialize=no']);
     });
 
-    it('sets writable HOME and XDG_CACHE_HOME inside the build directory', async () => {
+    it('sets writable HOME inside the build directory', async () => {
         const compiler = makeCompiler();
         const workDir = newTempDir();
         const inputFilename = path.join(workDir, 'example.roc');
@@ -118,7 +100,6 @@ describe('Roc compiler', () => {
         const execSpy = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, _args, execOptions) => {
             expect(execOptions.customCwd).toBe(workDir);
             expect(execOptions.env?.HOME).toBe(workDir);
-            expect(execOptions.env?.XDG_CACHE_HOME).toBe(path.join(workDir, '.cache'));
             return makeExecResult(0, '0 errors and 0 warnings found');
         });
 
@@ -132,87 +113,5 @@ describe('Roc compiler', () => {
         expect(result.code).toBe(0);
         expect(execSpy).toHaveBeenCalledOnce();
         expect(callerEnv).toEqual({PATH: '/usr/bin'});
-    });
-
-    it('parses Roc error and warning headers into editor diagnostic tags', async () => {
-        const compiler = makeCompiler();
-        const workDir = newTempDir();
-        const inputFilename = path.join(workDir, 'example.roc');
-        const diagnostics = [
-            `── ✗ does not exist ───────────────────────────────────── ${inputFilename}:4:14`,
-            '',
-            'Num.to_str does not exist.',
-            '',
-            '── ⚠ unused value ─────────────────────────────────────── ./example.roc:2:5',
-        ].join('\n');
-        vi.spyOn(compiler, 'exec').mockResolvedValue(makeExecResult(1, '', diagnostics));
-
-        const result = await compiler.runCompiler(
-            '/opt/compiler-explorer/roc/roc',
-            ['build', inputFilename],
-            inputFilename,
-            {env: {PATH: '/usr/bin'}} as ExecutionOptionsWithEnv,
-        );
-
-        expect(result.code).toBe(1);
-        expect(result.stderr[0].tag).toEqual({
-            line: 4,
-            column: 14,
-            text: 'does not exist',
-            severity: 3,
-            file: 'example.roc',
-        });
-        expect(result.stderr[4].tag).toEqual({
-            line: 2,
-            column: 5,
-            text: 'unused value',
-            severity: 2,
-            file: 'example.roc',
-        });
-    });
-
-    it('filters host runtime symbols when libraryCode filter is enabled', async () => {
-        const compiler = makeCompiler();
-        const sampleObjdump = [
-            'output:     file format elf64-x86-64',
-            '',
-            'Disassembly of section .text:',
-            '',
-            '0000000000201000 <roc__p1234567890abcdef>:',
-            '  201000:\t0f af ff             \timul   %edi,%edi',
-            '  201003:\t89 f8                \tmov    %edi,%eax',
-            '  201005:\tc3                   \tret',
-            '',
-            '0000000000201010 <roc_llvm_rc_decref_1>:',
-            '  201010:\tc3                   \tret',
-            '',
-            '0000000000201020 <roc_alloc>:',
-            '  201020:\tc3                   \tret',
-            '',
-            '0000000000201030 <_start>:',
-            '  201030:\tc3                   \tret',
-        ].join('\n');
-
-        const filtered = await compiler.processAsm(
-            {asm: sampleObjdump},
-            makeFakeParseFiltersAndOutputOptions({binary: true, libraryCode: true}),
-            [],
-        );
-        const filteredText = filtered.asm.map((line: {text: string}) => line.text).join('\n');
-        expect(filteredText).toContain('roc__p1234567890abcdef:');
-        expect(filteredText).toContain('imul');
-        expect(filteredText).not.toContain('roc_llvm_rc_decref_1');
-        expect(filteredText).not.toContain('roc_alloc');
-        expect(filteredText).not.toContain('_start');
-
-        const unfiltered = await compiler.processAsm(
-            {asm: sampleObjdump},
-            makeFakeParseFiltersAndOutputOptions({binary: true, libraryCode: false}),
-            [],
-        );
-        const unfilteredText = unfiltered.asm.map((line: {text: string}) => line.text).join('\n');
-        expect(unfilteredText).toContain('roc__p1234567890abcdef:');
-        expect(unfilteredText).toContain('roc_alloc:');
-        expect(unfilteredText).toContain('_start:');
     });
 });

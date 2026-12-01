@@ -2,4 +2,7 @@
 square : I32 -> I32
 square = |num| num * num
 
-main! = |_| Err(Exit(square(5).to_i8_wrap()))
+main! = |_| {
+    echo!("${square(5).to_str()}")
+    Ok({})
+}
