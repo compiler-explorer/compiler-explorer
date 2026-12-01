@@ -531,3 +531,76 @@ describe('NvccCompiler.extractDeviceCode', () => {
         }
     });
 });
+
+describe('afterCompilation with an execution under way', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    let compiler: BaseCompiler;
+
+    beforeEach(() => {
+        const ce = makeCompilationEnvironment({languages, doCache: false});
+        compiler = new BaseCompiler(
+            makeFakeCompilerInfo({exe: 'fake-compiler', lang: 'c++', ldPath: [], libPath: [], supportsExecute: true}),
+            ce,
+        );
+    });
+
+    const afterCompilationExecuting = (result: CompilationResult) => {
+        const key = compiler.getCacheKey('int main() {}', [], {}, {}, [], [], []);
+        return compiler.afterCompilation(
+            result,
+            true,
+            key,
+            key,
+            {args: [], stdin: '', ldPath: [], env: {}},
+            [],
+            {skipAsm: true, skipPopArgs: true},
+            {} as any,
+            [],
+            undefined,
+            undefined,
+            BypassCache.Compilation,
+        );
+    };
+
+    it('waits for the execution and removes its build directory when the compilation side throws', async () => {
+        const compileDir = await compiler.newTempDir();
+        const buildDir = await compiler.newTempDir();
+        let executionFinished = false;
+        vi.spyOn(compiler, 'handleExecution').mockImplementation(async () => {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            executionFinished = true;
+            return {...executedFine, buildResult: {...compiledResult(buildDir), downloads: []}} as any;
+        });
+        vi.spyOn(compiler, 'extractDeviceCode').mockRejectedValue(new Error('device code fell over'));
+
+        await expect(afterCompilationExecuting(compiledResult(compileDir))).rejects.toThrow('device code fell over');
+
+        expect(executionFinished).toBe(true);
+        expect(await utils.dirExists(buildDir)).toBe(false);
+        await fs.rm(compileDir, {recursive: true, force: true});
+    });
+
+    it('reports an execution that fails while the compilation side is still working', async () => {
+        const compileDir = await compiler.newTempDir();
+        // Not a spy: a spy observes the promise it returns, which would hide the rejection being unhandled.
+        compiler.handleExecution = () => Promise.reject(new Error('execution fell over'));
+        vi.spyOn(compiler, 'extractDeviceCode').mockImplementation(async result => {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            return result;
+        });
+
+        // The server treats an unhandled rejection as fatal; Vitest forgives one that is handled later.
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+        try {
+            await expect(afterCompilationExecuting(compiledResult(compileDir))).rejects.toThrow('execution fell over');
+        } finally {
+            process.off('unhandledRejection', onUnhandled);
+        }
+
+        expect(unhandled).toEqual([]);
+        await fs.rm(compileDir, {recursive: true, force: true});
+    });
+});
