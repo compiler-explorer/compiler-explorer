@@ -19,20 +19,23 @@
         .btn-group.btn-group-sm.benchmark-source.d-none(role="group" aria-label="Results shown")
           button.btn.btn-outline-secondary(type="button" data-source="archive") Quick Bench
           button.btn.btn-outline-secondary(type="button" data-source="live" title="The results of running this code on Compiler Explorer, from this pane's latest run") Compiler Explorer, now
-        select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type" title="Auto draws a line chart, time against argument on log scales, when every benchmark shown takes an argument and at least one runs at several (such as ->Range(8, 512)), and a bar chart otherwise. Bar always draws one bar per benchmark.")
+        .btn-group.btn-group-sm.benchmark-view.d-none(role="group" aria-label="View")
+          button.btn.btn-outline-secondary(type="button" data-view="chart") Chart
+          button.btn.btn-outline-secondary(type="button" data-view="perf" title="Where Quick Bench's run spent its time: perf's samples of each benchmark function, against its disassembly") Annotated assembly
+        select.form-select.form-select-sm.benchmark-chart-control.benchmark-chart-mode(aria-label="Chart type" title="Auto draws a line chart, time against argument on log scales, when every benchmark shown takes an argument and at least one runs at several (such as ->Range(8, 512)), and a bar chart otherwise. Bar always draws one bar per benchmark.")
           option(value="auto") Auto
           option(value="bar") Bar
-        select.form-select.form-select-sm.benchmark-normalisation(aria-label="Normalisation" title="Absolute time shows each benchmark's measured time. Ratio to baseline divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is. Ratio to Noop divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is.")
+        select.form-select.form-select-sm.benchmark-chart-control.benchmark-normalisation(aria-label="Normalisation" title="Absolute time shows each benchmark's measured time. Ratio to baseline divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is. Ratio to Noop divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is.")
           option(value="absolute") Absolute time
           option(value="baseline") Ratio to baseline
           option(value="noop") Ratio to Noop
-        select.form-select.form-select-sm.benchmark-time-metric(aria-label="Time measured" title="CPU time counts only time the benchmark spent running on a CPU. Real time is wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine).")
+        select.form-select.form-select-sm.benchmark-chart-control.benchmark-time-metric(aria-label="Time measured" title="CPU time counts only time the benchmark spent running on a CPU. Real time is wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine).")
           option(value="cpu") CPU time
           option(value="real") Real time
-        label.benchmark-noop-controls.d-none(title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
+        label.benchmark-chart-control.benchmark-noop-controls.d-none(title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
           input.form-check-input.benchmark-show-noop(type="checkbox")
           |  Show Noop
-        button.btn.btn-sm.btn-light.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
+        button.btn.btn-sm.btn-light.benchmark-chart-control.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
           span.fas.fa-download
       .benchmark-chart-container
         canvas.benchmark-chart
@@ -40,3 +43,8 @@
         thead
         tbody
       .benchmark-disclaimer.small.opacity-75 Shared host: compare results within one run, not across runs.
+      .benchmark-perf.d-none
+        .benchmark-perf-bar.d-flex.flex-wrap.align-items-center.gap-2.my-2
+          select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
+          .benchmark-perf-status.small.opacity-75
+        .benchmark-perf-editor.d-none

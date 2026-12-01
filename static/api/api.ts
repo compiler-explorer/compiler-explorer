@@ -55,6 +55,10 @@ export const getAssemblyDocumentation = async (options: AssemblyDocumentationReq
 /** GET /api/qb/:id */
 export const getQuickBenchArchive = async (id: string) => await request<unknown>(`/qb/${encodeURIComponent(id)}`);
 
+/** GET /api/qb/:id/perf: Quick Bench's `perf annotate` text for a link whose record has hasPerf */
+export const getQuickBenchPerf = async (id: string) =>
+    await request<never>(`/qb/${encodeURIComponent(id)}/perf`, {headers: {Accept: 'text/plain'}});
+
 /** POST /api/format/:formatter */
 export const getFormattedCode = async (options: FormattingRequest) =>
     await request<FormattingResponse>(`/format/${options.formatterId}`, {

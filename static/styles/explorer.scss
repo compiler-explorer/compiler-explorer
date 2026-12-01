@@ -1780,4 +1780,32 @@ span.lib-info {
     .benchmark-warning {
         color: var(--bs-warning, #c90);
     }
+
+    .benchmark-perf-function {
+        width: auto;
+    }
+
+    .benchmark-perf-editor {
+        height: 60vh;
+        min-height: 240px;
+        border: 1px solid rgba(128, 128, 128, 0.3);
+    }
+}
+
+// Hot lines in the archived Quick Bench annotation, by share of the function's samples: <1%, <5%, <10%, <20%, more.
+@each $level, $alpha in (1: 0.08, 2: 0.18, 3: 0.3, 4: 0.45, 5: 0.6) {
+    .benchmark-perf-heat-#{$level} {
+        background-color: rgba(230, 120, 30, $alpha);
+    }
+}
+
+.benchmark-perf-sampled {
+    background-color: #4e79a7;
+    width: 4px !important;
+    margin-left: 3px;
+}
+
+.benchmark-perf-percent {
+    opacity: 0.75;
+    font-style: italic;
 }

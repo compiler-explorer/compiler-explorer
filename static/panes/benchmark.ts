@@ -26,6 +26,7 @@ import {Chart, ChartConfiguration, Plugin} from 'chart.js';
 import 'chart.js/auto';
 
 import $ from 'jquery';
+import * as monaco from 'monaco-editor';
 
 import {
     CompilationRequest,
@@ -34,7 +35,8 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
-import {getQuickBenchArchive} from '../api/api.js';
+import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {Theme} from '../themes.js';
 import {
@@ -66,6 +68,7 @@ import {
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
+import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parseQuickBenchPerf} from './quick-bench-perf.js';
 
 export type ChartMode = 'auto' | 'bar';
 
@@ -87,6 +90,13 @@ export type BenchmarkState = ExecutorState & {
 };
 
 type ResultSource = 'archive' | 'live';
+type ResultView = 'chart' | 'perf';
+
+// Quick Bench's perf annotation for an archived link, fetched the first time someone asks to see it.
+type ArchivedPerf =
+    | {id: string; state: 'loading'}
+    | {id: string; state: 'loaded'; functions: PerfFunction[]}
+    | {id: string; state: 'error'};
 
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
 // spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
@@ -163,6 +173,14 @@ export class Benchmark extends Executor {
     private archiveApplied = false;
     private archiveSaved = false;
     private archiveFingerprint?: string;
+    private view: ResultView = 'chart';
+    private perf?: ArchivedPerf;
+    private perfFunction = 0;
+    private perfEditor?: monaco.editor.IStandaloneCodeEditor;
+    private perfDecorations?: monaco.editor.IEditorDecorationsCollection;
+    // What the editor holds, so a redraw only replaces it when the function to show has changed.
+    private perfShown?: PerfFunction;
+    private perfListed?: PerfFunction[];
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -233,8 +251,45 @@ export class Benchmark extends Executor {
             this.resultSource = $(e.currentTarget).data('source') as ResultSource;
             this.redraw();
         });
+        this.resultsRoot.find('.benchmark-view button').on('click', e => {
+            this.view = $(e.currentTarget).data('view') as ResultView;
+            // A failed fetch is tried again each time the view is asked for, never from a redraw, which a fetch's own
+            // completion triggers.
+            if (
+                this.view === 'perf' &&
+                this.archived &&
+                (this.perf?.id !== this.archived || this.perf.state === 'error')
+            )
+                void this.loadPerf(this.archived);
+            this.redraw();
+        });
+        this.resultsRoot.find('.benchmark-perf-function').on('change', e => {
+            this.perfFunction = Number($(e.target).val());
+            this.renderPerf();
+        });
         this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
         this.redraw();
+    }
+
+    private async loadPerf(id: string): Promise<void> {
+        this.perf = {id, state: 'loading'};
+        this.perfFunction = 0;
+        let perf: ArchivedPerf;
+        try {
+            const response = await getQuickBenchPerf(id);
+            if (response.ok) {
+                const functions = parseQuickBenchPerf(await response.text());
+                perf = functions.length > 0 ? {id, state: 'loaded', functions} : {id, state: 'error'};
+            } else {
+                perf = {id, state: 'error'};
+            }
+        } catch {
+            perf = {id, state: 'error'};
+        }
+        // Another fetch may have started since, or the pane let go of this archive.
+        if (this.perf?.id !== id || this.perf.state !== 'loading') return;
+        this.perf = perf;
+        if (!this.closed) this.redraw();
     }
 
     protected override paneTypeName(): string {
@@ -323,12 +378,15 @@ export class Benchmark extends Executor {
     override resize(): void {
         super.resize();
         this.chart?.resize();
+        if (this.showingPerf()) this.perfEditor?.layout();
     }
 
     override close(): void {
         this.closed = true;
         this.chart?.destroy();
         this.chart = undefined;
+        this.perfEditor?.dispose();
+        this.perfEditor = undefined;
         super.close();
     }
 
@@ -436,6 +494,15 @@ export class Benchmark extends Executor {
             );
     }
 
+    // The annotation is of Quick Bench's run, so it's on offer only alongside Quick Bench's results.
+    private perfOffered(): boolean {
+        return this.showingArchive() && !!this.archive?.hasPerf;
+    }
+
+    private showingPerf(): boolean {
+        return this.view === 'perf' && this.perfOffered();
+    }
+
     private shown(): ParsedBenchmarks | undefined {
         return this.showingArchive() ? this.archive?.parsed : this.parsed;
     }
@@ -479,7 +546,14 @@ export class Benchmark extends Executor {
         this.resultsRoot
             .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
             .toggleClass('d-none', rows.length === 0);
-        this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
+        const perf = this.showingPerf();
+        const view = this.resultsRoot.find('.benchmark-view').toggleClass('d-none', !this.perfOffered());
+        view.find('button').each((_, button) => {
+            const on = $(button).data('view') === (perf ? 'perf' : 'chart');
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot.find('.benchmark-chart-control').toggleClass('d-none', perf);
+        this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop || perf);
         this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
         this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
         this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
@@ -493,8 +567,103 @@ export class Benchmark extends Executor {
             return;
         }
         this.renderHost();
+        this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
+        if (perf) {
+            this.resultsRoot
+                .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
+                .addClass('d-none');
+            this.chart?.destroy();
+            this.chart = undefined;
+            this.renderPerf();
+            return;
+        }
         this.renderChart();
         this.renderTable();
+    }
+
+    private renderPerf(): void {
+        const root = this.resultsRoot.find('.benchmark-perf');
+        const perf = this.perf?.id === this.archived ? this.perf : undefined;
+        const functions = perf?.state === 'loaded' ? perf.functions : [];
+        const status = {
+            loading: 'Loading the annotation...',
+            error: "Couldn't load the annotation just now. Choose Annotated assembly again to retry.",
+            loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
+        }[perf?.state ?? 'loading'];
+        root.find('.benchmark-perf-status').text(status);
+        const select = root.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
+        const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
+        if (functions.length === 0) return;
+
+        if (this.perfFunction >= functions.length) this.perfFunction = 0;
+        if (this.perfListed !== functions) {
+            select.empty();
+            select.append(functions.map((fn, i) => $('<option/>').val(String(i)).text(describePerfFunction(fn))));
+            this.perfListed = functions;
+        }
+        select.val(String(this.perfFunction));
+
+        const fn = functions[this.perfFunction];
+        if (!this.perfEditor) {
+            this.perfEditor = monaco.editor.create(
+                editorRoot[0],
+                extendConfig(
+                    {
+                        language: 'asm',
+                        readOnly: true,
+                        // Quick Bench numbered each line with its address, as perf does.
+                        lineNumbers: (line: number) => this.perfShown?.lines[line - 1]?.address ?? '',
+                        lineNumbersMinChars: 6,
+                        minimap: {enabled: false},
+                        folding: false,
+                        glyphMargin: false,
+                        scrollBeyondLastLine: false,
+                        renderLineHighlight: 'none',
+                    },
+                    this.settings,
+                ),
+            );
+            this.perfDecorations = this.perfEditor.createDecorationsCollection();
+        }
+        // The editor was hidden until now, or the pane changed size while it was.
+        this.perfEditor.layout();
+        if (this.perfShown === fn) return;
+        this.perfShown = fn;
+        this.perfEditor.setValue(fn.lines.map(line => line.text).join('\n'));
+        this.perfDecorations?.set(Benchmark.perfDecorations(fn));
+        if (fn.hottest !== undefined) this.perfEditor.revealLineInCenter(fn.hottest + 1);
+    }
+
+    private static perfDecorations(fn: PerfFunction): monaco.editor.IModelDeltaDecoration[] {
+        return fn.lines.flatMap((line, i): monaco.editor.IModelDeltaDecoration[] => {
+            if (line.address === undefined) return [];
+            // Spans the line's first character: Monaco draws no injected text for an empty range.
+            const range = new monaco.Range(i + 1, 1, i + 1, 2);
+            // Shown, not part of the text, so copying the assembly doesn't pick up the percentages.
+            const percent = {
+                range,
+                options: {
+                    before: {content: `${formatPercent(line.percent)}  `, inlineClassName: 'benchmark-perf-percent'},
+                },
+            };
+            const heat = heatLevel(line.percent);
+            if (heat === 0) return [percent];
+            return [
+                percent,
+                {
+                    range,
+                    options: {
+                        isWholeLine: true,
+                        className: `benchmark-perf-heat-${heat}`,
+                        linesDecorationsClassName: 'benchmark-perf-sampled',
+                        overviewRuler:
+                            heat >= 3
+                                ? {color: 'rgba(230, 120, 30, 0.8)', position: monaco.editor.OverviewRulerLane.Center}
+                                : undefined,
+                    },
+                },
+            ];
+        });
     }
 
     private renderHost(): void {
