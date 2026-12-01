@@ -774,7 +774,6 @@ li.lm_tab.lm_active {
 }
 
 .open-in-cppinsights *,
-.open-in-quickbench *,
 .open-in-abiexplorer * {
     vertical-align: middle;
 }
@@ -1747,4 +1746,38 @@ span.lib-info {
 
 .link-primary {
     cursor: pointer;
+}
+
+.benchmark-results {
+    white-space: normal;
+    font-family: var(--bs-body-font-family, sans-serif);
+    padding: 0.5rem 0.5rem 1rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+
+    .benchmark-controls select {
+        width: auto;
+    }
+
+    .benchmark-chart-container {
+        position: relative;
+        height: 280px;
+        margin: 0.5rem 0;
+    }
+
+    .benchmark-table {
+        width: auto;
+        color: inherit;
+        --bs-table-bg: transparent;
+        --bs-table-color: inherit;
+
+        td:not(:first-child),
+        th:not(:first-child) {
+            text-align: right;
+        }
+    }
+
+    .benchmark-warning {
+        color: var(--bs-warning, #c90);
+    }
 }

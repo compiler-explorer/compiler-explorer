@@ -22,10 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-// Setup sentry before anything else so we can capture errors
-import {SentryCapture, SetupSentry, setSentryLayout} from './sentry.js';
-
-SetupSentry();
+// Setup sentry before anything else so we can capture errors. This must stay the first import.
+import './sentry-init.js';
+import {SentryCapture, setSentryLayout} from './sentry.js';
 
 // Then configure the options so that window.staticRoot/httpRoot are set
 import './options.js';
@@ -74,7 +73,7 @@ import {languagesService} from './services/languages.service.js';
 import {Settings, SiteSettings} from './settings.js';
 import {initialiseSharing} from './sharing.js';
 import {Themer} from './themes.js';
-import {deserialiseState, parseSavedLayoutState} from './url.js';
+import {deserialiseState, parseSavedLayoutState, removeEmptyLayoutItems} from './url.js';
 import {formatISODate, updateAndCalcTopBarHeight} from './utils.js';
 import {Alert} from './widgets/alert.js';
 import {HistoryWidget} from './widgets/history-widget.js';
@@ -278,22 +277,26 @@ function setupButtons(options: CompilerExplorerOptions, hub: Hub) {
     });
 }
 
+function abortWithEmbedDecodeError(): never {
+    document.write(
+        '<div style="padding: 10px; background: #fa564e; color: black;">' +
+            "An error was encountered while decoding the URL for this embed. Make sure the URL hasn't been " +
+            'truncated, otherwise if you believe your URL is valid please let us know on ' +
+            '<a href="https://github.com/compiler-explorer/compiler-explorer/issues" style="color: black;">' +
+            'our github' +
+            '</a>.' +
+            '</div>',
+    );
+    throw new Error('Embed url decode error');
+}
+
 function configFromEmbedded(embeddedUrl: string, defaultLangId: string) {
     // Old-style link?
     let params;
     try {
         params = unrisonify(embeddedUrl);
     } catch {
-        document.write(
-            '<div style="padding: 10px; background: #fa564e; color: black;">' +
-                "An error was encountered while decoding the URL for this embed. Make sure the URL hasn't been " +
-                'truncated, otherwise if you believe your URL is valid please let us know on ' +
-                '<a href="https://github.com/compiler-explorer/compiler-explorer/issues" style="color: black;">' +
-                'our github' +
-                '</a>.' +
-                '</div>',
-        );
-        throw new Error('Embed url decode error');
+        abortWithEmbedDecodeError();
     }
     if (params?.source && params.compiler) {
         const filters: ParseFiltersAndOutputOptions = Object.fromEntries(
@@ -311,7 +314,11 @@ function configFromEmbedded(embeddedUrl: string, defaultLangId: string) {
             ],
         };
     }
-    return deserialiseState(embeddedUrl);
+    try {
+        return deserialiseState(embeddedUrl);
+    } catch {
+        abortWithEmbedDecodeError();
+    }
 }
 
 function fixBugsInConfig(config: Partial<GoldenLayout.Config & {activeItemIndex?: number}>): void {
@@ -405,6 +412,8 @@ function findConfig(
         );
     }
 
+    // Keeps links shared before compiler-explorer/golden-layout#22 loading: see removeEmptyLayoutItems.
+    removeEmptyLayoutItems(config);
     removeOrphanedMaximisedItemFromConfig(config);
     fixBugsInConfig(config);
 
@@ -713,13 +722,7 @@ async function start() {
     }
 
     function setupAdd<K extends keyof ComponentStateMap>(thing: JQuery, func: () => ComponentConfig<K>) {
-        createDragSource(layout, thing, func).on('dragStart', () => {
-            const addDropdown = unwrap(
-                BootstrapUtils.getDropdownInstance('#addDropdown'),
-                'Dropdown instance not found for #addDropdown',
-            );
-            addDropdown.toggle();
-        });
+        createDragSource(layout, thing, func);
 
         thing.on('click', () => {
             const config = func();

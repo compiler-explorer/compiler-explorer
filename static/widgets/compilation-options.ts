@@ -92,24 +92,14 @@ export class BaseCompilationOptions<P extends Pane<object>> {
         const infoLine =
             '<div class="compiler-arg-warning info">You can configure icon animations in Settings>Compilation</div>\n';
 
-        // Dispose any existing popover
-        const existingPopover = BootstrapUtils.getPopoverInstance(this.prependOptions);
-        if (existingPopover) existingPopover.dispose();
-
-        // Create new popover
-        BootstrapUtils.initPopover(this.prependOptions, {
-            content:
+        BootstrapUtils.setHtmlPopoverContent(this.prependOptions, {
+            body:
                 warnings.map(w => `<div class="compiler-arg-warning">${w}</div>`).join('\n') +
                 '\n' +
                 (warnings.length > 0 ? infoLine : '') +
                 escapeHTML(content || 'No options in use') +
                 `\n<div class="compiler-arg-warning-shake-setting"></div>`,
-            html: true,
-            template:
-                '<div class="popover' +
-                (content ? ' compiler-options-popover' : '') +
-                '" role="tooltip"><div class="arrow"></div>' +
-                '<h3 class="popover-header"></h3><div class="popover-body"></div></div>',
+            className: content ? 'compiler-options-popover' : '',
         });
 
         // TODO: Kind of redundant with compiler-service's handleCompilationStatus and overriding what that function
@@ -158,10 +148,7 @@ abstract class PaneCompilationOptions<P extends Pane<object>> extends BaseCompil
     constructor(pane: P, parentId: number, getResult: GetResult, filters?: Toggles) {
         super(pane, pane.domRoot, getResult, filters);
         this.parentId = parentId;
-        this.initCallbacks();
     }
-
-    protected initCallbacks(): void {}
 
     protected onCompiling(compilerId: number): void {
         if (this.parentId !== compilerId) return;
@@ -180,16 +167,16 @@ abstract class PaneCompilationOptions<P extends Pane<object>> extends BaseCompil
 }
 
 export class CompilationOptions<P extends Pane<object>> extends PaneCompilationOptions<P> {
-    protected override initCallbacks(): void {
-        super.initCallbacks();
+    constructor(pane: P, parentId: number, getResult: GetResult, filters?: Toggles) {
+        super(pane, parentId, getResult, filters);
         this.parent.eventHub.on('compiling', this.onCompiling.bind(this));
         this.parent.eventHub.on('compileResult', this.onCompileResult.bind(this));
     }
 }
 
 export class ExecutionCompilationOptions<P extends Pane<object>> extends PaneCompilationOptions<P> {
-    protected override initCallbacks(): void {
-        super.initCallbacks();
+    constructor(pane: P, parentId: number, getResult: GetResult) {
+        super(pane, parentId, getResult);
         this.parent.eventHub.on('executeCompiling', this.onCompiling.bind(this));
         this.parent.eventHub.on('executeResult', this.onExecuteResult.bind(this));
     }

@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import _ from 'underscore';
@@ -150,8 +149,8 @@ export class Cc65Compiler extends BaseCompiler {
         if (name === 'build') {
             const mapFile = path.join(execParams.customCwd!, 'map.txt');
             if (await utils.fileExists(mapFile)) {
-                const file_buffer = await fs.readFile(mapFile);
-                stepResult.stderr = stepResult.stderr.concat(utils.parseOutput(file_buffer.toString()));
+                const map = await this.readOutputText(mapFile, 'map file');
+                stepResult.stderr = stepResult.stderr.concat(utils.parseOutput(map));
             }
         }
         return stepResult;

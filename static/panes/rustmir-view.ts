@@ -22,22 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {RustMirState} from './rustmir-view.interfaces.js';
 
 export class RustMir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustMirState> {
-    constructor(hub: Hub, container: Container, state: RustMirState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: RustMirState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.rustMirOutput) {
             this.showRustMirResults(state.rustMirOutput);
         }
