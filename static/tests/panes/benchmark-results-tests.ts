@@ -187,9 +187,8 @@ describe('Quick Bench archive records', () => {
 });
 
 describe('Matching source', () => {
-    it('ignores whitespace, as a formatter changes it', () => {
-        expect(sameSource('int a;  \r\nint b;\n\n', 'int a;\nint b;')).toBe(true);
-        expect(sameSource('if(x){y();}', 'if (x) {\n    y();\n}\n')).toBe(true);
+    it('ignores line endings', () => {
+        expect(sameSource('int a;\r\nint b;\r', 'int a;\nint b;\n')).toBe(true);
     });
 
     it('notices any other change', () => {
@@ -197,10 +196,13 @@ describe('Matching source', () => {
         expect(sameSource('int a;', 'int a; // note')).toBe(false);
         expect(sameSource('int a;', 'inta;')).toBe(false);
         expect(sameSource('"a b"', '"ab"')).toBe(false);
+        expect(sameSource('"a  b"', '"a b"')).toBe(false);
+        // Reformatting is a change too.
+        expect(sameSource('if(x){y();}', 'if (x) {\n    y();\n}\n')).toBe(false);
     });
 
     it('fingerprints the same way', () => {
-        expect(sourceFingerprint('if(x){y();}')).toEqual(sourceFingerprint('if (x) {\n    y();\n}\n'));
+        expect(sourceFingerprint('int a;\r\n')).toEqual(sourceFingerprint('int a;\n'));
         expect(sourceFingerprint('int a;')).not.toEqual(sourceFingerprint('int b;'));
         expect(sourceFingerprint('int a;')).toMatch(/^[0-9a-f]{8}$/);
     });
