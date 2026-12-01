@@ -376,6 +376,11 @@ export class Benchmark extends Executor {
         this.redraw();
     }
 
+    override onFontScale(): void {
+        super.onFontScale();
+        this.perfEditor?.updateOptions({fontSize: this.fontScale.scale});
+    }
+
     override onSettingsChange(newSettings: SiteSettings): void {
         super.onSettingsChange(newSettings);
         // The executor calls this before the pane's own fields are set up, hence the optional chain.
@@ -630,6 +635,8 @@ export class Benchmark extends Executor {
                         scrollBeyondLastLine: false,
                         renderLineHighlight: 'none',
                         ariaLabel: "Quick Bench's perf annotation",
+                        // The pane's font size control scales pre.content, not this.
+                        fontSize: this.fontScale.scale,
                     },
                     this.settings,
                 ),
