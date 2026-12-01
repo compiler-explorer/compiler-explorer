@@ -2428,6 +2428,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths(key.libraries, dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
 
@@ -2869,6 +2870,17 @@ export class BaseCompiler {
         return overrides;
     }
 
+    /**
+     * Called with a request's own execution options once its build environment is set up, before the compiler runs.
+     * One compiler object serves overlapping requests, so anything runCompiler needs from the request (such as which
+     * libraries it selected or got) has to travel with these options rather than be kept on the compiler.
+     */
+    protected prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
+        key: CacheKey,
+        downloads: BuildEnvDownloadInfo[],
+    ): void {}
+
     applyOverridesToExecOptions(execOptions: ExecutionOptions, overrides: ConfiguredOverrides): void {
         if (!execOptions.env) execOptions.env = {};
 
@@ -2920,6 +2932,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([], dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
         const makePp = backendOptions.producePp && this.compiler.supportsPpView;

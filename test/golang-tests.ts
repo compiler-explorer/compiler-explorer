@@ -234,28 +234,6 @@ describe('GO library support', () => {
         expect(result).toEqual([]);
     });
 
-    it('Finds downloaded libraries with metadata.json', async () => {
-        // Create mock library directories
-        const libDir = path.join(tempDir, 'uuid');
-        await fsp.mkdir(libDir, {recursive: true});
-        await fsp.writeFile(
-            path.join(libDir, 'metadata.json'),
-            JSON.stringify({
-                module: 'github.com/google/uuid',
-                version: 'v1.6.0',
-                go_mod_require: 'github.com/google/uuid v1.6.0',
-                go_sum: 'github.com/google/uuid v1.6.0 h1:abc123=',
-            }),
-        );
-
-        // Also create a non-library directory
-        const nonLibDir = path.join(tempDir, 'cache');
-        await fsp.mkdir(nonLibDir, {recursive: true});
-
-        const libraries = await (compiler as any).findDownloadedLibraries(tempDir);
-        expect(libraries).toEqual(['uuid']);
-    });
-
     it('Reads library metadata correctly', async () => {
         const libDir = path.join(tempDir, 'uuid');
         await fsp.mkdir(libDir, {recursive: true});
@@ -414,8 +392,6 @@ describe('GO overlapping requests', () => {
             ce,
         );
         vi.spyOn(compiler, 'getSourceCachePath').mockResolvedValue(undefined);
-        vi.spyOn(compiler as any, 'setupGoLibraries').mockResolvedValue(undefined);
-        vi.spyOn(BaseCompiler.prototype, 'setupBuildEnvironment').mockResolvedValue([]);
     });
 
     afterEach(async () => {
@@ -423,67 +399,63 @@ describe('GO overlapping requests', () => {
         vi.restoreAllMocks();
     });
 
-    it('decides offline mode from each request, not from the last one set up', async () => {
-        const withLibs = path.join(tempDir, 'with-libs');
-        const withoutLibs = path.join(tempDir, 'without-libs');
-        await fsp.mkdir(path.join(withLibs, 'uuid'), {recursive: true});
-        await fsp.writeFile(path.join(withLibs, 'uuid', 'metadata.json'), '{}');
-        await fsp.mkdir(withoutLibs, {recursive: true});
+    // What doCompilation does for each request: fresh options, prepared from that request's key and downloads.
+    function prepare(libraries: string[], downloaded: string[]) {
+        const execOptions = {env: {}} as any;
+        (compiler as any).prepareExecOptionsForRequest(
+            execOptions,
+            {libraries: libraries.map(id => ({id, version: '1'}))},
+            downloaded.map(libId => ({step: `Download of ${libId} 1`, packageUrl: '', time: 0, libId})),
+        );
+        return execOptions;
+    }
+
+    it('decides offline mode and libraries from each request, not from the last one prepared', async () => {
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries').mockResolvedValue(undefined);
         const superRun = vi
             .spyOn(BaseCompiler.prototype, 'runCompiler')
             .mockImplementation(async (_c, _o, _i, execOptions) => ({goproxy: execOptions.env.GOPROXY}) as any);
 
-        await compiler.setupBuildEnvironment({libraries: [{id: 'uuid', version: '1'}]} as any, withLibs, false);
-        await compiler.setupBuildEnvironment({libraries: []} as any, withoutLibs, false);
+        const withLibs = prepare(['uuid'], ['uuid']);
+        const withoutLibs = prepare([], []);
         const results = await Promise.all([
-            compiler.runCompiler('go', [], path.join(withLibs, 'example.go'), {env: {}} as any),
-            compiler.runCompiler('go', [], path.join(withoutLibs, 'example.go'), {env: {}} as any),
+            compiler.runCompiler('go', [], path.join(tempDir, 'a', 'example.go'), withLibs),
+            compiler.runCompiler('go', [], path.join(tempDir, 'b', 'example.go'), withoutLibs),
         ]);
 
         expect(superRun).toHaveBeenCalledTimes(2);
         expect(results.map(r => (r as any).goproxy)).toEqual(['off', undefined]);
+        expect(setupLibraries).toHaveBeenCalledOnce();
+        expect(setupLibraries.mock.calls[0][4]).toEqual(['uuid']);
     });
 
-    it('does not treat a user directory with a metadata.json as a library', async () => {
+    it('sets up only selected libraries that were downloaded, and leaves user files alone', async () => {
         const dir = path.join(tempDir, 'user-files');
-        await fsp.mkdir(path.join(dir, 'foo'), {recursive: true});
-        await fsp.writeFile(path.join(dir, 'foo', 'metadata.json'), '{"go_mod_require": "evil v1"}');
-        // A user file of the same name as the selection record is overwritten when the environment is set up.
-        await fsp.writeFile(path.join(dir, '.ce-selected-libraries.json'), '["foo"]');
-        vi.spyOn(BaseCompiler.prototype, 'runCompiler').mockImplementation(
-            async (_c, _o, _i, execOptions) => ({goproxy: execOptions.env.GOPROXY}) as any,
-        );
-        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries');
-
-        await compiler.setupBuildEnvironment({libraries: []} as any, dir, false);
-        const result = await compiler.runCompiler('go', [], path.join(dir, 'example.go'), {env: {}} as any);
-
-        expect((result as any).goproxy).toBeUndefined();
-        expect(setupLibraries).not.toHaveBeenCalled();
-    });
-
-    it('replaces a user directory named like the selection record', async () => {
-        const dir = path.join(tempDir, 'dir-record');
-        await fsp.mkdir(path.join(dir, '.ce-selected-libraries.json'), {recursive: true});
-
-        await compiler.setupBuildEnvironment({libraries: []} as any, dir, false);
-
-        expect(await fsp.readFile(path.join(dir, '.ce-selected-libraries.json'), 'utf-8')).toEqual('[]');
-    });
-
-    it('sets up only the selected libraries', async () => {
-        const dir = path.join(tempDir, 'mixed');
-        for (const lib of ['uuid', 'foo']) {
+        for (const lib of ['uuid', 'nobuild', 'foo']) {
             await fsp.mkdir(path.join(dir, lib), {recursive: true});
-            await fsp.writeFile(path.join(dir, lib, 'metadata.json'), '{}');
+            await fsp.writeFile(path.join(dir, lib, 'metadata.json'), '{"go_mod_require": "evil v1"}');
         }
         vi.spyOn(BaseCompiler.prototype, 'runCompiler').mockResolvedValue({} as any);
-        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries');
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries').mockResolvedValue(undefined);
 
-        await compiler.setupBuildEnvironment({libraries: [{id: 'uuid', version: '1'}]} as any, dir, false);
-        await compiler.runCompiler('go', [], path.join(dir, 'example.go'), {env: {}} as any);
+        // 'nobuild' was selected but had no matching build; 'foo' is only the user's own directory.
+        await compiler.runCompiler('go', [], path.join(dir, 'example.go'), prepare(['uuid', 'nobuild'], ['uuid']));
 
         expect(setupLibraries.mock.calls[0][4]).toEqual(['uuid']);
+        expect(await fsp.readdir(dir)).toEqual(expect.arrayContaining(['uuid', 'nobuild', 'foo']));
+    });
+
+    it('stays online and sets nothing up when no libraries are selected', async () => {
+        const run = vi
+            .spyOn(BaseCompiler.prototype, 'runCompiler')
+            .mockImplementation(async (_c, _o, _i, execOptions) => ({goproxy: execOptions.env.GOPROXY}) as any);
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries');
+
+        const result = await compiler.runCompiler('go', [], path.join(tempDir, 'example.go'), prepare([], []));
+
+        expect(run).toHaveBeenCalledOnce();
+        expect((result as any).goproxy).toBeUndefined();
+        expect(setupLibraries).not.toHaveBeenCalled();
     });
 
     it('decides whether to keep build output from each request options', async () => {

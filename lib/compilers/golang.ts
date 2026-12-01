@@ -70,12 +70,11 @@ type GoEnv = {
     GOOS?: string;
 };
 
-// Which libraries a request selected, written into its build directory when its build environment is set up.
-// The compiler object is shared between requests, so this cannot be kept on it.
-const SELECTED_LIBRARIES_FILE = '.ce-selected-libraries.json';
-
 export class GolangCompiler extends BaseCompiler {
     private readonly GOENV: GoEnv;
+    // The libraries each request got, keyed by that request's own execution options: this compiler object is shared
+    // between overlapping requests, so it cannot hold them in a plain field.
+    private readonly requestLibraries = new WeakMap<ExecutionOptionsWithEnv, string[]>();
 
     static get key() {
         return 'golang';
@@ -126,45 +125,22 @@ export class GolangCompiler extends BaseCompiler {
         return undefined;
     }
 
-    override async setupBuildEnvironment(
+    protected override prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
         key: CacheKey,
-        dirPath: string,
-        binary: boolean,
-    ): Promise<BuildEnvDownloadInfo[]> {
-        const downloads = await super.setupBuildEnvironment(key, dirPath, binary);
-        // Always written, so anything of the same name among the user's own files never stands in for it.
+        downloads: BuildEnvDownloadInfo[],
+    ): void {
         const selected = (key.libraries ?? []).map(lib => lib.id);
-        const recordPath = path.join(dirPath, SELECTED_LIBRARIES_FILE);
-        await fs.rm(recordPath, {recursive: true, force: true});
-        await fs.writeFile(recordPath, JSON.stringify(selected));
-        return downloads;
-    }
-
-    protected async readSelectedLibraries(dirPath: string): Promise<string[]> {
-        try {
-            const selected = JSON.parse(await fs.readFile(path.join(dirPath, SELECTED_LIBRARIES_FILE), 'utf-8'));
-            return Array.isArray(selected) ? selected.filter(id => typeof id === 'string') : [];
-        } catch {
-            return [];
-        }
-    }
-
-    protected async findDownloadedLibraries(dirPath: string): Promise<string[]> {
-        const libraries: string[] = [];
-        try {
-            const entries = await fs.readdir(dirPath, {withFileTypes: true});
-            for (const entry of entries) {
-                if (entry.isDirectory()) {
-                    const metadataPath = path.join(dirPath, entry.name, 'metadata.json');
-                    if (await utils.fileExists(metadataPath)) {
-                        libraries.push(entry.name);
-                    }
-                }
-            }
-        } catch {
-            // Directory doesn't exist or can't be read
-        }
-        return libraries;
+        if (selected.length === 0) return;
+        // Force offline compilation when libraries are selected
+        execOptions.env = {...execOptions.env, GOPROXY: 'off'};
+        // Only what was actually downloaded: a selected library with no matching build leaves nothing behind but
+        // whatever the user's own files put at its path.
+        const downloaded = downloads.map(download => download.libId).filter(id => id !== undefined);
+        this.requestLibraries.set(
+            execOptions,
+            selected.filter(id => downloaded.includes(id)),
+        );
     }
 
     protected async readLibraryMetadata(dirPath: string, libId: string): Promise<GoLibraryMetadata | null> {
@@ -300,13 +276,7 @@ export class GolangCompiler extends BaseCompiler {
             GOPATH: goPath,
         };
 
-        const selected = await this.readSelectedLibraries(dirPath);
-        const hasLibraries = selected.length > 0;
-
-        // Force offline compilation when libraries are selected
-        if (hasLibraries) {
-            execOptions.env.GOPROXY = 'off';
-        }
+        const libraries = this.requestLibraries.get(execOptions) ?? [];
 
         const sourceCachePath = await this.getSourceCachePath();
         if (sourceCachePath) {
@@ -318,10 +288,6 @@ export class GolangCompiler extends BaseCompiler {
             }
         }
 
-        // Set up the selected Go libraries that were downloaded
-        const libraries = hasLibraries
-            ? (await this.findDownloadedLibraries(dirPath)).filter(id => selected.includes(id))
-            : [];
         if (libraries.length > 0) {
             try {
                 await fs.mkdir(goPath, {recursive: true});
