@@ -233,7 +233,7 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         const smaliFiles = files.filter(f => f.endsWith('.smali'));
         let objResult = '';
         for (const smaliFile of smaliFiles) {
-            objResult = objResult.concat((await fs.readFile(path.join(dirPath, smaliFile), 'utf8')) + '\n\n');
+            objResult = objResult.concat((await this.readOutputText(path.join(dirPath, smaliFile), 'smali')) + '\n\n');
         }
         return objResult;
     }

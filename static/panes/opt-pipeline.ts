@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as sifter from '@orchidjs/sifter';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import scrollIntoView from 'scroll-into-view-if-needed';
@@ -35,7 +34,6 @@ import {escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {disposeDiffEditor, extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
 import {replaceOptions} from '../tom-select-utils.js';
@@ -82,8 +80,8 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     resizeDragEndBind: (e: MouseEvent) => void;
     firstResults = true;
 
-    constructor(hub: Hub, container: Container, state: OptPipelineViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: OptPipelineViewState & MonacoPaneState): void {
+        super.initialize(state);
         new CompilationOptions(this, this.compilerInfo.compilerId, result => result[`${this.kind}Output`]);
         this.groupName = this.domRoot.find('.opt-group-name');
         this.updateGroupName();

@@ -52,6 +52,9 @@ export const getAssemblyDocumentation = async (options: AssemblyDocumentationReq
         credentials: 'omit',
     });
 
+/** GET /api/qb/:id */
+export const getQuickBenchArchive = async (id: string) => await request<unknown>(`/qb/${encodeURIComponent(id)}`);
+
 /** POST /api/format/:formatter */
 export const getFormattedCode = async (options: FormattingRequest) =>
     await request<FormattingResponse>(`/format/${options.formatterId}`, {

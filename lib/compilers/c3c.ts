@@ -172,7 +172,7 @@ export class C3Compiler extends BaseCompiler {
             const modulePath = path.join(dirPath, baseName + extension);
             // A `module output;` would otherwise have us copy the destination onto itself.
             if (modulePath !== destination && (await utils.fileExists(modulePath))) {
-                parts.push({name: baseName, text: await fs.readFile(modulePath, 'utf8')});
+                parts.push({name: baseName, text: await this.readOutputText(modulePath)});
             }
         }
         // Leave the destination absent, so the usual "no output file" reporting applies, not an empty pane.

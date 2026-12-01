@@ -722,13 +722,7 @@ async function start() {
     }
 
     function setupAdd<K extends keyof ComponentStateMap>(thing: JQuery, func: () => ComponentConfig<K>) {
-        createDragSource(layout, thing, func).on('dragStart', () => {
-            const addDropdown = unwrap(
-                BootstrapUtils.getDropdownInstance('#addDropdown'),
-                'Dropdown instance not found for #addDropdown',
-            );
-            addDropdown.toggle();
-        });
+        createDragSource(layout, thing, func);
 
         thing.on('click', () => {
             const config = func();
