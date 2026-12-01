@@ -42,7 +42,7 @@ import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {MlirPassDumpParser} from '../parsers/mlir-pass-dump-parser.js';
-import {parseOutput, readOutputFile, resolvePathFromAppRoot} from '../utils.js';
+import {allSettledOrThrow, parseOutput, readOutputFile, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class TritonCompiler extends BaseCompiler {
@@ -127,7 +127,7 @@ export class TritonCompiler extends BaseCompiler {
 
         // Extract the device code from the output directory
         const files = await fs.readdir(dirPath);
-        await Promise.all(
+        await allSettledOrThrow(
             files.map(async filename => {
                 const ext = Path.extname(filename);
                 const parser = this.parserMap[ext];

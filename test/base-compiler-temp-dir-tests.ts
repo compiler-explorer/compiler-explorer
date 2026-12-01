@@ -23,12 +23,15 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
+import {NvccCompiler} from '../lib/compilers/nvcc.js';
 import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import * as utils from '../lib/utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
@@ -497,5 +500,34 @@ describe('ClangCompiler.afterCompilation', () => {
         await afterCompilation(clang, compiledResult(dir), true);
 
         expect(await utils.dirExists(dir)).toBe(true);
+    });
+});
+
+describe('NvccCompiler.extractDeviceCode', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('lets every device file be read before rejecting, so none outlives the directory', async () => {
+        const ce = makeCompilationEnvironment({languages: {cuda: {id: 'cuda'}}});
+        const nvcc = new NvccCompiler(makeFakeCompilerInfo({exe: 'nvcc', lang: 'cuda'}), ce);
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-nvcc-device-test-'));
+        try {
+            await fs.writeFile(path.join(dir, 'example.sm_90.ptx'), '');
+            await fs.writeFile(path.join(dir, 'example.sm_80.ptx'), '');
+            let slowReadDone = false;
+            vi.spyOn(nvcc, 'readOutputText').mockImplementation(async filename => {
+                if (filename.includes('sm_90')) throw new Error('read failed');
+                await new Promise(resolve => setTimeout(resolve, 20));
+                slowReadDone = true;
+                return '';
+            });
+
+            await expect(nvcc.extractDeviceCode(compiledResult(dir), {} as any, {} as any)).rejects.toThrow(
+                'read failed',
+            );
+
+            expect(slowReadDone).toBe(true);
+        } finally {
+            await fs.rm(dir, {recursive: true, force: true});
+        }
     });
 });
