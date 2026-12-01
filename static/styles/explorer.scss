@@ -1771,10 +1771,12 @@ span.lib-info {
         }
     }
 
+    // A small basis, so the toolbar shrinks the picker (with an ellipsis) before wrapping it onto a line of its own.
     .benchmark-perf-function {
         width: auto;
         min-width: 0;
-        flex: 0 1 auto;
+        max-width: max-content;
+        flex: 1 1 8rem;
         text-overflow: ellipsis;
     }
 
@@ -1868,13 +1870,7 @@ span.lib-info {
 }
 
 @container benchmark-results (max-width: 720px) {
-    .benchmark-results .benchmark-label:not(.benchmark-source-label) {
-        display: none;
-    }
-}
-
-@container benchmark-results (max-width: 540px) {
-    .benchmark-results .benchmark-source-label {
+    .benchmark-results .benchmark-label {
         display: none;
     }
 }

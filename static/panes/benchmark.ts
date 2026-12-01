@@ -629,6 +629,8 @@ export class Benchmark extends Executor {
             this.perfListed = functions;
         }
         select.val(String(this.perfFunction));
+        // The picker shrinks with the pane, cutting its text short.
+        select.attr('title', describePerfFunction(functions[this.perfFunction]));
 
         const fn = functions[this.perfFunction];
         if (!this.perfEditor) {
