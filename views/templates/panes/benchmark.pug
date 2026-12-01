@@ -13,17 +13,17 @@
         .benchmark-host
         .benchmark-cached.ms-auto.ps-2.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
       .benchmark-controls.d-flex.flex-wrap.align-items-center.gap-2
-        select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type")
+        select.form-select.form-select-sm.benchmark-chart-mode(aria-label="Chart type" title="Auto draws a line chart, time against argument on log scales, when every benchmark shown takes an argument and at least one runs at several (such as ->Range(8, 512)), and a bar chart otherwise. Bar always draws one bar per benchmark.")
           option(value="auto") Auto
           option(value="bar") Bar
-        select.form-select.form-select-sm.benchmark-normalisation(aria-label="Normalisation")
+        select.form-select.form-select-sm.benchmark-normalisation(aria-label="Normalisation" title="Absolute time shows each benchmark's measured time. Ratio to baseline divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is. Ratio to Noop divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is.")
           option(value="absolute") Absolute time
           option(value="baseline") Ratio to baseline
           option(value="noop") Ratio to Noop
-        select.form-select.form-select-sm.benchmark-time-metric(aria-label="Time measured")
+        select.form-select.form-select-sm.benchmark-time-metric(aria-label="Time measured" title="CPU time counts only time the benchmark spent running on a CPU. Real time is wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine).")
           option(value="cpu") CPU time
           option(value="real") Real time
-        label.benchmark-noop-controls.d-none
+        label.benchmark-noop-controls.d-none(title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
           input.form-check-input.benchmark-show-noop(type="checkbox")
           |  Show Noop
         button.btn.btn-sm.btn-light.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
