@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 
@@ -30,7 +29,6 @@ import {capitaliseFirst} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {initPopover} from '../bootstrap-utils.js';
-import {Hub} from '../hub.js';
 import {options} from '../options.js';
 import {SentryCapture} from '../sentry.js';
 import * as utils from '../utils.js';
@@ -86,18 +84,18 @@ const statusIconConfigs = {
 export class ExplainView extends Pane<ExplainViewState> {
     private lastResult: CompilationResult | null = null;
     private compiler: CompilerInfo | null = null;
-    private readonly statusIcon: JQuery;
-    private readonly consentElement: JQuery;
-    private readonly noAiElement: JQuery;
-    private readonly contentElement: JQuery;
-    private readonly bottomBarElement: JQuery;
-    private readonly statsElement: JQuery;
-    private readonly audienceSelect: JQuery;
-    private readonly explanationSelect: JQuery;
-    private readonly audienceInfoButton: JQuery;
-    private readonly explanationInfoButton: JQuery;
-    private readonly explainApiEndpoint: string;
-    private readonly fontScale: FontScale;
+    private statusIcon: JQuery;
+    private consentElement: JQuery;
+    private noAiElement: JQuery;
+    private contentElement: JQuery;
+    private bottomBarElement: JQuery;
+    private statsElement: JQuery;
+    private audienceSelect: JQuery;
+    private explanationSelect: JQuery;
+    private audienceInfoButton: JQuery;
+    private explanationInfoButton: JQuery;
+    private explainApiEndpoint: string;
+    private fontScale: FontScale;
     // Use a static variable to persist consent across all instances during the session
     private static consentGiven = false;
 
@@ -116,8 +114,8 @@ export class ExplainView extends Pane<ExplainViewState> {
     // Store compilation results that arrive before initialization completes
     private pendingCompilationResult: CompilationResult | null = null;
 
-    constructor(hub: Hub, container: Container, state: ExplainViewState) {
-        super(hub, container, state);
+    override initialize(state: ExplainViewState): void {
+        super.initialize(state);
 
         this.explainApiEndpoint = options.explainApiEndpoint ?? '';
 
@@ -144,9 +142,10 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.fontScale.on('change', this.updateState.bind(this));
 
         this.attachEventListeners();
+        // Before initializeOptions, which without an endpoint replaces this at once with why nothing will come.
+        this.contentElement.text('Waiting for compilation...');
         void this.initializeOptions();
 
-        this.contentElement.text('Waiting for compilation...');
         this.isAwaitingInitialResults = true;
         this.eventHub.emit('explainViewOpened', this.compilerInfo.compilerId);
     }
@@ -191,6 +190,13 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private async initializeOptions(): Promise<void> {
+        if (!this.explainApiEndpoint) {
+            // fetch('') would request this page's own HTML and fail to parse it as JSON. It also leaves that HTML in
+            // the HTTP cache, where a page load within its max-age picks it up instead of asking the server.
+            this.isInitializing = false;
+            this.showExplainUnavailable();
+            return;
+        }
         try {
             this.populateSelectOptions(await this.fetchAvailableOptions());
             this.isInitializing = false;
@@ -339,6 +345,10 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private handleCompilationResult(result: CompilationResult): void {
+        // Nothing can be explained, so leave the pane saying so rather than offering a consent button that leads to
+        // an error.
+        if (!this.explainApiEndpoint) return;
+
         if (this.isInitializing) {
             // Store for processing after initialization completes
             this.pendingCompilationResult = result;

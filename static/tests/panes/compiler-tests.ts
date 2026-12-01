@@ -31,6 +31,15 @@ import {Compiler} from '../../panes/compiler.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
 
+const platform = vi.hoisted(() => ({isMacintosh: false}));
+
+vi.mock('../../utils.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../utils.js')>()),
+    get isMacintosh() {
+        return platform.isMacintosh;
+    },
+}));
+
 vi.mock('../../widgets/compiler-picker.js', () => ({
     CompilerPicker: class {
         update = vi.fn();
@@ -58,6 +67,15 @@ describe('Compiler output editor', () => {
                 readOnly: true,
             }),
         );
+    });
+
+    it('keeps the compiler id from its state for an editor that is waiting for a language', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {hub: {compilerService: {}}});
+
+        compiler.initializeStateDependentProperties({compiler: 'cgdefault', source: 1} as any);
+
+        expect(compiler.originalCompilerId).toBe('cgdefault');
     });
 });
 
@@ -232,6 +250,7 @@ describe('Compiler language change', () => {
             getEffectiveFilters: vi.fn(() => ({})),
             getActiveTools: vi.fn(() => []),
             compileFromEditorSource: vi.fn(),
+            optPipelineViewOpenCount: vi.fn(),
         });
         return compiler;
     }
@@ -249,4 +268,32 @@ describe('Compiler language change', () => {
 
         expect(compiler.compileFromEditorSource).toHaveBeenCalledTimes(compilations);
     });
+});
+
+describe('Compiler label links', () => {
+    afterEach(() => {
+        platform.isMacintosh = false;
+    });
+
+    it.each([
+        {isMacintosh: true, ctrlKey: false, metaKey: true, jumps: 1},
+        {isMacintosh: true, ctrlKey: true, metaKey: false, jumps: 0},
+        {isMacintosh: false, ctrlKey: true, metaKey: false, jumps: 1},
+        {isMacintosh: false, ctrlKey: false, metaKey: true, jumps: 0},
+    ])(
+        'with isMacintosh $isMacintosh, ctrl $ctrlKey and cmd $metaKey, a click jumps $jumps times',
+        ({isMacintosh, ctrlKey, metaKey, jumps}) => {
+            platform.isMacintosh = isMacintosh;
+            const compiler = Object.create(Compiler.prototype) as Compiler;
+            const jumpToLabel = vi.fn();
+            Object.assign(compiler, {jumpToLabel});
+
+            compiler.onMouseUp({
+                event: {ctrlKey, metaKey, leftButton: true},
+                target: {position: new monaco.Position(1, 1)},
+            });
+
+            expect(jumpToLabel).toHaveBeenCalledTimes(jumps);
+        },
+    );
 });

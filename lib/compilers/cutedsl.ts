@@ -115,7 +115,7 @@ export class CuteDslCompiler extends BaseCompiler {
                     return;
                 }
 
-                const data = await fs.readFile(Path.join(dirPath, filename), 'utf8');
+                const data = await this.readOutputText(Path.join(dirPath, filename));
                 Object.assign(devices, {[filename]: await parser.process(data, filters)});
             }),
         );

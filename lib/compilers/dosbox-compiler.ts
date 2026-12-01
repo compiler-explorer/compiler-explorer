@@ -150,7 +150,7 @@ export class DosboxCompiler extends BaseCompiler {
 
     private async runDosbox(tempDir: string, args: string[], execOptions: ExecutionOptionsWithEnv) {
         const result = await exec.executeDirect(this.dosbox, this.getDosboxArgs(tempDir, args), execOptions);
-        result.stdout = await fs.readFile(path.join(tempDir, 'STDOUT.TXT'), 'utf-8');
+        result.stdout = await this.readOutputText(path.join(tempDir, 'STDOUT.TXT'), 'stdout');
         return result;
     }
 
