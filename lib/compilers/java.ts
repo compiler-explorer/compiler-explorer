@@ -449,14 +449,14 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         });
     }
 
-    // Whether runCompiler takes the library paths as its classpath. Subclasses that build their own classpath, or
-    // none, keep the base argument order instead.
+    // Whether runCompiler uses the library paths as its classpath. Subclasses that build their own classpath, or use
+    // none, keep the base argument order.
     protected librariesOnClasspath(): boolean {
         return true;
     }
 
-    // The library paths become the classpath, ahead of the source file so runCompiler passes them on with the user's
-    // options. Carrying them in the arguments keeps them with the request: the compiler object is shared.
+    // Put the library paths on the classpath, before the source file, so runCompiler passes them through with the
+    // user's options. They travel in the arguments rather than on the compiler, which handles many requests at once.
     override orderArguments(
         options: string[],
         inputFilename: string,

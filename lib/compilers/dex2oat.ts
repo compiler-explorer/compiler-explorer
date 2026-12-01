@@ -196,7 +196,7 @@ export class Dex2OatCompiler extends BaseCompiler {
                 useDefaultCompilerFilter = false;
                 userOptions.push(option);
             } else if (option === this.fullOutputFlag) {
-                // Not for dex2oat itself: processAsm reads it from the options.
+                // Don't pass this to dex2oat: processAsm checks for it in the options.
             } else if (option === this.bootImageExtensionFlag) {
                 compileAsBootImage = true;
             } else if (option === '--d8-flags') {
@@ -302,8 +302,8 @@ export class Dex2OatCompiler extends BaseCompiler {
         };
     }
 
-    // Library paths for D8 travel in the arguments, after the source file, as D8Compiler lays them out. The
-    // compiler object is shared between requests, so they cannot be kept on it.
+    // Lay the library paths out as D8Compiler does, after the source file, so D8 reads them back from the
+    // arguments. They can't be stored on the compiler: one compiler object handles many requests at once.
     override getIncludeArguments(libraries: SelectedLibraryVersion[], dirPath: string): string[] {
         return libraries.flatMap(selectedLib => {
             const foundVersion = this.findLibVersion(selectedLib);
@@ -654,7 +654,8 @@ export class Dex2OatCompiler extends BaseCompiler {
         }
     }
 
-    // As runCompiler reads its options: the value of --d8-flags belongs to D8, even if it is --full-output.
+    // Parse the options the same way runCompiler does: the argument after --d8-flags goes to D8, so a
+    // --full-output there doesn't count.
     wantsFullOutput(options: string[]): boolean {
         for (let i = 0; i < options.length; ++i) {
             if (options[i] === '--d8-flags') ++i;
@@ -666,9 +667,9 @@ export class Dex2OatCompiler extends BaseCompiler {
     override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[] = []) {
         let asm = '';
         // Whether the full dex2oat output should be displayed instead of just the parsed and formatted methods.
-        // The flag usually arrives as an override, which only the compiler's own options carry.
+        // The flag usually comes from a compiler override, and overrides only end up in the compiler's own options.
         const fullOutput = this.wantsFullOutput(options) || this.wantsFullOutput(result.compilationOptions ?? []);
-        // Where D8 and dex2oat ran, to find classes.cfg and the smali files.
+        // The directory D8 and dex2oat ran in, which holds classes.cfg and the smali files.
         const cwd: string = result.dirPath ?? '';
 
         if (typeof result.asm === 'string') {

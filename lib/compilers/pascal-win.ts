@@ -187,8 +187,8 @@ export class PascalWinCompiler extends BaseCompiler {
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
         filters.binary = true;
         filters.dontMaskFilenames = true;
-        // The map file sits beside this request's output. It is captured here rather than kept on the compiler,
-        // which serves overlapping requests.
+        // The map file sits next to this request's output. Capture its path here rather than storing it on the
+        // compiler, which handles many requests at once.
         const mapFilename = path.join(path.dirname(outputFilename), 'prog.map');
         filters.preProcessBinaryAsmLines = (asmLines: string[]) => {
             const mapFileReader = new MapFileReaderDelphi(mapFilename);

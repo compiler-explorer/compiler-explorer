@@ -89,8 +89,8 @@ export class SpiceCompiler extends BaseCompiler {
         return options;
     }
 
-    // Spice names its IR dump after the last optimisation level given. This is worked out from the options of
-    // each compilation, as one compiler object serves overlapping requests.
+    // Spice names its IR dump after the last optimisation level given. Work it out from each compilation's own
+    // options, since one compiler object handles many requests at once.
     static optLevelSuffix(options: string[]): string {
         let suffix = '';
         for (const item of options) {

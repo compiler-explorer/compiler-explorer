@@ -399,7 +399,7 @@ describe('GO overlapping requests', () => {
         vi.restoreAllMocks();
     });
 
-    // What doCompilation does for each request: fresh options, prepared from that request's key and downloads.
+    // Mimic doCompilation: each request gets fresh exec options, prepared from its own key and downloads.
     function prepare(libraries: string[], downloaded: string[]) {
         const execOptions = {env: {}} as any;
         (compiler as any).prepareExecOptionsForRequest(

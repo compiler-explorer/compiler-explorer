@@ -72,8 +72,8 @@ type GoEnv = {
 
 export class GolangCompiler extends BaseCompiler {
     private readonly GOENV: GoEnv;
-    // The libraries each request got, keyed by that request's own execution options: this compiler object is shared
-    // between overlapping requests, so it cannot hold them in a plain field.
+    // The libraries available to each request, keyed by that request's exec options. One compiler object handles
+    // many requests at once, so a plain field would be overwritten by the next request.
     private readonly requestLibraries = new WeakMap<ExecutionOptionsWithEnv, string[]>();
 
     static get key() {
@@ -134,8 +134,8 @@ export class GolangCompiler extends BaseCompiler {
         if (selected.length === 0) return;
         // Force offline compilation when libraries are selected
         execOptions.env = {...execOptions.env, GOPROXY: 'off'};
-        // Only what was actually downloaded: a selected library with no matching build leaves nothing behind but
-        // whatever the user's own files put at its path.
+        // Only use libraries that were actually downloaded. A selected library with no build downloads nothing, so
+        // anything at its path came from the user's own files.
         const downloaded = downloads.map(download => download.libId).filter(id => id !== undefined);
         this.requestLibraries.set(
             execOptions,

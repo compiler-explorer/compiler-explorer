@@ -289,8 +289,8 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         return libString ? ['-cp', libString] : [''];
     }
 
-    // orderArguments puts the library paths, and nothing else, after the source file. Look for the source file
-    // itself: a user option before it may also end in .java or .kt.
+    // orderArguments puts the library paths, and nothing else, after the source file. Find the source file by its
+    // exact path, since a user option before it may also end in .java or .kt.
     static getLibPathsFromOptions(options: string[], inputFilename: string): string[] {
         const sourceFileOptionIndex = options.lastIndexOf(inputFilename);
         return sourceFileOptionIndex < 0 ? [] : options.slice(sourceFileOptionIndex + 1);
@@ -308,8 +308,8 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         });
     }
 
-    // The library paths travel in the arguments, after the source file, so that runCompiler finds this request's
-    // own: the compiler object is shared between requests. Nothing else after the source file was ever used.
+    // Put the library paths after the source file, where runCompiler reads them back. They have to travel in the
+    // arguments rather than be stored on the compiler, because one compiler object handles many requests at once.
     override orderArguments(
         options: string[],
         inputFilename: string,
