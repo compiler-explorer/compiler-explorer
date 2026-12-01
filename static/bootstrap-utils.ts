@@ -249,19 +249,68 @@ export function showDropdown(elementOrSelector: string | HTMLElement | JQuery): 
     dropdown.show();
 }
 
+function firstSiblingMatching(element: Element, selector: string, forwards: boolean): Element | null {
+    let sibling = forwards ? element.nextElementSibling : element.previousElementSibling;
+    while (sibling) {
+        if (sibling.matches(selector)) return sibling;
+        sibling = forwards ? sibling.nextElementSibling : sibling.previousElementSibling;
+    }
+    return null;
+}
+
+// The same lookup Bootstrap's Dropdown constructor does to find the menu a toggle controls.
+function menuForToggle(toggle: Element): Element | null {
+    return (
+        firstSiblingMatching(toggle, '.dropdown-menu', true) ??
+        firstSiblingMatching(toggle, '.dropdown-menu', false) ??
+        toggle.parentElement?.querySelector('.dropdown-menu') ??
+        null
+    );
+}
+
+/**
+ * Find the toggle that controls a dropdown menu
+ *
+ * Bootstrap 5 keeps the Dropdown instance on the toggle, not on the `.dropdown-menu`, so anything
+ * holding the menu has to go through its toggle to open or close it.
+ *
+ * @param menu The `.dropdown-menu` element
+ * @returns The toggle, or null if no toggle controls this menu
+ */
+export function getDropdownToggleForMenu(menu: HTMLElement): HTMLElement | null {
+    const parent = menu.parentElement;
+    if (!parent) return null;
+    for (const toggle of parent.querySelectorAll<HTMLElement>('[data-bs-toggle="dropdown"]')) {
+        if (menuForToggle(toggle) === menu) return toggle;
+    }
+    return null;
+}
+
 /**
  * Hide a dropdown
- * @param elementOrSelector Element or selector for the dropdown
- *
- * Note: When possible, prefer direct Bootstrap 5 API:
- * `const dropdown = Dropdown.getInstance(element); if (dropdown) dropdown.hide();`
+ * @param elementOrSelector The dropdown's toggle, or its `.dropdown-menu`
  */
 export function hideDropdown(elementOrSelector: string | HTMLElement | JQuery): void {
     const element = getElement(elementOrSelector);
     if (!element) return;
 
-    const dropdown = Dropdown.getInstance(element);
-    if (dropdown) dropdown.hide();
+    const toggle = element.matches('.dropdown-menu') ? getDropdownToggleForMenu(element) : element;
+    if (!toggle) return;
+    Dropdown.getInstance(toggle)?.hide();
+}
+
+/**
+ * Hide the dropdown whose menu contains an element, if there is one
+ *
+ * Use this when an item in a menu does its work without a click, for example when it is dragged.
+ * Bootstrap only closes a menu on a click, and a drag that ends away from where it started
+ * produces no click.
+ *
+ * @param elementOrSelector An element that may be inside a dropdown menu
+ */
+export function hideDropdownContaining(elementOrSelector: string | HTMLElement | JQuery): void {
+    const menu = getElement(elementOrSelector)?.closest<HTMLElement>('.dropdown-menu');
+    if (menu) hideDropdown(menu);
 }
 
 /**

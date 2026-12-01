@@ -123,14 +123,6 @@ export class NvccCompiler extends BaseCompiler {
         return result;
     }
 
-    async readPtx(ptxFilename: string, maxSize: number) {
-        const {size} = await fs.stat(ptxFilename);
-        if (size >= maxSize) {
-            return {asm: `<No output: generated PTX was too large (${size} > ${maxSize} bytes)>`};
-        }
-        return {asm: await fs.readFile(ptxFilename, 'utf8')};
-    }
-
     override async postProcess(result, outputFilename: string, filters: ParseFiltersAndOutputOptions) {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
         const optPromise = result.optPath ? this.processOptOutput(result.optPath) : Promise.resolve([]);
@@ -152,8 +144,7 @@ export class NvccCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })()
         ).then(asm => {
@@ -247,7 +238,7 @@ export class NvccCompiler extends BaseCompiler {
                         const type = name.endsWith('.ptx') ? 'PTX' : name.endsWith('.tilebc') ? 'Tile IR' : 'SASS';
                         const {asm} =
                             type === 'PTX'
-                                ? await this.readPtx(Path.join(dirPath, name), maxSize)
+                                ? {asm: await this.readOutputText(Path.join(dirPath, name), 'PTX', maxSize)}
                                 : type === 'Tile IR'
                                   ? await this.tileirdisasm(Path.join(dirPath, name), {dirPath}, maxSize)
                                   : await this.nvdisasm(Path.join(dirPath, name), {dirPath}, maxSize);

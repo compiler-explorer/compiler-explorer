@@ -59,4 +59,51 @@ describe('amd64 asm docs', () => {
             expect(urlFor(opcode)).toContain('MOVS%3AMOVSB');
         }
     });
+  
+    describe('compare and carry-less multiply pseudo-ops', () => {
+        it.each([
+            ['cmpeqps', 'cmpps'],
+            ['cmpltpd', 'cmppd'],
+            ['cmpneqss', 'cmpss'],
+            ['cmpunordps', 'cmpps'],
+            ['CMPNLESS', 'cmpss'],
+            ['vcmpeqps', 'vcmpps'],
+            ['vcmpltpd', 'vcmppd'],
+            ['vcmpordss', 'vcmpss'],
+            ['vcmpeq_uqpd', 'vcmppd'],
+            ['vcmplt_osps', 'vcmpps'],
+            ['vcmptrue_usss', 'vcmpss'],
+            ['vcmpfalse_oqps', 'vcmpps'],
+            ['vpcmpltb', 'vpcmpb'],
+            ['vpcmpnled', 'vpcmpd'],
+            ['vpcmpneqq', 'vpcmpq'],
+            ['vpcmpnltw', 'vpcmpw'],
+            ['vpcmpequb', 'vpcmpub'],
+            ['vpcmpltuw', 'vpcmpuw'],
+            ['VPCMPNLEUD', 'vpcmpud'],
+            ['vpcmpnequq', 'vpcmpuq'],
+            ['pclmullqlqdq', 'pclmulqdq'],
+            ['pclmulhqlqdq', 'pclmulqdq'],
+            ['vpclmulhqhqdq', 'vpclmulqdq'],
+        ])('should document %s with the page of %s', (pseudoOp, instruction) => {
+            expect(urlFor(instruction)).toBeDefined();
+            expect(urlFor(pseudoOp)).toBe(urlFor(instruction));
+        });
+
+        it('should fall back to the legacy page when the VEX form has none', () => {
+            expect(urlFor('vcmpeqsd')).toBeDefined();
+            expect(urlFor('vcmpeqsd')).toBe(urlFor('cmpsd'));
+        });
+
+        it('should keep the instructions that look like pseudo-ops on their own pages', () => {
+            expect(urlFor('vpcmpeqb')).toContain('PCMPEQB');
+            expect(urlFor('vpcmpgtb')).toContain('PCMPGTB');
+        });
+
+        it('should not invent pseudo-ops', () => {
+            for (const opcode of ['cmpfooPS', 'vcmpeqxx', 'vpcmpgtub', 'vpcmpltx', 'pclmulxqlqdq', 'cmpeq_uqps']) {
+                expect(urlFor(opcode)).toBeUndefined();
+            }
+        });
+    });
 });

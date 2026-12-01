@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as sifter from '@orchidjs/sifter';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import scrollIntoView from 'scroll-into-view-if-needed';
@@ -33,24 +32,21 @@ import _ from 'underscore';
 import {unwrap, unwrapString} from '../../shared/assert.js';
 import {escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {
-    OptPipelineBackendOptions,
-    OptPipelineOutput,
-    OptPipelineResults,
-} from '../../types/compilation/opt-pipeline-output.interfaces.js';
+import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {disposeDiffEditor, extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
 import {replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {Toggles} from '../widgets/toggles.js';
-import {OptPipelineViewState} from './opt-pipeline.interfaces.js';
+import {OptPipelineKind, OptPipelineViewState} from './opt-pipeline.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 
 const MIN_SIDEBAR_WIDTH = 100;
+
+const PANE_NAME_PREFIXES: Record<OptPipelineKind, string> = {optPipeline: '', rustMirOptPipeline: 'MIR '};
 
 export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor, OptPipelineViewState> {
     results: OptPipelineResults = {};
@@ -84,9 +80,9 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     resizeDragEndBind: (e: MouseEvent) => void;
     firstResults = true;
 
-    constructor(hub: Hub, container: Container, state: OptPipelineViewState & MonacoPaneState) {
-        super(hub, container, state);
-        new CompilationOptions(this, this.compilerInfo.compilerId, result => result.optPipelineOutput);
+    override initialize(state: OptPipelineViewState & MonacoPaneState): void {
+        super.initialize(state);
+        new CompilationOptions(this, this.compilerInfo.compilerId, result => result[`${this.kind}Output`]);
         this.groupName = this.domRoot.find('.opt-group-name');
         this.updateGroupName();
         this.passesColumn = this.domRoot.find('.passes-column');
@@ -133,10 +129,11 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         this.keydownCallback = this.onKeydownCallback.bind(this);
         $(document).on('click', this.clickCallback);
         $(document).on('keydown', this.keydownCallback);
-        this.eventHub.emit('optPipelineViewOpened', this.compilerInfo.compilerId);
+        this.eventHub.emit('optPipelineViewOpened', this.compilerInfo.compilerId, this.kind);
         this.eventHub.emit('requestSettings');
         this.emitOptions(true);
         this.passesFilter.on('input', _.debounce(this.onFiltersChange.bind(this), 250));
+        this.updateTitle();
         this.updateButtons();
     }
 
@@ -150,7 +147,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
 
     override initializeStateDependentProperties(state: OptPipelineViewState & MonacoPaneState) {
         // The compiler value is fetched async via postInit. Reads of `this.compiler`
-        // during synchronous construction (createEditor → getMonacoLanguage,
+        // during synchronous construction (createEditor → monacoLanguage,
         // updateButtons) will see null and fall back to defaults; postInit re-applies
         // the correct values once the fetch resolves.
         this.compiler = null;
@@ -174,16 +171,12 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         return $('#opt-pipeline').html();
     }
 
-    getMonacoLanguage(): string {
-        let monacoLanguage = 'llvm-ir';
-        if (this.compiler) {
-            monacoLanguage = this.compiler.optPipeline?.monacoLanguage ?? 'llvm-ir';
-        }
-        return monacoLanguage;
+    get monacoLanguage(): string {
+        return this.compiler?.[this.kind]?.monacoLanguage ?? 'llvm-ir';
     }
 
     override createEditor(editorRoot: HTMLElement): void {
-        const monacoLanguage = this.getMonacoLanguage();
+        const monacoLanguage = this.monacoLanguage;
         this.editor = monaco.editor.createDiffEditor(
             editorRoot,
             extendConfig({
@@ -199,7 +192,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     updateEditor() {
-        const monacoLanguage = this.getMonacoLanguage();
+        const monacoLanguage = this.monacoLanguage;
         monaco.editor.setModelLanguage(this.originalModel, monacoLanguage);
         monaco.editor.setModelLanguage(this.modifiedModel, monacoLanguage);
     }
@@ -213,7 +206,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     override getDefaultPaneName(): string {
-        return 'Opt Pipeline Viewer';
+        return `${PANE_NAME_PREFIXES[this.kind]}Opt Pipeline Viewer`;
     }
 
     override registerButtons(state: OptPipelineViewState) {
@@ -228,10 +221,10 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     updateButtons() {
-        if (!this.compiler?.optPipeline) return;
+        const kind = this.kind;
+        if (!this.compiler?.[kind]) return;
 
-        const {supportedOptions, supportedFilters, initialOptionsState, initialFiltersState} =
-            this.compiler.optPipeline;
+        const {supportedOptions, supportedFilters, initialOptionsState, initialFiltersState} = this.compiler[kind];
         if (supportedOptions) {
             for (const key of ['dump-full-module', '-fno-discard-value-names', 'demangle-symbols']) {
                 this.options.enableToggle(key, supportedOptions.includes(key));
@@ -318,8 +311,8 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
 
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
         if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.optPipelineOutput) {
-            const output: OptPipelineOutput = unwrap(result.optPipelineOutput);
+        const output = result[`${this.kind}Output`];
+        if (output) {
             if (output.error) {
                 this.editor
                     .getModel()
@@ -329,7 +322,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
                 this.editor.getModel()?.modified.setValue('');
             }
             this.updateResults(output.results);
-        } else if (compiler.optPipeline) {
+        } else if (compiler[this.kind]) {
             this.updateResults({});
             this.editor.getModel()?.original.setValue('<Error>');
             this.editor.getModel()?.modified.setValue('');
@@ -352,14 +345,14 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         this.updateGroupName();
         this.updateButtons();
         this.updateEditor();
-        if (compiler && !compiler.optPipeline) {
+        if (compiler && !compiler[this.kind]) {
             //this.editor.setValue('<Opt pipeline output is not supported for this compiler>');
         }
     }
 
     updateGroupName() {
         if (!this.compiler) return;
-        const groupNameText = this.compiler.optPipeline?.groupName || 'Function';
+        const groupNameText = this.compiler[this.kind]?.groupName || 'Function';
         this.groupName.text(`${groupNameText}: `);
     }
 
@@ -407,9 +400,10 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
                 className += ' firstMachinePass';
                 isFirstMachinePass = false;
             }
+            const changeLabel = pass.irChanged ? ' (changed)' : '';
             newPasses.push({
                 name: pass.name,
-                div: `<div data-i="${i}" class="pass ${className}">${escapeHTML(pass.name)}</div>`,
+                div: `<div data-i="${i}" class="pass ${className}">${escapeHTML(pass.name)}${changeLabel}</div>`,
             });
         }
         this.filterPasses(newPasses);
@@ -521,6 +515,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
             selectedGroup: this.state.selectedGroup,
             selectedIndex: this.state.selectedIndex,
             sidebarWidth: this.state.sidebarWidth,
+            kind: this.kind,
         };
     }
 
@@ -544,7 +539,11 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         $(document).off('click', this.clickCallback);
         $(document).off('keydown', this.keydownCallback);
         this.eventHub.unsubscribe();
-        this.eventHub.emit('optPipelineViewClosed', this.compilerInfo.compilerId);
+        this.eventHub.emit('optPipelineViewClosed', this.compilerInfo.compilerId, this.kind);
         disposeDiffEditor(this.editor);
+    }
+
+    private get kind(): OptPipelineKind {
+        return this.state?.kind ?? 'optPipeline';
     }
 }

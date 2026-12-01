@@ -26,6 +26,10 @@ This file provides guidance to AI Agents when working with code in this reposito
   5. ONLY THEN commit changes with plain `git commit` (NO FLAGS!)
 - Bypassing these checks will lead to broken builds, failed tests, and PRs that cannot be merged
 
+## Updating Monaco
+- Monaco is 0.x, so minor releases break things, and the unit tests run under happy-dom, which renders nothing; run the Cypress suite
+- After every Cypress test, `cypress/support/css-variables.ts` fails it if a rendered element uses a theme colour variable that hasn't reached it, which is what happens when Monaco moves a popup outside `.monaco-editor`
+
 ## Style Guidelines
 - TypeScript: Strict typing, no implicit any, no unused locals
 - Formatting: 4-space indentation, 120 char line width, single quotes
