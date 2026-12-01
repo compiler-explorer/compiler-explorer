@@ -158,6 +158,64 @@ describe('Per-request state on shared compiler objects', () => {
         expect(args.at(-1)).toEqual(firstInput);
     });
 
+    it('Java finds the source file itself, not a classpath entry ending in .java', async () => {
+        const compiler = new JavaCompiler(compilerInfo('java'), env);
+        vi.spyOn(compiler, 'findLibVersion').mockImplementation(
+            () => ({path: ['/opt/classes.java'], liblink: [], staticliblink: [], libpath: [], options: []}) as any,
+        );
+        const exec = vi.spyOn(compiler, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: '',
+            stderr: '',
+            filenameTransform: (f: string) => f,
+        } as any);
+        const input = isolate('first', 'example.java');
+        const options = compiler.prepareArguments([], {}, {}, input, '', [{id: 'odd', version: '1'}], []);
+
+        await compiler.runCompiler('javac', options, input, {} as any);
+
+        const args = exec.mock.calls[0][1];
+        expect(args.slice(0, 2)).toEqual(['-cp', '/opt/classes.java']);
+        expect(args.at(-1)).toEqual(input);
+    });
+
+    it('Spice reads the IR file each request produced, through generateIR', async () => {
+        const compiler = new SpiceCompiler(compilerInfo('spice'), env);
+        const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'ce-spice-overlap-'));
+        try {
+            const requests = [
+                {opt: '-O2', file: 'example-ir-code-O2.ll'},
+                {opt: '-Os', file: 'example-ir-code-O4.ll'},
+            ].map(({opt, file}) => ({opt, input: path.join(root, opt, 'example.spice'), file}));
+            for (const {input, file, opt} of requests) {
+                await fsp.mkdir(path.dirname(input), {recursive: true});
+                await fsp.writeFile(path.join(path.dirname(input), file), `ir for ${opt}`);
+            }
+            vi.spyOn((compiler as any).llvmIr, 'process').mockImplementation(async (text: any) => ({
+                asm: [{text}],
+                languageId: 'llvm-ir',
+            }));
+            const gate = held();
+            let started = 0;
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, _options, inputFilename) => {
+                started++;
+                await gate.wait();
+                return {code: 0, inputFilename} as any;
+            });
+
+            const runs = requests.map(({opt, input}) =>
+                compiler.generateIR(input, ['build', opt, input], {} as any, false, {} as ParseFiltersAndOutputOptions),
+            );
+            await vi.waitFor(() => expect(started).toEqual(2));
+            gate.releaseAll();
+            const results = await Promise.all(runs);
+
+            expect(results.map(r => r.asm[0].text)).toEqual(['ir for -O2', 'ir for -Os']);
+        } finally {
+            await fsp.rm(root, {recursive: true, force: true});
+        }
+    });
+
     it('Scala, which uses the Java runCompiler, puts libraries on the classpath', () => {
         const compiler = new ScalaCompiler(compilerInfo('scala'), env);
         vi.spyOn(compiler, 'findLibVersion').mockImplementation(
