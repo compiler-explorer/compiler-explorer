@@ -90,6 +90,7 @@ describe('Duckling compiler', () => {
             '                           See https://llvm.org/doxygen/classllvm_1_1OptimizationLevel.html',
             '  --print-ir <categories>  Print selected intermediate representations to stdout.',
             '                           Possible values are: hir, mir, lir, dbc.',
+            '  --asm-syntax <dialect>  Set the x86 assembly dump syntax.',
             '  --artifact-location <path>',
             '                           Path to compilation artifacts.',
             '',
@@ -97,6 +98,20 @@ describe('Duckling compiler', () => {
         const execCompilerCached = vi.spyOn(compiler, 'execCompilerCached').mockResolvedValue(makeExecResult(0, help));
 
         await expect(compiler.initialise(new Date(), clientOptions)).resolves.toBe(compiler);
+
+        expect(compiler.compiler.supportsIntel).toBe(true);
+        expect(compiler.optionsForFilter({intel: true}, 'example.s')).toEqual([
+            'compile_module',
+            '--no-incremental',
+            '--dump-ir',
+            'asm',
+            '--asm-syntax',
+            'intel',
+        ]);
+        expect(compiler.optionsForFilter({intel: true, binaryObject: true}, 'example.o')).toEqual([
+            'compile_module',
+            '--no-incremental',
+        ]);
 
         const suggestions = compiler.possibleArguments.getPopularArguments();
         expect(suggestions).toEqual({
@@ -129,23 +144,20 @@ describe('Duckling compiler', () => {
 
         await expect(compiler.initialise(new Date(), {libs: {}} as ClientOptionsType)).resolves.toBe(compiler);
         expect(compiler.possibleArguments.getPopularArguments()).toEqual({});
+        expect(compiler.compiler.supportsIntel).toBe(false);
     });
 
     it('puts the module path after the subcommand and preserves user options', () => {
         const compiler = makeCompiler();
         const inputFilename = '/tmp/example.dk';
-        const options = (compiler as any).optionsForFilter({}, '/tmp/example.s');
-
-        expect(options).toEqual(['compile_module', '--no-incremental', '--dump-ir', 'asm']);
         expect(
-            (compiler as any).orderArguments(
-                options,
-                inputFilename,
-                [],
-                [],
-                [],
-                [],
+            compiler.prepareArguments(
                 ['-O', '2', '--print-ir', 'hir,mir'],
+                {},
+                {},
+                inputFilename,
+                '/tmp/example.s',
+                [],
                 [],
             ),
         ).toEqual([
@@ -159,6 +171,74 @@ describe('Duckling compiler', () => {
             '--print-ir',
             'hir,mir',
         ]);
+    });
+
+    it('builds the native executable used for execution and binary disassembly', async () => {
+        const compiler = makeCompiler();
+        const workingDirectory = newTempDir();
+        const source = 'fun main() -> i64 = { return 42; }';
+        const key = compiler.getCacheKey(source, ['-O', '2'], {}, {binary: true}, [], [], []);
+        const executableFilename = path.join(workingDirectory, 'duck_build', 'example');
+        const executable = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
+        const exec = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args, execOptions) => {
+            const inputFilename = path.join(workingDirectory, 'example.dk');
+            expect(args).toEqual([
+                'compile_modules',
+                inputFilename,
+                '--no-incremental',
+                '--output-file-name',
+                'example',
+                '-O',
+                '2',
+            ]);
+            expect(execOptions.customCwd).toBe(workingDirectory);
+            await expect(fs.readFile(inputFilename, 'utf8')).resolves.toBe(source);
+            await fs.writeFile(executableFilename, executable);
+            return makeExecResult();
+        });
+
+        const result = await compiler.buildExecutableInFolder(key, workingDirectory);
+
+        expect(result.code).toBe(0);
+        expect(exec).toHaveBeenCalledOnce();
+        expect(result.executableFilename).toBe(executableFilename);
+        expect(compiler.getOutputFilename(workingDirectory, 'example', key)).toBe(executableFilename);
+        await expect(fs.readFile(executableFilename)).resolves.toEqual(executable);
+    });
+
+    it.each([0, 1, 2])('requires exactly one binary object (found %i)', async objectCount => {
+        const compiler = makeCompiler();
+        const workingDirectory = newTempDir();
+        const inputFilename = path.join(workingDirectory, 'hello.dk');
+        const outputFilename = compiler.getOutputFilename(workingDirectory, 'example');
+        const filters = {binaryObject: true};
+        const object = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00]);
+        const options = compiler.prepareArguments(['-O', '2'], filters, {}, inputFilename, outputFilename, [], []);
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            expect(args).toEqual(['compile_module', inputFilename, '--no-incremental', '-O', '2']);
+            const artifactsDirectory = path.join(workingDirectory, 'duck_build', 'nested');
+            await fs.mkdir(artifactsDirectory, {recursive: true});
+            for (let i = 0; i < objectCount; i++) {
+                await fs.writeFile(path.join(artifactsDirectory, `query-${i}.o`), object);
+            }
+            return makeExecResult();
+        });
+
+        const result = await compiler.runCompiler(
+            '/duckling/bin/duckc',
+            options,
+            inputFilename,
+            makeExecOptions(),
+            filters,
+        );
+
+        expect(result.code).toBe(objectCount === 1 ? 0 : 1);
+        if (objectCount === 1) {
+            await expect(fs.readFile(outputFilename)).resolves.toEqual(object);
+        } else {
+            expect(result.stderr.map(line => line.text).join('\n')).toContain('expected exactly one');
+            await expect(fs.stat(outputFilename)).rejects.toThrow();
+        }
     });
 
     it('prepares Duckling artifacts and copies this module assembly to the CE output path', async () => {

@@ -1,7 +1,9 @@
-mixin monacopane(id)
+mixin monacopane(id, includeCompilationOptions)
   div(id=id)
     .top-bar.btn-toolbar.bg-light(role="toolbar")
       include ../font-size
+      if includeCompilationOptions
+        include widgets/compilation-options
     .monaco-placeholder
 
 .gl_keep.template
@@ -42,7 +44,7 @@ mixin monacopane(id)
   include panes/conformance
 
   include panes/tree
-  
+
   include panes/explain
 
   include panes/yul
@@ -81,7 +83,7 @@ mixin monacopane(id)
 
   +monacopane("gnatdebug")
 
-  +monacopane("rustmir")
+  +monacopane("rustmir", true)
 
   +monacopane("haskellCore")
 
@@ -89,9 +91,9 @@ mixin monacopane(id)
 
   +monacopane("haskellCmm")
 
-  +monacopane("rustmacroexp")
+  +monacopane("rustmacroexp", true)
 
-  +monacopane("rusthir")
+  +monacopane("rusthir", true)
 
   +monacopane("clojuremacroexp")
 

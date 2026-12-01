@@ -54,8 +54,6 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
     javaRuntime: string;
     mainRegex: RegExp;
 
-    libPaths: string[];
-
     constructor(compilerInfo: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(
             {
@@ -67,7 +65,6 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         );
         this.javaRuntime = this.compilerProps<string>(`compiler.${this.compiler.id}.runtime`);
         this.mainRegex = /public static ?(.*?) void main\(java\.lang\.String\[]\)/;
-        this.libPaths = [];
     }
 
     override getSharedLibraryPathsAsArguments() {
@@ -89,12 +86,10 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             execOptions.customCwd = path.dirname(inputFilename);
         }
 
-        // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = options.findIndex(option => {
-            return option.endsWith('.java');
-        });
+        // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
-        const javaOptions = _.compact([...this.getClasspathArgument(), ...userOptions, inputFilename]);
+        const javaOptions = _.compact([...userOptions, inputFilename]);
         const result = await this.exec(compiler, javaOptions, execOptions);
         return {
             ...this.transformToCompilationResult(result, inputFilename),
@@ -175,7 +170,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
     ): Promise<CompilationResult> {
-        const executionPackageHash = this.env.getExecutableHash(key);
+        const executionPackageHash = this.getExecutablePackageHash(key);
         const compileResult = await this.getOrBuildExecutable(key, BypassCache.None, executionPackageHash);
         if (compileResult.code === 0) {
             const extraXXFlags: string[] = [];
@@ -438,17 +433,57 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         };
     }
 
-    getClasspathArgument(): string[] {
-        const libString = this.libPaths.join(':');
-        return libString ? ['-cp', libString] : [''];
+    static getClasspathArgument(libPaths: string[]): string[] {
+        const libString = libPaths.join(':');
+        return libString ? ['-cp', libString] : [];
     }
 
     override getIncludeArguments(libraries: SelectedLibraryVersion[], dirPath: string): string[] {
-        this.libPaths = libraries.flatMap(selectedLib => {
+        return libraries.flatMap(selectedLib => {
             const foundVersion = this.findLibVersion(selectedLib);
             if (!foundVersion) return [];
             return foundVersion.path;
         });
-        return this.libPaths;
+    }
+
+    // Whether runCompiler uses the library paths as its classpath. Subclasses that build their own classpath, or use
+    // none, keep the base argument order.
+    protected librariesOnClasspath(): boolean {
+        return true;
+    }
+
+    // Put the library paths on the classpath, before the source file, so runCompiler passes them through with the
+    // user's options. They travel in the arguments rather than on the compiler, which handles many requests at once.
+    override orderArguments(
+        options: string[],
+        inputFilename: string,
+        libIncludes: string[],
+        libOptions: string[],
+        libPaths: string[],
+        libLinks: string[],
+        userOptions: string[],
+        staticLibLinks: string[],
+    ) {
+        if (!this.librariesOnClasspath()) {
+            return super.orderArguments(
+                options,
+                inputFilename,
+                libIncludes,
+                libOptions,
+                libPaths,
+                libLinks,
+                userOptions,
+                staticLibLinks,
+            );
+        }
+        return JavaCompiler.getClasspathArgument(libIncludes).concat(
+            options,
+            userOptions,
+            [this.filename(inputFilename)],
+            libOptions,
+            libPaths,
+            libLinks,
+            staticLibLinks,
+        );
     }
 }
