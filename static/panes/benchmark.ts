@@ -355,7 +355,10 @@ export class Benchmark extends Executor {
                 return;
             }
             this.archiveSource = this.source;
+            const saveFingerprint = this.archiveFingerprint === undefined;
             this.archiveFingerprint = sourceFingerprint(this.source);
+            // The pane saved its state before this broadcast; save again so a share made now carries the fingerprint.
+            if (saveFingerprint) this.updateState();
         }
         // Saved state and the chart only change when the code starts or stops matching; updateState redraws as needed.
         const matches = this.archiveStillMatches();

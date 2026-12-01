@@ -34,6 +34,7 @@ import {
     convertQuickBenchHash,
     convertStoredQuickBench,
     quickBenchCompilerOptions,
+    quickBenchRanWith,
 } from '../../lib/quick-bench/convert.js';
 import {decodeQuickBenchId} from '../../lib/quick-bench/id.js';
 import {
@@ -185,6 +186,14 @@ describe('Quick Bench compiler options', () => {
         const warnings: string[] = [];
         expect(quickBenchCompilerOptions({compiler, optim: '3', cppVersion}, warnings)).toEqual(expected);
         expect(warnings).toHaveLength(1);
+    });
+
+    it('says what a benchmark with flags actually ran: libstdc++, without the first flag', () => {
+        const options = {compiler: 'clang-17.0', optim: '2', cppVersion: '20', lib: 'llvm'};
+        expect(quickBenchRanWith(options)).toEqual('-std=c++20 -O2 -stdlib=libc++');
+        expect(quickBenchRanWith({...options, flags: ['-ffast-math', '-march=native']})).toEqual(
+            '-std=c++20 -O2 -march=native',
+        );
     });
 
     it('takes no optimisation level from Object.prototype', () => {

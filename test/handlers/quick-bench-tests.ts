@@ -134,6 +134,7 @@ describe('Quick Bench routes', () => {
         expect(bench.componentState.normalisation).toEqual('noop');
         expect(bench.componentState.execArgs).toBeUndefined();
         expect(bench.componentState.archived).toEqual(idOf(SHA1));
+        expect(bench.componentState.archivedOptions).toEqual(bench.componentState.options);
         expect(findComponent(rendered!, 'executor')).toBeUndefined();
         // The renderer takes an "id" parameter to be a CE short link.
         expect(renderedParams.id).toBeUndefined();

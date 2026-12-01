@@ -175,15 +175,28 @@ export function convertImportedQuickBench(
     rawOptions: any,
     candidates: QuickBenchCandidates,
 ): QuickBenchConversion {
+    return convert(code, importedOptions(rawOptions), candidates);
+}
+
+function importedOptions(rawOptions: any) {
     if (typeof rawOptions?.compiler !== 'string') throw new Error('Quick Bench options have no compiler');
-    const options = {
-        compiler: rawOptions.compiler,
+    return {
+        compiler: rawOptions.compiler as string,
         optim: String(rawOptions.optim ?? '3'),
         cppVersion: String(rawOptions.cppVersion ?? '17'),
         lib: rawOptions.lib,
-        flags: Array.isArray(rawOptions.flags) ? rawOptions.flags : [],
+        flags: (Array.isArray(rawOptions.flags) ? rawOptions.flags : []) as string[],
     };
-    return convert(code, options, candidates);
+}
+
+/**
+ * The compiler options an imported Quick Bench benchmark actually ran with. Flags only exist from protocol 5, which
+ * passed the lib choice and the flags as one argument: with any flags, it got libstdc++ and lost the first flag.
+ */
+export function quickBenchRanWith(rawOptions: any): string {
+    const options = importedOptions(rawOptions);
+    if (options.flags.length === 0) return quickBenchCompilerOptions(options);
+    return quickBenchCompilerOptions({...options, lib: 'gnu', flags: options.flags.slice(1)});
 }
 
 /** Quick Bench's front-end defaults for anything a #fragment link left out. */
