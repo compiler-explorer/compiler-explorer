@@ -189,10 +189,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 '-XX:-UseDynamicNumberOfGCThreads',
                 '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
                 ...extraXXFlags,
-                await this.getMainClassName(compileResult.dirPath),
-                '-cp',
-                compileResult.dirPath,
-                ...executeParameters.args,
+                ...(await this.getExecutionArguments(compileResult.dirPath, executeParameters.args as string[])),
             ];
             const result = await this.runExecutable(this.javaRuntime, executeParameters, compileResult.dirPath);
             return {
@@ -209,6 +206,10 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             buildResult: compileResult,
             timedOut: false,
         };
+    }
+
+    async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
+        return [await this.getMainClassName(dirPath), '-cp', dirPath, ...programArgs];
     }
 
     async getMainClassName(dirPath: string) {
