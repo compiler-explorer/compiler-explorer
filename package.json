@@ -143,7 +143,7 @@
   "scripts": {
     "cypress": "cypress run",
     "lint": "biome check . --write",
-    "lint-check": "biome check .",
+    "lint-check": "biome check . --error-on-warnings",
     "test-coverage": "vitest run --coverage",
     "test": "vitest run",
     "test:watch": "vitest",

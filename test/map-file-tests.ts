@@ -246,6 +246,15 @@ describe('VS-Map load test', () => {
         expect(reader.getSegmentOffset('0005')).toEqual(0x41a000);
         expect(reader.getSegmentOffset('0007')).toEqual(0x41c000);
     });
+
+    it('Skips a map larger than the size cap', () => {
+        const reader = new MapFileReaderVS('test/maps/minimal-vs15.map');
+        reader.maxMapFileSize = 1024;
+        reader.run();
+
+        expect(reader.segments.length).toEqual(0);
+        expect(reader.namedAddresses.length).toEqual(0);
+    });
 });
 
 describe('VS-Map address checking', () => {
