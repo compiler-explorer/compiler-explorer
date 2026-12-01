@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {TornadoVmTcCompiler} from '../lib/compilers/index.js';
@@ -112,5 +112,20 @@ describe('TornadoVM TC', () => {
         const compiler = new TornadoVmTcCompiler(info, env);
         compiler.javaRuntime = '/opt/compiler-explorer/jdk-25.0.2/bin/java';
         expect(compiler.javaHome()).toEqual('/opt/compiler-explorer/jdk-25.0.2');
+    });
+
+    it('finds the source file itself, so a user option ending in .java keeps the options after it', async () => {
+        const compiler = new TornadoVmTcCompiler(info, env);
+        compiler.javaRuntime = '/opt/jdk/bin/java';
+        vi.spyOn(compiler, 'needsPreview').mockResolvedValue(false);
+        vi.spyOn(compiler, 'tornadoApiJars').mockResolvedValue([]);
+        const calls: string[][] = [];
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            calls.push(args);
+            return {code: 1, stdout: '', stderr: '', filenameTransform: (f: string) => f} as any;
+        });
+        const input = '/tmp/ce-tornado-test/Example.java';
+        await compiler.runCompiler('javac', ['-Afile=Notes.java', '--cc', '90', input], input, {env: {}} as any);
+        expect(calls[0]).toEqual(['-cp', '', '-d', '/tmp/ce-tornado-test', '-Afile=Notes.java', input]);
     });
 });

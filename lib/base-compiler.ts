@@ -793,6 +793,16 @@ export class BaseCompiler {
         return fn;
     }
 
+    /**
+     * Index of the source file in a compiler's argument list, for compilers that treat the arguments before it as the
+     * user's own options. A user option can end in the source extension too, so look for the input file itself first.
+     */
+    protected sourceFileIndex(options: string[], inputFilename: string, extensions: string[]): number {
+        const exactIndex = options.lastIndexOf(this.filename(inputFilename));
+        if (exactIndex >= 0) return exactIndex;
+        return options.findIndex(option => extensions.some(extension => option.endsWith(extension)));
+    }
+
     getGccDumpFileName(outputFilename: string) {
         return utils.changeExtension(outputFilename, '.dump');
     }
