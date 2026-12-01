@@ -100,6 +100,22 @@ describe('Per-request temp directory cleanup', () => {
             expect(await utils.dirExists(dirs[0])).toBe(false);
         });
 
+        it('starts no write it would race when one of the extra files is refused', async () => {
+            const dirs = trackTempDirs(compiler);
+            const files = [
+                {filename: 'nested/fine.h', contents: ''},
+                {filename: '../escapes.h', contents: ''},
+            ];
+
+            const result = await compiler.compile('int main() {}', [], {}, {}, BypassCache.None, [], {}, [], files);
+
+            expect(result.code).toBe(-1);
+            expect(result.dirPath).toBeUndefined();
+            // Let a stray write that had started regardless run to completion, recreating what it needed.
+            await new Promise(resolve => setTimeout(resolve, 50));
+            expect(await utils.dirExists(dirs[0])).toBe(false);
+        });
+
         it('removes the directory when compilation throws', async () => {
             const dirs = trackTempDirs(compiler);
             vi.spyOn(compiler, 'doCompilation').mockRejectedValue(new Error('compiler fell over'));

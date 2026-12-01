@@ -33,7 +33,6 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {TurboCAsmParser} from '../parsers/asm-parser-turboc.js';
-import * as utils from '../utils.js';
 
 export class DosboxCompiler extends BaseCompiler {
     private readonly dosbox: string;
@@ -47,18 +46,9 @@ export class DosboxCompiler extends BaseCompiler {
         this.asm = new TurboCAsmParser(this.compilerProps);
     }
 
-    protected override async writeMultipleFiles(files: any[], dirPath: string): Promise<any[]> {
-        const filesToWrite: any[] = [];
-
-        for (const file of files) {
-            if (!file.filename) throw new Error('One of more files do not have a filename');
-
-            const fullpath = utils.resolveWithinDir(dirPath, file.filename);
-            const contents = file.contents.replaceAll('\n', '\r\n');
-            filesToWrite.push(utils.outputTextFile(fullpath, contents));
-        }
-
-        return Promise.all(filesToWrite);
+    protected override async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
+        const dosFiles = files.map(file => ({...file, contents: file.contents.replaceAll('\n', '\r\n')}));
+        return super.writeMultipleFiles(dosFiles, dirPath);
     }
 
     protected override async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {

@@ -2367,16 +2367,13 @@ export class BaseCompiler {
     }
 
     protected async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
-        const filesToWrite: Promise<void>[] = [];
-
-        for (const file of files) {
+        // Every name is checked before any write starts, and every write settles before this rejects: the caller
+        // removes the directory as soon as it does, which must not race a write still making its subdirectory.
+        const fullpaths = files.map(file => {
             if (!file.filename) throw new Error('One of more files do not have a filename');
-
-            const fullpath = utils.resolveWithinDir(dirPath, file.filename);
-            filesToWrite.push(utils.outputTextFile(fullpath, file.contents));
-        }
-
-        return Promise.all(filesToWrite);
+            return utils.resolveWithinDir(dirPath, file.filename);
+        });
+        return utils.allSettledOrThrow(files.map((file, i) => utils.outputTextFile(fullpaths[i], file.contents)));
     }
 
     protected async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
@@ -3861,7 +3858,7 @@ export class BaseCompiler {
                         try {
                             writeSummary = await this.writeAllFiles(dirPath, source, files);
                         } catch (e) {
-                            return this.handleUserError(e, dirPath);
+                            return {...this.handleUserError(e, dirPath), dirPath: undefined};
                         }
                         const inputFilename = writeSummary.inputFilename;
 
