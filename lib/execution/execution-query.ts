@@ -24,7 +24,7 @@
 
 import {BuildResult} from '../../types/compilation/compilation.interfaces.js';
 import {ExecutableExecutionOptions, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
-import {BinaryInfoLinux} from '../binaries/binary-utils.js';
+import {BinaryInfoLinux, OSType} from '../binaries/binary-utils.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from './base-execution-triple.js';
@@ -96,12 +96,12 @@ export class RemoteExecutionQuery {
     }
 
     /**
-     * Sends a benchmark built for x86 to the benchmark hosts, which are amd64 and so run 32-bit code too. Anything
-     * else keeps its triple: an aarch64 benchmark still goes to the aarch64 hosts and a GPU one to the GPU hosts,
-     * since the benchmark hosts could not run either.
+     * Sends a Linux benchmark built for amd64 or x86 to the benchmark hosts, which are amd64 Linux and so run 32-bit
+     * code too. Anything else keeps its triple: an aarch64 benchmark still goes to the aarch64 hosts, a GPU one to the
+     * GPU hosts and a Windows one wherever Windows executables run, since the benchmark hosts could run none of them.
      */
     static routeBenchmark(triple: BaseExecutionTriple, specialty: ExecutionSpecialty | undefined) {
-        if (!specialty || triple.specialty !== ExecutionSpecialty.cpu) return;
+        if (!specialty || triple.specialty !== ExecutionSpecialty.cpu || triple.os !== OSType.linux) return;
         if (triple.instructionSet !== 'amd64' && triple.instructionSet !== 'x86') return;
         triple.instructionSet = 'amd64';
         triple.specialty = specialty;

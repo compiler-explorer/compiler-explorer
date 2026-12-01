@@ -46,6 +46,13 @@ function tripleFor(text: string) {
     return triple;
 }
 
+/** A triple this machine could run but for its specialty, whatever the machine running the tests. */
+function onThisHost(specialty: ExecutionSpecialty) {
+    const triple = getExecutionTriplesForCurrentHost()[0];
+    triple.specialty = specialty;
+    return triple;
+}
+
 const benchmarkRun: ExecutableExecutionOptions = {
     args: [],
     stdin: '',
@@ -73,14 +80,14 @@ describe('Execution specialties', () => {
     it('lets a host say it is a profile host', async () => {
         await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
         expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.profile);
-        expect(matchesCurrentHost(tripleFor('amd64-linux-profile'))).toBe(true);
-        expect(matchesCurrentHost(tripleFor('amd64-linux-cpu'))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
     });
 
     it('goes back to plain CPU when nothing is configured', async () => {
         await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
         await initHostSpecialties(propsWith({}));
-        expect(matchesCurrentHost(tripleFor('amd64-linux-profile'))).toBe(false);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(false);
     });
 
     it('sends benchmarks to the configured specialty and nothing else', () => {
@@ -98,7 +105,7 @@ describe('Execution specialties', () => {
     });
 
     it('leaves benchmarks the benchmark hosts cannot run where they were going', () => {
-        for (const built of ['aarch64-linux-cpu', 'amd64-linux-nvgpu']) {
+        for (const built of ['aarch64-linux-cpu', 'amd64-linux-nvgpu', 'amd64-win32-cpu', 'amd64-darwin-cpu']) {
             const triple = tripleFor(built);
             RemoteExecutionQuery.routeBenchmark(triple, ExecutionSpecialty.profile);
             expect(triple.toString()).toEqual(built);
