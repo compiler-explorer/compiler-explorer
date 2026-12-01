@@ -33,6 +33,7 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
 import {NvccCompiler} from '../lib/compilers/nvcc.js';
 import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
+import * as temp from '../lib/temp.js';
 import * as utils from '../lib/utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../types/execution/execution.interfaces.js';
@@ -450,6 +451,40 @@ describe('LocalExecutionEnvironment cleanup', () => {
     it('is harmless before anything was downloaded', async () => {
         const env = new LocalExecutionEnvironment(ce);
         await expect(env.cleanup()).resolves.toBeUndefined();
+    });
+
+    it('keeps the temp sweep off what it downloaded until it is cleaned up', async () => {
+        const env = new LocalExecutionEnvironment(ce);
+        let downloadedTo: string | undefined;
+        vi.spyOn(env as any, 'loadPackageWithExecutable').mockImplementation(async (_hash, dirPath) => {
+            downloadedTo = dirPath as string;
+            return {code: 0, executableFilename: 'a.out'};
+        });
+
+        await env.downloadExecutablePackage('hash');
+        await temp.cleanup();
+        expect(await utils.dirExists(downloadedTo!)).toBe(true);
+
+        await env.cleanup();
+        expect(await utils.dirExists(downloadedTo!)).toBe(false);
+    });
+
+    it('leaves what it downloaded for the sweep when delayCleanupTemp is set', async () => {
+        const env = new LocalExecutionEnvironment(
+            makeCompilationEnvironment({languages, doCache: false, props: {delayCleanupTemp: true}}),
+        );
+        let downloadedTo: string | undefined;
+        vi.spyOn(env as any, 'loadPackageWithExecutable').mockImplementation(async (_hash, dirPath) => {
+            downloadedTo = dirPath as string;
+            return {code: 0, executableFilename: 'a.out'};
+        });
+
+        await env.downloadExecutablePackage('hash');
+        await env.cleanup();
+        expect(await utils.dirExists(downloadedTo!)).toBe(true);
+
+        await temp.cleanup();
+        expect(await utils.dirExists(downloadedTo!)).toBe(false);
     });
 });
 

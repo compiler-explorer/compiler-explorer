@@ -126,13 +126,17 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     }
 
     async downloadExecutablePackage(hash: string): Promise<void> {
-        this.dirPath = await temp.mkdir(utils.ce_temp_prefix);
+        // Held until cleanup(): executions run outside the compilation queue, so the temp sweep, which runs whenever
+        // that queue is idle, would otherwise take the directory from under a running one.
+        this.dirPath = await temp.mkdir(utils.ce_temp_prefix, {hold: true});
 
         this.buildResult = await this.loadPackageWithExecutable(hash, this.dirPath);
     }
 
     async cleanup(): Promise<void> {
         if (!this.dirPath) return;
+        temp.release(this.dirPath);
+        if (this.environment.ceProps('delayCleanupTemp', false)) return;
         await fs.rm(this.dirPath, {recursive: true, force: true}).catch(() => {});
     }
 
