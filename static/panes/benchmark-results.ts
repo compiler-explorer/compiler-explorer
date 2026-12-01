@@ -164,7 +164,7 @@ export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undef
 export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
     const when = archive.date ? `, ${archive.date}` : '';
     const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
-    return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
+    return `Quick Bench's run${when}${what ? `: ${what}` : ''}.`;
 }
 
 // Only line endings are allowed to differ: they depend on the platform, not on what the user wrote.
