@@ -31,6 +31,7 @@ import {
     divisorFor,
     formatNs,
     formatNumber,
+    linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
     parseArchivedQuickBench,
@@ -297,5 +298,17 @@ describe('Benchmark optimisation flag check', () => {
     it('treats -O0, -Og and no flag as unoptimised', () => {
         for (const opts of ['', '-O0', '-Og', '-g', '-fno-O2', '-DO2', '-O2 -O0'])
             expect(looksOptimised(opts)).toBe(false);
+    });
+});
+
+describe('Benchmark library build type', () => {
+    it('flags a Debug build of Google Benchmark', () => {
+        expect(linkedDebugLibrary({libraryBuildType: 'debug'})).toBe(true);
+        expect(linkedDebugLibrary({libraryBuildType: 'DEBUG'})).toBe(true);
+    });
+
+    it('does not flag a Release build, or results that do not say', () => {
+        expect(linkedDebugLibrary({libraryBuildType: 'release'})).toBe(false);
+        expect(linkedDebugLibrary({})).toBe(false);
     });
 });

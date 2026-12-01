@@ -47,6 +47,7 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
     Normalisation,
@@ -455,6 +456,9 @@ export class Benchmark extends Executor {
             .find('.benchmark-notice')
             .toggleClass('d-none', !notice)
             .text(notice ?? '');
+        this.resultsRoot
+            .find('.benchmark-debug-library')
+            .toggleClass('d-none', !live || rows.length === 0 || !linkedDebugLibrary(this.parsed?.context ?? {}));
         this.archiveApplied = this.archiveApplies();
         this.renderArchiveNotes();
         // The archive's notes and switch live in here, so it stays visible while an archive exists even if this run has
