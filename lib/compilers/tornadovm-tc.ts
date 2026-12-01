@@ -125,7 +125,7 @@ export class TornadoVmTcCompiler extends JavaCompiler {
         // bin/tc runs `$JAVA_HOME/bin/java`, else whatever `java` is on the PATH: point it at the configured JDK.
         execOptions.env = {...execOptions.env, TORNADOVM_HOME: this.tornadovmHome, JAVA_HOME: this.javaHome()};
 
-        const sourceIndex = this.sourceFileIndex(options, inputFilename, ['.java']);
+        const sourceIndex = this.sourceFileIndex(options, inputFilename);
         const {tc: tcOptions, javac: userOptions} = this.splitOptions(options.slice(0, sourceIndex));
         const preview = (await this.needsPreview()) ? ['--release', '21', '--enable-preview'] : [];
         const classpath = (await this.tornadoApiJars()).join(':');

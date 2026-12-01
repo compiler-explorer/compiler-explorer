@@ -795,12 +795,13 @@ export class BaseCompiler {
 
     /**
      * Index of the source file in a compiler's argument list, for compilers that treat the arguments before it as the
-     * user's own options. A user option can end in the source extension too, so look for the input file itself first.
+     * user's own options. Matching on the file itself, not its extension, keeps a user option such as
+     * `-Dnotes=Notes.java` from being taken for the source.
      */
-    protected sourceFileIndex(options: string[], inputFilename: string, extensions: string[]): number {
-        const exactIndex = options.lastIndexOf(this.filename(inputFilename));
-        if (exactIndex >= 0) return exactIndex;
-        return options.findIndex(option => extensions.some(extension => option.endsWith(extension)));
+    protected sourceFileIndex(options: string[], inputFilename: string): number {
+        const index = options.lastIndexOf(this.filename(inputFilename));
+        if (index < 0) throw new Error(`Source file ${inputFilename} is missing from the compiler arguments`);
+        return index;
     }
 
     getGccDumpFileName(outputFilename: string) {

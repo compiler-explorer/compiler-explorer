@@ -172,7 +172,7 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         let useDefaultMinApi = true;
 
         // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename, ['.java', '.kt']);
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         let userOptions = options.slice(0, sourceFileOptionIndex);
         const syspropOptions: string[] = [];
         for (const option of userOptions) {

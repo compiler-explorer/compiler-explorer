@@ -202,7 +202,7 @@ export class Dex2OatCompiler extends BaseCompiler {
         let d8Flags: string | undefined;
 
         // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename, ['.java', '.kt']);
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions: string[] = [];
         for (let i = 0; i < sourceFileOptionIndex; ++i) {
             const option = options[i];
