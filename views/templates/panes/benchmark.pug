@@ -5,8 +5,9 @@
       | No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
     .benchmark-notice.alert.alert-warning.py-1.px-2.mb-2.d-none
     .benchmark-debug-library.alert.alert-warning.py-1.px-2.mb-2.d-none
-      | This ran with a Debug build of Google Benchmark, usually because there's no Release build for this compiler.
-      | Most timings are unaffected, but calls into the library, such as PauseTiming, are slower.
+      | This ran with a Debug build of Google Benchmark. From the libraries menu, that usually means there's no Release
+      | build for this compiler; in a CMake project, check CMAKE_BUILD_TYPE. Most timings are unaffected, but calls into
+      | the library, such as PauseTiming, are slower.
     .benchmark-has-results
       .benchmark-host-line.d-flex.mb-2
         .benchmark-host
