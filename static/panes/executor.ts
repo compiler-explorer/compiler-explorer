@@ -81,13 +81,13 @@ export class Executor extends Pane<ExecutorState> {
     private darkBackgroundColours = false;
     private executionArguments: string;
     private executionStdin: string;
-    private source: string;
+    protected source: string;
     private lastTimeTaken: number;
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
-    private options: string;
+    protected options: string;
     private lastResult: CompilationResult | null;
     private alertSystem: Alert;
     private normalAnsiToHtml: AnsiToHtml;
@@ -124,7 +124,7 @@ export class Executor extends Pane<ExecutorState> {
     private toggleCompilerOut: JQuery<HTMLElement>;
     private libsWidget?: LibsWidget;
     private infoByLang: Record<string, LangInfo | undefined>;
-    private compiler: CompilerInfo | null;
+    protected compiler: CompilerInfo | null;
     originalCompilerId: string;
     originalLang?: string;
     private compilerShared: ICompilerShared;

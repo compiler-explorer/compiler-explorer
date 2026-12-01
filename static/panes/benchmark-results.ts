@@ -128,19 +128,45 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
     }
 }
 
-export type ArchivedBenchmarks = {parsed: ParsedBenchmarks; label: string};
+export type ArchivedBenchmarks = {
+    parsed: ParsedBenchmarks;
+    // Quick Bench's own name for the compiler, such as "clang-6.0".
+    compiler?: string;
+    // When Quick Bench last ran it, in UTC: "14 Oct 2018" and "2018".
+    date?: string;
+    year?: string;
+};
 
-/** Reads a Quick Bench archive record (as served by /api/qb/:id) into results and a caption saying where they came from. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Reads a Quick Bench archive record (as served by /api/qb/:id) into its results and where they came from. */
 export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undefined {
     if (typeof record !== 'object' || record === null) return undefined;
     const parsed = parseBenchmarkResults(record.result);
     if (!parsed?.rows.length) return undefined;
-    const parts = ['Quick Bench archive'];
-    const compiler = asString(record.options?.compiler);
-    if (compiler) parts.push(compiler);
-    const ranAt = asString(record.ranAt);
-    if (ranAt && /^\d{4}-\d{2}-\d{2}/.test(ranAt)) parts.push(`run ${ranAt.slice(0, 10)}`);
-    return {parsed, label: parts.join(', ')};
+    const archive: ArchivedBenchmarks = {parsed, compiler: asString(record.options?.compiler)};
+    const ranAt = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(record.ranAt) ?? '');
+    const month = ranAt ? MONTHS[Number(ranAt[2]) - 1] : undefined;
+    if (ranAt && month) {
+        archive.date = `${Number(ranAt[3])} ${month} ${ranAt[1]}`;
+        archive.year = ranAt[1];
+    }
+    return archive;
+}
+
+/** Says what the archived results are: Quick Bench's run of this code, when, and with what. */
+export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
+    const when = archive.date ? `, ${archive.date}` : '';
+    const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
+    return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
+}
+
+/**
+ * Compares two versions of the source, ignoring whitespace: reformatting doesn't change what a benchmark measures, and
+ * format-on-compile can reformat the code the moment it loads.
+ */
+export function sameSource(a: string, b: string): boolean {
+    return a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
 }
 
 function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {

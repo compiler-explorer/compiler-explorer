@@ -26,6 +26,7 @@ import {describe, expect, it} from 'vitest';
 
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {
+    describeArchive,
     describeRatio,
     divisorFor,
     formatNs,
@@ -35,6 +36,7 @@ import {
     parseArchivedQuickBench,
     parseBenchmarkJson,
     resultsNotice,
+    sameSource,
     splitFamily,
     suitsLineChart,
 } from '../../panes/benchmark-results.js';
@@ -155,17 +157,22 @@ describe('Quick Bench archive records', () => {
         ranAt: '2024-12-25T02:26:08Z',
     };
 
-    it('reads the original results and says where they came from', () => {
+    it('reads the original results and where they came from', () => {
         const archive = parseArchivedQuickBench(record)!;
         expect(archive.parsed.rows.map(r => r.name)).toEqual(['BM_A', 'Noop']);
         expect(archive.parsed.context.numCpus).toEqual(1);
-        expect(archive.label).toEqual('Quick Bench archive, clang-17.0, run 2024-12-25');
+        expect(archive.compiler).toEqual('clang-17.0');
+        expect(archive.date).toEqual('25 Dec 2024');
+        expect(archive.year).toEqual('2024');
+        expect(describeArchive(archive, '-std=c++20 -O0 ')).toEqual(
+            "Quick Bench's own run of this code, 25 Dec 2024, on its machine: clang-17.0 -std=c++20 -O0.",
+        );
     });
 
     it('leaves out what the record lacks', () => {
-        expect(parseArchivedQuickBench({result: record.result, ranAt: 'yesterday'})!.label).toEqual(
-            'Quick Bench archive',
-        );
+        const archive = parseArchivedQuickBench({result: record.result, ranAt: '2024-13-01'})!;
+        expect(archive.year).toBeUndefined();
+        expect(describeArchive(archive, '')).toEqual("Quick Bench's own run of this code, on its machine.");
     });
 
     it.each([
@@ -174,6 +181,18 @@ describe('Quick Bench archive records', () => {
         ['no benchmarks', {result: {benchmarks: []}}],
     ])('gives nothing for a record with %s', (_, value) => {
         expect(parseArchivedQuickBench(value)).toBeUndefined();
+    });
+});
+
+describe('Matching source', () => {
+    it('ignores whitespace, as a formatter changes it', () => {
+        expect(sameSource('int a;  \r\nint b;\n\n', 'int a;\nint b;')).toBe(true);
+        expect(sameSource('if(x){y();}', 'if (x) {\n    y();\n}\n')).toBe(true);
+    });
+
+    it('notices any other change', () => {
+        expect(sameSource('int a;', 'int b;')).toBe(false);
+        expect(sameSource('int a;', 'int a; // note')).toBe(false);
     });
 });
 

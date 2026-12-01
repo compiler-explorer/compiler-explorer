@@ -41,6 +41,7 @@ import {
     ArchivedBenchmarks,
     BenchmarkRow,
     DEFAULT_BENCHMARK_LIB,
+    describeArchive,
     describeRatio,
     divisorFor,
     findNoop,
@@ -54,6 +55,7 @@ import {
     parseBenchmarkJson,
     pickTimeUnit,
     resultsNotice,
+    sameSource,
     stddevOf,
     suitsLineChart,
     TimeMetric,
@@ -146,6 +148,11 @@ export class Benchmark extends Executor {
     private resultSource: ResultSource = 'archive';
     private closed = false;
     private liveRuns = 0;
+    // What the pane loaded with from the /qb/ link, which is what the archived results are for.
+    private archiveSource?: string;
+    private archiveCompilerId?: string;
+    private archiveOptions?: string;
+    private archiveApplied = false;
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -160,6 +167,10 @@ export class Benchmark extends Executor {
         this.showNoop = state.showNoop ?? false;
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.archived = state.archived;
+        if (this.archived) {
+            this.archiveCompilerId = state.compiler;
+            this.archiveOptions = state.options ?? '';
+        }
         super.initialize(withDefaults);
         if (this.archived) void this.loadArchive(this.archived);
     }
@@ -203,8 +214,8 @@ export class Benchmark extends Executor {
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
-        this.resultsRoot.find('.benchmark-source').on('change', e => {
-            this.resultSource = $(e.target).val() as ResultSource;
+        this.resultsRoot.find('.benchmark-source button').on('click', e => {
+            this.resultSource = $(e.currentTarget).data('source') as ResultSource;
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
@@ -296,8 +307,70 @@ export class Benchmark extends Executor {
         return this.settings.compileOnChange ? 1 : 0;
     }
 
+    override onEditorChange(editor: number, source: string, langId: string, compilerId?: number): void {
+        super.onEditorChange(editor, source, langId, compilerId);
+        if (!this.archived) return;
+        // The editor's first broadcast is the code the link converted to.
+        if (this.archiveSource === undefined && this.source) this.archiveSource = this.source;
+        // Only a change in whether the archive applies needs the chart rebuilt.
+        if (this.archive && this.archiveApplies() !== this.archiveApplied) this.redraw();
+    }
+
+    override updateState(): void {
+        super.updateState();
+        // Compiler and option changes land here, and only change what the archive's notes say.
+        if (!this.archive || !this.resultsRoot) return;
+        if (this.archiveApplies() !== this.archiveApplied) this.redraw();
+        else this.renderArchiveNotes();
+    }
+
+    // The archived results describe the code Quick Bench ran, so they're on offer only while the editor still holds it;
+    // undoing an edit brings them back.
+    private archiveApplies(): boolean {
+        return !!this.archive && this.archiveSource !== undefined && sameSource(this.source ?? '', this.archiveSource);
+    }
+
     private showingArchive(): boolean {
-        return this.resultSource === 'archive' && !!this.archive;
+        return this.resultSource === 'archive' && this.archiveApplies();
+    }
+
+    private renderArchiveNotes(): void {
+        const applies = this.archiveApplies();
+        const showing = this.showingArchive();
+        const archive = this.archive;
+        const source = this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !applies);
+        source.find('[data-source=archive]').text(archive?.year ? `Quick Bench, ${archive.year}` : 'Quick Bench');
+        const shownSource = this.showingArchive() ? 'archive' : 'live';
+        source.find('button').each((_, button) => {
+            const on = $(button).data('source') === shownSource;
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot
+            .find('.benchmark-provenance')
+            .toggleClass('d-none', !showing)
+            .text(showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '');
+        const differs =
+            showing &&
+            (this.compiler?.id !== this.archiveCompilerId ||
+                (this.options ?? '').trim() !== this.archiveOptions?.trim());
+        const now = [this.compiler?.name ?? 'another compiler', (this.options ?? '').trim()].filter(Boolean).join(' ');
+        this.resultsRoot
+            .find('.benchmark-archive-differs')
+            .toggleClass('d-none', !differs)
+            .text(
+                differs
+                    ? `This pane uses ${now}, not what Quick Bench ran: compare the chart's shape, not the times.`
+                    : '',
+            );
+        const when = archive?.year ? ` ${archive.year}` : '';
+        this.resultsRoot
+            .find('.benchmark-archive-hidden')
+            .toggleClass('d-none', !archive || applies || this.archiveSource === undefined)
+            .text(
+                archive && !applies && this.archiveSource !== undefined
+                    ? `Quick Bench's${when} results were for the code before your edits. Undo them to see those results again.`
+                    : '',
+            );
     }
 
     private shown(): ParsedBenchmarks | undefined {
@@ -332,8 +405,10 @@ export class Benchmark extends Executor {
             .find('.benchmark-notice')
             .toggleClass('d-none', !notice)
             .text(notice ?? '');
-        this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !this.archive).val(this.resultSource);
-        // The source picker lives in the controls, so they stay visible while an archive exists even if this run has none.
+        this.archiveApplied = this.archiveApplies();
+        this.renderArchiveNotes();
+        // The archive's notes and switch live in here, so it stays visible while an archive exists even if this run has
+        // no results.
         this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0 && !this.archive);
         this.resultsRoot
             .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
@@ -359,8 +434,7 @@ export class Benchmark extends Executor {
     private renderHost(): void {
         const ctx = this.shown()?.context;
         const parts: string[] = [];
-        if (this.showingArchive() && this.archive) parts.push(this.archive.label);
-        parts.push(`CPU: ${ctx?.cpuModel ?? 'unknown'}`);
+        parts.push(`CPU: ${ctx?.cpuModel ?? (this.showingArchive() ? "Quick Bench's, not recorded" : 'unknown')}`);
         if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
         this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
