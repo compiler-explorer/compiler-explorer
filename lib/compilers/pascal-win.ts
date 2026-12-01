@@ -45,6 +45,7 @@ export class PascalWinCompiler extends BaseCompiler {
     }
 
     dprFilename: string;
+    private readonly mapFileReaders = new WeakMap<ParseFiltersAndOutputOptions, MapFileReaderDelphi>();
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
@@ -190,8 +191,9 @@ export class PascalWinCompiler extends BaseCompiler {
         // The map file sits next to this request's output. Capture its path here rather than storing it on the
         // compiler, which handles many requests at once.
         const mapFilename = path.join(path.dirname(outputFilename), 'prog.map');
+        const mapFileReader = new MapFileReaderDelphi(mapFilename);
+        this.mapFileReaders.set(filters, mapFileReader);
         filters.preProcessBinaryAsmLines = (asmLines: string[]) => {
-            const mapFileReader = new MapFileReaderDelphi(mapFilename);
             const reconstructor = new PELabelReconstructor(asmLines, false, mapFileReader, false);
             reconstructor.run('output');
 
@@ -199,5 +201,20 @@ export class PascalWinCompiler extends BaseCompiler {
         };
 
         return [];
+    }
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        const mapFileReader = this.mapFileReaders.get(filters);
+        if (mapFileReader) {
+            this.mapFileReaders.delete(filters);
+            const isErrorDoc =
+                typeof result.asm === 'string' &&
+                result.asm.startsWith('<') &&
+                utils.splitLines(result.asm).length === 1;
+            if (!isErrorDoc) {
+                await mapFileReader.run();
+            }
+        }
+        return super.processAsm(result, filters, options);
     }
 }
