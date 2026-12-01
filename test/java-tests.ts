@@ -279,4 +279,17 @@ describe('javap invocation', () => {
 
         await expect(compiler.getMainClassName(dirPath)).resolves.toEqual('Main');
     });
+
+    it('keeps the execution arguments order', async () => {
+        const compiler = new JavaCompiler(javapInfo, env);
+        vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Program');
+
+        await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual([
+            'Program',
+            '-cp',
+            '/some/dir',
+            'a',
+            'b',
+        ]);
+    });
 });

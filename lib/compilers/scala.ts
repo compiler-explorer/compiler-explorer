@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import Semver from 'semver';
 
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
@@ -75,6 +77,34 @@ export class ScalaCompiler extends JavaCompiler {
         const scala3Opts = ['-deprecation'];
 
         return Semver.gte(asSafeVer(this.compiler.semver), '3.0.0', true) ? scala3Opts : scala2Opts;
+    }
+
+    // The runtime library lives in lib/ up to Scala 3.4, and in the maven2/ repository from 3.5
+    async getRuntimeLibraryJars(): Promise<string[]> {
+        const rootDir = path.dirname(path.dirname(this.compiler.exe));
+        const jars: string[] = [];
+        for (const subDir of ['lib', 'maven2']) {
+            const dirPath = path.join(rootDir, subDir);
+            let files: string[];
+            try {
+                files = await this.readdir(dirPath);
+            } catch (e) {
+                if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+                throw e;
+            }
+            for (const file of files) {
+                if (/^(scala-library|scala3-library_3)(-\d.*)?\.jar$/.test(path.basename(file))) {
+                    jars.push(path.join(dirPath, file));
+                }
+            }
+        }
+        return jars.sort();
+    }
+
+    override async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
+        // The program runs with dirPath as its working directory, so "." also works when a sandbox remaps that path
+        const classPath = [...(await this.getRuntimeLibraryJars()), '.'].join(path.delimiter);
+        return ['-cp', classPath, await this.getMainClassName(dirPath), ...programArgs];
     }
 
     override getArgumentParserClass() {
