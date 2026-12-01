@@ -77,14 +77,14 @@ describe('Basic compiler invariants', () => {
 
     it('drops binaryObject for a compiler that does not support it, without needing -E', () => {
         const filters: ParseFiltersAndOutputOptions = {binaryObject: true, intel: true};
-        compiler.fixFiltersForCompiler(filters, ['-O2'], []);
+        compiler.fixFiltersForCompiler(filters, ['-O2'], [], {});
         expect(filters).toEqual({intel: true});
     });
 
     it('keeps binaryObject for a compiler that supports it', () => {
         const supporting = new BaseCompiler({...info, supportsBinaryObject: true} as CompilerInfo, ce);
         const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
-        supporting.fixFiltersForCompiler(filters, ['-O2'], []);
+        supporting.fixFiltersForCompiler(filters, ['-O2'], [], {});
         expect(filters).toEqual({binaryObject: true});
     });
 

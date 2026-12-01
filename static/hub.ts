@@ -52,6 +52,7 @@ import {
     JVM_BYTECODE_VIEW_COMPONENT_NAME,
     LEAN_C_VIEW_COMPONENT_NAME,
     LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME,
+    MACH_IR_VIEW_COMPONENT_NAME,
     OPT_PIPELINE_VIEW_COMPONENT_NAME,
     OPT_VIEW_COMPONENT_NAME,
     OUTPUT_COMPONENT_NAME,
@@ -90,6 +91,7 @@ import {HaskellStg as HaskellStgView} from './panes/haskellstg-view.js';
 import {Ir as IrView} from './panes/ir-view.js';
 import {JvmBytecode} from './panes/jvm-bytecode-view.js';
 import {LeanC as LeanCView} from './panes/leanc-view.js';
+import {MachIr as MachIrView} from './panes/machir-view.js';
 import {OptPipeline} from './panes/opt-pipeline.js';
 import {Opt as OptView} from './panes/opt-view.js';
 import {Output} from './panes/output.js';
@@ -192,6 +194,9 @@ export class Hub {
         );
         layout.registerComponentFactoryFunction(HASKELL_CMM_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.haskellCmmViewFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(MACH_IR_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.machIrViewFactory(c, s),
         );
         layout.registerComponentFactoryFunction(JVM_BYTECODE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.createPane(JvmBytecode, c, s),
@@ -653,6 +658,10 @@ export class Hub {
 
     public leanCViewFactory(container: GoldenLayout.Container, state: InferComponentState<LeanCView>): LeanCView {
         return this.createPane(LeanCView, container, state);
+    }
+
+    public machIrViewFactory(container: GoldenLayout.Container, state: InferComponentState<MachIrView>): MachIrView {
+        return this.createPane(MachIrView, container, state);
     }
 
     public clojureMacroExpViewFactory(

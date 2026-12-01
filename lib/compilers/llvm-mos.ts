@@ -55,9 +55,14 @@ export class LLVMMOSCompiler extends ClangCompiler {
         return [`-DCMAKE_PREFIX_PATH=${this.toolchainPath}`];
     }
 
-    override fixFiltersForCompiler(filters: ParseFiltersAndOutputOptions, options: string[], files: FiledataPair[]) {
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
         filters.binary = false;
-        super.fixFiltersForCompiler(filters, options, files);
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
     }
 
     override getCMakeExtToolchainParam(): string {

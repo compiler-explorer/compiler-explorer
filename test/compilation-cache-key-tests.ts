@@ -129,6 +129,7 @@ const FRONTEND_COMPILER_OPTIONS_ORDER = [
     'produceRustMacroExp',
     'produceRustHir',
     'produceHaskellCore',
+    'produceMachIr',
     'produceHaskellStg',
     'produceHaskellCmm',
     'produceLeanC',

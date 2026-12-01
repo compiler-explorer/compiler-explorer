@@ -198,6 +198,7 @@ const compilerOptionsSchema = z.object({
     produceHaskellCore: z.boolean().nullish(),
     produceHaskellStg: z.boolean().nullish(),
     produceHaskellCmm: z.boolean().nullish(),
+    produceMachIr: z.boolean().nullish(),
     produceLeanC: optionObject.nullish(),
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
