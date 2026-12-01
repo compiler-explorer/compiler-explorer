@@ -308,6 +308,7 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         return {
             step: `Download of ${libId} ${version}`,
             packageUrl: packageUrl,
+            libId,
             time: utils.deltaTimeNanoToMili(startTime, endTime),
         };
     }

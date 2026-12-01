@@ -135,6 +135,8 @@ export type ArchivedBenchmarks = {
     // When Quick Bench last ran it, in UTC: "14 Oct 2018" and "2018".
     date?: string;
     year?: string;
+    // Whether Quick Bench kept a perf annotation of the run, which /api/qb/:id/perf serves.
+    hasPerf: boolean;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -144,7 +146,11 @@ export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undef
     if (typeof record !== 'object' || record === null) return undefined;
     const parsed = parseBenchmarkResults(record.result);
     if (!parsed?.rows.length) return undefined;
-    const archive: ArchivedBenchmarks = {parsed, compiler: asString(record.options?.compiler)};
+    const archive: ArchivedBenchmarks = {
+        parsed,
+        compiler: asString(record.options?.compiler),
+        hasPerf: record.hasPerf === true,
+    };
     const ranAt = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(record.ranAt) ?? '');
     const month = ranAt ? MONTHS[Number(ranAt[2]) - 1] : undefined;
     if (ranAt && month) {
@@ -158,7 +164,7 @@ export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undef
 export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
     const when = archive.date ? `, ${archive.date}` : '';
     const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
-    return `Quick Bench's own run of this code${when}, on its machine${what ? `: ${what}` : ''}.`;
+    return `Quick Bench's run${when}${what ? `: ${what}` : ''}.`;
 }
 
 // Only line endings are allowed to differ: they depend on the platform, not on what the user wrote.

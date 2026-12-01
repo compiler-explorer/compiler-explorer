@@ -793,6 +793,17 @@ export class BaseCompiler {
         return fn;
     }
 
+    /**
+     * Index of the source file in a compiler's argument list, for compilers that treat the arguments before it as the
+     * user's own options. Matching on the file itself, not its extension, keeps a user option such as
+     * `-Dnotes=Notes.java` from being taken for the source.
+     */
+    protected sourceFileIndex(options: string[], inputFilename: string): number {
+        const index = options.lastIndexOf(this.filename(inputFilename));
+        if (index < 0) throw new Error(`Source file ${inputFilename} is missing from the compiler arguments`);
+        return index;
+    }
+
     getGccDumpFileName(outputFilename: string) {
         return utils.changeExtension(outputFilename, '.dump');
     }
@@ -927,6 +938,21 @@ export class BaseCompiler {
         const copiedResult = structuredClone(result);
         copiedResult.name = foundLib.name;
         return copiedResult;
+    }
+
+    /** Whether any of these library versions is unknown to this compiler, and so was left out of the compilation. */
+    private hasUnresolvedLibraries(libraries: SelectedLibraryVersion[] | undefined): boolean {
+        return !!libraries?.some(library => this.findLibVersion(library) === null);
+    }
+
+    /**
+     * Where an executable built for this key is packaged. A library version this compiler does not have is left out
+     * of the build, so it is left out of the hash too: the package is then exactly what was built, and a later
+     * request for that version, once it resolves, does not find an executable built without it.
+     */
+    protected getExecutablePackageHash(key: CacheKey): string {
+        const libraries = key.libraries?.filter(library => this.findLibVersion(library) !== null);
+        return this.env.getExecutableHash(libraries ? {...key, libraries} : key);
     }
 
     protected optionsForDemangler(filters?: ParseFiltersAndOutputOptions): string[] {
@@ -1572,7 +1598,7 @@ export class BaseCompiler {
                 asm: [{text: 'Failed to run compiler to get IR code'}],
             };
         }
-        const ir = await this.processIrOutput(output, irOptions, filters);
+        const ir = await this.processIrOutput(output, irOptions, filters, newOptions);
 
         const result: {
             code: number;
@@ -1604,11 +1630,12 @@ export class BaseCompiler {
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
         filters: ParseFiltersAndOutputOptions,
+        options?: string[],
     ): Promise<{
         asm: ParsedAsmResultLine[];
         languageId: string;
     }> {
-        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
+        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions, options);
         if (await utils.isRegularFile(irPath)) {
             const output = await this.readOutputText(irPath, 'LLVM IR');
             return await this.llvmIr.process(output, irOptions);
@@ -2068,11 +2095,13 @@ export class BaseCompiler {
      * @param inputFilename Input filename.
      * @param filters Can be used if this base method is overridden. E.g. in order to know whether a binary is being produced (used by Rust).
      * @param irOptions Can be used if this base method is overridden. E.g. in order return an output file based on `irOptions` (used by Resolc).
+     * @param options The options the IR was generated with, when known. E.g. Spice names its IR file after the optimisation level.
      */
     getIrOutputFilename(
         inputFilename: string,
         filters?: ParseFiltersAndOutputOptions,
         irOptions?: LLVMIrBackendOptions,
+        options?: string[],
     ): string {
         return utils.changeExtension(inputFilename, '.ll');
     }
@@ -2449,6 +2478,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths(key.libraries, dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
 
@@ -2678,7 +2708,7 @@ export class BaseCompiler {
             return this.handleInterpreting(key, executeParameters);
         }
 
-        const executablePackageHash = this.env.getExecutableHash(key);
+        const executablePackageHash = this.getExecutablePackageHash(key);
 
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
         if (buildResult.code !== 0) {
@@ -2775,11 +2805,13 @@ export class BaseCompiler {
         this.cleanupResult(result);
 
         // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
-        // host can cause one.
+        // host can cause one. Nor when a requested library version did not resolve: the key holds the version
+        // asked for, not the one used.
         if (
             !bypassExecutionCache(bypassCache) &&
             result.buildResult?.okToCache !== false &&
-            result.okToCache !== false
+            result.okToCache !== false &&
+            !this.hasUnresolvedLibraries(key.libraries)
         ) {
             await this.env.cachePut(execKey, result, undefined);
         }
@@ -2890,6 +2922,17 @@ export class BaseCompiler {
         return overrides;
     }
 
+    /**
+     * Called with a request's own execution options once its build environment is set up, before the compiler runs.
+     * One compiler object serves overlapping requests, so anything runCompiler needs from the request (such as which
+     * libraries it selected or got) has to travel with these options rather than be kept on the compiler.
+     */
+    protected prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
+        key: CacheKey,
+        downloads: BuildEnvDownloadInfo[],
+    ): void {}
+
     applyOverridesToExecOptions(execOptions: ExecutionOptions, overrides: ConfiguredOverrides): void {
         if (!execOptions.env) execOptions.env = {};
 
@@ -2941,6 +2984,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([], dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
         const makePp = backendOptions.producePp && this.compiler.supportsPpView;
@@ -3336,7 +3380,7 @@ export class BaseCompiler {
         const doExecute = parsedRequest.filters.execute;
         this.fixBackendOptionsForCompiler(parsedRequest.backendOptions);
         const cacheKey = this.getBuildProjectCacheKey(buildSystem, parsedRequest, files);
-        const executablePackageHash = this.env.getExecutableHash(cacheKey);
+        const executablePackageHash = this.getExecutablePackageHash(cacheKey);
 
         // Asked before any slot is waited for, and before there is anywhere to put the answer: nothing here needs a
         // directory or a compiler, and knowing whether this was built before is what decides if either is needed.
@@ -3976,6 +4020,12 @@ export class BaseCompiler {
         }
 
         this.cleanupResult(result);
+
+        // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
+        // without one.
+        if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
+            result.okToCache = false;
+        }
 
         if (result.okToCache && !delayCaching) {
             await this.env.cachePut(compilationCacheKey, result, undefined);

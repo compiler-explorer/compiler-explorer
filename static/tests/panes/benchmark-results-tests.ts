@@ -157,6 +157,7 @@ describe('Quick Bench archive records', () => {
         options: {compiler: 'clang-17.0', optim: '0'},
         result: {context: {num_cpus: 1}, benchmarks: [entry('BM_A', 10), entry('Noop', 1)]},
         ranAt: '2024-12-25T02:26:08Z',
+        hasPerf: true,
     };
 
     it('reads the original results and where they came from', () => {
@@ -166,15 +167,17 @@ describe('Quick Bench archive records', () => {
         expect(archive.compiler).toEqual('clang-17.0');
         expect(archive.date).toEqual('25 Dec 2024');
         expect(archive.year).toEqual('2024');
+        expect(archive.hasPerf).toBe(true);
         expect(describeArchive(archive, '-std=c++20 -O0 ')).toEqual(
-            "Quick Bench's own run of this code, 25 Dec 2024, on its machine: clang-17.0 -std=c++20 -O0.",
+            "Quick Bench's run, 25 Dec 2024: clang-17.0 -std=c++20 -O0.",
         );
     });
 
     it('leaves out what the record lacks', () => {
         const archive = parseArchivedQuickBench({result: record.result, ranAt: '2024-13-01'})!;
         expect(archive.year).toBeUndefined();
-        expect(describeArchive(archive, '')).toEqual("Quick Bench's own run of this code, on its machine.");
+        expect(archive.hasPerf).toBe(false);
+        expect(describeArchive(archive, '')).toEqual("Quick Bench's run.");
     });
 
     it.each([
