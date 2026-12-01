@@ -38,6 +38,7 @@ import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
+import type {SiteSettings} from '../settings.js';
 import type {Theme} from '../themes.js';
 import {
     ArchivedBenchmarks,
@@ -286,7 +287,7 @@ export class Benchmark extends Executor {
         } catch {
             perf = {id, state: 'error'};
         }
-        // Another fetch may have started since, or the pane let go of this archive.
+        // Another fetch may have started since. renderPerf ignores an annotation that isn't for the pane's archive.
         if (this.perf?.id !== id || this.perf.state !== 'loading') return;
         this.perf = perf;
         if (!this.closed) this.redraw();
@@ -373,6 +374,15 @@ export class Benchmark extends Executor {
     override onThemeChange(newTheme: Theme | null): void {
         super.onThemeChange(newTheme);
         this.redraw();
+    }
+
+    override onSettingsChange(newSettings: SiteSettings): void {
+        super.onSettingsChange(newSettings);
+        // The executor calls this before the pane's own fields are set up, hence the optional chain.
+        this.perfEditor?.updateOptions({
+            fontFamily: this.settings.editorsFFont,
+            fontLigatures: this.settings.editorsFLigatures,
+        });
     }
 
     override resize(): void {
@@ -554,6 +564,7 @@ export class Benchmark extends Executor {
         });
         this.resultsRoot.find('.benchmark-chart-control').toggleClass('d-none', perf);
         this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop || perf);
+        this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
         this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
         this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
         this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
@@ -567,7 +578,6 @@ export class Benchmark extends Executor {
             return;
         }
         this.renderHost();
-        this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
         if (perf) {
             this.resultsRoot
                 .find('.benchmark-chart-container, table.benchmark-table, .benchmark-disclaimer')
@@ -587,7 +597,7 @@ export class Benchmark extends Executor {
         const functions = perf?.state === 'loaded' ? perf.functions : [];
         const status = {
             loading: 'Loading the annotation...',
-            error: "Couldn't load the annotation just now. Choose Annotated assembly again to retry.",
+            error: "Couldn't load Quick Bench's annotation of this run.",
             loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
         }[perf?.state ?? 'loading'];
         root.find('.benchmark-perf-status').text(status);
@@ -619,6 +629,7 @@ export class Benchmark extends Executor {
                         glyphMargin: false,
                         scrollBeyondLastLine: false,
                         renderLineHighlight: 'none',
+                        ariaLabel: "Quick Bench's perf annotation",
                     },
                     this.settings,
                 ),
