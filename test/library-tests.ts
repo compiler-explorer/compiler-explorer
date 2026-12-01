@@ -647,4 +647,11 @@ describe('Caching a compilation whose libraries did not resolve', () => {
             ce.getExecutableHash({compiler: {id: 'gcc'}, libraries: [{id: 'fmt', version: 'trunk'}]} as any),
         );
     });
+
+    it('builds an execution under that package hash', async () => {
+        const build = vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 1} as any);
+        const libraries = [{id: 'fmt', version: 'trunk'}];
+        await compiler.doExecution({compiler: {id: 'gcc'}, libraries} as any, {} as any, BypassCache.None);
+        expect(build.mock.calls[0][2]).toEqual(packageHashFor([]));
+    });
 });
