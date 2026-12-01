@@ -26,7 +26,7 @@ import {describe, expect, it} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
-import {SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
+import {isAbandoned, SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
 
 function makeProps(values: Record<string, string>) {
     return ((key: string, defaultValue?: any) => values[key] ?? defaultValue) as any;
@@ -126,5 +126,19 @@ describe('Queueing an execution request', () => {
         await requester.push(new BaseExecutionTriple(), {guid: 'g2', hash: 'h', params: {}} as any);
 
         expect(fake.calls.map(call => call.params.MessageGroupId)).toEqual(['g1', 'g2']);
+    });
+});
+
+describe('Abandoned remote executions', () => {
+    const sentAt = 1_000_000;
+    const message = {guid: 'g', hash: 'h', params: {} as any, sentTimestampMs: sentAt};
+
+    it('drops a message only once its requester has stopped waiting', () => {
+        expect(isAbandoned(message, sentAt + 22_500, 22_500)).toBe(false);
+        expect(isAbandoned(message, sentAt + 22_501, 22_500)).toBe(true);
+    });
+
+    it('runs a message whose send time is unknown', () => {
+        expect(isAbandoned({...message, sentTimestampMs: undefined}, sentAt + 999_999, 22_500)).toBe(false);
     });
 });

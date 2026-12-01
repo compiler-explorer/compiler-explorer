@@ -34,7 +34,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {PersistentEventsSender} from './events-websocket.js';
+import {PersistentEventsSender, remoteExecutionWaitMs} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -187,6 +187,11 @@ async function sendResultViaWebsocket(
     }
 }
 
+/** Whether the requester has stopped waiting for this execution, so running it would be for nobody. */
+export function isAbandoned(message: RemoteExecutionMessage, nowMs: number, waitMs: number): boolean {
+    return message.sentTimestampMs !== undefined && nowMs - message.sentTimestampMs > waitMs;
+}
+
 async function doOneExecution(
     queue: SqsWorkerMode,
     compilationEnvironment: CompilationEnvironment,
@@ -200,6 +205,12 @@ async function doOneExecution(
     }
 
     const msg = await queue.pop();
+    if (msg?.guid && isAbandoned(msg, Date.now(), remoteExecutionWaitMs(compilationEnvironment.ceProps))) {
+        // A worker that falls behind would otherwise spend its time on these while every newer
+        // request waits behind them and is abandoned in turn.
+        logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
+        return;
+    }
     if (msg?.guid) {
         const startTime = Date.now();
         let executor: LocalExecutionEnvironment | undefined;
