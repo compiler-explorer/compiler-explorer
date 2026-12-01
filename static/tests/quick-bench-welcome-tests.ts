@@ -22,9 +22,19 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {isQuickBenchPage} from '../../static/quick-bench-welcome.js';
+import {localStorage} from '../../static/local.js';
+import {isQuickBenchPage, showQuickBenchWelcome} from '../../static/quick-bench-welcome.js';
+
+// Stands in for the shared #alert modal, which needs Bootstrap and the page's markup.
+const modal = document.createElement('div');
+const alertSpy = vi.fn(() => [modal]);
+vi.mock('../../static/widgets/alert.js', () => ({
+    Alert: class {
+        alert = alertSpy;
+    },
+}));
 
 describe('isQuickBenchPage', () => {
     it('matches a saved link', () => {
@@ -50,5 +60,52 @@ describe('isQuickBenchPage', () => {
 
     it("doesn't match another environment's page", () => {
         expect(isQuickBenchPage('/qb/G2OKF6rgwYz7SeJ2lVpz_MW9N2s', '/staging/')).toBe(false);
+    });
+});
+
+describe('showQuickBenchWelcome', () => {
+    const originalPath = window.location.pathname;
+
+    beforeEach(() => {
+        localStorage.remove('quickBenchWelcomeDismissed');
+        alertSpy.mockClear();
+        window.httpRoot = '/';
+    });
+
+    afterEach(() => {
+        window.history.replaceState(null, '', originalPath);
+    });
+
+    it('shows the welcome on a Quick Bench page, and carries on once it is closed', () => {
+        window.history.replaceState(null, '', '/qb/G2OKF6rgwYz7SeJ2lVpz_MW9N2s');
+        const then = vi.fn();
+        showQuickBenchWelcome(then);
+        expect(alertSpy).toHaveBeenCalledOnce();
+        expect(then).not.toHaveBeenCalled();
+
+        modal.dispatchEvent(new Event('hidden.bs.modal'));
+        expect(then).toHaveBeenCalledOnce();
+        expect(localStorage.get('quickBenchWelcomeDismissed', '')).toBeTruthy();
+
+        // The handler is gone, so a later alert closing doesn't run the queued popups again.
+        modal.dispatchEvent(new Event('hidden.bs.modal'));
+        expect(then).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't show the welcome again once it has been closed", () => {
+        window.history.replaceState(null, '', '/qb/');
+        localStorage.set('quickBenchWelcomeDismissed', 'true');
+        const then = vi.fn();
+        showQuickBenchWelcome(then);
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(then).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't show the welcome elsewhere", () => {
+        window.history.replaceState(null, '', '/z/abcdef');
+        const then = vi.fn();
+        showQuickBenchWelcome(then);
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(then).toHaveBeenCalledOnce();
     });
 });
