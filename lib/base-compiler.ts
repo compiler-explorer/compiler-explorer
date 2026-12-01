@@ -917,6 +917,16 @@ export class BaseCompiler {
         return !!libraries?.some(library => this.findLibVersion(library) === null);
     }
 
+    /**
+     * Where an executable built for this key is packaged. A library version this compiler does not have is left out
+     * of the build, so it is left out of the hash too: the package is then exactly what was built, and a later
+     * request for that version, once it resolves, does not find an executable built without it.
+     */
+    protected getExecutablePackageHash(key: CacheKey): string {
+        const libraries = key.libraries?.filter(library => this.findLibVersion(library) !== null);
+        return this.env.getExecutableHash(libraries ? {...key, libraries} : key);
+    }
+
     protected optionsForDemangler(filters?: ParseFiltersAndOutputOptions): string[] {
         return [...this.compiler.demanglerArgs];
     }
@@ -2650,7 +2660,7 @@ export class BaseCompiler {
             return this.handleInterpreting(key, executeParameters);
         }
 
-        const executablePackageHash = this.env.getExecutableHash(key);
+        const executablePackageHash = this.getExecutablePackageHash(key);
 
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
         if (buildResult.code !== 0) {
@@ -3310,7 +3320,7 @@ export class BaseCompiler {
         const doExecute = parsedRequest.filters.execute;
         this.fixBackendOptionsForCompiler(parsedRequest.backendOptions);
         const cacheKey = this.getBuildProjectCacheKey(buildSystem, parsedRequest, files);
-        const executablePackageHash = this.env.getExecutableHash(cacheKey);
+        const executablePackageHash = this.getExecutablePackageHash(cacheKey);
 
         // Asked before any slot is waited for, and before there is anywhere to put the answer: nothing here needs a
         // directory or a compiler, and knowing whether this was built before is what decides if either is needed.

@@ -628,4 +628,23 @@ describe('Caching a compilation whose libraries did not resolve', () => {
         const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
         expect(put).not.toHaveBeenCalled();
     });
+
+    function packageHashFor(libraries: {id: string; version: string}[]): string {
+        return (compiler as any).getExecutablePackageHash({compiler: {id: 'gcc'}, libraries});
+    }
+
+    it('packages an executable that resolved every library under the hash of the request', () => {
+        const libraries = [{id: 'fmt', version: '10'}];
+        expect(packageHashFor(libraries)).toEqual(ce.getExecutableHash({compiler: {id: 'gcc'}, libraries} as any));
+    });
+
+    it('packages an executable that left a library version out under the hash of the build without it', () => {
+        // Built without it, so it must not answer a later request for the version once that resolves, and is just
+        // what a request without the library builds.
+        const hash = packageHashFor([{id: 'fmt', version: 'trunk'}]);
+        expect(hash).toEqual(packageHashFor([]));
+        expect(hash).not.toEqual(
+            ce.getExecutableHash({compiler: {id: 'gcc'}, libraries: [{id: 'fmt', version: 'trunk'}]} as any),
+        );
+    });
 });
