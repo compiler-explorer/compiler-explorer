@@ -301,6 +301,25 @@ describe('msvc tests', () => {
             expect(functionLabels(lines)).toEqual([]);
             expect(lines.length).toBeGreaterThan(5000);
         });
+
+        it('does not read the map file for an error document', async () => {
+            const msvc = new Win32VcCompiler(info as any, makeCompilationEnvironment({languages}));
+            const filters: any = {binary: true};
+            msvc.optionsForFilter(filters, 'test/maps/nonexistent');
+            const result = await msvc.processAsm({asm: '<No output: objdump returned 1>'}, filters);
+            expect(result.asm).toEqual([{text: '<No output: objdump returned 1>', source: null}]);
+        });
+
+        it('does not read the map file in dumpbin mode', async () => {
+            const msvc = new Win32VcCompiler(
+                {...info, objdumperType: 'vc'} as any,
+                makeCompilationEnvironment({languages}),
+            );
+            const filters: any = {binary: true};
+            msvc.optionsForFilter(filters, 'test/maps/nonexistent');
+            const result = await msvc.processAsm({asm: 'mov eax, 1'}, filters);
+            expect(result.asm).toEqual([{text: 'mov eax, 1', source: null}]);
+        });
     });
 
     describe('clang-cl option discovery', () => {

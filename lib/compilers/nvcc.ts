@@ -38,7 +38,7 @@ import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {VcAsmParser} from '../parsers/asm-parser-vc.js';
-import {asSafeVer} from '../utils.js';
+import {allSettledOrThrow, asSafeVer} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 export class NvccCompiler extends BaseCompiler {
@@ -151,7 +151,7 @@ export class NvccCompiler extends BaseCompiler {
             result.asm = typeof asm === 'string' ? asm : asm.asm;
             return result;
         });
-        return Promise.all([asmPromise, optPromise, []]);
+        return allSettledOrThrow([asmPromise, optPromise, []]);
     }
 
     // Matches the start/end of a GAS inline-assembly block emitted by the host compiler.
@@ -226,7 +226,7 @@ export class NvccCompiler extends BaseCompiler {
         if (dirPath) {
             const files = await fs.readdir(dirPath);
             const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-            await Promise.all(
+            await allSettledOrThrow(
                 files
                     .filter(
                         f =>

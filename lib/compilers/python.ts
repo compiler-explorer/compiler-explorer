@@ -34,7 +34,7 @@ import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {PythonAstParser} from '../python-ast.js';
-import {resolvePathFromAppRoot} from '../utils.js';
+import {allSettledOrThrow, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class PythonCompiler extends BaseCompiler {
@@ -68,7 +68,7 @@ export class PythonCompiler extends BaseCompiler {
     protected override async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
         const writeSummary = await super.writeAllFiles(dirPath, source, files);
         if (this.stageHelperScripts) {
-            await Promise.all([
+            await allSettledOrThrow([
                 fs.copyFile(this.disasmScriptPath, path.join(dirPath, PythonCompiler.stagedDisasmScript)),
                 fs.copyFile(this.astScriptPath, path.join(dirPath, PythonCompiler.stagedAstScript)),
             ]);
