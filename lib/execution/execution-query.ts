@@ -55,6 +55,8 @@ let _available_remote_execution_archs: Promise<BaseExecutionTriple[]>;
 
 export class RemoteExecutionQuery {
     static initRemoteExecutionArchs(ceProps: PropertyGetter, envs: string[]) {
+        // A misspelt value would otherwise only show up as a 500 on every benchmark.
+        RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
         _available_remote_execution_archs = new Promise(resolve => {
             retrieveAllRemoteExecutionArchs(ceProps, envs).then(archs => {
                 const triples: BaseExecutionTriple[] = [];
@@ -73,6 +75,13 @@ export class RemoteExecutionQuery {
         return !!triples.find(remote => remote.toString() === triple.toString());
     }
 
+    static configuredBenchmarkSpecialty(ceProps: PropertyGetter): ExecutionSpecialty | undefined {
+        return parseSpecialtyProperty(
+            'execqueue.benchmark_specialty',
+            ceProps<string>('execqueue.benchmark_specialty', ''),
+        );
+    }
+
     /**
      * Where a benchmark must run, if this environment sends them somewhere: execqueue.benchmark_specialty names
      * the host (profile), and a benchmark then runs there or not at all. Unset, benchmarks run like anything else.
@@ -83,10 +92,19 @@ export class RemoteExecutionQuery {
     ): ExecutionSpecialty | undefined {
         const isBenchmark = options.runtimeTools?.some(tool => tool.name === RuntimeToolType.googlebenchmark);
         if (!isBenchmark) return undefined;
-        return parseSpecialtyProperty(
-            'execqueue.benchmark_specialty',
-            ceProps<string>('execqueue.benchmark_specialty', ''),
-        );
+        return RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
+    }
+
+    /**
+     * Sends a benchmark built for x86 to the benchmark hosts, which are amd64 and so run 32-bit code too. Anything
+     * else keeps its triple: an aarch64 benchmark still goes to the aarch64 hosts and a GPU one to the GPU hosts,
+     * since the benchmark hosts could not run either.
+     */
+    static routeBenchmark(triple: BaseExecutionTriple, specialty: ExecutionSpecialty | undefined) {
+        if (!specialty || triple.specialty !== ExecutionSpecialty.cpu) return;
+        if (triple.instructionSet !== 'amd64' && triple.instructionSet !== 'x86') return;
+        triple.instructionSet = 'amd64';
+        triple.specialty = specialty;
     }
 
     static async guessExecutionTripleForBuildresult(result: BuildResult): Promise<BaseExecutionTriple> {

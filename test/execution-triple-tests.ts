@@ -89,6 +89,32 @@ describe('Execution specialties', () => {
         expect(RemoteExecutionQuery.benchmarkSpecialty(props, plainRun)).toBeUndefined();
     });
 
+    it('routes amd64 and x86 benchmarks to the benchmark hosts', () => {
+        for (const built of ['amd64-linux-cpu', 'x86-linux-cpu']) {
+            const triple = tripleFor(built);
+            RemoteExecutionQuery.routeBenchmark(triple, ExecutionSpecialty.profile);
+            expect(triple.toString()).toEqual('amd64-linux-profile');
+        }
+    });
+
+    it('leaves benchmarks the benchmark hosts cannot run where they were going', () => {
+        for (const built of ['aarch64-linux-cpu', 'amd64-linux-nvgpu']) {
+            const triple = tripleFor(built);
+            RemoteExecutionQuery.routeBenchmark(triple, ExecutionSpecialty.profile);
+            expect(triple.toString()).toEqual(built);
+        }
+        const unrouted = tripleFor('amd64-linux-cpu');
+        RemoteExecutionQuery.routeBenchmark(unrouted, undefined);
+        expect(unrouted.toString()).toEqual('amd64-linux-cpu');
+    });
+
+    it('refuses an unknown benchmark specialty', () => {
+        const props = propsWith({'execqueue.benchmark_specialty': 'proflie'});
+        expect(() => RemoteExecutionQuery.configuredBenchmarkSpecialty(props)).toThrow(
+            'execqueue.benchmark_specialty=proflie is not an execution specialty',
+        );
+    });
+
     it('leaves benchmarks alone when no specialty is configured', () => {
         expect(RemoteExecutionQuery.benchmarkSpecialty(propsWith({}), benchmarkRun)).toBeUndefined();
     });
