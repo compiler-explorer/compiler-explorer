@@ -59,7 +59,7 @@ describe('amd64 asm docs', () => {
             expect(urlFor(opcode)).toContain('MOVS%3AMOVSB');
         }
     });
-  
+
     describe('compare and carry-less multiply pseudo-ops', () => {
         it.each([
             ['cmpeqps', 'cmpps'],
