@@ -236,8 +236,8 @@ export type CompilationResult = {
     cfg?: CFGResult;
 
     rustMirOutput?: ResultLine[];
-    rustMacroExpOutput?: ResultLine[];
-    rustHirOutput?: ResultLine[];
+    rustMacroExpOutput?: WithOptions<ResultLine[]>;
+    rustHirOutput?: WithOptions<ResultLine[]>;
 
     haskellCoreOutput?: ResultLine[];
     haskellStgOutput?: ResultLine[];
@@ -394,3 +394,5 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // Set to 1 day to provide sufficient time for retrieval while ensuring
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
+
+export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;

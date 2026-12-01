@@ -29,6 +29,7 @@ import _ from 'underscore';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {extendConfig} from '../monaco-config.js';
+import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {RustHirState} from './rusthir-view.interfaces.js';
@@ -36,8 +37,9 @@ import {RustHirState} from './rusthir-view.interfaces.js';
 export class RustHir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustHirState> {
     override initialize(state: RustHirState & MonacoPaneState): void {
         super.initialize(state);
+        new CompilationOptions(this, this.compilerInfo.compilerId, result => result.rustHirOutput);
         if (state.rustHirOutput) {
-            this.showRustHirResults(state.rustHirOutput);
+            this.showRustHirResults(state.rustHirOutput.output ?? state.rustHirOutput);
         }
     }
 
@@ -78,7 +80,7 @@ export class RustHir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Rus
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
         if (this.compilerInfo.compilerId !== compilerId) return;
         if (result.rustHirOutput) {
-            this.showRustHirResults(result.rustHirOutput);
+            this.showRustHirResults(result.rustHirOutput.output);
         } else if (compiler.supportsRustHirView) {
             this.showRustHirResults([{text: '<No output>'}]);
         }
