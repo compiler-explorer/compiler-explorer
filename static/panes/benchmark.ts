@@ -44,6 +44,7 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
     Normalisation,
@@ -271,6 +272,9 @@ export class Benchmark extends Executor {
             .find('.benchmark-notice')
             .toggleClass('d-none', !this.notice)
             .text(this.notice ?? '');
+        this.resultsRoot
+            .find('.benchmark-debug-library')
+            .toggleClass('d-none', rows.length === 0 || !linkedDebugLibrary(this.parsed?.context ?? {}));
         this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0);
         this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
         this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
