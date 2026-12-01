@@ -263,6 +263,7 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
     }
 
     override close(): void {
+        if (this.linkedFadeTimeoutId !== null) clearTimeout(this.linkedFadeTimeoutId);
         this.eventHub.unsubscribe();
         this.eventHub.emit('machIrViewClosed', this.compilerInfo.compilerId);
         this.editor.dispose();
