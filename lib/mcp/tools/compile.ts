@@ -69,19 +69,24 @@ type BinaryFilter = 'binary' | 'binaryObject';
  * a copy of the request's filters. The pipeline quietly drops a binary filter the compiler can't
  * honour and returns ordinary assembly, which an agent can't tell apart from what it asked for; and
  * the config flags aren't the whole story, as some compiler classes (llvm-mos) turn binary off
- * regardless, while others (TinyGo) always produce a binary.
+ * regardless, while others (TinyGo) always produce a binary. A filter the compiler keeps without the user's arguments
+ * but not with them (`-E`, say) is dropped by the arguments, not the compiler.
  */
 export function effectiveBinaryFilters(
     compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
     filters: Partial<Record<BinaryFilter, boolean>> | undefined,
     options: string[],
     backendOptions: Record<string, any>,
-): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined} {
-    const probe: ParseFiltersAndOutputOptions = {...filters};
-    compiler.fixFiltersForCompiler(probe, options, [], backendOptions);
-    const applied = {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined; droppedByOptions: boolean} {
+    const applyTo = (args: string[]) => {
+        const probe: ParseFiltersAndOutputOptions = {...filters};
+        compiler.fixFiltersForCompiler(probe, args, [], backendOptions);
+        return {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+    };
+    const applied = applyTo(options);
     const dropped = (['binary', 'binaryObject'] as const).find(f => filters?.[f] && !applied[f]);
-    return {applied, dropped};
+    const droppedByOptions = dropped !== undefined && options.length > 0 && applyTo([])[dropped];
+    return {applied, dropped, droppedByOptions};
 }
 
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
@@ -261,6 +266,17 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 parseUserArguments(body.options.userArguments),
                 parseCompilerOptions(body.options.compilerOptions),
             );
+            if (binaryFilters.droppedByOptions) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `The options turn filters.${binaryFilters.dropped} off for compiler "${resolvedCompilerId}", as -E does, so the compile would not produce that output. Remove the option or the filter.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
             if (binaryFilters.dropped) {
                 const flag = binaryFilters.dropped === 'binary' ? 'supportsBinary' : 'supportsBinaryObject';
                 return {
