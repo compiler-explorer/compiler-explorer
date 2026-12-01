@@ -49,10 +49,14 @@ The original dump is the only other copy, kept as a backup of the import until t
 takedown, delete the whole dump: it's a single xz stream, so taking one id out means re-packing all of it, and after
 that the bucket is the only copy.
 
+### Benchmark perf annotations
+
 CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, expiring after 30 days via an S3 lifecycle
 rule in infra's Terraform; nothing may write there until the rule exists. The policy treats these like any other
 cached result, which it says can't be traced back to your code. Keep that true: store the annotation keyed by a hash,
 and don't put source lines in it unless the user is creating a short link (which already holds the code).
+
+### Third parties and retention
 
 We also integrate with third-party services with user consent: Claude Explain sends code to Anthropic for analysis, and
 we use Sentry for error reporting (which keeps IP and browser info for up to 90 days - note this is controlled by Sentry's
