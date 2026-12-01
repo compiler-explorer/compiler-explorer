@@ -261,7 +261,15 @@ export class Cfg extends Pane<CfgState> {
             }
         });
         this.graphContainer.addEventListener('wheel', e => {
-            const delta = DZOOM * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
+            // Preserve a full zoom step for a typical mouse-wheel notch.
+            let wheelUnitsPerStep = 100;
+            if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                wheelUnitsPerStep = 3;
+            } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                wheelUnitsPerStep = 1;
+            }
+            const steps = Math.min(1, Math.abs(e.deltaY) / wheelUnitsPerStep);
+            const delta = DZOOM * steps * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
             const prevZoom = this.zoom;
             const zoom = this.zoom + delta;
             if (zoom >= MINZOOM) {
