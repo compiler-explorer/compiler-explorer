@@ -81,6 +81,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     }
 
     protected async executableGet(hash: string, destinationFolder: string) {
+        // The hash becomes a file name below, and on /localexecution it comes straight from the URL.
+        if (!/^[\da-f]{64}_exec$/.test(hash)) throw new Error('Invalid package hash');
         const result = await this.environment.executableCache.get(hash);
         if (!result.hit) return null;
         const filepath = destinationFolder + '/' + hash;

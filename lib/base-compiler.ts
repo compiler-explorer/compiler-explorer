@@ -132,6 +132,7 @@ import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
 import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
+import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
 import * as StackUsage from './stack-usage-transformer.js';
@@ -2882,6 +2883,7 @@ export class BaseCompiler {
         }
 
         const result = await this.doExecution(key, executeParameters, bypassCache);
+        if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
 
         this.cleanupResult(result);
 
@@ -3759,9 +3761,11 @@ export class BaseCompiler {
             if (plan.args) executeOptions.args = [...plan.args, ...executeOptions.args];
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else {
             fullResult.execResult = this.cannotExecute(`No execution available for ${execTriple.toString()}`);
             fullResult.didExecute = false;

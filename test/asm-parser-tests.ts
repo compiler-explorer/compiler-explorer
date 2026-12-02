@@ -1310,3 +1310,31 @@ describe('Text asm line limit', () => {
         expect(result.asm.at(-1)?.text).toEqual(truncatedLine);
     });
 });
+
+describe('Binary asm of a Go program', () => {
+    // llvm-objdump of `go build -trimpath`: the statically linked runtime comes first, user functions last
+    const runtimeFunction = (lines: number) =>
+        '0000000000401000 <runtime.text>:\n' +
+        '0000000000401000 <internal/abi.(*Type).Kind>:\n' +
+        '; ./runtime/proc.go:482\n' +
+        '  401000: 90                           \tnop\n'.repeat(lines);
+    const userFunction =
+        '0000000000490000 <main.square>:\n' +
+        '; ./example.go:4\n' +
+        '  490000: 48 0f af c0                  \timul\trax, rax\n' +
+        '  490004: c3                           \tret\n';
+    const parser = new AsmParser(((property: string, defaultValue?: unknown) =>
+        property === 'maxLinesOfAsm' ? 100 : defaultValue) as PropertyGetter);
+
+    it('should show the user functions behind a runtime longer than the line limit when filtering library code', () => {
+        const lines = parser.processBinaryAsm(runtimeFunction(1000) + userFunction, {libraryCode: true}).asm;
+        expect(lines.map(line => line.text.trim())).toEqual(['main.square:', 'imul\trax, rax', 'ret']);
+        expect(lines[1].source).toEqual({file: null, line: 4, mainsource: true});
+    });
+
+    it('should truncate inside the runtime without the library code filter', () => {
+        const lines = parser.processBinaryAsm(runtimeFunction(1000) + userFunction, {}).asm.map(line => line.text);
+        expect(lines).not.toContain('main.square:');
+        expect(lines.at(-1)).toEqual('[truncated; too many lines]');
+    });
+});

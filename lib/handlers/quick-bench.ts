@@ -58,6 +58,16 @@ const QuickBenchMissCounter = new Counter({
     help: 'Quick Bench links not in the archive',
 });
 
+const QuickBenchFragmentCounter = new Counter({
+    name: 'ce_quick_bench_fragment_opens_total',
+    help: 'Old quick-bench.com/#<state> links opened',
+});
+
+const QuickBenchBadFragmentCounter = new Counter({
+    name: 'ce_quick_bench_fragment_failures_total',
+    help: 'Old quick-bench.com/#<state> links holding no code to open',
+});
+
 export type RenderQuickBenchLayout = (
     config: GoldenLayoutRootStruct,
     req: express.Request,
@@ -209,8 +219,12 @@ export class QuickBenchHandler {
         noStore(res);
         const state = req.body?.state;
         const converted = typeof state === 'string' ? convertQuickBenchHash(state, this.getCandidates()) : undefined;
-        if (!converted) return next({statusCode: 400, message: 'That Quick Bench link holds no code to open'});
+        if (!converted) {
+            QuickBenchBadFragmentCounter.inc();
+            return next({statusCode: 400, message: 'That Quick Bench link holds no code to open'});
+        }
         this.render(quickBenchLayout(converted.state), req, res);
+        QuickBenchFragmentCounter.inc();
     }
 
     // Headers go on only once the body is ready, so a failure can't leave a cacheable error page.

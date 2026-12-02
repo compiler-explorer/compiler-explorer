@@ -25,6 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import PromClient from 'prom-client';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
@@ -35,11 +36,14 @@ import {ClangCompiler} from '../lib/compilers/clang.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
+import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
 import {
@@ -1431,5 +1435,97 @@ describe('Flat ClangIR', () => {
 
         const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
         expect(result).toEqual([{text: 'Exceeded max output limit'}]);
+    });
+});
+
+describe('Counting benchmark runs', () => {
+    let ce: CompilationEnvironment;
+    let compiler: BaseCompiler;
+    const benchmark = {args: [], stdin: '', runtimeTools: [{name: RuntimeToolType.googlebenchmark, options: []}]};
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new BaseCompiler(makeFakeCompilerInfo({exe: '', lang: 'c++'}), ce);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function runs(): Promise<number> {
+        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const metric = await counter.get();
+        return metric.values.find(v => v.labels.language === 'c++')?.value ?? 0;
+    }
+
+    async function runsAfter(execute: () => Promise<unknown>): Promise<number> {
+        const before = await runs();
+        await execute();
+        return (await runs()) - before;
+    }
+
+    it('counts a benchmark that ran', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue({didExecute: true} as any);
+        expect(
+            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+        ).toEqual(1);
+    });
+
+    it('does not count one whose build failed', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue({didExecute: false} as any);
+        expect(
+            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+        ).toEqual(0);
+    });
+
+    function projectBuild() {
+        const buildSystem = {prepareExecution: async () => ({executable: 'output.s'})};
+        return {
+            buildSystem,
+            buildContext: {},
+            dirPath: '/tmp',
+            executablePackageHash: 'hash',
+            outputFilename: 'output.s',
+            executeOptions: {...benchmark},
+        };
+    }
+
+    it('counts a project build benchmark run here', async () => {
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(
+            getExecutionTriplesForCurrentHost()[0],
+        );
+        const run = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('counts a project build benchmark run remotely', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely').mockResolvedValue({code: 0} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a project build that failed', async () => {
+        const result: any = {result: {code: 1}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
+    });
+
+    it('does not count one answered from the cache', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue({didExecute: true} as any);
+        const execute = vi.spyOn(compiler, 'doExecution');
+        expect(
+            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+        ).toEqual(0);
+        expect(execute).not.toHaveBeenCalled();
     });
 });
