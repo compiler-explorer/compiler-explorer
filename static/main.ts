@@ -68,6 +68,7 @@ import * as motd from './motd.js';
 import {options} from './options.js';
 import {Presentation} from './presentation.js';
 import {Printerinator} from './print-view.js';
+import {showQuickBenchWelcome} from './quick-bench-welcome.js';
 import {setupRealDark, takeUsersOutOfRealDark} from './real-dark.js';
 import {languagesService} from './services/languages.service.js';
 import {Settings, SiteSettings} from './settings.js';
@@ -745,11 +746,13 @@ async function start() {
         return Components.getTree();
     });
 
-    if (hashPart) {
-        const element = $(hashPart);
-        element.trigger('click');
-    }
-    initPolicies(options);
+    // Both of these can open the shared alert modal, so they wait until the welcome has been closed.
+    const afterWelcome = () => {
+        if (hashPart) $(hashPart).trigger('click');
+        initPolicies(options);
+    };
+    if (options.embedded) afterWelcome();
+    else showQuickBenchWelcome(afterWelcome);
 
     // Skip some steps if using embedded mode
     if (!options.embedded) {
