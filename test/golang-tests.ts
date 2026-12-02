@@ -173,6 +173,26 @@ describe('GO optionsForFilter', () => {
         const options = compiler.optionsForFilter({binary: true} as any, '/tmp/output', []);
         expect(options).not.toContain('-trimpath');
     });
+
+    it.each([false, true])('Passes -v and -x to go build, not -gcflags (binary: %s)', binary => {
+        const compiler = new GolangCompiler(
+            makeFakeCompilerInfo({exe: '/dev/null', lang: languages.go.id, semver: '1.21.0'}),
+            ce,
+        );
+        const options = compiler.prepareArguments(
+            ['-x', '-N', '-v', '-l'],
+            {binary} as any,
+            {},
+            '/tmp/example.go',
+            '/tmp/output',
+            [],
+            [],
+        );
+        expect(options).toContain('-x');
+        expect(options).toContain('-v');
+        expect(options).toContain(binary ? '-gcflags=-N -l' : '-gcflags=-S -N -l');
+        expect(options.indexOf('-x')).toBeLessThan(options.indexOf('-o'));
+    });
 });
 
 describe('GO binary mode', () => {
