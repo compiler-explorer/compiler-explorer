@@ -364,7 +364,6 @@ function htmlPopoverOptions(getContent: () => HtmlPopoverContent | undefined): P
         title: () => getContent()?.title ?? '',
         content: () => getContent()?.body ?? '',
         template: HTML_POPOVER_TEMPLATE,
-        customClass: () => getContent()?.className ?? '',
     };
 }
 
@@ -454,6 +453,12 @@ export function setHtmlPopoverContent(
         return existing;
     }
 
+    // Not customClass: Bootstrap resolves that once, and reuses it for every tip it builds afterwards.
+    element.addEventListener('inserted.bs.popover', () => {
+        const classes = htmlPopoverContents.get(element)?.className?.split(' ').filter(Boolean) ?? [];
+        const tipId = element.getAttribute('aria-describedby');
+        if (tipId) document.getElementById(tipId)?.classList.add(...classes);
+    });
     return new Popover(
         element,
         htmlPopoverOptions(() => htmlPopoverContents.get(element)),

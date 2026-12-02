@@ -79,6 +79,38 @@ describe('setHtmlPopoverContent', () => {
         expect(tip()?.querySelector('.popover-body')?.textContent).toBe('new');
     });
 
+    it('applies a changed class after the popover has been shown', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        popover?.hide();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y', className: 'b'});
+        popover?.show();
+        expect(tip()?.classList.contains('b')).toBe(true);
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
+    it('applies a changed class to a popover that is already open', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y', className: 'b'});
+        expect(tip()?.classList.contains('b')).toBe(true);
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
+    it('can drop the class again', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        popover?.hide();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y'});
+        popover?.show();
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
     it('keeps the same popover element on screen when updating an open popover', () => {
         const popover = setHtmlPopoverContent(trigger, {title: 'old title', body: 'old', className: 'before'});
         popover?.show();
