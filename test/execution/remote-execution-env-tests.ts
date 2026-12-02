@@ -35,22 +35,6 @@ function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
     return triple;
 }
 
-describe('Remote execution timeout message', () => {
-    it('says a benchmark host may be starting when the profile hosts do not answer', () => {
-        const message = remoteExecutionTimeoutMessage(tripleFor(ExecutionSpecialty.profile));
-
-        expect(message).toContain('started on demand');
-        expect(message).toContain('try again');
-    });
-
-    it('is generic for other hosts', () => {
-        const message = remoteExecutionTimeoutMessage(tripleFor(ExecutionSpecialty.cpu));
-
-        expect(message).not.toContain('benchmark');
-        expect(message).toContain('try again');
-    });
-});
-
 describe('Remote execution failure reporting', () => {
     function makeEnv(specialty: ExecutionSpecialty) {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
@@ -67,12 +51,12 @@ describe('Remote execution failure reporting', () => {
         vi.spyOn(EventsWsWaiter.prototype, 'close').mockResolvedValue();
     }
 
-    it('reports a timeout waiting for the profile hosts as a missing benchmark host', async () => {
+    it('reports a timeout as hosts that may still be starting', async () => {
         failWaiterWith(new RemoteExecutionTimeoutError());
 
         const result = await makeEnv(ExecutionSpecialty.profile).execute({} as any);
 
-        expect(result.stderr[0].text).toContain('benchmark hosts');
+        expect(result.stderr[0].text).toEqual(remoteExecutionTimeoutMessage);
         expect(result.okToCache).toBe(false);
     });
 
