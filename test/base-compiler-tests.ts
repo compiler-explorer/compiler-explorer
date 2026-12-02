@@ -36,6 +36,8 @@ import {ClangCompiler} from '../lib/compilers/clang.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
+import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
@@ -1478,6 +1480,44 @@ describe('Counting benchmark runs', () => {
         expect(
             await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
         ).toEqual(0);
+    });
+
+    function projectBuild() {
+        const buildSystem = {prepareExecution: async () => ({executable: 'output.s'})};
+        return {
+            buildSystem,
+            buildContext: {},
+            dirPath: '/tmp',
+            executablePackageHash: 'hash',
+            outputFilename: 'output.s',
+            executeOptions: {...benchmark},
+        };
+    }
+
+    it('counts a project build benchmark run here', async () => {
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(
+            getExecutionTriplesForCurrentHost()[0],
+        );
+        const run = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('counts a project build benchmark run remotely', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely').mockResolvedValue({code: 0} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a project build that failed', async () => {
+        const result: any = {result: {code: 1}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
     });
 
     it('does not count one answered from the cache', async () => {
