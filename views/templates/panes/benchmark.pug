@@ -21,7 +21,7 @@ mixin chartOption(attr, value, text, title)
           span.fas.fa-fire(aria-hidden="true")
           span.benchmark-label Annotated asm
       .btn-group.btn-group-sm.benchmark-chart-control(role="group")
-        button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-chart-menu-button(type="button" title="Chart type, scale and time measured" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false" aria-label="Chart options")
+        button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-chart-menu-button(type="button" title="Chart type, scale, time measured and C++ library" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false" aria-label="Chart options")
           span.fas.fa-sliders(aria-hidden="true")
           span.benchmark-label Options
         .dropdown-menu.benchmark-chart-menu(role="menu")
@@ -57,6 +57,9 @@ mixin chartOption(attr, value, text, title)
       .benchmark-note.benchmark-banner.d-none
         span.fas.fa-triangle-exclamation(aria-hidden="true")
         span.benchmark-note-text
+      .benchmark-note.benchmark-libcxx-note.d-none
+        span.fas.fa-circle-info(aria-hidden="true")
+        span.benchmark-note-text Built with libc++ (-stdlib=libc++), the library this benchmark chose. The Options menu can turn it off once there are results.
       .benchmark-note.benchmark-unoptimised.d-none
         span.fas.fa-triangle-exclamation(aria-hidden="true")
         span.benchmark-note-text No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.

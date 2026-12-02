@@ -237,6 +237,7 @@ describe('Benchmark panes', () => {
                                 normalisation: 'baseline',
                                 baseline: 'BM_A',
                                 timeMetric: 'real',
+                                stdlib: 'libc++',
                                 archived: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
                                 archivedCompiler: 'clang1701',
                                 archivedOptions: '-std=c++20 -O0',
@@ -254,6 +255,7 @@ describe('Benchmark panes', () => {
             normalisation: 'baseline',
             baseline: 'BM_A',
             timeMetric: 'real',
+            stdlib: 'libc++',
             archived: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
             archivedCompiler: 'clang1701',
             archivedOptions: '-std=c++20 -O0',
@@ -266,6 +268,7 @@ describe('Benchmark panes', () => {
         expect(golden).toContain('"componentName":"benchmark"');
         expect(golden).toContain('"normalisation":"baseline"');
         expect(golden).toContain('"timeMetric":"real"');
+        expect(golden).toContain('"stdlib":"libc++"');
         expect(golden).toContain('"archivedCode":"0123abcd"');
         expect(golden).not.toContain('"componentName":"executor"');
     });

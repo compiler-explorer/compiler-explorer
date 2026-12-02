@@ -252,8 +252,8 @@ export class Benchmark extends Executor {
         });
         menu.find('.benchmark-libcxx').on('click', () => {
             this.stdlib = this.stdlib === 'libc++' ? undefined : 'libc++';
-            this.onUserChange();
             this.doTypicalOnChange();
+            this.redraw();
         });
         menu.find('.benchmark-show-noop').on('click', () => {
             this.showNoop = !this.showNoop;
@@ -309,12 +309,18 @@ export class Benchmark extends Executor {
         if (!this.closed) this.redraw();
     }
 
+    // The flag added to the user's options, if any. Not when they name a library themselves: theirs wins.
+    private addedStdlibFlag(): string | undefined {
+        if (/(^|\s)--?stdlib\b/.test(this.options ?? '')) return undefined;
+        return stdlibFlagFor(this.stdlib, this.compiler?.compilerType);
+    }
+
     protected override paneTypeName(): string {
         return 'Benchmark';
     }
 
     protected override adjustCompileOptions(request: CompilationRequestOptions): void {
-        const stdlibFlag = stdlibFlagFor(this.stdlib, this.compiler?.compilerType);
+        const stdlibFlag = this.addedStdlibFlag();
         if (stdlibFlag) request.userArguments = `${request.userArguments} ${stdlibFlag}`.trim();
         request.executeParameters.runtimeTools = [
             ...(request.executeParameters.runtimeTools ?? []),
@@ -507,9 +513,7 @@ export class Benchmark extends Executor {
             '.benchmark-provenance',
             showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '',
         );
-        const flags = [(this.options ?? '').trim(), stdlibFlagFor(this.stdlib, this.compiler?.compilerType)]
-            .filter(Boolean)
-            .join(' ');
+        const flags = [(this.options ?? '').trim(), this.addedStdlibFlag()].filter(Boolean).join(' ');
         const differs =
             showing && (this.compiler?.id !== this.archiveCompilerId || !sameFlags(flags, this.archiveOptions ?? ''));
         const now = [this.compiler?.name ?? 'another compiler', flags].filter(Boolean).join(' ');
@@ -565,10 +569,13 @@ export class Benchmark extends Executor {
         const live = !this.showingArchive();
         const notice = live ? this.notice : undefined;
         const unoptimised = live && this.unoptimised;
+        // Shown whenever a flag the user can't see in the options is being added, so it never applies silently.
+        const stdlibApplied = !!this.addedStdlibFlag();
         this.resultsRoot.toggleClass(
             'd-none',
-            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive,
+            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive && !stdlibApplied,
         );
+        this.resultsRoot.find('.benchmark-libcxx-note').toggleClass('d-none', !stdlibApplied);
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
         this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
         this.note('.benchmark-notice', notice ?? '');
