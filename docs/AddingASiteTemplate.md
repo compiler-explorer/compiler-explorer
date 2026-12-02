@@ -11,6 +11,9 @@ to create the configuration string:
 4. Strip the "https://godbolt.org/#" prefix from the link
 5. Paste the configuration string into your new entry in the templates list.
 
+Each template is also reachable at `/template/<id>` (e.g. `https://godbolt.org/template/Google-Benchmark`), so give it
+an `id` that is stable and safe in a URL: changing it breaks existing links.
+
 After you have created a new site template, you can generate screenshots using Puppeteer.
 
 ## Screenshot generation

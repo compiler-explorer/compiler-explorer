@@ -555,6 +555,12 @@ This call returns plain/text for the code that was previously saved using the bu
 If there were multiple editors during the saved session, you can retrieve them by setting `<sourceid>` to 1, 2, 3,
 etcetera, otherwise `<sourceid>` can be set to 1.
 
+### `GET /template/<id>` - Opens the website from a site template
+
+This call opens the website in the state of the site template with the given `id` in
+[`etc/config/site-templates.yaml`](../etc/config/site-templates.yaml), e.g. `/template/Google-Benchmark`. The link
+always reflects the template's current state. An unknown id returns a 404.
+
 ### `GET /clientstate/<base64>` - Opens the website in a given state
 
 This call is to open the website with a given state (without having to store the state first with /api/shortener). The
