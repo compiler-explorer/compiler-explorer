@@ -38,10 +38,12 @@ function stubRegexFrom(file: string, key: string): RegExp {
 
 // When no main is found, a binary-mode compile gets a stub main appended, which clashes with a main
 // that comes from a macro in the user's source.
-describe('C++ stub main detection', () => {
+describe('Stub main detection for languages with Google Benchmark', () => {
     const regexes = [
         ['c++.defaults.properties', 'stubRe'],
         ['c++.amazon.properties', 'group.nvcxx_x86_cxx.stubRe'],
+        ['circle.defaults.properties', 'stubRe'],
+        ['objc++.defaults.properties', 'stubRe'],
     ] as const;
 
     for (const [file, key] of regexes) {
