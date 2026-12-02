@@ -24,11 +24,7 @@
 
 import {SQS} from '@aws-sdk/client-sqs';
 
-import {
-    ExecutionParams,
-    TEMP_STORAGE_TTL_DAYS,
-    WEBSOCKET_SIZE_THRESHOLD,
-} from '../../types/compilation/compilation.interfaces.js';
+import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -38,7 +34,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {PersistentEventsSender} from './events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeForFetching} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -189,21 +185,10 @@ export async function resultToSend(
     result: BasicExecutionResult,
 ): Promise<SentExecutionResult> {
     const json = JSON.stringify(result);
-    // The limit is on bytes, and output that is not ASCII takes more than one byte a character.
-    const bytes = Buffer.byteLength(json);
+    const bytes = frameBytes(json);
     if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
 
-    let s3Key: string | undefined;
-    try {
-        s3Key = await compilationEnvironment.tempCachePutWithTTL(
-            `${guid}_execution`,
-            json,
-            TEMP_STORAGE_TTL_DAYS,
-            undefined,
-        );
-    } catch (e) {
-        logger.error(`Failed to store the ${bytes} byte result of execution ${guid}:`, e);
-    }
+    const s3Key = await storeForFetching(compilationEnvironment, `${guid}_execution`, json);
     const stub = {
         code: -1,
         stdout: [],

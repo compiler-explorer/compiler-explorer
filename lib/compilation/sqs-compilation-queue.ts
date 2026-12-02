@@ -29,14 +29,13 @@ import {Counter, Histogram} from 'prom-client';
 import {
     CompilationResult,
     FiledataPair,
-    TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {PersistentEventsSender} from '../execution/events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeForFetching} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
@@ -355,29 +354,6 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
     }
 }
 
-/**
- * Puts a value where the router, or a person investigating, can fetch it later. The key is derived
- * from keyFor, so callers naming it differently get a different object. Returns the key it went
- * under, or undefined if it could not be stored.
- */
-async function storeInTempCache(
-    compilationEnvironment: CompilationEnvironment,
-    keyFor: string,
-    value: unknown,
-): Promise<string | undefined> {
-    try {
-        return await compilationEnvironment.tempCachePutWithTTL(
-            keyFor,
-            JSON.stringify(value),
-            TEMP_STORAGE_TTL_DAYS,
-            undefined,
-        );
-    } catch (error) {
-        logger.error(`Failed to store ${keyFor} in the temp cache:`, error);
-        return undefined;
-    }
-}
-
 export async function sendCompilationResultViaWebsocket(
     persistentSender: PersistentEventsSender,
     compilationEnvironment: CompilationEnvironment,
@@ -394,7 +370,8 @@ export async function sendCompilationResultViaWebsocket(
             execTime: result.execTime !== undefined ? result.execTime : totalTimeMs,
         };
 
-        const resultSize = JSON.stringify(basicResult).length;
+        const resultJson = JSON.stringify(basicResult);
+        const resultSize = frameBytes(resultJson);
 
         let webResult;
         let sentAs: string;
@@ -407,10 +384,10 @@ export async function sendCompilationResultViaWebsocket(
                 // storing it here is a repair, not the design: worth saying out loud, or the path
                 // that skipped it stays invisible. The request goes alongside it, because knowing
                 // which one did this is the only way to find the path that skipped it.
-                const requestKey = await storeInTempCache(
+                const requestKey = await storeForFetching(
                     compilationEnvironment,
                     `${guid}_faultyrequest`,
-                    request ?? null,
+                    JSON.stringify(request ?? null),
                 );
                 logger.warn(
                     `Sending ${guid} at ${resultSize} bytes with no s3Key, over the ` +
@@ -418,7 +395,7 @@ export async function sendCompilationResultViaWebsocket(
                         (requestKey ? `, request saved at ${requestKey}` : ''),
                 );
             }
-            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, basicResult));
+            const s3Key = result.s3Key ?? (await storeForFetching(compilationEnvironment, guid, resultJson));
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,

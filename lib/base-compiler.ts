@@ -110,6 +110,7 @@ import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
+import {frameBytes} from './execution/events-websocket.js';
 import {IExecutionEnvironment} from './execution/execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution/execution-query.js';
 import {matchesCurrentHost} from './execution/execution-triple.js';
@@ -4170,7 +4171,7 @@ export class BaseCompiler {
     ): Promise<void> {
         if (!this.isCompilationWorker) return;
         const resultString = JSON.stringify(result);
-        if (resultString.length <= WEBSOCKET_SIZE_THRESHOLD) return;
+        if (frameBytes(resultString) <= WEBSOCKET_SIZE_THRESHOLD) return;
         if (cacheHoldsThisPayload) {
             if (this.env.hasSharedCache()) result.s3Key = BaseCache.hash(key);
             return;

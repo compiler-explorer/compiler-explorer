@@ -40,7 +40,7 @@ import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {BypassCache, CompilationResult, WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
@@ -1111,6 +1111,31 @@ describe('An executor request whose result is too large to send', () => {
         expect(result).toBe(execResult);
         expect(stored).toHaveBeenCalledOnce();
         expect(stored.mock.calls[0][0]).toBe(execResult);
+    });
+});
+
+describe('Deciding a compilation result is too large to send', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    // The frame limit is in bytes: output under the limit in characters can be well over it in UTF-8.
+    it('counts bytes, not characters', async () => {
+        const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}} as any});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        (compiler as any).isCompilationWorker = true;
+        vi.spyOn(env, 'tempCachePutWithTTL').mockResolvedValue('temp/abc123');
+        const result = {
+            code: 0,
+            stdout: [{text: '\u00e9'.repeat(WEBSOCKET_SIZE_THRESHOLD * 0.75)}],
+        } as unknown as CompilationResult;
+
+        await (compiler as any).storeOversizedResult(result, {some: 'key'}, false);
+
+        expect(result.s3Key).toEqual('temp/abc123');
     });
 });
 
