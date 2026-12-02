@@ -741,7 +741,9 @@ export class Benchmark extends Executor {
             const args = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!))].sort((a, b) => a - b);
             const logArgs = useLogArgAxis(args);
             const datasets: ChartDataset<'line', {x: number; y: number}[]>[] = families.map((family, i) => {
-                const members = rows.filter(r => r.family === family && r.arg !== undefined);
+                const members = rows
+                    .filter(r => r.family === family && r.arg !== undefined)
+                    .sort((a, b) => a.arg! - b.arg!);
                 stddevs.push(members.map(spread));
                 return {
                     label: family,
@@ -751,8 +753,11 @@ export class Benchmark extends Executor {
                 };
             });
             // An empty loop doesn't depend on the argument, so a Noop without one is drawn flat across the whole chart.
-            const flatNoop = rows.find(r => isNoop(r) && r.arg === undefined);
-            if (flatNoop) {
+            // The Noop with arguments, if any, is already a line of its own.
+            const flatNoops = rows.some(r => isNoop(r) && r.arg !== undefined)
+                ? []
+                : rows.filter(r => isNoop(r) && r.arg === undefined);
+            for (const flatNoop of flatNoops) {
                 stddevs.push([]);
                 datasets.push({
                     label: flatNoop.name,

@@ -360,6 +360,7 @@ describe('Argument axis', () => {
         expect(useLogArgAxis([0, 1, 10, 100, 1000])).toBe(false);
         expect(useLogArgAxis([...Array(100).keys()].map(i => i + 1))).toBe(false);
         expect(useLogArgAxis([304089172, 424238335, 596516649, 2044897763])).toBe(false);
+        expect(useLogArgAxis([8, 64, 512, 4096, 4200])).toBe(true);
         expect(useLogArgAxis([8, 8192])).toBe(false);
     });
 });

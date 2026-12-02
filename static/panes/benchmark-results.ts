@@ -280,11 +280,18 @@ export function suitsLineChart(rows: BenchmarkRow[]): boolean {
 // Quick Bench's line chart had a linear x axis, which spreads out arguments that are not powers of each other (random
 // or hand-picked ones) and has room for 0. A log axis only pays off for a geometric sweep like ->Range(8, 8<<10),
 // where it spaces the points evenly and a linear axis would squash all but the last into the left edge.
+// Each argument is at least about 1.8 times the one before, for most of them.
+const MIN_LOG_STEP = 0.6;
+
 export function useLogArgAxis(args: number[]): boolean {
     const sorted = [...new Set(args)].sort((a, b) => a - b);
     if (sorted.length < 3 || sorted[0] <= 0 || sorted[sorted.length - 1] / sorted[0] < 16) return false;
-    const gaps = sorted.slice(1).map((value, i) => Math.log(value / sorted[i]));
-    return Math.max(...gaps) <= 4 * Math.min(...gaps);
+    // The typical step, not the extremes: ->Range(8, 4200) ends on an odd value, which is no reason to give up the log axis.
+    const gaps = sorted
+        .slice(1)
+        .map((value, i) => Math.log(value / sorted[i]))
+        .sort((a, b) => a - b);
+    return gaps[Math.floor(gaps.length / 2)] >= MIN_LOG_STEP;
 }
 
 export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
