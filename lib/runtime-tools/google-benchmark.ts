@@ -25,7 +25,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import {Counter} from 'prom-client';
+
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {ConfiguredRuntimeTools, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import {logger} from '../logger.js';
 import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
@@ -34,6 +37,16 @@ import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
 export const BenchmarkOutputFilename = 'benchmark.json';
 
 const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
+
+const BenchmarkRunCounter = new Counter({
+    name: 'ce_benchmark_runs_total',
+    help: 'Programs run under Google Benchmark, not counting results answered from the execution cache',
+    labelNames: ['language'],
+});
+
+export function noteBenchmarkRun(runtimeTools: ConfiguredRuntimeTools | undefined, language: string): void {
+    if (runtimeTools?.some(tool => tool.name === RuntimeToolType.googlebenchmark)) BenchmarkRunCounter.inc({language});
+}
 
 // Relative: the program's working directory is the home directory.
 export const googleBenchmarkArgs = [`--benchmark_out=${BenchmarkOutputFilename}`, '--benchmark_out_format=json'];

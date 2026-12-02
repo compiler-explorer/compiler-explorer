@@ -71,6 +71,8 @@ mixin monacopane(id, includeCompilationOptions)
 
   include widgets/overrides-favorite-tpl
 
+  include widgets/quick-bench-welcome-tpl
+
   +monacopane("stackusage")
 
   +monacopane("flags")
@@ -86,6 +88,7 @@ mixin monacopane(id, includeCompilationOptions)
   +monacopane("rustmir", true)
 
   +monacopane("haskellCore")
+  +monacopane("machIr")
 
   +monacopane("haskellStg")
 

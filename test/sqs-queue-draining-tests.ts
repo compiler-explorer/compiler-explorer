@@ -25,8 +25,10 @@
 import {describe, expect, it} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
+import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
-import {isAbandoned, SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
+import {isAbandoned, resultToSend, SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
+import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
     return ((key: string, defaultValue?: any) => values[key] ?? defaultValue) as any;
@@ -140,5 +142,61 @@ describe('Abandoned remote executions', () => {
 
     it('runs a message whose send time is unknown', () => {
         expect(isAbandoned({...message, sentTimestampMs: undefined}, sentAt + 999_999, 22_500)).toBe(false);
+    });
+});
+
+describe('Remote execution results too large for the websocket', () => {
+    const small = {
+        code: 0,
+        stdout: [{text: 'hello'}],
+        stderr: [],
+        okToCache: true,
+        timedOut: false,
+        filenameTransform: (f: string) => f,
+        execTime: 12,
+    };
+    const large = {...small, stdout: [{text: 'x'.repeat(WEBSOCKET_SIZE_THRESHOLD)}]};
+
+    function envStoring(storedAs: string | undefined) {
+        const puts: {key: unknown; json: string}[] = [];
+        const env = {
+            tempCachePutWithTTL: async (key: unknown, json: string) => {
+                puts.push({key, json});
+                return storedAs;
+            },
+        } as unknown as CompilationEnvironment;
+        return {env, puts};
+    }
+
+    it('sends a small result as it is', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        expect(await resultToSend(env, 'g', small)).toBe(small);
+        expect(puts).toEqual([]);
+    });
+
+    it('stores a large result and sends where to fetch it', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        const sent = await resultToSend(env, 'g', large);
+        expect(sent.s3Key).toEqual('temp/abc');
+        expect(sent.code).toEqual(-1);
+        expect(sent.stderr[0].text).toContain('stored as temp/abc');
+        expect(JSON.stringify(sent).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
+        expect(JSON.parse(puts[0].json).stdout).toEqual(large.stdout);
+    });
+
+    it('counts bytes, not characters', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        const wide = {...small, stdout: [{text: '\u{fffd}'.repeat(WEBSOCKET_SIZE_THRESHOLD / 2)}]};
+        expect((await resultToSend(env, 'g', wide)).s3Key).toEqual('temp/abc');
+        expect(puts.length).toEqual(1);
+    });
+
+    it('reports a large result it could not store, rather than sending it', async () => {
+        const {env} = envStoring(undefined);
+        const sent = await resultToSend(env, 'g', large);
+        expect(sent.s3Key).toBeUndefined();
+        expect(sent.code).toEqual(-1);
+        expect(sent.okToCache).toBe(false);
+        expect(sent.stderr[0].text).toContain('too large to return');
     });
 });

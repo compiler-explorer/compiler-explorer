@@ -42,26 +42,26 @@ function makeCompiler(extra: Record<string, unknown> = {}) {
 describe('llvm-mos filter fixup', () => {
     it('always turns binary off', () => {
         const filters: ParseFiltersAndOutputOptions = {binary: true, intel: true};
-        makeCompiler({supportsBinary: true}).fixFiltersForCompiler(filters, [], []);
+        makeCompiler({supportsBinary: true}).fixFiltersForCompiler(filters, [], [], {});
         expect(filters.binary).toBe(false);
         expect(filters.intel).toBe(true);
     });
 
     it('drops binaryObject when the compiler does not support it', () => {
         const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
-        makeCompiler({supportsBinaryObject: false}).fixFiltersForCompiler(filters, [], []);
+        makeCompiler({supportsBinaryObject: false}).fixFiltersForCompiler(filters, [], [], {});
         expect(filters.binaryObject).toBeUndefined();
     });
 
     it('keeps binaryObject when the compiler supports it', () => {
         const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
-        makeCompiler({supportsBinaryObject: true}).fixFiltersForCompiler(filters, [], []);
+        makeCompiler({supportsBinaryObject: true}).fixFiltersForCompiler(filters, [], [], {});
         expect(filters.binaryObject).toBe(true);
     });
 
     it('turns every filter off for -E, like other C compilers', () => {
         const filters: ParseFiltersAndOutputOptions = {directives: true, labels: true};
-        makeCompiler().fixFiltersForCompiler(filters, ['-E'], []);
+        makeCompiler().fixFiltersForCompiler(filters, ['-E'], [], {});
         expect(filters).toEqual({binary: false, directives: false, labels: false});
     });
 });

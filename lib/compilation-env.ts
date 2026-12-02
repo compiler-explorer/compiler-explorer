@@ -236,6 +236,12 @@ export class CompilationEnvironment {
         return this.cache.putShared(BaseCache.hash(object), Buffer.from(jsonString), ttlDays, creator);
     }
 
+    // Fetches what another process stored with tempCachePutWithTTL, by the key that returned.
+    async tempCacheGet(key: string): Promise<string | undefined> {
+        const result = await this.cache.get(key);
+        return result.hit && result.data ? result.data.toString() : undefined;
+    }
+
     getExecutableHash(object: CacheableValue): string {
         return BaseCache.hash(object) + '_exec';
     }

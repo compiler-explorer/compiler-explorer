@@ -103,8 +103,8 @@ export class S3Cache extends BaseCache {
         ttlDays: number,
         creator?: string,
     ): Promise<string | undefined> {
-        await this.putWithTTLAndPath(key, value, ttlDays, 'temp', creator);
-        return `temp/${key}`;
+        // A key for an object that was never written would send its reader looking for nothing.
+        return (await this.putWithTTLAndPath(key, value, ttlDays, 'temp', creator)) ? `temp/${key}` : undefined;
     }
 
     async putWithTTLAndPath(
@@ -113,7 +113,7 @@ export class S3Cache extends BaseCache {
         ttlDays: number,
         pathPrefix: string,
         creator?: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         const expiresDate = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
         const options: S3HandlerOptions = {
             metadata: creator ? {CreatedBy: creator} : {},
@@ -122,8 +122,10 @@ export class S3Cache extends BaseCache {
         try {
             const customPath = `${this.path}/${pathPrefix}`;
             await this.s3.put(key, value, customPath, options);
+            return true;
         } catch (e) {
             this.onError(e, 'write');
+            return false;
         }
     }
 }

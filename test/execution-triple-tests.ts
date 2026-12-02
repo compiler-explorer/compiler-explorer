@@ -205,4 +205,14 @@ describe('Execution triple utils', () => {
         expect(info?.instructionSet).toEqual('x86');
         expect(info?.os).toEqual('linux');
     });
+    it.each([
+        ['Mach-O 64-bit arm64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|PIE>', 'aarch64'],
+        ['Mach-O 64-bit arm64e 00) executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|PIE>', 'aarch64'],
+        ['Mach-O 64-bit x86_64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|PIE>', 'amd64'],
+        ['Mach-O i386 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL>', 'x86'],
+    ])('recognizes the architecture of %s', (output, instructionSet) => {
+        const info = BinaryInfoLinux.parseFileInfo(output);
+        expect(info?.instructionSet).toEqual(instructionSet);
+        expect(info?.os).toEqual('darwin');
+    });
 });

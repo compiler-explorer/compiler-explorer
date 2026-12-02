@@ -81,6 +81,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     }
 
     protected async executableGet(hash: string, destinationFolder: string) {
+        // The hash becomes a file name below, and on /localexecution it comes straight from the URL.
+        if (!/^[\da-f]{64}_exec$/.test(hash)) throw new Error('Invalid package hash');
         const result = await this.environment.executableCache.get(hash);
         if (!result.hit) return null;
         const filepath = destinationFolder + '/' + hash;
@@ -126,13 +128,17 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     }
 
     async downloadExecutablePackage(hash: string): Promise<void> {
-        this.dirPath = await temp.mkdir(utils.ce_temp_prefix);
+        // Held until cleanup(): executions run outside the compilation queue, so the temp sweep, which runs whenever
+        // that queue is idle, would otherwise take the directory from under a running one.
+        this.dirPath = await temp.mkdir(utils.ce_temp_prefix, {hold: true});
 
         this.buildResult = await this.loadPackageWithExecutable(hash, this.dirPath);
     }
 
     async cleanup(): Promise<void> {
         if (!this.dirPath) return;
+        temp.release(this.dirPath);
+        if (this.environment.ceProps('delayCleanupTemp', false)) return;
         await fs.rm(this.dirPath, {recursive: true, force: true}).catch(() => {});
     }
 

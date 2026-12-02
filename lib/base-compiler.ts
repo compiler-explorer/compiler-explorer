@@ -110,6 +110,7 @@ import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
+import {frameBytes} from './execution/events-websocket.js';
 import {IExecutionEnvironment} from './execution/execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution/execution-query.js';
 import {matchesCurrentHost} from './execution/execution-triple.js';
@@ -132,6 +133,7 @@ import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
 import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
+import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
 import * as StackUsage from './stack-usage-transformer.js';
@@ -721,6 +723,18 @@ export class BaseCompiler {
         return defaultOutputFilename;
     }
 
+    /**
+     * Every object the asm view disassembles, for a compilation that produces more than one. `dirPath` is the
+     * directory the compilation ran in, when the result names one.
+     */
+    async getObjdumpInputFilenames(
+        defaultOutputFilename: string,
+        filters?: ParseFiltersAndOutputOptions,
+        dirPath?: string,
+    ): Promise<string[]> {
+        return [this.getObjdumpInputFilename(defaultOutputFilename, filters)];
+    }
+
     postProcessObjdumpOutput(output: string) {
         return output;
     }
@@ -748,11 +762,15 @@ export class BaseCompiler {
         dynamicReloc: boolean,
         filters: ParseFiltersAndOutputOptions,
     ) {
-        const objdumpInputFile = result.objdumpInputFilename ?? this.getObjdumpInputFilename(outputFilename, filters);
+        const objectFiles = result.objdumpInputFilename
+            ? [result.objdumpInputFilename]
+            : await this.getObjdumpInputFilenames(outputFilename, filters, result.dirPath);
 
-        if (!(await utils.fileExists(objdumpInputFile))) {
-            result.asm = '<No output file ' + objdumpInputFile + '>';
-            return result;
+        for (const objectFile of objectFiles) {
+            if (!(await utils.fileExists(objectFile))) {
+                result.asm = '<No output file ' + objectFile + '>';
+                return result;
+            }
         }
 
         const objdumperInfo = this.getObjdumperForResult(result);
@@ -763,7 +781,7 @@ export class BaseCompiler {
 
         const objdumper = new objdumperInfo.cls();
         const args = objdumper.getArgs(
-            objdumpInputFile,
+            objectFiles,
             demangle,
             intelAsm,
             staticReloc,
@@ -783,7 +801,7 @@ export class BaseCompiler {
         } else {
             const execOptions: ExecutionOptions = {
                 maxOutput: maxSize,
-                customCwd: (result.dirPath as string) || path.dirname(objdumpInputFile),
+                customCwd: (result.dirPath as string) || path.dirname(objectFiles[0]),
             };
 
             const objResult = await objdumper.executeObjdump(
@@ -2037,6 +2055,10 @@ export class BaseCompiler {
         return [{text: 'Clojure Macro Expansion not applicable to current compiler.'}];
     }
 
+    async processMachIrOutput(inputFilename: string, output: CompilationResult): Promise<ParsedAsmResultLine[]> {
+        return [{text: 'Mach IR not applicable to current compiler.'}];
+    }
+
     async processHaskellExtraOutput(outpath: string, output: CompilationResult): Promise<ResultLine[]> {
         if (output.code !== 0) {
             return [{text: 'Failed to run compiler to get Haskell Core'}];
@@ -2870,6 +2892,7 @@ export class BaseCompiler {
         }
 
         const result = await this.doExecution(key, executeParameters, bypassCache);
+        if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
 
         this.cleanupResult(result);
 
@@ -3071,6 +3094,7 @@ export class BaseCompiler {
         const makeHaskellStg = backendOptions.produceHaskellStg && this.compiler.supportsHaskellStgView;
         const makeHaskellCmm = backendOptions.produceHaskellCmm && this.compiler.supportsHaskellCmmView;
         const makeLeanC = !!backendOptions.produceLeanC && this.compiler.supportsLeanCView;
+        const makeMachIr = backendOptions.produceMachIr && this.compiler.supportsMachIrView;
         const makeGccDump = backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump;
         const makeYul = backendOptions.produceYul && this.compiler.supportsYulView;
 
@@ -3141,6 +3165,8 @@ export class BaseCompiler {
             ? await this.processHaskellExtraOutput(this.getHaskellCmmOutputFilename(inputFilename), asmResult)
             : undefined;
 
+        const machIrResult = makeMachIr ? await this.processMachIrOutput(inputFilename, asmResult) : undefined;
+
         const leanCResult = makeLeanC
             ? await this.processLeanCOutput(outputFilename, asmResult, backendOptions.produceLeanC)
             : undefined;
@@ -3199,6 +3225,7 @@ export class BaseCompiler {
         asmResult.haskellCoreOutput = haskellCoreResult;
         asmResult.haskellStgOutput = haskellStgResult;
         asmResult.haskellCmmOutput = haskellCmmResult;
+        asmResult.machIrOutput = machIrResult;
         asmResult.leanCOutput = leanCResult;
 
         asmResult.clojureMacroExpOutput = clojureMacroExpResult;
@@ -3747,9 +3774,11 @@ export class BaseCompiler {
             if (plan.args) executeOptions.args = [...plan.args, ...executeOptions.args];
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else {
             fullResult.execResult = this.cannotExecute(`No execution available for ${execTriple.toString()}`);
             fullResult.didExecute = false;
@@ -3808,7 +3837,12 @@ export class BaseCompiler {
         return fullResult;
     }
 
-    fixFiltersForCompiler(filters: ParseFiltersAndOutputOptions, options: string[], files: FiledataPair[]) {
+    fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
         // Don't run binary for unsupported compilers, even if we're asked.
         if (filters.binary && !this.compiler.supportsBinary) {
             delete filters.binary;
@@ -3874,7 +3908,7 @@ export class BaseCompiler {
         }
 
         filters = {...this.getDefaultFilters(), ...filters};
-        this.fixFiltersForCompiler(filters, options, files);
+        this.fixFiltersForCompiler(filters, options, files, backendOptions);
         this.fixBackendOptionsForCompiler(backendOptions);
 
         const executeOptions: ExecutableExecutionOptions = {
@@ -4012,98 +4046,108 @@ export class BaseCompiler {
         customBuildPath?: string,
         delayCaching?: boolean,
     ) {
-        // Start the execution as soon as we can, but only await it at the end.
+        // Start the execution as soon as we can, but only await it at the end. Observed from the start: it can reject
+        // while what follows is still awaiting, long before anything awaits it.
         const execPromise =
             doExecute && result.code === 0 ? this.handleExecution(adaptedRequest, executeOptions, bypassCache) : null;
+        execPromise?.catch(() => {});
 
-        if (result.optPath) {
-            delete result.optPath;
-        }
-        result.optOutput = optOutput;
+        try {
+            if (result.optPath) {
+                delete result.optPath;
+            }
+            result.optOutput = optOutput;
 
-        if (result.stackUsagePath) {
-            delete result.stackUsagePath;
-            result.stackUsageOutput = stackUsageOutput;
-        }
+            if (result.stackUsagePath) {
+                delete result.stackUsagePath;
+                result.stackUsageOutput = stackUsageOutput;
+            }
 
-        const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
+            const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
-        result.tools = _.union(
-            result.tools || [],
-            await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
-        );
+            result.tools = _.union(
+                result.tools || [],
+                await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
+            );
 
-        result = await this.extractDeviceCode(result, filters, compilationInfo);
+            result = await this.extractDeviceCode(result, filters, compilationInfo);
 
-        if (backendOptions.skipAsm) {
-            result.asm = [];
-        } else {
-            if (!result.externalParserUsed) {
-                if (result.okToCache) {
-                    const res = await this.processAsm(result, filters, options);
-                    result.asm = res.asm;
-                    result.labelDefinitions = res.labelDefinitions;
-                    result.parsingTime = res.parsingTime;
-                    result.filteredCount = res.filteredCount;
-                    if (res.languageId) result.languageId = res.languageId;
-                    if (res.asmKeywordTypes) result.asmKeywordTypes = res.asmKeywordTypes;
-                    if (result.objdumpTime) {
-                        const dumpAndParseTime =
-                            Number.parseInt(result.objdumpTime, 10) + Number.parseInt(result.parsingTime, 10);
-                        BaseCompiler.objdumpAndParseCounter.inc(dumpAndParseTime);
+            if (backendOptions.skipAsm) {
+                result.asm = [];
+            } else {
+                if (!result.externalParserUsed) {
+                    if (result.okToCache) {
+                        const res = await this.processAsm(result, filters, options);
+                        result.asm = res.asm;
+                        result.labelDefinitions = res.labelDefinitions;
+                        result.parsingTime = res.parsingTime;
+                        result.filteredCount = res.filteredCount;
+                        if (res.languageId) result.languageId = res.languageId;
+                        if (res.asmKeywordTypes) result.asmKeywordTypes = res.asmKeywordTypes;
+                        if (result.objdumpTime) {
+                            const dumpAndParseTime =
+                                Number.parseInt(result.objdumpTime, 10) + Number.parseInt(result.parsingTime, 10);
+                            BaseCompiler.objdumpAndParseCounter.inc(dumpAndParseTime);
+                        }
+                    } else {
+                        result.asm = [{text: result.asm}];
                     }
-                } else {
-                    result.asm = [{text: result.asm}];
+                }
+                // TODO rephrase this so we don't need to reassign
+                result = filters.demangle
+                    ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
+                    : result;
+                if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
+                    const isLlvmIr =
+                        this.compiler.instructionSet === 'llvm' ||
+                        (options && this.isOutputLikelyLlvmIr(options)) ||
+                        this.llvmIr.isLlvmIr(result.asm);
+                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
                 }
             }
-            // TODO rephrase this so we don't need to reassign
-            result = filters.demangle
-                ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
-                : result;
-            if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
-                const isLlvmIr =
-                    this.compiler.instructionSet === 'llvm' ||
-                    (options && this.isOutputLikelyLlvmIr(options)) ||
-                    this.llvmIr.isLlvmIr(result.asm);
-                result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
+
+            if (!backendOptions.skipPopArgs)
+                result.popularArguments = this.possibleArguments.getPopularArguments(options);
+
+            // Only cleanup immediately if not delaying caching (e.g., not in cmake flow)
+            if (!delayCaching) {
+                await this.doTempfolderCleanup(result);
+                if (result.buildResult) {
+                    await this.doTempfolderCleanup(result.buildResult);
+                }
             }
-        }
 
-        if (!backendOptions.skipPopArgs) result.popularArguments = this.possibleArguments.getPopularArguments(options);
+            result = this.postCompilationPreCacheHook(result);
 
-        // Only cleanup immediately if not delaying caching (e.g., not in cmake flow)
-        if (!delayCaching) {
-            await this.doTempfolderCleanup(result);
-            if (result.buildResult) {
-                await this.doTempfolderCleanup(result.buildResult);
+            if (this.compiler.license?.invasive) {
+                result.asm = [
+                    {text: `# License: ${this.compiler.license.name}`},
+                    {text: `# ${this.compiler.license.preamble}`},
+                    {text: `# See ${this.compiler.license.link}`},
+                    ...result.asm,
+                ];
             }
+
+            this.cleanupResult(result);
+
+            // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
+            // without one.
+            if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
+                result.okToCache = false;
+            }
+
+            if (result.okToCache && !delayCaching) {
+                await this.env.cachePut(compilationCacheKey, result, undefined);
+            }
+        } catch (e) {
+            // The execution is still running from its own build directory: wait for it, so the directory can be
+            // removed and the request does not give up its queue slot while it runs.
+            if (execPromise) await this.abandonExecution(execPromise);
+            throw e;
         }
 
-        result = this.postCompilationPreCacheHook(result);
-
-        if (this.compiler.license?.invasive) {
-            result.asm = [
-                {text: `# License: ${this.compiler.license.name}`},
-                {text: `# ${this.compiler.license.preamble}`},
-                {text: `# See ${this.compiler.license.link}`},
-                ...result.asm,
-            ];
-        }
-
-        this.cleanupResult(result);
-
-        // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
-        // without one.
-        if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
-            result.okToCache = false;
-        }
-
-        if (result.okToCache && !delayCaching) {
-            await this.env.cachePut(compilationCacheKey, result, undefined);
-        }
-
-        if (doExecute && result.code === 0) {
-            result.execResult = (await execPromise) as CompilationResult;
+        if (execPromise) {
+            result.execResult = await execPromise;
 
             if (result.execResult.buildResult) {
                 await this.doTempfolderCleanup(result.execResult.buildResult);
@@ -4118,6 +4162,15 @@ export class BaseCompiler {
         return result;
     }
 
+    private async abandonExecution(execPromise: Promise<CompilationResult>) {
+        try {
+            const execResult = await execPromise;
+            if (execResult.buildResult) await this.doTempfolderCleanup(execResult.buildResult);
+        } catch {
+            // The error the caller is already throwing is the one to report.
+        }
+    }
+
     // A result too big for the websocket is fetched from storage instead, so the worker reports
     // where to find it. When the cache already holds this exact payload the reader is pointed at
     // that; otherwise a copy goes under temp/, which is not a key cacheGet reads, so a result we
@@ -4130,7 +4183,7 @@ export class BaseCompiler {
     ): Promise<void> {
         if (!this.isCompilationWorker) return;
         const resultString = JSON.stringify(result);
-        if (resultString.length <= WEBSOCKET_SIZE_THRESHOLD) return;
+        if (frameBytes(resultString) <= WEBSOCKET_SIZE_THRESHOLD) return;
         if (cacheHoldsThisPayload) {
             if (this.env.hasSharedCache()) result.s3Key = BaseCache.hash(key);
             return;

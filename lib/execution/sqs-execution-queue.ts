@@ -24,7 +24,7 @@
 
 import {SQS} from '@aws-sdk/client-sqs';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -34,7 +34,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {PersistentEventsSender, remoteExecutionWaitMs} from './events-websocket.js';
+import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -171,15 +171,49 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
     }
 }
 
+/** An execution result as sent over the events websocket: either whole, or where to fetch it. */
+export type SentExecutionResult = BasicExecutionResult & {s3Key?: string};
+
+/**
+ * The result to send for an execution. Over WEBSOCKET_SIZE_THRESHOLD, API Gateway closes the connection rather
+ * than refusing the frame, and that connection carries every result this worker has in flight, so a large result
+ * is stored and the requester is sent its key instead.
+ */
+export async function resultToSend(
+    compilationEnvironment: CompilationEnvironment,
+    guid: string,
+    result: BasicExecutionResult,
+): Promise<SentExecutionResult> {
+    const json = JSON.stringify(result);
+    const bytes = frameBytes(json);
+    if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
+
+    const s3Key = await storeInTempCache(compilationEnvironment, `${guid}_execution`, json);
+    const stub = {
+        code: -1,
+        stdout: [],
+        okToCache: false,
+        timedOut: result.timedOut,
+        filenameTransform: (f: string) => f,
+        execTime: result.execTime,
+    };
+    // A requester that fetches the stored result never shows this. One too old to know about s3Key shows it
+    // as it is, so it says what happened rather than looking like a run that printed nothing.
+    if (s3Key)
+        return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
+    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
+}
+
 async function sendResultViaWebsocket(
     persistentSender: PersistentEventsSender,
+    compilationEnvironment: CompilationEnvironment,
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
     sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, result, sentTimestampMs);
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
@@ -222,7 +256,14 @@ async function doOneExecution(
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendResultViaWebsocket(persistentSender, msg.guid, result, duration, msg.sentTimestampMs);
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+            );
         } catch (e) {
             // todo: e is undefined somehow?
             logger.error(e);
@@ -232,6 +273,7 @@ async function doOneExecution(
 
             await sendResultViaWebsocket(
                 persistentSender,
+                compilationEnvironment,
                 msg.guid,
                 {
                     code: -1,

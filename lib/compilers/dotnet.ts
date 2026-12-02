@@ -754,7 +754,7 @@ do()
                 programDllPath,
                 toolOptions,
                 this.getOutputFilename(programDir, this.outputFilebase),
-                compilerInfo.sdkMajorVersion <= 6,
+                compilerInfo.sdkMajorVersion <= 6 || compilerInfo.sdkMajorVersion === 8,
             );
 
             if (ilSpyResult.code !== 0) {
