@@ -252,12 +252,14 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     return {context, rows};
 }
 
-// A line chart (log x axis) can show every row only if each has a positive argument, and is only worth it if some
-// family has at least two.
+// A line chart plots the rows that take an argument, on a log x axis, so those arguments must all be positive. It is
+// only worth drawing if some family has at least two. Benchmarks without an argument aren't plotted; the table and the
+// bar chart still show them.
 export function suitsLineChart(rows: BenchmarkRow[]): boolean {
-    if (!rows.every(row => row.arg !== undefined && row.arg > 0)) return false;
+    const withArg = rows.filter(row => row.arg !== undefined);
+    if (!withArg.every(row => row.arg! > 0)) return false;
     const counts = new Map<string, number>();
-    for (const row of rows) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
+    for (const row of withArg) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
 }
 
@@ -269,8 +271,18 @@ export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefi
     return metric === 'real' ? row.realStddev : row.cpuStddev;
 }
 
+// A Noop given arguments (->Arg(512)) is reported as Noop/512 and so on, so the whole family counts.
+export function isNoop(row: BenchmarkRow): boolean {
+    return row.family === 'Noop';
+}
+
+// An empty loop doesn't depend on its argument, so with several Noops the one with the smallest argument stands for all.
 export function findNoop(rows: BenchmarkRow[]): BenchmarkRow | undefined {
-    return rows.find(r => r.name === 'Noop');
+    let best: BenchmarkRow | undefined;
+    for (const row of rows) {
+        if (isNoop(row) && (!best || (row.arg ?? -1) < (best.arg ?? -1))) best = row;
+    }
+    return best;
 }
 
 // The divisor for each normalisation, or undefined when the chosen mode can't apply (e.g. no Noop benchmark). An
@@ -285,7 +297,7 @@ export function divisorFor(
         const noop = findNoop(rows);
         if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: 'Noop'};
     } else if (mode === 'baseline') {
-        const base = rows.find(r => r.name === baseline) ?? rows.find(r => r.name !== 'Noop');
+        const base = rows.find(r => r.name === baseline) ?? rows.find(r => !isNoop(r));
         if (base && timeOf(base, metric) > 0) return {mode, divisor: timeOf(base, metric), against: base.name};
     }
     return {mode: 'absolute', divisor: 1};
@@ -332,7 +344,7 @@ export function describeRatio(value: number, other: number, otherName: string): 
 // Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been
 // optimised away.
 export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undefined): boolean {
-    return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
+    return !!noop && !isNoop(row) && row.cpuTime < noop.cpuTime * 1.5;
 }
 
 // A Release request quietly falls back to a Debug package when a compiler has no Release one. Google Benchmark's timing

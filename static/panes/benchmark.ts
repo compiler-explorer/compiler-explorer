@@ -50,6 +50,7 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    isNoop,
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
@@ -533,7 +534,7 @@ export class Benchmark extends Executor {
 
     private visibleRows(): BenchmarkRow[] {
         const rows = this.shown()?.rows ?? [];
-        return this.showNoop ? rows : rows.filter(r => r.name !== 'Noop');
+        return this.showNoop ? rows : rows.filter(r => !isNoop(r));
     }
 
     private onUserChange(): void {
@@ -776,7 +777,7 @@ export class Benchmark extends Executor {
                 },
             };
         } else {
-            const colours = rows.map((r, i) => (r.name === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
+            const colours = rows.map((r, i) => (isNoop(r) ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
             stddevs.push(rows.map(spread));
             config = {
                 type: 'bar',

@@ -1795,6 +1795,11 @@ span.lib-info {
             padding-bottom: 0.25rem;
         }
 
+        .dropdown-item:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
         .benchmark-menu-check {
             width: 1.25em;
             visibility: hidden;
