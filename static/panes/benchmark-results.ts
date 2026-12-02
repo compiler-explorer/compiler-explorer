@@ -103,7 +103,7 @@ function asString(v: unknown): string | undefined {
 // argument is the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so
 // each combination of them gets its own line.
 const MODIFIER_SEGMENT = /^(?:threads|iterations|repeats|min_time|min_warmup_time):/;
-const ARGUMENT_SEGMENT = /^(?:[A-Za-z_]\w*:)?(\d+)$/;
+const ARGUMENT_SEGMENT = /^(?:[A-Za-z_]\w*:)?(-?\d+)$/;
 
 export function splitFamily(name: string): {family: string; arg?: number} {
     const slash = name.indexOf('/');
@@ -286,12 +286,11 @@ const MIN_LOG_STEP = 0.6;
 export function useLogArgAxis(args: number[]): boolean {
     const sorted = [...new Set(args)].sort((a, b) => a - b);
     if (sorted.length < 3 || sorted[0] <= 0 || sorted[sorted.length - 1] / sorted[0] < 16) return false;
-    // The typical step, not the extremes: ->Range(8, 4200) ends on an odd value, which is no reason to give up the log axis.
-    const gaps = sorted
-        .slice(1)
-        .map((value, i) => Math.log(value / sorted[i]))
-        .sort((a, b) => a - b);
-    return gaps[Math.floor(gaps.length / 2)] >= MIN_LOG_STEP;
+    // Every step but the last must be close to the typical one: ->Range(8, 4200) ends on an odd value, which is no reason
+    // to give up the log axis, but a scatter of arguments is not a sweep.
+    const gaps = sorted.slice(1).map((value, i) => Math.log(value / sorted[i]));
+    const typical = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    return typical >= MIN_LOG_STEP && gaps.slice(0, -1).every(gap => gap >= typical / 2 && gap <= typical * 2);
 }
 
 export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {

@@ -146,6 +146,8 @@ describe('Benchmark result parsing', () => {
             family: 'BM_x/8/iterations:100/real_time',
             arg: 64,
         });
+        expect(splitFamily('BM_x/-5')).toEqual({family: 'BM_x', arg: -5});
+        expect(splitFamily('BM_x/-8/16')).toEqual({family: 'BM_x/-8', arg: 16});
         expect(splitFamily('BM_x/n:64')).toEqual({family: 'BM_x', arg: 64});
         expect(splitFamily('BM_x/threads:4')).toEqual({family: 'BM_x/threads:4'});
         expect(splitFamily('BM_x<std::vector<int>>/16383/1/min_time:1.000')).toEqual({
@@ -361,6 +363,8 @@ describe('Argument axis', () => {
         expect(useLogArgAxis([...Array(100).keys()].map(i => i + 1))).toBe(false);
         expect(useLogArgAxis([304089172, 424238335, 596516649, 2044897763])).toBe(false);
         expect(useLogArgAxis([8, 64, 512, 4096, 4200])).toBe(true);
+        expect(useLogArgAxis([8, 64, 512, 4096, 5000])).toBe(true);
+        expect(useLogArgAxis([1, 2, 3, 100, 10000])).toBe(false);
         expect(useLogArgAxis([8, 8192])).toBe(false);
     });
 });
