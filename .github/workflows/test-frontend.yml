@@ -1,6 +1,12 @@
 name: Compiler Explorer Frontend Testing
 
 on: [push]
+
+# A newer push to the same branch makes the older run pointless. Never cancel main: its runs are the record of what passed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   cypress-run:
     if: github.repository_owner == 'compiler-explorer'
