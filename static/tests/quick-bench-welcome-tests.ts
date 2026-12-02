@@ -23,7 +23,8 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import pug from 'pug';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {localStorage} from '../../static/local.js';
 import {isQuickBenchPage, showQuickBenchWelcome} from '../../static/quick-bench-welcome.js';
@@ -73,6 +74,11 @@ describe('isQuickBenchPage', () => {
 });
 
 describe('showQuickBenchWelcome', () => {
+    beforeAll(() => {
+        // The real body, which the page carries among its other templates.
+        $('body').append(pug.renderFile('views/templates/widgets/quick-bench-welcome-tpl.pug'));
+    });
+
     const originalPath = window.location.pathname;
 
     beforeEach(() => {
@@ -90,6 +96,8 @@ describe('showQuickBenchWelcome', () => {
         const then = vi.fn();
         showQuickBenchWelcome(then);
         expect(alertSpy).toHaveBeenCalledOnce();
+        expect(modal.textContent).toContain('Fred Tingaud');
+        expect(modal.textContent).toContain('his note on Patreon.');
         expect(then).not.toHaveBeenCalled();
 
         $(modal).find('.quick-bench-welcome-hide').prop('checked', true);

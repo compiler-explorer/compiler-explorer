@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
+
 import {localStorage} from './local.js';
 import {Alert} from './widgets/alert.js';
 
@@ -31,20 +33,6 @@ import {Alert} from './widgets/alert.js';
 const DISMISSED_KEY = 'quickBenchWelcomeDismissed';
 
 const TITLE = 'Quick Bench is now part of Compiler Explorer';
-
-const BODY =
-    '<p>Quick Bench was created and run by Fred Tingaud. When he closed it in 2026, he handed it over to Compiler ' +
-    'Explorer, along with its saved benchmarks, so that links like yours keep working. Fred explains why he closed ' +
-    'it in <a href="https://www.patreon.com/FredTingaud/posts/closing-quick-175993917" target="_blank" ' +
-    'rel="noopener noreferrer">his note on Patreon</a>.</p>' +
-    "<p>Your benchmark is in the Benchmark pane, which runs it on Compiler Explorer's own machines. For a saved " +
-    'link, the pane first shows the results Quick Bench recorded, and its buttons switch between those and the new ' +
-    'run. The machines differ, so compare which benchmark is faster rather than the times themselves.</p>' +
-    '<p>To start a new benchmark later, open <strong>Templates</strong> at the top of the page and pick ' +
-    '<strong>Google Benchmark</strong>.</p>' +
-    '<div class="form-check mt-3"><input class="form-check-input quick-bench-welcome-hide" type="checkbox" ' +
-    'id="quick-bench-welcome-hide"><label class="form-check-label" for="quick-bench-welcome-hide">' +
-    "Don't show this again</label></div>";
 
 /** True for the pages the quick-bench.com redirector sends people to. */
 export function isQuickBenchPage(pathname: string, httpRoot: string): boolean {
@@ -62,7 +50,8 @@ export function showQuickBenchWelcome(then: () => void) {
         then();
         return;
     }
-    const modal = new Alert().alert(TITLE, BODY);
+    // The body is views/templates/widgets/quick-bench-welcome-tpl.pug.
+    const modal = new Alert().alert(TITLE, $('#quick-bench-welcome-tpl').html());
     modal[0].addEventListener(
         'hidden.bs.modal',
         () => {
