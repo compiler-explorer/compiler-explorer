@@ -1109,8 +1109,18 @@ export class Executor extends Pane<ExecutorState> {
         this.resize();
     }
 
+    // Subclasses can adapt the options to a newly chosen compiler.
+    protected optionsForCompiler(_compiler: CompilerInfo | null | undefined): string {
+        return this.options;
+    }
+
     async onCompilerChange(value: string): Promise<void> {
         this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
+        const options = this.optionsForCompiler(this.compiler);
+        if (options !== this.options) {
+            this.options = options;
+            this.optionsField.val(options);
+        }
         this.updateLibraries();
         this.updateState();
         this.compile();

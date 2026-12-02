@@ -33,6 +33,7 @@ import {
     CompilationRequestOptions,
     CompilationResult,
 } from '../../types/compilation/compilation.interfaces.js';
+import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
@@ -66,6 +67,7 @@ import {
     TimeMetric,
     timeOf,
 } from './benchmark-results.js';
+import {acceptsStdlibFlag, withoutStdlibFlag} from './benchmark-stdlib.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
@@ -296,6 +298,10 @@ export class Benchmark extends Executor {
         if (this.perf?.id !== id || this.perf.state !== 'loading') return;
         this.perf = perf;
         if (!this.closed) this.redraw();
+    }
+
+    protected override optionsForCompiler(compiler: CompilerInfo | null | undefined): string {
+        return acceptsStdlibFlag(compiler?.compilerType) ? this.options : withoutStdlibFlag(this.options);
     }
 
     protected override paneTypeName(): string {
