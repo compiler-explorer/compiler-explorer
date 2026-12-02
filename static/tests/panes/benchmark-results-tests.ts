@@ -142,7 +142,7 @@ describe('Benchmark result parsing', () => {
         expect(splitFamily('/5')).toEqual({family: '/5'});
     });
 
-    it('uses a line chart only when every row can go on it and some family has two members', () => {
+    it('uses a line chart when some family has two members, most rows take an argument and they are positive', () => {
         const rowsOf = (...names: string[]) =>
             parseBenchmarkJson(JSON.stringify({benchmarks: names.map(n => entry(n, 1))}))!.rows;
         expect(suitsLineChart(rowsOf('A/8', 'A/16'))).toBe(true);
