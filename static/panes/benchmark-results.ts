@@ -98,12 +98,26 @@ function asString(v: unknown): string | undefined {
     return isString(v) ? v : undefined;
 }
 
+// Google Benchmark appends what it was asked to vary after the function name: each argument (`/64`, or `/n:64` with
+// ->ArgName), then modifiers such as `/real_time`, `/min_time:1.000`, `/threads:4` or `/iterations:100`. The last
+// argument is the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so
+// each combination of them gets its own line.
+const MODIFIER_SEGMENT = /^(?:threads|iterations|repeats|min_time|min_warmup_time):/;
+const ARGUMENT_SEGMENT = /^(?:[A-Za-z_]\w*:)?(\d+)$/;
+
 export function splitFamily(name: string): {family: string; arg?: number} {
-    const slash = name.lastIndexOf('/');
+    const slash = name.indexOf('/');
     if (slash <= 0) return {family: name};
-    const tail = name.substring(slash + 1);
-    if (!/^\d+$/.test(tail)) return {family: name};
-    return {family: name.substring(0, slash), arg: Number.parseInt(tail, 10)};
+    const segments = name.substring(slash + 1).split('/');
+    const kinds = segments.map(segment => ARGUMENT_SEGMENT.exec(segment));
+    // Only a numeric segment can be an argument, but a named modifier (`threads:4`) looks like a named argument, so
+    // those are recognised by name first.
+    const isModifier = (segment: string) => MODIFIER_SEGMENT.test(segment);
+    const argIndexes = segments.map((segment, i) => (kinds[i] && !isModifier(segment) ? i : -1)).filter(i => i >= 0);
+    if (argIndexes.length === 0) return {family: name};
+    const last = argIndexes[argIndexes.length - 1];
+    const family = [name.substring(0, slash), ...segments.filter((_, i) => i !== last)].join('/');
+    return {family, arg: Number.parseInt(kinds[last]![1], 10)};
 }
 
 function toNs(value: number, unit: string | undefined): number {
@@ -252,15 +266,25 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     return {context, rows};
 }
 
-// A line chart plots the rows that take an argument, on a log x axis, so those arguments must all be positive. It is
-// only worth drawing if some family has at least two. Benchmarks without an argument aren't plotted (the table and the
-// bar chart still show them), so at least half the rows must take one, or the chart would hide most of the results.
+// A line chart plots the rows that take an argument. It is only worth drawing if some family has at least two.
+// Benchmarks without an argument aren't plotted (the table and the bar chart still show them), so at least half the
+// rows must take one, or the chart would hide most of the results.
 export function suitsLineChart(rows: BenchmarkRow[]): boolean {
     const withArg = rows.filter(row => row.arg !== undefined);
-    if (!withArg.every(row => row.arg! > 0) || withArg.length * 2 < rows.length) return false;
+    if (withArg.length * 2 < rows.length) return false;
     const counts = new Map<string, number>();
     for (const row of withArg) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
+}
+
+// Quick Bench's line chart had a linear x axis, which spreads out arguments that are not powers of each other (random
+// or hand-picked ones) and has room for 0. A log axis only pays off for a geometric sweep like ->Range(8, 8<<10),
+// where it spaces the points evenly and a linear axis would squash all but the last into the left edge.
+export function useLogArgAxis(args: number[]): boolean {
+    const sorted = [...new Set(args)].sort((a, b) => a - b);
+    if (sorted.length < 3 || sorted[0] <= 0 || sorted[sorted.length - 1] / sorted[0] < 16) return false;
+    const gaps = sorted.slice(1).map((value, i) => Math.log(value / sorted[i]));
+    return Math.max(...gaps) <= 4 * Math.min(...gaps);
 }
 
 export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
@@ -273,7 +297,7 @@ export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefi
 
 // A Noop given arguments (->Arg(512)) is reported as Noop/512 and so on, so the whole family counts.
 export function isNoop(row: BenchmarkRow): boolean {
-    return row.family === 'Noop';
+    return row.family === 'Noop' || row.family.startsWith('Noop/');
 }
 
 // An empty loop doesn't depend on its argument, so with several Noops the one with the smallest argument stands for all.

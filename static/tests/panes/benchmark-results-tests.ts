@@ -42,6 +42,7 @@ import {
     sourceFingerprint,
     splitFamily,
     suitsLineChart,
+    useLogArgAxis,
 } from '../../panes/benchmark-results.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
@@ -138,6 +139,19 @@ describe('Benchmark result parsing', () => {
         expect(splitFamily('BM_x/64')).toEqual({family: 'BM_x', arg: 64});
         expect(splitFamily('BM_x/8/64')).toEqual({family: 'BM_x/8', arg: 64});
         expect(splitFamily('BM_x/real_time')).toEqual({family: 'BM_x/real_time'});
+        expect(splitFamily('BM_x/1024/real_time')).toEqual({family: 'BM_x/real_time', arg: 1024});
+        expect(splitFamily('BM_x/64/min_time:1.000')).toEqual({family: 'BM_x/min_time:1.000', arg: 64});
+        expect(splitFamily('BM_x/64/threads:4')).toEqual({family: 'BM_x/threads:4', arg: 64});
+        expect(splitFamily('BM_x/8/64/iterations:100/real_time')).toEqual({
+            family: 'BM_x/8/iterations:100/real_time',
+            arg: 64,
+        });
+        expect(splitFamily('BM_x/n:64')).toEqual({family: 'BM_x', arg: 64});
+        expect(splitFamily('BM_x/threads:4')).toEqual({family: 'BM_x/threads:4'});
+        expect(splitFamily('BM_x<std::vector<int>>/16383/1/min_time:1.000')).toEqual({
+            family: 'BM_x<std::vector<int>>/16383/min_time:1.000',
+            arg: 1,
+        });
         expect(splitFamily('BM_x')).toEqual({family: 'BM_x'});
         expect(splitFamily('/5')).toEqual({family: '/5'});
     });
@@ -149,7 +163,8 @@ describe('Benchmark result parsing', () => {
         expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(true);
         expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B', 'C', 'D'))).toBe(false);
-        expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(true);
+        expect(suitsLineChart(rowsOf('A/64/real_time', 'A/128/real_time', 'Noop'))).toBe(true);
     });
 });
 
@@ -333,5 +348,18 @@ describe('Benchmark library build type', () => {
     it('does not flag a Release build, or results that do not say', () => {
         expect(linkedDebugLibrary({libraryBuildType: 'release'})).toBe(false);
         expect(linkedDebugLibrary({})).toBe(false);
+    });
+});
+
+describe('Argument axis', () => {
+    it('is logarithmic only for a geometric sweep', () => {
+        expect(useLogArgAxis([8, 64, 512, 4096, 8192])).toBe(true);
+        expect(useLogArgAxis([1024, 2048, 4096, 8192, 16384, 32768])).toBe(true);
+        expect(useLogArgAxis([4, 8, 16, 32])).toBe(false);
+        expect(useLogArgAxis([7, 17, 57, 177])).toBe(true);
+        expect(useLogArgAxis([0, 1, 10, 100, 1000])).toBe(false);
+        expect(useLogArgAxis([...Array(100).keys()].map(i => i + 1))).toBe(false);
+        expect(useLogArgAxis([304089172, 424238335, 596516649, 2044897763])).toBe(false);
+        expect(useLogArgAxis([8, 8192])).toBe(false);
     });
 });

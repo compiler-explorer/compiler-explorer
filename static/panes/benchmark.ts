@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Chart, ChartConfiguration, Plugin} from 'chart.js';
+import {Chart, ChartConfiguration, ChartDataset, Plugin} from 'chart.js';
 import 'chart.js/auto';
 
 import $ from 'jquery';
@@ -66,6 +66,7 @@ import {
     suitsLineChart,
     TimeMetric,
     timeOf,
+    useLogArgAxis,
 } from './benchmark-results.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
@@ -719,7 +720,7 @@ export class Benchmark extends Executor {
         const time = (row: BenchmarkRow) => timeOf(row, metric);
         const norm = divisorFor(all, this.normalisation, this.baseline, metric);
         const mode = this.effectiveChartMode(rows);
-        const plotted = mode === 'line' ? rows.filter(r => r.arg !== undefined) : rows;
+        const plotted = mode === 'line' ? rows.filter(r => r.arg !== undefined || isNoop(r)) : rows;
         const maxNs = Math.max(...plotted.map(time));
         const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
         const label = metric === 'real' ? 'Real time' : 'CPU time';
@@ -737,17 +738,33 @@ export class Benchmark extends Executor {
         let config: ChartConfiguration;
         if (mode === 'line') {
             const families = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.family))];
-            const args = new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!));
-            const datasets = families.map((family, i) => {
+            const args = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!))].sort((a, b) => a - b);
+            const logArgs = useLogArgAxis(args);
+            const datasets: ChartDataset<'line', {x: number; y: number}[]>[] = families.map((family, i) => {
                 const members = rows.filter(r => r.family === family && r.arg !== undefined);
                 stddevs.push(members.map(spread));
                 return {
                     label: family,
                     data: members.map(r => ({x: r.arg!, y: time(r) / scale})),
-                    borderColor: family === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
-                    backgroundColor: family === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
+                    borderColor: isNoop(members[0]) ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
+                    backgroundColor: isNoop(members[0]) ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
                 };
             });
+            // An empty loop doesn't depend on the argument, so a Noop without one is drawn flat across the whole chart.
+            const flatNoop = rows.find(r => isNoop(r) && r.arg === undefined);
+            if (flatNoop) {
+                stddevs.push([]);
+                datasets.push({
+                    label: flatNoop.name,
+                    data: [
+                        {x: args[0], y: time(flatNoop) / scale},
+                        {x: args[args.length - 1], y: time(flatNoop) / scale},
+                    ],
+                    borderColor: NOOP_COLOUR,
+                    backgroundColor: NOOP_COLOUR,
+                    pointRadius: 0,
+                });
+            }
             config = {
                 type: 'line',
                 data: {datasets},
@@ -757,10 +774,11 @@ export class Benchmark extends Executor {
                     color: colour,
                     scales: {
                         x: {
-                            type: 'logarithmic',
-                            // Ticks at the benchmark arguments themselves, rather than chart.js's 1-2-5 log ticks.
+                            type: logArgs ? 'logarithmic' : 'linear',
+                            // On a log axis, ticks at the benchmark arguments themselves, rather than chart.js's 1-2-5
+                            // log ticks. A linear axis picks its own round ones.
                             afterBuildTicks: axis => {
-                                axis.ticks = [...args].map(value => ({value}));
+                                if (logArgs) axis.ticks = args.map(value => ({value}));
                             },
                             title: {display: true, text: 'argument', color: colour},
                             // The log scale's default formatter blanks anything that isn't 1, 2 or 5 times a power of 10.
