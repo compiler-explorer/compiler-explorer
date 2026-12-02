@@ -12,9 +12,13 @@ jobs:
   cypress-run:
     if: github.repository_owner == 'compiler-explorer'
     runs-on: ubuntu-22.04
+    name: cypress-run (${{ matrix.browser }}, ${{ matrix.shard }})
     strategy:
+      fail-fast: false
       matrix:
         browser: ['chrome']
+        # Add a number to run more shards. etc/scripts/cypress-shard.js deals the specs out between them.
+        shard: [1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -24,6 +28,12 @@ jobs:
           node-version: 22.x
           check-latest: true
           cache: npm
+      - name: Choose this shard's specs
+        id: specs
+        run: |
+          specs=$(node ./etc/scripts/cypress-shard.js ${{ strategy.job-index }} ${{ strategy.job-total }})
+          echo "Running: $specs"
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
       - name: Install prerequisites
         run: make prereqs
       - name: Setup Firefox
@@ -36,6 +46,9 @@ jobs:
       - name: Cypress run
         uses: cypress-io/github-action@v7
         with:
+          # make prereqs has already run npm ci; the action's own install would repeat it
+          install: false
+          spec: ${{ steps.specs.outputs.specs }}
           start: npm run dev -- --language c++ c --no-local
           wait-on: 'http://localhost:10240'
           wait-on-timeout: 120
@@ -47,5 +60,5 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: cypress-screenshots
+          name: cypress-screenshots-${{ matrix.shard }}
           path: cypress/screenshots
