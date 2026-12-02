@@ -38,6 +38,18 @@ sudo apt-get install autoconf bison flex gcc g++ git libprotobuf-dev \
   libnl-route-3-dev libtool make pkg-config protobuf-compiler
 ```
 
+### Install `dumb-init`
+
+Compiler Explorer executes programs in the sandbox using `dumb-init` as an init system so that signals are handled
+correctly. `dumb-init` is expected in `/usr/local/bin`:
+
+```bash
+git clone --branch ce https://github.com/compiler-explorer/dumb-init
+cd dumb-init
+make
+sudo cp dumb-init /usr/local/bin/dumb-init
+```
+
 ### Build from source
 
 ```bash
@@ -180,6 +192,12 @@ The nsjail configuration files are already included in the repository:
 | `nsjail`                  | `nsjail`                                | Path to nsjail binary                |
 | `nsjail.config.sandbox`   | `etc/nsjail/user-execution.cfg`         | Config for user binary sandboxing    |
 | `nsjail.config.execute`   | `etc/nsjail/compilers-and-tools.cfg`    | Config for compiler sandboxing       |
+| `nsjail.extraArgs.<name>` | (none)                                  | Flags added after config `<name>`    |
+
+nsjail applies its flags in order, so `nsjail.extraArgs.<name>` overrides settings from that config file without a
+copy of it. For example `nsjail.extraArgs.sandbox=--cgroup_cpu_ms_per_sec=0` lifts the CPU quota on user binaries. Flags
+Compiler Explorer adds for each run (time limit, working directory, mounts, environment) come after these, so they
+still win.
 
 ## Step 4: Customising the nsjail configs (optional)
 

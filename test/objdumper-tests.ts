@@ -106,7 +106,7 @@ describe('Objdumper', () => {
             const objdumper = new DefaultObjdumper();
 
             const args = objdumper.getArgs(
-                'test.o',
+                ['test.o'],
                 true, // demangle
                 true, // intelAsm
                 true, // staticReloc
@@ -222,6 +222,7 @@ describe('getInstructionSetFromCompilerArgs', () => {
                 objdumper: 'objdump',
                 objdumperType: 'default',
                 llvmObjdumper: 'llvm-objdump',
+                instructionSet: 'amd64',
                 ...overrides,
             }),
             ce,
@@ -393,6 +394,7 @@ describe('End-to-end: compiler args to objdumper selection', () => {
                 objdumperType: 'default',
                 llvmObjdumper: 'llvm-objdump',
                 supportsTargetIs: true,
+                instructionSet: 'amd64',
                 ...overrides,
             }),
             ce,

@@ -26,6 +26,10 @@ This file provides guidance to AI Agents when working with code in this reposito
   5. ONLY THEN commit changes with plain `git commit` (NO FLAGS!)
 - Bypassing these checks will lead to broken builds, failed tests, and PRs that cannot be merged
 
+## Updating Monaco
+- Monaco is 0.x, so minor releases break things, and the unit tests run under happy-dom, which renders nothing; run the Cypress suite
+- After every Cypress test, `cypress/support/css-variables.ts` fails it if a rendered element uses a theme colour variable that hasn't reached it, which is what happens when Monaco moves a popup outside `.monaco-editor`
+
 ## Style Guidelines
 - TypeScript: Strict typing, no implicit any, no unused locals
 - Formatting: 4-space indentation, 120 char line width, single quotes
@@ -73,7 +77,10 @@ This file provides guidance to AI Agents when working with code in this reposito
   - `compilequeue.queue_url`: SQS queue URL for compilation requests (both regular and CMake)
   - `compilequeue.events_url`: WebSocket URL for sending compilation results
   - `compilequeue.worker_threads=2`: Number of concurrent worker threads
-  - `compilequeue.poll_interval_ms=1000`: Interval between poll attempts after processing or errors (default: 1000ms). Note: SQS long polling means actual wait time is up to 20 seconds when queue is empty
+  - `execqueue.worker_threads=2`: Number of executions an execution worker runs at once
+  - `execqueue.host_specialty`: What an execution worker offers beyond a plain CPU (`nvgpu`, `amdgpu`), and so which queue it takes work from. Unset means `cpu`; nothing is detected from the hardware
+  - `execqueue.request_deadline_ms=60000`: How long the caller waits, measured from the SQS SentTimestamp of its request. A result produced after that reaches nobody, so the worker stops retrying the acknowledgement rather than spending its full budget on a result that cannot be delivered. Read by `PersistentEventsSender`, so one value covers both compilations and executions. Must track ce-router's own request deadline.
+  - `compilequeue.poll_interval_ms`: Idle time between finishing one message and polling for the next. 50 on AWS, 1000 elsewhere. It costs nothing on an empty queue, where `WaitTimeSeconds=20` long polling blocks regardless, so it is purely per-message latency while work is waiting: at 1000ms a thread spends a second idle between messages, which capped a prod instance near 44 pickups a minute however much compile capacity it had spare
   - `--instance-color <color>`: Optional command-line parameter to differentiate deployment instances. When specified (blue or green), modifies the queue URL by appending the color to the queue name (e.g., `staging-compilation-queue-blue.fifo`)
 - **Implementation**: Located in `/lib/compilation/sqs-compilation-queue.ts` with shared parsing utilities in `/lib/compilation/compilation-request-parser.ts`
 - **Queue Architecture**: Uses single AWS SQS FIFO queue for reliable message delivery, messages contain isCMake flag to distinguish compilation types

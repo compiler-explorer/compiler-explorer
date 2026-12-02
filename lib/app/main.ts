@@ -40,6 +40,7 @@ import {ClientOptionsHandler} from '../options-handler.js';
 import {SetupSentry} from '../sentry.js';
 import {createSources} from '../sources/index.js';
 import {loadSponsorsFromString} from '../sponsors.js';
+import {startupPhases} from '../startup-phases.js';
 import {getStorageTypeByKey} from '../storage/index.js';
 import {initializeCompilationEnvironment} from './compilation-env.js';
 import {setupCompilerChangeHandling} from './compiler-changes.js';
@@ -65,6 +66,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
     startWineInit();
 
     RemoteExecutionQuery.initRemoteExecutionArchs(ceProps, appArgs.env);
+    startupPhases.mark('aws-init');
 
     const {compilationEnvironment, compileHandler} = await initializeCompilationEnvironment(
         appArgs,
@@ -72,6 +74,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         ceProps,
         awsProps,
     );
+    startupPhases.mark('compilation-env');
 
     const sources = createSources();
     const clientOptionsHandler = new ClientOptionsHandler(sources, compilerProps, appArgs);
@@ -84,6 +87,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
     const isCompilationWorker = ceProps<boolean>('compilequeue.is_worker', false);
     const healthCheckFilePath = ceProps('healthCheckFilePath', null) as string | null;
     const healthCheckMinFreeSpaceMiB = ceProps<number>('healthCheckMinFreeSpaceMiB', 100);
+    const healthCheckQueueTimeoutMs = ceProps<number>('healthCheckQueueTimeoutMs', 10_000);
 
     const formDataHandler = createFormDataHandler();
 
@@ -94,14 +98,17 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         compilationEnvironment.compilationQueue,
         healthCheckFilePath,
         healthCheckMinFreeSpaceMiB,
+        healthCheckQueueTimeoutMs,
         isExecutionWorker,
         isCompilationWorker,
         formDataHandler,
     );
 
     logVersionInfo(appArgs);
+    startupPhases.mark('handlers');
 
     const initialCompilers = await discoverCompilers(appArgs, compilerFinder, isExecutionWorker);
+    startupPhases.mark('discovery-finish');
 
     const serverOptions = {
         staticPath: appArgs.staticPath || path.join(distPath, 'static'),
@@ -112,7 +119,10 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         sentrySlowRequestMs: ceProps('sentrySlowRequestMs', 0),
         manifestPath: distPath,
         extraBodyClass: config.extraBodyClass,
+        siteLogo: config.siteLogo,
+        favicon: config.favicon,
         maxUploadSize: config.maxUploadSize,
+        trustProxy: config.trustProxy,
     };
 
     const serverDependencies = {
@@ -131,6 +141,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         serverOptions,
         serverDependencies,
     );
+    startupPhases.mark('web-server');
 
     const routeApi = setupRoutesAndApi(
         router,
@@ -144,6 +155,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         compilationEnvironment,
         ceProps,
     );
+    startupPhases.mark('routes');
 
     await setupCompilerChangeHandling(
         initialCompilers,
@@ -154,6 +166,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         compilerFinder,
         appArgs,
     );
+    startupPhases.mark('compiler-change');
 
     if (appArgs.metricsPort) {
         logger.info(`Running metrics server on port ${appArgs.metricsPort}`);
@@ -165,7 +178,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
     }
 
     if (isExecutionWorker) {
-        await initHostSpecialties();
+        initHostSpecialties(ceProps);
         controllers.healthcheckController.setExecutionWorkerHealthCheck(
             startExecutionWorkerThread(ceProps, awsProps, compilationEnvironment),
         );

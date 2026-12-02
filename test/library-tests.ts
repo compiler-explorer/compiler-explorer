@@ -20,15 +20,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
 import {ClientOptionsType, OptionsHandlerLibrary} from '../lib/options-handler.js';
+import {BypassCache} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeCompilationEnvironment} from './utils.js';
+import {makeCompilationEnvironment, makeFakeParseFiltersAndOutputOptions, newTempDir} from './utils.js';
 
 const languages = {
     'c++': {
@@ -174,7 +175,7 @@ describe('Library directories (c++)', () => {
         const qtpaths = (compiler as BaseCompiler).getSharedLibraryPathsAsLdLibraryPathsForExecution(
             {
                 libraries: [{id: 'qt', version: '660'}],
-                compiler: undefined,
+                compiler: {id: compiler.getInfo().id},
                 source: '',
                 options: [],
                 backendOptions: undefined,
@@ -185,6 +186,17 @@ describe('Library directories (c++)', () => {
         );
 
         expect(qtpaths).toContain(path.normalize('/tmp/compiler-explorer-compiler-123/qt/lib'));
+    });
+
+    it('carries a requested library build type to the build environment only when asked', async () => {
+        const details = await compiler.getRequiredLibraryVersions([
+            {id: 'cpptrace', version: '030', buildType: 'Release'},
+            {id: 'fmt', version: '10'},
+        ]);
+        expect(details['cpptrace'].buildType).toEqual('Release');
+        expect(details['fmt'].buildType).toBeUndefined();
+        // The copy is per compilation: the shared library definition is untouched.
+        expect(compiler.findLibVersion({id: 'cpptrace', version: '030'})?.buildType).toBeUndefined();
     });
 
     it('should add libpaths and link when statically linking', () => {
@@ -320,5 +332,326 @@ describe('Library directories (fortran)', () => {
 
         const paths = (compiler as any).getIncludeArguments([{id: 'curl', version: '7831'}], dirPath);
         expect(paths).toContain('-isystem/opt/compiler-explorer/libs/curl/7.83.1/include');
+    });
+});
+
+describe('Library directories (glibc sysroot)', () => {
+    let ce: CompilationEnvironment;
+    let compiler: BaseCompiler;
+
+    const glibcRoot = '/opt/compiler-explorer/glibc/2.42/x86_64-linux-gnu';
+    const glibc = [{id: 'glibc', version: '242'}];
+    const fmt = [{id: 'fmt', version: '10'}];
+
+    const info: Partial<CompilerInfo> = {
+        exe: '',
+        remote: {
+            target: 'foo',
+            path: 'bar',
+            cmakePath: 'cmake',
+            basePath: '/',
+        },
+        lang: 'c++',
+        ldPath: [],
+        libPath: [],
+        libsArr: ['glibc.242', 'fmt.10'],
+    };
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new BaseCompiler(info as CompilerInfo, ce);
+        (compiler as any).alwaysResetLdPath = true;
+        compiler.initialiseLibraries({
+            libs: {
+                'c++': {
+                    glibc: {
+                        id: 'glibc',
+                        name: 'glibc',
+                        versions: {
+                            242: {
+                                version: '2.42',
+                                liblink: [],
+                                libpath: [glibcRoot + '/lib'],
+                                path: [],
+                                sysroot: glibcRoot,
+                                dynamicLinker: glibcRoot + '/lib/ld-linux-x86-64.so.2',
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                    fmt: {
+                        id: 'fmt',
+                        name: '{fmt}',
+                        versions: {
+                            10: {
+                                version: '1.0',
+                                liblink: ['fmtd'],
+                                libpath: ['/opt/compiler-explorer/libs/fmt/1.0/lib'],
+                                path: ['/opt/compiler-explorer/libs/fmt/1.0/include'],
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    it('should pass the sysroot as an include argument', () => {
+        const args = compiler.getIncludeArguments(glibc, '/tmp/compiler-explorer-compiler-123');
+        expect(args).toContain('--sysroot=' + glibcRoot);
+    });
+
+    it('should select the dynamic linker and search the toolchain runtime directories', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments(
+            glibc,
+            undefined,
+            '/opt/compiler-explorer/gcc-15.2.0',
+            '/tmp/compiler-explorer-compiler-123',
+        );
+        expect(args).toContain('-Wl,--dynamic-linker=' + glibcRoot + '/lib/ld-linux-x86-64.so.2');
+        expect(args).toContain('-L' + path.join('/opt/compiler-explorer/gcc-15.2.0', 'lib64'));
+    });
+
+    it('should not search the toolchain runtime directories without a sysroot library', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments(
+            fmt,
+            undefined,
+            '/opt/compiler-explorer/gcc-15.2.0',
+            '/tmp/compiler-explorer-compiler-123',
+        );
+        expect(args).not.toContain('-L' + path.join('/opt/compiler-explorer/gcc-15.2.0', 'lib64'));
+        expect(args.some((arg: string) => arg.startsWith('-Wl,--dynamic-linker='))).toBe(false);
+    });
+
+    it('should keep a library with its own dynamic linker out of LD_LIBRARY_PATH', () => {
+        const libraries = [...glibc, ...fmt];
+        const compileLdPaths = (compiler as any).getSharedLibraryPathsAsLdLibraryPaths(libraries);
+        expect(compileLdPaths).not.toContain(glibcRoot + '/lib');
+        expect(compileLdPaths).toContain('/opt/compiler-explorer/libs/fmt/1.0/lib');
+
+        const executionLdPaths = compiler.getSharedLibraryPathsAsLdLibraryPathsForExecution(
+            {
+                libraries,
+                compiler: {id: compiler.getInfo().id},
+                source: '',
+                options: [],
+                backendOptions: undefined,
+                tools: [],
+                files: [],
+            },
+            '/tmp/compiler-explorer-compiler-123',
+        );
+        expect(executionLdPaths).not.toContain(glibcRoot + '/lib');
+        expect(executionLdPaths).toContain('/opt/compiler-explorer/libs/fmt/1.0/lib');
+    });
+});
+
+describe('Library directories (cross toolchain sysroot)', () => {
+    let compiler: BaseCompiler;
+    let toolchainPath: string;
+    let sysrootLib: string;
+
+    const glibcRoot = '/opt/compiler-explorer/glibc/2.42/aarch64-linux-gnu';
+    const dirPath = '/tmp/compiler-explorer-compiler-123';
+
+    beforeAll(async () => {
+        toolchainPath = path.join(newTempDir(), 'aarch64-unknown-linux-gnu');
+        sysrootLib = path.join(toolchainPath, 'aarch64-unknown-linux-gnu', 'sysroot', 'lib');
+        await fs.mkdir(sysrootLib, {recursive: true});
+        for (const file of ['ld-2.30.so', 'ld-linux-aarch64.so.1', 'libc.so.6', 'libstdc++.so.6']) {
+            await fs.writeFile(path.join(sysrootLib, file), '');
+        }
+
+        const info: Partial<CompilerInfo> = {
+            exe: path.join(toolchainPath, 'bin', 'aarch64-unknown-linux-gnu-g++'),
+            lang: 'c++',
+            ldPath: [],
+            libPath: [],
+            libsArr: ['glibc.242'],
+        };
+        compiler = new BaseCompiler(info as CompilerInfo, makeCompilationEnvironment({languages}));
+        (compiler as any).alwaysResetLdPath = true;
+        compiler.initialiseLibraries({
+            libs: {
+                'c++': {
+                    glibc: {
+                        id: 'glibc',
+                        name: 'glibc',
+                        versions: {
+                            242: {
+                                version: '2.42',
+                                liblink: [],
+                                libpath: [glibcRoot + '/lib'],
+                                path: [],
+                                sysroot: glibcRoot,
+                                dynamicLinker: glibcRoot + '/lib/ld-linux-aarch64.so.1',
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    it('should link against the dynamic linker of the sysroot whose libc runs the program', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments([], undefined, toolchainPath, dirPath);
+        expect(args).toContain('-Wl,--dynamic-linker=' + path.join(sysrootLib, 'ld-linux-aarch64.so.1'));
+        expect(args).toContain('-Wl,-rpath,' + sysrootLib);
+
+        const executionLdPaths = compiler.getSharedLibraryPathsAsLdLibraryPathsForExecution(
+            {
+                libraries: [],
+                compiler: {id: compiler.getInfo().id},
+                source: '',
+                options: [],
+                backendOptions: undefined,
+                tools: [],
+                files: [],
+            },
+            dirPath,
+        );
+        expect(executionLdPaths).toContain(sysrootLib);
+    });
+
+    it('should leave the dynamic linker to a libc library', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments(
+            [{id: 'glibc', version: '242'}],
+            undefined,
+            toolchainPath,
+            dirPath,
+        );
+        const dynamicLinkers = args.filter((arg: string) => arg.startsWith('-Wl,--dynamic-linker='));
+        expect(dynamicLinkers).toEqual(['-Wl,--dynamic-linker=' + glibcRoot + '/lib/ld-linux-aarch64.so.1']);
+        expect(args).not.toContain('-Wl,-rpath,' + sysrootLib);
+    });
+
+    it('should not set a dynamic linker for a toolchain without a sysroot', () => {
+        const args = (compiler as any).getSharedLibraryPathsAsArguments([], undefined, newTempDir(), dirPath);
+        expect(args.some((arg: string) => arg.startsWith('-Wl,--dynamic-linker='))).toBe(false);
+    });
+});
+
+describe('Caching a compilation whose libraries did not resolve', () => {
+    let ce: CompilationEnvironment;
+    let compiler: BaseCompiler;
+
+    const info: Partial<CompilerInfo> = {
+        exe: '/dev/null',
+        lang: 'c++',
+        ldPath: [],
+        libPath: [],
+        libsArr: ['fmt.10'],
+    };
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new BaseCompiler(info as CompilerInfo, ce);
+        compiler.initialiseLibraries({
+            libs: {
+                'c++': {
+                    fmt: {
+                        id: 'fmt',
+                        name: '{fmt}',
+                        versions: {
+                            10: {
+                                version: '1.0',
+                                liblink: ['fmtd'],
+                                libpath: [],
+                                path: ['/opt/compiler-explorer/libs/fmt/1.0/include'],
+                                packagedheaders: false,
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    // Drives compile() far enough that it decides whether to cache, without running the compiler: exec() fails, which
+    // CE reports as an ordinary compilation error, and afterCompilation() then makes the caching decision.
+    function compileWith(libraries: {id: string; version: string}[]) {
+        const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'exec').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: (x: string) => x,
+            stdout: '',
+            stderr: 'fatal error: fmt/core.h: No such file or directory',
+            execTime: 1,
+            timedOut: false,
+        } as any);
+        return compiler
+            .compile(
+                '#include <fmt/core.h>\nint main(){}',
+                [],
+                {},
+                makeFakeParseFiltersAndOutputOptions({}),
+                BypassCache.None,
+                [],
+                {args: [], stdin: ''} as any,
+                libraries,
+                [],
+            )
+            .then(result => ({result, put}));
+    }
+
+    it('caches a compilation that resolved every library it was asked for', async () => {
+        const {result, put} = await compileWith([{id: 'fmt', version: '10'}]);
+        expect(result.okToCache).toBe(true);
+        expect(put).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache a compilation that left a requested library version out', async () => {
+        const {result, put} = await compileWith([{id: 'fmt', version: 'trunk'}]);
+        expect(result.okToCache).toBe(false);
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    // Drives handleExecution() without running anything: doExecution is stubbed out, so only the caching decision runs.
+    function executeWith(libraries: {id: string; version: string}[]) {
+        const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue({okToCache: true} as any);
+        return compiler
+            .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
+            .then(() => put);
+    }
+
+    it('caches an execution that resolved every library it was asked for', async () => {
+        const put = await executeWith([{id: 'fmt', version: '10'}]);
+        expect(put).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache an execution that left a requested library version out', async () => {
+        const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    function packageHashFor(libraries: {id: string; version: string}[]): string {
+        return (compiler as any).getExecutablePackageHash({compiler: {id: 'gcc'}, libraries});
+    }
+
+    it('packages an executable that resolved every library under the hash of the request', () => {
+        const libraries = [{id: 'fmt', version: '10'}];
+        expect(packageHashFor(libraries)).toEqual(ce.getExecutableHash({compiler: {id: 'gcc'}, libraries} as any));
+    });
+
+    it('packages an executable that left a library version out under the hash of the build without it', () => {
+        // Built without it, so it must not answer a later request for the version once that resolves, and is just
+        // what a request without the library builds.
+        const hash = packageHashFor([{id: 'fmt', version: 'trunk'}]);
+        expect(hash).toEqual(packageHashFor([]));
+        expect(hash).not.toEqual(
+            ce.getExecutableHash({compiler: {id: 'gcc'}, libraries: [{id: 'fmt', version: 'trunk'}]} as any),
+        );
+    });
+
+    it('builds an execution under that package hash', async () => {
+        const build = vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 1} as any);
+        const libraries = [{id: 'fmt', version: 'trunk'}];
+        await compiler.doExecution({compiler: {id: 'gcc'}, libraries} as any, {} as any, BypassCache.None);
+        expect(build.mock.calls[0][2]).toEqual(packageHashFor([]));
     });
 });

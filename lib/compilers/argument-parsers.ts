@@ -30,12 +30,13 @@ import _ from 'underscore';
 
 import {splitArguments} from '../../shared/common-utils.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {Argument} from '../../types/compiler-arguments.interfaces.js';
+import type {Argument, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {logger} from '../logger.js';
 import {getExamplesRoot} from '../sources/builtin.js';
 import * as utils from '../utils.js';
 import {JuliaCompiler} from './julia.js';
+import type {MachCompiler} from './mach.js';
 
 export class BaseParser {
     protected readonly compiler: BaseCompiler;
@@ -284,9 +285,8 @@ export class ClangParser extends BaseParser {
             this.compiler.compiler.minIrArgs = ['-emit-llvm'];
         }
 
-        // if (this.hasSupport(options, '-emit-cir')) {
-        // #7265: clang-trunk supposedly has '-emit-cir', but it's not doing much. Checking explicitly
-        // for clangir in the compiler name instead.
+        // -emit-cir is a cc1 option, so it never shows up in --help, and only recent trunk builds have ClangIR.
+        // Compilers opt in with the supportsClangirView property; compilers named "clangir" still get it for free.
         if (this.compiler.compiler.name?.includes('clangir')) {
             this.compiler.compiler.supportsClangirView = true;
         }
@@ -488,6 +488,13 @@ export class ClangCParser extends ClangParser {
     }
 }
 
+export class ClangCLParser extends ClangCParser {
+    // clang-cl ignores --help with a warning, then fails for lack of input files
+    override getMainHelpOptions(): string[] {
+        return ['-help'];
+    }
+}
+
 export class CircleParser extends ClangParser {
     override async getOptions(helpArg: string) {
         const optionFinder1 = /^ +(--?[\w#,.<=>[\]|-]*) {2,}- (.*)/i;
@@ -598,8 +605,67 @@ export class PascalParser extends BaseParser {
 
 export class MojoParser extends BaseParser {
     override async parse() {
-        await this.getOptions('-help');
+        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, ['build', '--help']);
+        const options =
+            result.code === 0
+                ? this.parseLines(
+                      result.stdout + result.stderr,
+                      /^ {8}(--?[\w-]+(?:[ =]<[^>]+>)?) {2,}(.*)$/,
+                      /^ {8}(--?[\w-]+(?:[ =]<[^>]+>)?)(?:,.*)?$/,
+                  )
+                : {};
+        this.compiler.possibleArguments.populateOptions(options);
         return this.compiler;
+    }
+}
+
+export class MachParser extends BaseParser {
+    override async parse() {
+        await this.getOptions('help build');
+        return this.compiler;
+    }
+
+    override async getOptions(helpArg: string) {
+        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg));
+        const options = result.code === 0 ? this.parseHelp(result.stdout) : {};
+        this.compiler.possibleArguments.populateOptions(options);
+        return options;
+    }
+
+    /**
+     * `mach help` lists an option as `  -s, --long <value>...  description`. The short form is optional, `--[no-]long`
+     * stands for both spellings, a trailing `...` marks an option that repeats, and a description too long for the
+     * line starts or continues on the lines after it.
+     */
+    parseHelp(help: string) {
+        const optionLine = /^ {2}(?:(-\w), | {4})(--(?:\[no-])?[\w-]+)( <[^>]+>)?(?:\.\.\.)?(?: +(.*))?$/;
+        const continuation = /^ {24}(\S.*)$/;
+        const options: Record<string, Argument> = {};
+        let current: string[] = [];
+        for (const line of utils.splitLines(help)) {
+            const option = line.match(optionLine);
+            if (option) {
+                const [, short, long, value = '', description = ''] = option;
+                const longs = long.startsWith('--[no-]')
+                    ? [`--${long.slice('--[no-]'.length)}`, `--no-${long.slice('--[no-]'.length)}`]
+                    : [long];
+                current = [...(short ? [short] : []), ...longs].map(name => name + value);
+                for (const key of current) options[key] = {description, timesused: 0};
+                continue;
+            }
+            const more = line.match(continuation)?.[1];
+            if (!more) {
+                current = [];
+                continue;
+            }
+            for (const key of current) options[key].description = `${options[key].description} ${more}`.trim();
+        }
+        return options;
+    }
+
+    override async getPossibleTargets(): Promise<string[]> {
+        const targets = (this.compiler as MachCompiler).targets();
+        return targets.map(target => target.name);
     }
 }
 
@@ -1258,9 +1324,30 @@ export class GnuCobolParser extends GCCParser {
 
     override async getPossibleStdvers(): Promise<CompilerOverrideOptions> {
         const possible: CompilerOverrideOptions = [];
-        const options = await this.getOptionsStrict(this.getLanguageSpecificHelpFlags());
+        const helpFlags = this.getLanguageSpecificHelpFlags();
+        const options = await this.getOptionsStrict(helpFlags);
         for (const opt in options) {
             if (opt.startsWith('-std=')) {
+                const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, helpFlags);
+                const perLineDialects: CompilerOverrideOptions = [];
+                let inStdOption = false;
+                for (const line of utils.splitLines(result.stdout + result.stderr)) {
+                    if (/^ {2}-/.test(line)) {
+                        if (inStdOption) break;
+                        inStdOption = /^ {2}-std=/.test(line);
+                        continue;
+                    }
+                    if (!inStdOption) continue;
+                    const match = line.match(/^ {3,}([A-Za-z][A-Za-z0-9-]*) {2,}\S/);
+                    if (match?.[1]) {
+                        perLineDialects.push({
+                            name: match[1],
+                            value: match[1],
+                        });
+                    }
+                }
+                if (perLineDialects.length > 0) return perLineDialects;
+
                 const vers = options[opt].description
                     .split(':')[1]
                     .split(',')
@@ -1318,5 +1405,40 @@ export class GlslangParser extends BaseParser {
         const options = this.parseLines(result.stdout + result.stderr, optionFinder1, optionFinder2);
         this.compiler.possibleArguments.populateOptions(options);
         return options;
+    }
+}
+
+export class DucklingParser extends BaseParser {
+    override async parse() {
+        const optionWithDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)\s{2,}(.*)$/;
+        const optionWithoutDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)/;
+        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, ['compile_module', '--help']);
+        const discoveredOptions =
+            result.code === 0
+                ? this.parseLines(result.stdout + result.stderr, optionWithDescription, optionWithoutDescription)
+                : {};
+        const options: PossibleArguments = {};
+        if (discoveredOptions['--asm-syntax <dialect>']) {
+            this.compiler.compiler.intelAsm = '--asm-syntax intel';
+            this.compiler.compiler.supportsIntel = true;
+        }
+        const llvmOpt = discoveredOptions['--llvm-opt <level>'];
+        if (llvmOpt) {
+            options['-O 2'] = {
+                ...llvmOpt,
+                description: `${llvmOpt.description.replace(/ See https?:\/\/\S+/g, '')} -O is short for --llvm-opt.`,
+            };
+        }
+        const printIr = discoveredOptions['--print-ir <categories>'];
+        if (printIr) {
+            options['--print-ir hir'] = {
+                ...printIr,
+                description:
+                    'Print intermediate representations to Compiler Output. Values: hir, mir, lir (comma-separated).',
+            };
+        }
+        this.compiler.compiler.cachedPossibleArguments = options;
+        this.compiler.possibleArguments.populateOptions(options);
+        return this.compiler;
     }
 }

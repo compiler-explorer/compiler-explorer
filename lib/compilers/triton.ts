@@ -32,15 +32,17 @@ import type {
 } from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {InstructionSet} from '../../types/instructionsets.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {getAmdGpuInstructionSet} from '../instructionsets.js';
 import type {IAsmParser} from '../parsers/asm-parser.interfaces.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
 import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {MlirPassDumpParser} from '../parsers/mlir-pass-dump-parser.js';
-import {parseOutput, resolvePathFromAppRoot} from '../utils.js';
+import {allSettledOrThrow, parseOutput, readOutputFile, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class TritonCompiler extends BaseCompiler {
@@ -94,6 +96,19 @@ export class TritonCompiler extends BaseCompiler {
         return ['-I', this.compilerWrapperPath, '--output_file', outputFilename];
     }
 
+    override getInstructionSetFromCompilerArgs(args: string[]): InstructionSet {
+        if (this.compiler.group === 'triton_amd') {
+            // Last wins: orderArguments puts the group's --arch before the user's, and
+            // argparse honours the final occurrence. gfx942 mirrors the wrapper's own
+            // default for the hip backend.
+            const idx = args.lastIndexOf('--arch');
+            const target = idx !== -1 && idx + 1 < args.length ? args[idx + 1] : 'gfx942';
+            const instructionSet = getAmdGpuInstructionSet(target);
+            if (instructionSet) return instructionSet;
+        }
+        return super.getInstructionSetFromCompilerArgs(args);
+    }
+
     override getArgumentParserClass() {
         return BaseParser;
     }
@@ -112,7 +127,7 @@ export class TritonCompiler extends BaseCompiler {
 
         // Extract the device code from the output directory
         const files = await fs.readdir(dirPath);
-        await Promise.all(
+        await allSettledOrThrow(
             files.map(async filename => {
                 const ext = Path.extname(filename);
                 const parser = this.parserMap[ext];
@@ -121,7 +136,7 @@ export class TritonCompiler extends BaseCompiler {
                 }
 
                 // Read the file
-                const data = await fs.readFile(Path.join(dirPath, filename), 'utf8');
+                const data = await this.readOutputText(Path.join(dirPath, filename));
 
                 // Parse the assembly with line numbers
                 let device;
@@ -138,7 +153,13 @@ export class TritonCompiler extends BaseCompiler {
                     device = await parser.process(data, filters);
                 }
 
-                Object.assign(devices, {[filename]: device});
+                // Only .amdgcn holds AMD GPU assembly; the IR dumps would get the wrong docs.
+                const instructionSet =
+                    ext === '.amdgcn' ? this.getInstructionSetFromCompilerArgs(compilationInfo.options) : undefined;
+
+                Object.assign(devices, {
+                    [filename]: instructionSet?.startsWith('amd_') ? {...device, instructionSet} : device,
+                });
             }),
         );
         result.devices = devices;
@@ -163,7 +184,7 @@ export class TritonCompiler extends BaseCompiler {
 
         // Read the output file and parse it
         try {
-            const rawText = await fs.readFile(outputFilename, {encoding: 'utf8'});
+            const rawText = await readOutputFile(outputFilename, this.maxOptPipelineSize, 'utf8');
             const lines = parseOutput(rawText);
 
             const parseStart = performance.now();

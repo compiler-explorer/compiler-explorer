@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -428,10 +430,60 @@ describe('Rust compiler output', () => {
                 },
             },
         ]);
+
+        expect(
+            utils.parseRustOutput(
+                'error\n --> <source>:12:2\n12 | }\n   |  ^ consider adding a `main` function to `<source>`',
+            ),
+        ).toEqual([
+            {
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: 'error',
+                    severity: 3,
+                },
+                text: 'error',
+            },
+            {
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: '',
+                    severity: 3,
+                },
+                text: ' --> <source>:12:2',
+            },
+            {text: '12 | }'},
+            {
+                text: '   |  ^ consider adding a `main` function to `<source>`',
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: 'error',
+                    severity: 3,
+                    fixes: [
+                        {
+                            title: 'Add a `main` function',
+                            edits: [
+                                {
+                                    line: 12,
+                                    column: 2,
+                                    endline: 12,
+                                    endcolumn: 2,
+                                    text: '\n\npub fn main() {}',
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        ]);
     });
 
     it('attaches filenames to errors from multiple files', () => {
         // https://godbolt.org/z/nWE3PTeGf
+        // the compilation's files are written beside its main source, at /app, so that is what the names are relative to
         expect(
             utils.parseRustOutput(
                 `warning: function \`f1\` is never used
@@ -441,7 +493,7 @@ warning: function \`f2\` is never used
  --> /app/m.rs:1:4
 
 warning: 2 warnings emitted`,
-                'example.rs',
+                '/app/example.rs',
             ),
         ).toEqual([
             {
@@ -488,6 +540,96 @@ warning: 2 warnings emitted`,
             {text: ''},
             {text: 'warning: 2 warnings emitted'},
         ]);
+    });
+
+    /**
+     * Real rustc 1.96 output for small crates compiled as `/app/example.rs`, the path the sandbox gives the main
+     * source. The captures sit in test/rust/diagnostics, and the toolchain's own path is rewritten to a godbolt-style one.
+     */
+    function rustMarks(capture: string) {
+        const output = readFileSync(path.join(__dirname, 'rust', 'diagnostics', `${capture}.txt`), 'utf8');
+        return utils
+            .parseRustOutput(output, '/app/example.rs')
+            .filter(line => line.tag?.text)
+            .map(line => [line.tag?.file, line.tag?.line, line.tag?.severity, line.tag?.text]);
+    }
+
+    it('names each file of a crate by its path from the main source, so mod.rs files stay apart', () => {
+        // `mod a; mod b; mod util;` with a/mod.rs, b/mod.rs and util/fmt.rs: by basename, both mod.rs were `mod.rs`
+        expect(rustMarks('multi-file-crate')).toEqual([
+            ['b/mod.rs', 2, 3, 'error[E0308]: mismatched types'],
+            ['example.rs', 9, 3, 'error[E0308]: mismatched types'],
+            ['a/mod.rs', 1, 1, 'note: function defined here'],
+            ['example.rs', 10, 3, 'error[E0308]: mismatched types'],
+            ['example.rs', 5, 1, 'note: function defined here'],
+            ['example.rs', 14, 3, 'error[E0425]: cannot find function `missing_fn` in this scope'],
+            ['util/fmt.rs', 2, 2, 'warning: unused variable: `z`'],
+        ]);
+    });
+
+    it('names a standard library file by its distance from the main source, so it matches no file of the crate', () => {
+        // by basename the note was `mod.rs`, which a crate's own mod.rs editor would have taken
+        expect(rustMarks('std-note')).toEqual([
+            ['example.rs', 3, 3, 'error[E0308]: mismatched types'],
+            [
+                '../opt/compiler-explorer/rust-1.96.0/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs',
+                1003,
+                1,
+                'note: method defined here',
+            ],
+        ]);
+    });
+
+    it('marks a help with its own location at help severity, not as an error', () => {
+        // span_help renders `help:` over a `-->`; it was read as an error headline
+        expect(rustMarks('span-help')).toEqual([
+            ['example.rs', 2, 2, 'warning: unused import: `a::Speak`'],
+            ['example.rs', 7, 3, 'error[E0277]: the trait bound `Dog: Speak` is not satisfied'],
+            ['example.rs', 4, 1, 'help: the trait `Speak` is not implemented for `Dog`'],
+            ['a/mod.rs', 3, 1, 'help: the trait `Speak` is implemented for `Cat`'],
+            ['a/mod.rs', 4, 1, 'note: required by a bound in `talk`'],
+            ['example.rs', 9, 3, 'error[E0054]: cannot cast `i32` as `bool`'],
+        ]);
+    });
+
+    it('marks a location in another file inside a snippet with the label under it', () => {
+        // `::: a/mod.rs:3:1` names the enum the variant was looked up in; it was not recognised at all
+        expect(rustMarks('secondary-file')).toEqual([
+            ['example.rs', 5, 3, 'error[E0616]: field `secret` of struct `Thing` is private'],
+            [
+                'example.rs',
+                6,
+                3,
+                'error[E0599]: no variant, associated function, or constant named `Fast` found for enum `Mode` in the current scope',
+            ],
+            ['a/mod.rs', 3, 1, 'variant, associated function, or constant `Fast` not found for this enum'],
+            ['example.rs', 7, 3, 'error[E0308]: mismatched types'],
+            ['example.rs', 8, 3, 'error[E0061]: this function takes 1 argument but 2 arguments were supplied'],
+            ['a/mod.rs', 6, 1, 'note: function defined here'],
+        ]);
+    });
+
+    it('ends a secondary location that has no label at the next headline', () => {
+        // the underline in the help's snippet belongs to the help, not to the unlabelled enum above it
+        const output = [
+            'error: first',
+            ' --> /app/example.rs:1:1',
+            '  |',
+            ' ::: /app/a/mod.rs:3:1',
+            '  |',
+            '3 | pub enum Mode { Slow }',
+            '  | -------------',
+            'help: consider this',
+            '  |',
+            '1 | x',
+            '  | - a label of the help',
+        ].join('\n');
+        expect(
+            utils
+                .parseRustOutput(output, '/app/example.rs')
+                .filter(line => line.tag?.text)
+                .map(line => [line.tag?.file, line.tag?.line, line.tag?.text]),
+        ).toEqual([['example.rs', 1, 'error: first']]);
     });
 });
 
@@ -565,6 +707,10 @@ describe('Anonymizes all kind of IPs', () => {
         expect(utils.anonymizeIp('ffff:aaaa:dead:beef')).toEqual('ffff:0:0:0');
         expect(utils.anonymizeIp('bad:c0de::')).toEqual('bad:0:0:0');
         expect(utils.anonymizeIp(':1d7e::c0fe')).toEqual(':0:0:0');
+    });
+    it('Removes last octet from IPv4-mapped IPv6 addresses', () => {
+        expect(utils.anonymizeIp('::ffff:203.0.113.42')).toEqual('::ffff:203.0.113.0');
+        expect(utils.anonymizeIp('::FFFF:10.1.2.3')).toEqual('::FFFF:10.1.2.0');
     });
 });
 
@@ -723,6 +869,35 @@ describe('fileExists', () => {
     });
 });
 
+describe('isRegularFile', () => {
+    it('returns true for a regular file', async () => {
+        const file = path.join(newTempDir(), 'out.s');
+        await fs.writeFile(file, 'mov eax, 1');
+        await expect(utils.isRegularFile(file)).resolves.toBe(true);
+    });
+    it('returns false for a missing file', async () => {
+        await expect(utils.isRegularFile(path.join(newTempDir(), 'missing.s'))).resolves.toBe(false);
+    });
+    it('returns false for a directory', async () => {
+        const dir = path.join(newTempDir(), 'out.s');
+        await fs.mkdir(dir);
+        await expect(utils.isRegularFile(dir)).resolves.toBe(false);
+    });
+    it.skipIf(process.platform === 'win32')('returns false for a FIFO', async () => {
+        const fifo = path.join(newTempDir(), 'out.s');
+        execFileSync('mkfifo', [fifo]);
+        await expect(utils.isRegularFile(fifo)).resolves.toBe(false);
+    });
+    it.skipIf(process.platform === 'win32')('does not follow a symlink to a regular file', async () => {
+        const dir = newTempDir();
+        const target = path.join(dir, 'target.s');
+        await fs.writeFile(target, 'mov eax, 1');
+        const link = path.join(dir, 'out.s');
+        await fs.symlink(target, link);
+        await expect(utils.isRegularFile(link)).resolves.toBe(false);
+    });
+});
+
 describe('safe semver', () => {
     it('should understand most kinds of semvers', () => {
         expect(utils.asSafeVer('0')).toEqual('0.0.0');
@@ -782,6 +957,32 @@ describe('output files', async () => {
         expect(await utils.tryReadTextFile(filepath)).toEqual('hello');
         await utils.ensureFileExists(filepath);
         expect(await utils.tryReadTextFile(filepath)).toEqual('hello');
+    });
+});
+
+describe('readOutputFile', () => {
+    it('reads a file up to the limit', async () => {
+        const filepath = path.join(newTempDir(), 'small.txt');
+        await fs.writeFile(filepath, 'hello');
+        expect(await utils.readOutputFile(filepath, 5, 'utf8')).toEqual('hello');
+        expect(await utils.readOutputFile(filepath, 5)).toEqual(Buffer.from('hello'));
+    });
+    it('reads an empty file', async () => {
+        const filepath = path.join(newTempDir(), 'empty.txt');
+        await fs.writeFile(filepath, '');
+        expect(await utils.readOutputFile(filepath, 0, 'utf8')).toEqual('');
+    });
+    it('refuses a file over the limit', async () => {
+        const filepath = path.join(newTempDir(), 'big.txt');
+        await fs.writeFile(filepath, 'hello!');
+        const error = await utils.readOutputFile(filepath, 5).catch(e => e);
+        expect(error).toBeInstanceOf(utils.OutputFileTooLargeError);
+        expect(error).toMatchObject({size: 6, maxBytes: 5});
+    });
+    it('passes other errors through', async () => {
+        await expect(utils.readOutputFile(path.join(newTempDir(), 'missing'), 5)).rejects.toMatchObject({
+            code: 'ENOENT',
+        });
     });
 });
 
@@ -925,5 +1126,66 @@ describe('resolveWithinDir', () => {
         if (process.platform === 'win32') {
             expect(utils.resolveWithinDir('/tmp/somefolder', '\\test.h')).toEqual('\\tmp\\somefolder\\test.h');
         }
+    });
+});
+
+describe('checkCustomOutputFilename', () => {
+    it('accepts a filename that stays inside the compilation directory', () => {
+        for (const filename of [undefined, null, '', 'output.s', 'sub/dir/out.o', 'a/../b.s', '/abs/but/contained']) {
+            expect(utils.checkCustomOutputFilename(filename)).toBeNull();
+        }
+    });
+
+    it('rejects a filename that escapes the compilation directory', () => {
+        for (const filename of [
+            '.',
+            'a/..',
+            '..',
+            '../x',
+            'a/../../x',
+            '../../../../some/other/path',
+            '/../x',
+            '//..//x',
+            '../ce-compilation-dir/x',
+            '../../ce-compilation-dir/x',
+        ]) {
+            expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
+        }
+    });
+
+    it('lets a build system that names its artifact from a subdirectory reach the project root', () => {
+        for (const filename of ['../output.s', '../src/main.o', 'out/../../output.s']) {
+            expect(utils.checkCustomOutputFilename(filename, 'build')).toBeNull();
+        }
+        for (const filename of ['..', '../..', '../../x', '/../../x', '../../build/x']) {
+            expect(utils.checkCustomOutputFilename(filename, 'build')).toBe('Invalid filename');
+        }
+    });
+
+    it('rejects a filename that is not a string', () => {
+        for (const filename of [0, 5, false, true, {}, ['out.s']]) {
+            expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
+        }
+    });
+});
+
+describe('allSettledOrThrow', () => {
+    it('resolves to the values in order', async () => {
+        expect(await utils.allSettledOrThrow([Promise.resolve(1), 'two', Promise.resolve(3)])).toEqual([1, 'two', 3]);
+    });
+
+    it('waits for every promise to settle before rejecting with the first rejection', async () => {
+        let slowFinished = false;
+        const slow = new Promise<void>(resolve =>
+            setTimeout(() => {
+                slowFinished = true;
+                resolve();
+            }, 20),
+        );
+
+        await expect(
+            utils.allSettledOrThrow([Promise.reject(new Error('first')), slow, Promise.reject(new Error('second'))]),
+        ).rejects.toThrow('first');
+        expect(slowFinished).toBe(true);
     });
 });

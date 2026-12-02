@@ -39,7 +39,8 @@ type DefKeys =
     | 'monacoDisassembly'
     | 'tooltip'
     | 'digitSeparator'
-    | 'noAsmHint';
+    | 'noAsmHint'
+    | 'supportsBenchmark';
 type LanguageDefinition = Pick<Language, DefKeys>;
 
 const definitions: Record<LanguageKey, LanguageDefinition> = {
@@ -65,6 +66,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
         digitSeparator: "'",
+        supportsBenchmark: true,
         noAsmHint:
             '# Tip: Inline or template functions may not generate code.\n' +
             '# Use __attribute__((noinline)) or instantiate templates explicitly.',
@@ -331,6 +333,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    mielia: {
+        name: 'Mielia',
+        monaco: 'mielia',
+        extensions: ['.mie'],
+        alias: [],
+        logoFilename: 'mielia.svg',
+        logoFilenameDark: 'mielia-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
+    },
     mlir: {
         name: 'MLIR',
         monaco: 'mlir',
@@ -430,8 +443,8 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monaco: 'python',
         extensions: ['.py'],
         alias: ['cute', 'cutlass-cute', 'cutlass-cute-dsl'],
-        logoFilename: null,
-        logoFilenameDark: null,
+        logoFilename: 'cuda.svg',
+        logoFilenameDark: 'cuda-dark.svg',
         formatter: null,
         previewFilter: null,
         monacoDisassembly: 'ptx',
@@ -455,6 +468,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         logoFilename: 'dart.svg',
         logoFilenameDark: null,
         formatter: 'dartformat',
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
+    duckling: {
+        name: 'Duckling',
+        monaco: 'duckling',
+        extensions: ['.dk'],
+        alias: [],
+        logoFilename: 'duckling.svg',
+        logoFilenameDark: 'duckling-dark.svg',
+        formatter: null,
         previewFilter: null,
         monacoDisassembly: null,
     },
@@ -501,6 +525,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         formatter: null,
         previewFilter: null,
         monacoDisassembly: null,
+    },
+    gleam: {
+        name: 'Gleam',
+        monaco: 'gleam',
+        extensions: ['.gleam'],
+        alias: [],
+        logoFilename: 'gleam.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'erlang',
     },
     glsl: {
         name: 'GLSL',
@@ -640,6 +675,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    lapila: {
+        name: 'Lapila',
+        monaco: 'lapila',
+        extensions: ['.lpa'],
+        alias: [],
+        logoFilename: 'lapila.svg',
+        logoFilenameDark: 'lapila-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
+    },
     lean: {
         name: 'Lean',
         monaco: 'lean',
@@ -685,6 +731,29 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    mach: {
+        name: 'Mach',
+        monaco: 'mach',
+        extensions: ['.mach'],
+        alias: [],
+        logoFilename: 'mach-tile.svg',
+        logoFilenameDark: null,
+        formatter: 'machfmt',
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
+    metal: {
+        name: 'Metal Shading Language',
+        monaco: 'metal',
+        extensions: ['.metal'],
+        alias: ['msl'],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: 'clangformat',
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     modula2: {
         name: 'Modula-2',
         monaco: 'modula2',
@@ -699,14 +768,25 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
     mojo: {
         name: 'Mojo',
         monaco: 'mojo',
-        extensions: ['.mojo', '.🔥'],
+        extensions: ['.mojo'],
         alias: [],
         logoFilename: 'mojo.svg',
         logoFilenameDark: null,
-        formatter: 'mblack',
+        formatter: 'mojo',
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
+    },
+    nexium: {
+        name: 'Nexium',
+        monaco: 'nexium',
+        extensions: ['.nx'],
+        alias: [],
+        logoFilename: 'nexium.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
     },
     nim: {
         name: 'Nim',
@@ -876,20 +956,20 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
-    razorforge: {
-        name: 'RazorForge',
-        monaco: 'razorforge',
-        extensions: ['.rf'],
+    revare: {
+        name: 'Revare',
+        monaco: 'revare',
+        extensions: ['.rvr'],
         alias: [],
-        logoFilename: null,
-        logoFilenameDark: null,
+        logoFilename: 'revare.svg',
+        logoFilenameDark: 'revare-dark.svg',
         formatter: null,
         previewFilter: null,
         monacoDisassembly: 'llvm-ir',
     },
     ruby: {
         name: 'Ruby',
-        monaco: 'ruby',
+        monaco: 'rubyp',
         extensions: ['.rb'],
         alias: [],
         logoFilename: 'ruby.svg',
@@ -926,6 +1006,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    salam: {
+        name: 'Salam',
+        monaco: 'salam',
+        extensions: ['.salam'],
+        alias: [],
+        logoFilename: 'salam.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     sfpi: {
         name: 'SFPI C++',
         monaco: 'cppp',
@@ -942,7 +1034,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
 
     snowball: {
         name: 'Snowball',
-        monaco: 'swift',
+        monaco: 'swiftp',
         extensions: ['.sn'],
         alias: [],
         logoFilename: 'snowball.svg',
@@ -1009,7 +1101,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
     },
     swift: {
         name: 'Swift',
-        monaco: 'swift',
+        monaco: 'swiftp',
         extensions: ['.swift'],
         alias: [],
         logoFilename: 'swift.svg',
@@ -1029,6 +1121,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         formatter: null,
         previewFilter: null,
         monacoDisassembly: null,
+    },
+    tilelang: {
+        name: 'TileLang',
+        monaco: 'python',
+        extensions: ['.py'],
+        alias: ['tile-lang'],
+        logoFilename: 'tile-lang.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'nc',
     },
     toit: {
         name: 'Toit',
@@ -1163,17 +1266,6 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         logoFilenameDark: null,
         formatter: null,
         previewFilter: /^\s*#include/,
-        monacoDisassembly: null,
-    },
-    ylc: {
-        name: 'Ygen',
-        monaco: 'llvm-ir',
-        extensions: ['.yl'],
-        alias: [],
-        logoFilename: null, // ygen does not yet have a logo ping me if it requires one (@Cr0a3)
-        logoFilenameDark: null,
-        formatter: null,
-        previewFilter: null,
         monacoDisassembly: null,
     },
     sway: {

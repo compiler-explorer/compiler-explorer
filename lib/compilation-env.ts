@@ -45,6 +45,22 @@ import {createStatsNoter, IStatsNoter} from './stats.js';
 
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
+function findMultiarch(): string | null {
+    // Multiarch is a Debian notion and Windows gcc prints nothing for it, so don't pay for a process start to ask.
+    if (process.platform === 'win32') return null;
+    try {
+        const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
+        if (multi) {
+            logger.info(`Multiarch: ${multi}`);
+            return multi;
+        }
+        logger.info('No multiarch');
+    } catch (err) {
+        logger.warn(`Unable to get multiarch: ${err}`);
+    }
+    return null;
+}
+
 export class CompilationEnvironment {
     ceProps: PropertyGetter;
     awsProps: PropFunc;
@@ -61,6 +77,8 @@ export class CompilationEnvironment {
     possibleToolchains?: CompilerOverrideOptions;
     statsNoter: IStatsNoter;
     private logCompilerCacheAccesses: boolean;
+    readonly logCompilationCacheAccesses: boolean;
+    private readonly loggedCompilerInfoHashes = new Set<string>();
     private cachingInProgress: Record<string, boolean>;
     private findCompilerFunc?: FindCompiler;
 
@@ -95,18 +113,7 @@ export class CompilationEnvironment {
         );
         this.cachingInProgress = {};
         this.reportCacheEvery = this.ceProps('cacheReportEvery', 100);
-        this.multiarch = null;
-        try {
-            const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
-            if (multi) {
-                logger.info(`Multiarch: ${multi}`);
-                this.multiarch = multi;
-            } else {
-                logger.info('No multiarch');
-            }
-        } catch (err) {
-            logger.warn(`Unable to get multiarch: ${err}`);
-        }
+        this.multiarch = findMultiarch();
         this.baseEnv = {};
         const envs = this.ceProps('environmentPassThrough', 'LD_LIBRARY_PATH,PATH,HOME').split(',');
         _.each(envs, environmentVariable => {
@@ -114,6 +121,7 @@ export class CompilationEnvironment {
             this.baseEnv[environmentVariable] = process.env[environmentVariable] ?? '';
         });
         this.logCompilerCacheAccesses = this.ceProps('logCompilerCacheAccesses', false);
+        this.logCompilationCacheAccesses = this.ceProps('logCompilationCacheAccesses', false);
         this.statsNoter = createStatsNoter(this.ceProps);
     }
 
@@ -135,10 +143,39 @@ export class CompilationEnvironment {
         return this.possibleToolchains || [];
     }
 
+    // Each part of the key is hashed separately so that two keys which ought to match can be compared part by part in
+    // the log, without dumping the full CompilerInfo or source every time.
+    private describeCacheKey(object: CacheableValue): string {
+        if (typeof object === 'string') return `string(${object.length})`;
+        if (object === null || typeof object !== 'object') return JSON.stringify(object);
+        const parts: Record<string, unknown> = {};
+        for (const [name, value] of Object.entries(object as Record<string, unknown>)) {
+            if (name === 'compiler' && value && typeof value === 'object') {
+                const compilerHash = BaseCache.hash(value as any);
+                parts.compiler = `${(value as any).id} ${compilerHash}`;
+                if (!this.loggedCompilerInfoHashes.has(compilerHash)) {
+                    this.loggedCompilerInfoHashes.add(compilerHash);
+                    logger.info(`Compilation cache key compiler ${compilerHash} ${JSON.stringify(value)}`);
+                }
+            } else if (name === 'source' || name === 'files') {
+                parts[name] = BaseCache.hash(JSON.stringify(value ?? null));
+            } else {
+                parts[name] = value;
+            }
+        }
+        return JSON.stringify(parts);
+    }
+
     async cacheGet(object: CacheableValue) {
-        const result = await this.cache.get(BaseCache.hash(object));
+        const hash = BaseCache.hash(object);
+        const result = await this.cache.get(hash);
         if (this.cache.gets % this.reportCacheEvery === 0) {
             this.cache.report();
+        }
+        if (this.logCompilationCacheAccesses) {
+            logger.info(
+                `Compilation cache get ${hash} ${result.hit ? 'hit' : 'miss'} ${this.describeCacheKey(object)}`,
+            );
         }
         if (!result.hit) return null;
         return JSON.parse(unwrap(result.data).toString());
@@ -146,6 +183,9 @@ export class CompilationEnvironment {
 
     async cachePut(object: CacheableValue, result: object, creator: string | undefined) {
         const key = BaseCache.hash(object);
+        if (this.logCompilationCacheAccesses) {
+            logger.info(`Compilation cache put ${key} ${this.describeCacheKey(object)}`);
+        }
         return this.cache.put(key, JSON.stringify(result), creator);
     }
 
@@ -194,6 +234,12 @@ export class CompilationEnvironment {
         creator: string | undefined,
     ): Promise<string | undefined> {
         return this.cache.putShared(BaseCache.hash(object), Buffer.from(jsonString), ttlDays, creator);
+    }
+
+    // Fetches what another process stored with tempCachePutWithTTL, by the key that returned.
+    async tempCacheGet(key: string): Promise<string | undefined> {
+        const result = await this.cache.get(key);
+        return result.hit && result.data ? result.data.toString() : undefined;
     }
 
     getExecutableHash(object: CacheableValue): string {

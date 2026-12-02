@@ -24,21 +24,25 @@
 
 import {SQS} from '@aws-sdk/client-sqs';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
+import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
+import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
-import {getHash} from '../utils.js';
+import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {PersistentEventsSender} from './events-websocket.js';
+import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
     guid: string;
     hash: string;
     params: ExecutionParams;
+    /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
+    sentTimestampMs?: number;
 };
 
 export class SqsExecuteQueueBase {
@@ -47,7 +51,7 @@ export class SqsExecuteQueueBase {
 
     constructor(props: PropertyGetter, awsProps: PropertyGetter) {
         const region = awsProps<string>('region', '');
-        this.sqs = new SQS({region: region});
+        this.sqs = new SQS({region: region, credentials: awsCredentials()});
         this.queue_url = props<string>('execqueue.queue_url', '');
         if (this.queue_url === '') throw new Error('execqueue.queue_url property required');
     }
@@ -58,12 +62,14 @@ export class SqsExecuteQueueBase {
 }
 
 export class SqsExecuteRequester extends SqsExecuteQueueBase {
-    private async sendMsg(url: string, body: string) {
+    private async sendMsg(url: string, body: string, groupId: string) {
         try {
             return await this.sqs.sendMessage({
                 QueueUrl: url,
                 MessageBody: body,
-                MessageGroupId: 'default',
+                // One group per request: FIFO hands out nothing more from a group while one of its messages is in
+                // flight, so a shared group would let a single stranded message stall every execution on the queue.
+                MessageGroupId: groupId,
                 MessageDeduplicationId: getHash(body),
             });
         } catch (e) {
@@ -76,16 +82,25 @@ export class SqsExecuteRequester extends SqsExecuteQueueBase {
         const body = JSON.stringify(message);
         const url = this.getSqsQueueUrl(triple);
 
-        return this.sendMsg(url, body);
+        return this.sendMsg(url, body, message.guid);
     }
 }
 
 export class SqsWorkerMode extends SqsExecuteQueueBase {
     protected triples: BaseExecutionTriple[];
+    private draining = false;
 
     constructor(props: PropertyGetter, awsProps: PropertyGetter) {
         super(props, awsProps);
         this.triples = getExecutionTriplesForCurrentHost();
+    }
+
+    startDraining() {
+        this.draining = true;
+    }
+
+    isDraining() {
+        return this.draining;
     }
 
     private async receiveMsg(url: string) {
@@ -94,6 +109,7 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
+                MessageSystemAttributeNames: ['SentTimestamp'],
             });
         } catch (e) {
             logger.error(`Error retreiving message from queue with URL: ${url}`);
@@ -109,10 +125,20 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
         if (queued_messages.Messages && queued_messages.Messages.length === 1) {
             const queued_message = queued_messages.Messages[0];
 
+            // A long poll that started before shutdown can still be handed a message: put it straight back rather
+            // than leave it invisible until the visibility timeout expires.
+            if (this.draining) {
+                await this.makeVisibleAgain(url, queued_message.ReceiptHandle);
+                return undefined;
+            }
+
             try {
                 if (queued_message.Body) {
                     const json = queued_message.Body;
-                    return JSON.parse(json) as RemoteExecutionMessage;
+                    const parsed = JSON.parse(json) as RemoteExecutionMessage;
+                    const sentTimestamp = queued_message.Attributes?.SentTimestamp;
+                    if (sentTimestamp) parsed.sentTimestampMs = Number.parseInt(sentTimestamp, 10);
+                    return parsed;
                 }
                 return undefined;
             } finally {
@@ -127,21 +153,77 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
 
         return undefined;
     }
+
+    private async makeVisibleAgain(url: string, receiptHandle: string | undefined) {
+        if (!receiptHandle) return;
+        try {
+            await this.sqs.changeMessageVisibility({
+                QueueUrl: url,
+                ReceiptHandle: receiptHandle,
+                VisibilityTimeout: 0,
+            });
+            logger.info('Returned an execution message to the queue while draining');
+        } catch (e) {
+            logger.error(
+                `Failed to return an execution message to the queue while draining: ${e instanceof Error ? e.message : String(e)}`,
+            );
+        }
+    }
+}
+
+/** An execution result as sent over the events websocket: either whole, or where to fetch it. */
+export type SentExecutionResult = BasicExecutionResult & {s3Key?: string};
+
+/**
+ * The result to send for an execution. Over WEBSOCKET_SIZE_THRESHOLD, API Gateway closes the connection rather
+ * than refusing the frame, and that connection carries every result this worker has in flight, so a large result
+ * is stored and the requester is sent its key instead.
+ */
+export async function resultToSend(
+    compilationEnvironment: CompilationEnvironment,
+    guid: string,
+    result: BasicExecutionResult,
+): Promise<SentExecutionResult> {
+    const json = JSON.stringify(result);
+    const bytes = frameBytes(json);
+    if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
+
+    const s3Key = await storeInTempCache(compilationEnvironment, `${guid}_execution`, json);
+    const stub = {
+        code: -1,
+        stdout: [],
+        okToCache: false,
+        timedOut: result.timedOut,
+        filenameTransform: (f: string) => f,
+        execTime: result.execTime,
+    };
+    // A requester that fetches the stored result never shows this. One too old to know about s3Key shows it
+    // as it is, so it says what happened rather than looking like a run that printed nothing.
+    if (s3Key)
+        return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
+    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
 }
 
 async function sendResultViaWebsocket(
     persistentSender: PersistentEventsSender,
+    compilationEnvironment: CompilationEnvironment,
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
+    sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, result);
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
         logger.error('WebSocket send error:', error);
     }
+}
+
+/** Whether the requester has stopped waiting for this execution, so running it would be for nobody. */
+export function isAbandoned(message: RemoteExecutionMessage, nowMs: number, waitMs: number): boolean {
+    return message.sentTimestampMs !== undefined && nowMs - message.sentTimestampMs > waitMs;
 }
 
 async function doOneExecution(
@@ -157,17 +239,31 @@ async function doOneExecution(
     }
 
     const msg = await queue.pop();
+    if (msg?.guid && isAbandoned(msg, Date.now(), remoteExecutionWaitMs(compilationEnvironment.ceProps))) {
+        // A worker that falls behind would otherwise spend its time on these while every newer
+        // request waits behind them and is abandoned in turn.
+        logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
+        return;
+    }
     if (msg?.guid) {
         const startTime = Date.now();
+        let executor: LocalExecutionEnvironment | undefined;
         try {
-            const executor = new LocalExecutionEnvironment(compilationEnvironment);
+            executor = new LocalExecutionEnvironment(compilationEnvironment);
             await executor.downloadExecutablePackage(msg.hash);
             const result = await executor.execute(msg.params);
 
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendResultViaWebsocket(persistentSender, msg.guid, result, duration);
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+            );
         } catch (e) {
             // todo: e is undefined somehow?
             logger.error(e);
@@ -177,6 +273,7 @@ async function doOneExecution(
 
             await sendResultViaWebsocket(
                 persistentSender,
+                compilationEnvironment,
                 msg.guid,
                 {
                     code: -1,
@@ -188,9 +285,19 @@ async function doOneExecution(
                     execTime: 0,
                 },
                 duration,
+                msg.sentTimestampMs,
             );
+        } finally {
+            await executor?.cleanup();
         }
     }
+}
+
+export function executionWorkerThreads(ceProps: PropertyGetter): number {
+    const numThreads = ceProps<number>('execqueue.worker_threads', 2);
+    if (!Number.isInteger(numThreads) || numThreads < 1)
+        throw new Error(`execqueue.worker_threads must be a positive whole number, not ${numThreads}`);
+    return numThreads;
 }
 
 export function startExecutionWorkerThread(
@@ -203,33 +310,29 @@ export function startExecutionWorkerThread(
     // Create persistent WebSocket sender (execution workers don't require acknowledgments)
     const persistentSender = new PersistentEventsSender(compilationEnvironment.ceProps, false);
 
-    // Handle graceful shutdown
-    const shutdown = async () => {
-        logger.info('Shutting down execution worker - closing persistent WebSocket connection');
-        await persistentSender.close();
-        process.exit(0);
-    };
-
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
-
-    // allow 2 executions at the same time
+    // How many executions run at the same time.
     // Note: With WaitTimeSeconds=20, the receiveMessage call will wait up to 20 seconds
-    // for a message to arrive. The 100ms timeout only applies between successful message
+    // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
-
-    const doExecutionWork1 = async () => {
-        await doOneExecution(queue, compilationEnvironment, persistentSender);
-        setTimeout(doExecutionWork1, 100);
+    const numThreads = executionWorkerThreads(ceProps);
+    const runThread = async (startDelayMs: number) => {
+        await sleep(startDelayMs);
+        while (!queue.isDraining()) {
+            await doOneExecution(queue, compilationEnvironment, persistentSender);
+            await sleep(100);
+        }
     };
+    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
 
-    const doExecutionWork2 = async () => {
-        await doOneExecution(queue, compilationEnvironment, persistentSender);
-        setTimeout(doExecutionWork2, 100);
-    };
-
-    setTimeout(doExecutionWork1, 1500);
-    setTimeout(doExecutionWork2, 1530);
+    // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
+    // and running executions finish first. Graceful bounds how long this may take.
+    Graceful.on('exit', async () => {
+        logger.info('Draining execution worker - finishing open receives and running executions');
+        queue.startDraining();
+        await Promise.allSettled(threads);
+        logger.info('Execution worker drained - closing persistent WebSocket connection');
+        await persistentSender.close();
+    });
 
     return () => !persistentSender.hasFailedPermanently();
 }

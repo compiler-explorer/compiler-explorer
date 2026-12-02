@@ -23,7 +23,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -32,7 +31,6 @@ import _ from 'underscore';
 import {assert, unwrap} from '../../shared/assert.js';
 import {CompilationResult, GccDumpOutput} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {replaceOptions} from '../tom-select-utils.js';
 import {Toggles} from '../widgets/toggles.js';
@@ -75,6 +73,10 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
     optionUidTitle: string;
     optionAllButton: JQuery<HTMLElement>;
     optionAllTitle: string;
+
+    optionLibraryFunctionsButton: JQuery<HTMLElement>;
+    optionLibraryFunctionsTitle: string;
+
     inhibitPassSelect = false;
     cursorSelectionThrottledFunction: ((e: any) => void) & _.Cancelable;
     selectedPass: string | null = null;
@@ -83,8 +85,8 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
     // recompile. Empty for libgccjit compilers, which fall back to recompiling per selection.
     passDumps: Record<string, string> = {};
 
-    constructor(hub: Hub, container: Container, state: GccDumpViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: GccDumpViewState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.selectedPass && typeof state.selectedPass === 'string') {
             // To keep URL format stable wrt GccDump, only a string of the form 'r.expand' is stored.
@@ -227,6 +229,9 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
 
         this.optionAllButton = this.domRoot.find("[data-bind='allOption']");
         this.optionAllTitle = this.optionAllButton.prop('title');
+
+        this.optionLibraryFunctionsButton = this.domRoot.find("[data-bind='libraryFunctionsOption']");
+        this.optionLibraryFunctionsTitle = this.optionLibraryFunctionsButton.prop('title');
     }
 
     override registerCallbacks() {
@@ -291,6 +296,7 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
         formatButtonTitle(this.optionLinenoButton, this.optionLinenoTitle);
         formatButtonTitle(this.optionUidButton, this.optionUidTitle);
         formatButtonTitle(this.optionAllButton, this.optionAllTitle);
+        formatButtonTitle(this.optionLibraryFunctionsButton, this.optionLibraryFunctionsTitle);
     }
 
     // Disable view's menu when invalid compiler has been

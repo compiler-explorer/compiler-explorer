@@ -24,8 +24,10 @@
 
 import express from 'express';
 
+import {deserialiseState} from '../../shared/url-serialization.js';
 import {Language} from '../../types/languages.interfaces.js';
 import {unwrap, unwrapString} from '../assert.js';
+import {getConfig as getAwsConfig} from '../aws.js';
 import {ClientState} from '../clientstate.js';
 import {
     ClientStateNormalizer,
@@ -36,18 +38,22 @@ import {
 } from '../clientstate-normalizer.js';
 import {logger} from '../logger.js';
 import {setupMcpEndpoint} from '../mcp/index.js';
+import {openQuickBenchStore} from '../quick-bench/store.js';
 import {SentryCapture} from '../sentry.js';
-import {ExpandedShortLink} from '../storage/base.js';
+import {getSiteTemplates} from '../site-templates.js';
+import {ExpandedShortLink, ShortLinkNotFoundError} from '../storage/base.js';
 import {StorageBase} from '../storage/index.js';
 import * as utils from '../utils.js';
 import {ApiHandler} from './api.js';
 import {HandlerConfig, ShortLinkMetaData} from './handler.interfaces.js';
 import {cached, csp} from './middleware.js';
+import {QuickBenchHandler} from './quick-bench.js';
 
 export class RouteAPI {
     renderGoldenLayout: any;
     storageHandler: StorageBase;
     apiHandler: ApiHandler | undefined;
+    quickBenchHandler: QuickBenchHandler | undefined;
 
     constructor(
         private readonly router: express.Router,
@@ -71,9 +77,23 @@ export class RouteAPI {
         } else {
             this.apiHandler = undefined;
         }
+
+        // Off unless configured: it needs the imported Quick Bench archive, which a local install won't have.
+        const quickBenchRoot = config.ceProps?.('quickBenchRoot', '');
+        if (quickBenchRoot) {
+            logger.info(`Serving Quick Bench links from ${quickBenchRoot}`);
+            this.quickBenchHandler = new QuickBenchHandler(
+                openQuickBenchStore(quickBenchRoot, getAwsConfig('region')),
+                () => this.apiHandler?.compilers ?? [],
+                (layout, req, res) =>
+                    this.renderGoldenLayout(layout, this.getMetaDataFromLink(req, null, layout), req, res),
+            );
+        }
     }
 
     initializeRoutes() {
+        // Ahead of the /api router, which would otherwise answer /api/qb/... itself.
+        this.quickBenchHandler?.setupRoutes(this.router);
         if (this.apiHandler) {
             this.router.use('/api', this.apiHandler.handle);
             setupMcpEndpoint(this.router, this.apiHandler.compileHandler, this.apiHandler, this.storageHandler);
@@ -82,6 +102,7 @@ export class RouteAPI {
             .get('/z/:id', cached, csp, this.storedStateHandler.bind(this))
             .get('/z/:id/code/:session', cached, csp, this.storedCodeHandler.bind(this))
             .get('/resetlayout/:id', cached, csp, this.storedStateHandlerResetLayout.bind(this))
+            .get('/template/:id', cached, csp, this.siteTemplateHandler.bind(this))
             .get(/^\/clientstate\/(?<clientstatebase64>.*)/, cached, csp, this.unstoredStateHandler.bind(this))
             .get('/fromsimplelayout', cached, csp, this.simpleLayoutHandler.bind(this));
     }
@@ -103,7 +124,7 @@ export class RouteAPI {
             .catch(err => {
                 logger.debug(`Exception thrown when expanding ${id}: `, err);
                 logger.warn('Exception value:', err);
-                SentryCapture(err, 'storedCodeHandler');
+                if (!(err instanceof ShortLinkNotFoundError)) SentryCapture(err, 'storedCodeHandler');
                 next({
                     statusCode: 404,
                     message: `ID "${id}/${sessionid}" could not be found`,
@@ -134,6 +155,18 @@ export class RouteAPI {
                     message: `ID "${id}" could not be found`,
                 });
             });
+    }
+
+    async siteTemplateHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
+        const id = unwrapString(req.params.id);
+        const {templates} = await getSiteTemplates();
+        const template = templates.find(t => t.id === id);
+        const config = template && deserialiseState(template.reference.trim());
+        if (!template || !config) {
+            next({statusCode: 404, message: `Template "${id}" could not be found`});
+            return;
+        }
+        this.renderGoldenLayout(config, {ogTitle: `Compiler Explorer - ${template.name}`}, req, res);
     }
 
     unstoredStateHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -194,7 +227,7 @@ export class RouteAPI {
             .catch(err => {
                 logger.warn(`Exception thrown when expanding ${id}`);
                 logger.warn('Exception value:', err);
-                SentryCapture(err, 'storedStateHandlerResetLayout');
+                if (!(err instanceof ShortLinkNotFoundError)) SentryCapture(err, 'storedStateHandlerResetLayout');
                 next({
                     statusCode: 404,
                     message: `ID "${id}" could not be found`,

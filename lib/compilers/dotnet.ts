@@ -38,6 +38,7 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {AssemblyName, DotnetExtraConfiguration} from '../execution/dotnet-execution-env.js';
 import {IExecutionEnvironment} from '../execution/execution-env.interfaces.js';
+import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
 import {DotNetAsmParser} from '../parsers/asm-parser-dotnet.js';
 import {DotNetPdbParser, type DotNetSourceMapping} from '../parsers/pdb-parser-dotnet.js';
 import * as utils from '../utils.js';
@@ -586,6 +587,9 @@ do()
         const isIlDasm = this.compiler.group === 'dotnetildasm';
         const isIlSpy = this.compiler.group === 'dotnetilspy';
         const isCoreRun = this.compiler.group === 'dotnetcoreclr';
+        const isAot = this.compiler.group === 'dotnetnativeaot';
+        const isMono = this.compiler.group === 'dotnetmono';
+        const isCrossgen2 = this.compiler.group === 'dotnetcrossgen2';
         const toolOptions: string[] = [];
         const compilerOptions = this.extractCompilerOptions([...options]);
 
@@ -593,11 +597,6 @@ do()
         let overrideDisasm = false;
         let overrideAssembly = false;
         let overrideTiered = false;
-        let isAot = this.compiler.group === 'dotnetnativeaot';
-        let isMono = this.compiler.group === 'dotnetmono';
-        let isCrossgen2 =
-            this.compiler.group === 'dotnetcrossgen2' ||
-            (this.compiler.group === 'dotnetlegacy' && compilerInfo.sdkMajorVersion === 6);
         let codegenArch = 'x64';
 
         while (options.length > 0) {
@@ -636,46 +635,34 @@ do()
                     envVarFileContents.push(envVar);
                 }
             } else {
-                if (this.compiler.group === 'dotnetlegacy') {
-                    if (currentOption === '--aot') {
-                        isAot = true;
-                    } else if (currentOption === '--crossgen2') {
-                        isCrossgen2 = true;
-                    } else if (currentOption === '--mono') {
-                        isMono = true;
-                    } else {
-                        toolOptions.push(currentOption);
-                    }
-                } else {
-                    toolOptions.push(currentOption);
-                    if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
-                        const value = options.shift();
-                        if (value) {
-                            toolOptions.push(value);
-                            const normalizedValue = value.trim().toUpperCase();
-                            if (normalizedValue.startsWith('TIEREDCOMPILATION=')) {
-                                overrideTiered = true;
-                            }
-                            if (normalizedValue.startsWith('JITDISASM=')) {
-                                overrideDisasm = true;
-                            }
-                            if (normalizedValue.startsWith('JITDISASMASSEMBLIES=')) {
-                                overrideAssembly = true;
-                            }
-                            if (
-                                normalizedValue.startsWith('JITDIFFABLEDASM=') ||
-                                normalizedValue.startsWith('JITDISASMDIFFABLE=')
-                            ) {
-                                overrideDiffable = true;
-                            }
+                toolOptions.push(currentOption);
+                if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
+                    const value = options.shift();
+                    if (value) {
+                        toolOptions.push(value);
+                        const normalizedValue = value.trim().toUpperCase();
+                        if (normalizedValue.startsWith('TIEREDCOMPILATION=')) {
+                            overrideTiered = true;
+                        }
+                        if (normalizedValue.startsWith('JITDISASM=')) {
+                            overrideDisasm = true;
+                        }
+                        if (normalizedValue.startsWith('JITDISASMASSEMBLIES=')) {
+                            overrideAssembly = true;
+                        }
+                        if (
+                            normalizedValue.startsWith('JITDIFFABLEDASM=') ||
+                            normalizedValue.startsWith('JITDISASMDIFFABLE=')
+                        ) {
+                            overrideDiffable = true;
                         }
                     }
-                    if (currentOption === '--targetarch') {
-                        const value = options.shift();
-                        if (value) {
-                            toolOptions.push(value);
-                            codegenArch = value.trim().toLowerCase();
-                        }
+                }
+                if (currentOption === '--targetarch') {
+                    const value = options.shift();
+                    if (value) {
+                        toolOptions.push(value);
+                        codegenArch = value.trim().toLowerCase();
                     }
                 }
             }
@@ -767,7 +754,7 @@ do()
                 programDllPath,
                 toolOptions,
                 this.getOutputFilename(programDir, this.outputFilebase),
-                compilerInfo.sdkMajorVersion <= 6,
+                compilerInfo.sdkMajorVersion <= 6 || compilerInfo.sdkMajorVersion === 8,
             );
 
             if (ilSpyResult.code !== 0) {
@@ -893,15 +880,16 @@ do()
         useDotNetHost: boolean,
     ) {
         const ilspyRoot = path.join(this.toolsPath, 'ilspycmd');
-        const ilspyVersionDirs = await fs.readdir(ilspyRoot);
-        const ilspyVersion = ilspyVersionDirs[0];
-        const ilspyToolsDir = path.join(ilspyRoot, ilspyVersion, 'ilspycmd', ilspyVersion, 'tools');
-        const targetFrameworkDirs = await fs.readdir(ilspyToolsDir);
-        const targetFramework = targetFrameworkDirs[0];
-        const ilspyPath = path.join(ilspyToolsDir, targetFramework, 'any', 'ilspycmd.dll');
-
-        const ilspyOptions = [ilspyPath, dllPath, '--disable-updatecheck', '-r', this.clrBuildDir].concat(options);
-        const compilerPath = useDotNetHost ? this.compiler.exe : this.corerunPath;
+        const [version] = await fs.readdir(ilspyRoot);
+        const versionDir = path.join(ilspyRoot, version);
+        let compilerPath = path.join(versionDir, 'ilspycmd.linux-x64', version, 'tools/any/linux-x64/ilspycmd');
+        const ilspyOptions = [dllPath, '--disable-updatecheck', '-r', this.clrBuildDir, ...options];
+        if (!(await utils.fileExists(compilerPath))) {
+            const dll = await fs.glob(`ilspycmd/${version}/tools/*/any/ilspycmd.dll`, {cwd: versionDir}).next();
+            if (dll.done) throw new Error('ILSpy is not found');
+            compilerPath = useDotNetHost ? this.compiler.exe : this.corerunPath;
+            ilspyOptions.unshift(path.join(versionDir, dll.value));
+        }
         const compilerExecResult = await this.exec(compilerPath, ilspyOptions, execOptions);
         const result = this.transformToCompilationResult(compilerExecResult, dllPath);
 
@@ -1123,10 +1111,11 @@ export class DotNetIlSpyCompiler extends DotNetCompiler {
     static get key() {
         return 'dotnetilspy';
     }
-}
 
-export class DotNetLegacyCompiler extends DotNetCompiler {
-    static get key() {
-        return 'dotnetlegacy';
+    generatedCodeParser = new AsmParserCpp();
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions) {
+        // the output is the decompiled C#, which the JIT disassembly parser would mangle
+        return this.generatedCodeParser.process(result.asm, filters);
     }
 }

@@ -22,10 +22,29 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
+import * as fetchJson from '../../services/fetch-json.js';
+import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
+
+const platform = vi.hoisted(() => ({isMacintosh: false}));
+
+vi.mock('../../utils.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../utils.js')>()),
+    get isMacintosh() {
+        return platform.isMacintosh;
+    },
+}));
+
+vi.mock('../../widgets/compiler-picker.js', () => ({
+    CompilerPicker: class {
+        update = vi.fn();
+    },
+}));
 
 describe('Compiler output editor', () => {
     afterEach(() => {
@@ -49,4 +68,232 @@ describe('Compiler output editor', () => {
             }),
         );
     });
+
+    it('keeps the compiler id from its state for an editor that is waiting for a language', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {hub: {compilerService: {}}});
+
+        compiler.initializeStateDependentProperties({compiler: 'cgdefault', source: 1} as any);
+
+        expect(compiler.originalCompilerId).toBe('cgdefault');
+    });
+});
+
+describe('Compiler default options', () => {
+    afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+        $(document).off('keyup.editable').off('click');
+    });
+
+    function compilerWithOptions(initialOptions: string) {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++', defaultOptions: '-O2'},
+        } as LanguageMap);
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const optionsField = $('<input>').val(initialOptions);
+        const sentOptions: string[] = [];
+        Object.assign(compiler, {
+            options: initialOptions,
+            optionsChangedBeforeInitialStateLoad: false,
+            initialStateLoaded: false,
+            optionsField,
+            filters: {on: vi.fn()},
+            fullTimingInfo: $('<div>'),
+            compileClearCache: $('<button>'),
+            compilerLicenseButton: $('<button>'),
+            libsButton: $('<button>'),
+            editor: {onMouseMove: vi.fn(), onDidChangeCursorSelection: vi.fn(), onMouseUp: vi.fn()},
+            hub: {deferred: false},
+            eventHub: {emit: vi.fn()},
+            sourceEditorId: 1,
+            initLangAndCompiler: vi.fn(async () => {
+                Reflect.set(compiler, 'currentLangId', 'c++');
+            }),
+            initLibraries: vi.fn(),
+            sendCompiler: vi.fn(() => sentOptions.push(Reflect.get(compiler, 'options'))),
+            updateCompilerInfo: vi.fn(),
+            updateButtons: vi.fn(),
+            initToolButtons: vi.fn(),
+            updateState: vi.fn(),
+            compile: vi.fn(),
+            undefer: vi.fn(),
+        });
+        return {compiler, optionsField, displayedOptions: () => optionsField.val(), sentOptions};
+    }
+
+    it('requests default options with language metadata', async () => {
+        const fetch = vi.spyOn(fetchJson, 'fetchJson').mockResolvedValue([{id: 'c++', defaultOptions: '-O2'}]);
+        const service = new LanguagesService();
+
+        expect((await service.getLanguages())['c++']?.defaultOptions).toBe('-O2');
+        expect(fetch).toHaveBeenCalledWith(expect.stringContaining(',defaultOptions&hash='));
+    });
+
+    it.each([
+        [undefined, '-O2'],
+        ['', ''],
+        ['-O3', '-O3'],
+    ])('initializes stored options %s as %s before sending the compiler', async (storedOptions, expectedOptions) => {
+        const fixture = compilerWithOptions(storedOptions ?? '');
+        const state: CompilerState = {compiler: 'gdefault', options: storedOptions};
+
+        await Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, state);
+
+        expect(fixture.displayedOptions()).toBe(expectedOptions);
+        expect(fixture.sentOptions).toEqual([expectedOptions]);
+    });
+
+    it.each([
+        [['-Og'], '-Og'],
+        [['-Og', ''], ''],
+    ])('preserves raw options input before the debounce runs: %s', async (edits, expectedOptions) => {
+        vi.useFakeTimers();
+        const fixture = compilerWithOptions('');
+        fixture.compiler.initCallbacks();
+        const optionsChanged = vi.spyOn(fixture.compiler, 'onOptionsChange');
+        let finishInit = () => {};
+        Reflect.set(
+            fixture.compiler,
+            'initLangAndCompiler',
+            () =>
+                new Promise<void>(resolve => {
+                    finishInit = () => {
+                        Reflect.set(fixture.compiler, 'currentLangId', 'c++');
+                        resolve();
+                    };
+                }),
+        );
+        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+            compiler: 'gdefault',
+        });
+
+        vi.advanceTimersByTime(100);
+        for (const edit of edits) {
+            fixture.optionsField.val(edit).trigger('input');
+        }
+        vi.advanceTimersByTime(100);
+        expect(optionsChanged).not.toHaveBeenCalled();
+        finishInit();
+        await initializing;
+
+        expect(fixture.displayedOptions()).toBe(expectedOptions);
+        expect(optionsChanged).not.toHaveBeenCalled();
+    });
+
+    it.each(['-Og', ''])('persists and compiles options %s before initial state loads', async expectedOptions => {
+        const fixture = compilerWithOptions('-O3');
+        fixture.compiler.initCallbacks();
+        let finishInit = () => {};
+        Reflect.set(
+            fixture.compiler,
+            'initLangAndCompiler',
+            () =>
+                new Promise<void>(resolve => {
+                    finishInit = () => {
+                        Reflect.set(fixture.compiler, 'currentLangId', 'c++');
+                        resolve();
+                    };
+                }),
+        );
+        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+            compiler: 'gdefault',
+        });
+
+        fixture.optionsField.val(expectedOptions).trigger('input');
+        await vi.waitFor(
+            () => {
+                expect(fixture.compiler.updateState).toHaveBeenCalledTimes(1);
+                expect(fixture.compiler.compile).toHaveBeenCalledTimes(1);
+                expect(fixture.sentOptions).toEqual([expectedOptions]);
+            },
+            {timeout: 2000},
+        );
+        finishInit();
+        await initializing;
+
+        expect(fixture.displayedOptions()).toBe(expectedOptions);
+        expect(fixture.sentOptions).toEqual([expectedOptions, expectedOptions]);
+    });
+});
+
+describe('Compiler language change', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function compilerForEditor(compileOnChange: boolean) {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++'},
+            c: {id: 'c'},
+        } as LanguageMap);
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {
+            initialStateLoaded: true,
+            deferCompiles: false,
+            needsCompile: false,
+            sourceEditorId: 1,
+            sourceTreeId: null,
+            currentLangId: 'c++',
+            infoByLang: {},
+            settings: {compileOnChange},
+            // Like updateLibraries(), whose libraries widget reports a change once it has the new language
+            initLangAndCompiler: vi.fn(async () => compiler.onLibsChanged()),
+            updateCompilersSelector: vi.fn(),
+            updateState: vi.fn(),
+            updateCompilerUI: vi.fn(),
+            setAssembly: vi.fn(),
+            sendCompiler: vi.fn(),
+            compileInfoLabel: $('<span>'),
+            getCurrentState: vi.fn(() => ({})),
+            getEffectiveFilters: vi.fn(() => ({})),
+            getActiveTools: vi.fn(() => []),
+            compileFromEditorSource: vi.fn(),
+            optPipelineViewOpenCount: vi.fn(),
+        });
+        return compiler;
+    }
+
+    it.each([
+        [true, 1],
+        [false, 0],
+    ])('with compileOnChange %s compiles the new source %i times', async (compileOnChange, compilations) => {
+        const compiler = compilerForEditor(compileOnChange);
+
+        // The editor broadcasts the new language, then its new source, before the compiler for that language loads
+        compiler.onLanguageChange(1, 'c');
+        compiler.onEditorChange(1, 'int main() {}', 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
+
+        expect(compiler.compileFromEditorSource).toHaveBeenCalledTimes(compilations);
+    });
+});
+
+describe('Compiler label links', () => {
+    afterEach(() => {
+        platform.isMacintosh = false;
+    });
+
+    it.each([
+        {isMacintosh: true, ctrlKey: false, metaKey: true, jumps: 1},
+        {isMacintosh: true, ctrlKey: true, metaKey: false, jumps: 0},
+        {isMacintosh: false, ctrlKey: true, metaKey: false, jumps: 1},
+        {isMacintosh: false, ctrlKey: false, metaKey: true, jumps: 0},
+    ])(
+        'with isMacintosh $isMacintosh, ctrl $ctrlKey and cmd $metaKey, a click jumps $jumps times',
+        ({isMacintosh, ctrlKey, metaKey, jumps}) => {
+            platform.isMacintosh = isMacintosh;
+            const compiler = Object.create(Compiler.prototype) as Compiler;
+            const jumpToLabel = vi.fn();
+            Object.assign(compiler, {jumpToLabel});
+
+            compiler.onMouseUp({
+                event: {ctrlKey, metaKey, leftButton: true},
+                target: {position: new monaco.Position(1, 1)},
+            });
+
+            expect(jumpToLabel).toHaveBeenCalledTimes(jumps);
+        },
+    );
 });

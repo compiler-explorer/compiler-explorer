@@ -33,6 +33,7 @@ import type {
     BuildStep,
     CacheKey,
     CompilationResult,
+    ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
@@ -63,6 +64,33 @@ export class AssemblyCompiler extends BaseCompiler {
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string, userOptions?: string[]) {
         filters.binary = true;
         return [];
+    }
+
+    override async runCompiler(
+        compiler: string,
+        options: string[],
+        inputFilename: string,
+        execOptions: ExecutionOptionsWithEnv,
+        filters?: ParseFiltersAndOutputOptions,
+    ): Promise<CompilationResult> {
+        const result = await super.runCompiler(compiler, options, inputFilename, execOptions, filters);
+        // The output is always an assembled object, so show its addresses and bytes without needing "Link to binary".
+        result.forceBinaryView = true;
+        return result;
+    }
+
+    override async objdump(
+        outputFilename: string,
+        result: any,
+        maxSize: number,
+        intelAsm: boolean,
+        demangle: boolean,
+        staticReloc: boolean | undefined,
+        dynamicReloc: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        // Nothing is linked, so calls to other symbols only make sense alongside their relocations.
+        return super.objdump(outputFilename, result, maxSize, intelAsm, demangle, true, dynamicReloc, filters);
     }
 
     getGeneratedOutputFilename(fn: string): string {
@@ -146,9 +174,9 @@ export class AssemblyCompiler extends BaseCompiler {
     }
 
     override async buildExecutableInFolder(key: CacheKey, dirPath: string): Promise<BuildResult> {
-        const buildEnvironment = this.setupBuildEnvironment(key, dirPath, true);
-
+        // Files first, then libraries (the base class's order): setup may fail and must not race the user's files.
         const writeSummary = await this.writeAllFiles(dirPath, key.source, key.files);
+        const downloads = await this.setupBuildEnvironment(key, dirPath, true);
         const inputFilename = writeSummary.inputFilename;
 
         const outputFilename = this.getExecutableFilename(dirPath);
@@ -171,12 +199,10 @@ export class AssemblyCompiler extends BaseCompiler {
             ),
         );
 
-        const downloads = await buildEnvironment;
-
         const execOptions = this.getDefaultExecOptions();
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths(key.libraries, dirPath);
 
-        const result = await this.buildExecutable(key.compiler.exe, compilerArguments, inputFilename, execOptions);
+        const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
 
         const fullResult: BuildResult = {
             ...result,
@@ -192,6 +218,10 @@ export class AssemblyCompiler extends BaseCompiler {
             const ldResult = await this.runLinker(fullResult, inputArch, objectFilename, outputFilename);
 
             fullResult.stderr = fullResult.stderr.concat(ldResult.stderr);
+            // The build is only as good as its link: a failed link is a failed build, not one without an executable.
+            if (ldResult.code !== 0) fullResult.code = ldResult.code;
+            if (ldResult.timedOut) fullResult.timedOut = true;
+            if (ldResult.okToCache === false) fullResult.okToCache = false;
         }
 
         return fullResult;

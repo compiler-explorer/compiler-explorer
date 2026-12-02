@@ -22,21 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
 import {unwrapString} from '../../shared/assert.js';
-import {escapeHTML, unique} from '../../shared/common-utils.js';
+import {unique} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {LanguageKey} from '../../types/languages.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {CompilerService} from '../compiler-service.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {SourceAndFiles} from '../download-service.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
 import {options} from '../options.js';
@@ -73,7 +72,7 @@ type AddCompilerPickerConfig = {
 export class Conformance extends Pane<ConformanceViewState> {
     private libsWidget: LibsWidget;
     private compilerService: CompilerService;
-    private readonly maxCompilations: number;
+    private maxCompilations: number;
     private langId: string;
     private source: string;
     private sourceNeedsExpanding: boolean;
@@ -81,7 +80,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     private expandedSourceAndFiles: SourceAndFiles | null;
     private currentLibs: Lib[];
     private librariesReady: Promise<void>;
-    private readonly stateByLang: Record<string, ConformanceViewState>;
+    private stateByLang: Record<string, ConformanceViewState>;
     private libsButton: JQuery<HTMLElement>;
     private conformanceContentRoot: JQuery<HTMLElement>;
     private selectorList: JQuery<HTMLElement>;
@@ -89,9 +88,9 @@ export class Conformance extends Pane<ConformanceViewState> {
     private selectorTemplate: JQuery<HTMLElement>;
     private lastState?: ConformanceViewState;
 
-    constructor(hub: Hub, container: Container, state: PaneState & ConformanceViewState) {
-        super(hub, container, state);
-        this.compilerService = hub.compilerService;
+    override initialize(state: PaneState & ConformanceViewState): void {
+        super.initialize(state);
+        this.compilerService = this.hub.compilerService;
         this.maxCompilations = options.cvCompilerCountMax;
         this.langId = state.langId || _.keys(languagesService.getLanguagesOrFail())[0];
         this.source = state.source ?? '';
@@ -100,7 +99,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
         this.stateByLang = {};
 
-        this.paneRenaming = new PaneRenaming(this, state, hub);
+        this.paneRenaming = new PaneRenaming(this, state, this.hub);
 
         this.initButtons();
         this.initCallbacks();
@@ -214,7 +213,7 @@ export class Conformance extends Pane<ConformanceViewState> {
             compilerText = ' ' + this.compilerPickers.length + '/' + this.maxCompilations;
         }
         const name = this.paneName ? this.paneName + compilerText : this.getPaneName() + compilerText;
-        this.container.setTitle(escapeHTML(name));
+        this.container.setTitle(name);
     }
 
     addCompilerPicker(config?: AddCompilerPickerConfig): void {
@@ -222,8 +221,8 @@ export class Conformance extends Pane<ConformanceViewState> {
             config = {
                 // Compiler id which is being used
                 compilerId: '',
-                // Options which are in use
-                options: '',
+                // Options which are in use: a new entry starts with the language's defaults
+                options: languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ?? '',
             };
         }
         const newSelector = this.selectorTemplate.clone();
@@ -290,10 +289,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         createDragSource(this.container.layoutManager, popCompilerButton, () => getCompilerConfig());
 
         popCompilerButton.on('click', () => {
-            const insertPoint =
-                this.hub.findParentRowOrColumn(this.container.parent) ||
-                this.container.layoutManager.root.contentItems[0];
-            insertPoint.addChild(getCompilerConfig());
+            this.hub.addToParentRowOrColumn(this.container, getCompilerConfig());
         });
 
         this.selectorList.append(newSelector);
@@ -465,7 +461,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         // The pane becomes unusable long before this hides the icons
         // Added either way just in case we ever add more icons to this pane
         const topBarHeight = utils.updateAndCalcTopBarHeight(this.domRoot, this.topBar, this.hideable);
-        this.conformanceContentRoot.outerHeight(this.domRoot.height() ?? 0 - topBarHeight);
+        this.conformanceContentRoot.outerHeight((this.domRoot.height() ?? 0) - topBarHeight);
     }
 
     async getOverlappingLibraries(compilerIds: string[]): Promise<CompilerLibs> {

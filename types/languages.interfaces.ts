@@ -56,11 +56,13 @@ export type LanguageKey =
     | 'cutedsl'
     | 'd'
     | 'dart'
+    | 'duckling'
     | 'elixir'
     | 'erlang'
     | 'fortran'
     | 'fsharp'
     | 'gimple'
+    | 'gleam'
     | 'glsl'
     | 'go'
     | 'haskell'
@@ -75,15 +77,20 @@ export type LanguageKey =
     | 'julia'
     | 'javascript'
     | 'kotlin'
+    | 'lapila'
     | 'lean'
     | 'llvm'
     | 'llvm_mir'
     | 'lua'
+    | 'mielia'
+    | 'mach'
     | 'makefile'
     | 'maven'
+    | 'metal'
     | 'mlir'
     | 'modula2'
     | 'mojo'
+    | 'nexium'
     | 'nim'
     | 'nix'
     | 'numba'
@@ -99,10 +106,11 @@ export type LanguageKey =
     | 'ptx'
     | 'racket'
     | 'raku'
-    | 'razorforge'
+    | 'revare'
     | 'ruby'
     | 'rust'
     | 'sail'
+    | 'salam'
     | 'scala'
     | 'sfpi'
     | 'slang'
@@ -112,6 +120,7 @@ export type LanguageKey =
     | 'sway'
     | 'swift'
     | 'tablegen'
+    | 'tilelang'
     | 'toit'
     | 'triton'
     | 'typescript'
@@ -120,7 +129,6 @@ export type LanguageKey =
     | 'vb'
     | 'vyper'
     | 'wasm'
-    | 'ylc'
     | 'yul'
     | 'zig';
 
@@ -154,7 +162,11 @@ export interface Language {
     defaultCompiler?: string;
     /** Default libraries for the language. This is populated when handed to the frontend. */
     defaultLibs?: string;
+    /** Default compiler options for the language. This is populated when handed to the frontend. */
+    defaultOptions?: string;
     digitSeparator?: string;
     /** Hint to display when no assembly is generated (e.g., for inlined functions) */
     noAsmHint?: string;
+    /** Whether the benchmark pane supports this language. */
+    supportsBenchmark?: boolean;
 }

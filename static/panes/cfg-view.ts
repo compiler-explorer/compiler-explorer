@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as fileSaver from 'file-saver';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -41,7 +40,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {GraphLayoutCore} from '../graph-layout-core.js';
-import {Hub} from '../hub.js';
 import * as MonacoConfig from '../monaco-config.js';
 import {replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
@@ -126,8 +124,9 @@ export class Cfg extends Pane<CfgState> {
     state: CfgState & PaneState;
     layout: GraphLayoutCore;
     bbMap: Record<string, HTMLDivElement> = {};
+    renderGeneration = 0;
     tooltipOpen = false;
-    readonly extraTransforms: string;
+    extraTransforms: string;
     fictitiousGraphContainer: HTMLDivElement;
     fictitiousBlockContainer: HTMLDivElement;
     zoom = 1;
@@ -135,7 +134,7 @@ export class Cfg extends Pane<CfgState> {
     firstRender = true;
     contentsAreIr = false;
 
-    constructor(hub: Hub, container: Container, state: CfgState & PaneState) {
+    override initialize(state: CfgState & PaneState): void {
         if ((state as any).selectedFn) {
             state = {
                 id: state.id,
@@ -147,7 +146,7 @@ export class Cfg extends Pane<CfgState> {
                 narrowtreelayout: state.narrowtreelayout,
             };
         }
-        super(hub, container, state);
+        super.initialize(state);
         this.state = state;
         this.eventHub.emit('cfgViewOpened', this.compilerInfo.compilerId, this.state.isircfg === true);
         this.eventHub.emit('requestCompiler', this.compilerInfo.compilerId);
@@ -262,7 +261,15 @@ export class Cfg extends Pane<CfgState> {
             }
         });
         this.graphContainer.addEventListener('wheel', e => {
-            const delta = DZOOM * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
+            // Preserve a full zoom step for a typical mouse-wheel notch.
+            let wheelUnitsPerStep = 100;
+            if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                wheelUnitsPerStep = 3;
+            } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                wheelUnitsPerStep = 1;
+            }
+            const steps = Math.min(1, Math.abs(e.deltaY) / wheelUnitsPerStep);
+            const delta = DZOOM * steps * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
             const prevZoom = this.zoom;
             const zoom = this.zoom + delta;
             if (zoom >= MINZOOM) {
@@ -334,10 +341,11 @@ export class Cfg extends Pane<CfgState> {
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== compilerId) return;
         this.functionSelector.clear(true);
-        const cfg = this.state.isircfg ? result.irOutput?.cfg : result.cfg;
+        const compilation = result.result ?? result;
+        const cfg = this.state.isircfg ? compilation.irOutput?.cfg : compilation.cfg;
         if (cfg) {
             this.results = cfg;
-            this.contentsAreIr = !!this.state.isircfg || !!result.compilationOptions?.includes('-emit-llvm');
+            this.contentsAreIr = !!this.state.isircfg || !!compilation.compilationOptions?.includes('-emit-llvm');
             let selectedFunction: string | null = this.state.selectedFunction;
             const keys = Object.keys(cfg);
             replaceOptions(
@@ -364,7 +372,8 @@ export class Cfg extends Pane<CfgState> {
         }
     }
 
-    async createBasicBlocks(fn: CfgDescriptor) {
+    async createBasicBlocks(fn: CfgDescriptor): Promise<Record<string, HTMLDivElement>> {
+        const bbMap: Record<string, HTMLDivElement> = {};
         for (const node of fn.nodes) {
             const div = document.createElement('div');
             div.classList.add('block');
@@ -424,16 +433,12 @@ export class Cfg extends Pane<CfgState> {
                     this.tooltipOpen = false;
                 });
             }
-            // So because this is async there's a race condition here if you rapidly switch functions.
-            // This can be triggered by loading an example program. Because the fix going to be tricky I'll defer
-            // to another PR. TODO(jeremy-rifkin)
-            assert(!(node.id in this.bbMap), "Duplicate basic block node id's found while drawing cfg");
-            this.bbMap[node.id] = div;
-            this.blockContainer.appendChild(div);
+            assert(!(node.id in bbMap), "Duplicate basic block node id's found while drawing cfg", node.id);
+            bbMap[node.id] = div;
         }
         for (const node of fn.nodes) {
             const fictitiousBlock = this.fictitiousBlockContainer.appendChild(
-                this.bbMap[node.id].cloneNode(true),
+                bbMap[node.id].cloneNode(true),
             ) as HTMLDivElement;
             const elem = $(fictitiousBlock);
             void fictitiousBlock.offsetHeight; // try to trigger a layout recompute
@@ -442,6 +447,7 @@ export class Cfg extends Pane<CfgState> {
         }
         // remove all children
         this.fictitiousBlockContainer.replaceChildren();
+        return bbMap;
     }
 
     drawEdges() {
@@ -515,6 +521,9 @@ export class Cfg extends Pane<CfgState> {
     // Display the cfg for the specified function if it exists
     // This function sets this.state.selectedFunction if the input is non-null and valid
     async selectFunction(name: string | null) {
+        // Rendering awaits per block, so a newer call (e.g. two compile results arriving back to back) can start
+        // before this one finishes; only the latest call may touch the DOM after the await.
+        const generation = ++this.renderGeneration;
         $('.fold').each((_, element) => {
             const popover = BootstrapUtils.getPopoverInstance(element);
             if (popover) popover.dispose();
@@ -527,8 +536,19 @@ export class Cfg extends Pane<CfgState> {
             return;
         }
         const fn = this.results[name];
-        this.bbMap = {};
-        await this.createBasicBlocks(fn);
+        const bbMap = await this.createBasicBlocks(fn);
+        if (generation !== this.renderGeneration) {
+            // These blocks never reach the document, so the $('.fold') cleanup above can't find their popovers,
+            // and Bootstrap would keep them alive.
+            for (const block of Object.values(bbMap)) {
+                for (const fold of block.getElementsByClassName('fold')) {
+                    BootstrapUtils.getPopoverInstance(fold as HTMLElement)?.dispose();
+                }
+            }
+            return;
+        }
+        this.bbMap = bbMap;
+        this.blockContainer.append(...Object.values(bbMap));
         this.layout = new GraphLayoutCore(
             fn as AnnotatedCfgDescriptor,
             !!this.state.centerparents,

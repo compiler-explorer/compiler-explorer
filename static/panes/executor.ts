@@ -22,12 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
 import type {BuildSystemId} from '../../shared/build-systems.js';
-import {escapeHTML} from '../../shared/common-utils.js';
 import {
     BypassCache,
     CompilationRequest,
@@ -36,6 +34,7 @@ import {
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
@@ -43,11 +42,11 @@ import * as BootstrapUtils from '../bootstrap-utils.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import {LanguageLibs} from '../options.interfaces.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import type {Theme} from '../themes.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {ExecutionCompilationOptions} from '../widgets/compilation-options.js';
@@ -74,27 +73,30 @@ function makeAnsiToHtml(color?: string): AnsiToHtml {
 
 export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
-    private readonly sourceEditorId: number | null;
+    private sourceEditorId: number | null;
     private sourceTreeId: number | null;
-    private readonly id: number;
+    private id: number;
     private deferCompiles: boolean;
     private needsCompile: boolean;
+    private darkBackgroundColours = false;
     private executionArguments: string;
     private executionStdin: string;
-    private source: string;
+    protected source: string;
     private lastTimeTaken: number;
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
-    private options: string;
+    protected options: string;
     private lastResult: CompilationResult | null;
     private alertSystem: Alert;
-    private readonly normalAnsiToHtml: AnsiToHtml;
-    private readonly errorAnsiToHtml: AnsiToHtml;
-    private fontScale: FontScale;
+    private normalAnsiToHtml: AnsiToHtml;
+    private errorAnsiToHtml: AnsiToHtml;
+    protected fontScale: FontScale;
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
+    private initialStateLoaded = false;
+    private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
     private executionStatusSection: JQuery<HTMLElement>;
@@ -121,19 +123,23 @@ export class Executor extends Pane<ExecutorState> {
     private toggleStdin: JQuery<HTMLElement>;
     private toggleCompilerOut: JQuery<HTMLElement>;
     private libsWidget?: LibsWidget;
-    private readonly infoByLang: Record<string, LangInfo | undefined>;
-    private compiler: CompilerInfo | null;
+    private infoByLang: Record<string, LangInfo | undefined>;
+    protected compiler: CompilerInfo | null;
+    originalCompilerId: string;
+    originalLang?: string;
     private compilerShared: ICompilerShared;
     private artifactHandler: ArtifactHandler;
 
-    constructor(hub: Hub, container: Container, state: PaneState & ExecutorState) {
-        super(hub, container, state);
+    override initialize(state: PaneState & ExecutorState): void {
+        super.initialize(state);
         if (this.sourceTreeId) {
             this.sourceEditorId = null;
         } else {
             this.sourceEditorId = state.source || 1;
         }
         this.id = state.id || this.hub.nextExecutorId();
+        this.originalCompilerId = state.compiler;
+        this.originalLang = state.lang;
 
         this.contentRoot = this.domRoot.find('.content');
         this.infoByLang = {};
@@ -163,6 +169,7 @@ export class Executor extends Pane<ExecutorState> {
         this.initCallbacks();
         // Handle initial settings
         this.onSettingsChange(this.settings);
+        this.eventHub.emit('requestTheme');
         new ExecutionCompilationOptions(this, this.id, result => result.buildResult ?? result.result);
 
         this.postInit(state);
@@ -170,6 +177,12 @@ export class Executor extends Pane<ExecutorState> {
 
     private async postInit(state: PaneState & ExecutorState) {
         await this.initLangAndCompiler(state);
+        if (state.options === undefined && !this.optionsChangedBeforeInitialStateLoad) {
+            this.options =
+                languagesService.getLanguagesOrFail()[this.currentLangId as LanguageKey]?.defaultOptions ?? '';
+            this.optionsField.val(this.options);
+        }
+        this.initialStateLoaded = true;
 
         this.compilerPicker = new CompilerPicker(
             this.domRoot,
@@ -297,6 +310,11 @@ export class Executor extends Pane<ExecutorState> {
                 executorRequest: true,
                 skipAsm: true,
                 overrides: this.compilerShared.getOverrides(),
+                // Only for a compiler whose output depends on it, so the request (and the cache key) for any other compiler
+                // is the same whatever the theme.
+                darkBackgroundColours: this.compiler?.supportsDarkBackgroundColours
+                    ? this.darkBackgroundColours
+                    : undefined,
             },
             filters: {execute: true},
             tools: [],
@@ -310,12 +328,17 @@ export class Executor extends Pane<ExecutorState> {
             });
         });
 
+        this.adjustCompileOptions(options);
+
         if (this.sourceTreeId) {
             this.compileFromTree(options, bypassCache);
         } else {
             this.compileFromEditorSource(options, bypassCache);
         }
     }
+
+    // Lets subclasses add to every request.
+    protected adjustCompileOptions(options: CompilationRequestOptions): void {}
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache?: BypassCache): void {
         if (!this.compiler || !this.compilerIsVisible(this.compiler)) {
@@ -913,6 +936,7 @@ export class Executor extends Pane<ExecutorState> {
         this.eventHub.on('resize', this.resize, this);
         this.eventHub.on('findExecutors', this.sendExecutor, this);
         this.eventHub.on('languageChange', this.onLanguageChange, this);
+        this.eventHub.on('themeChange', this.onThemeChange, this);
 
         this.fullTimingInfo.off('click').on('click', () => {
             TimingWidget.displayCompilationTiming(this.lastResult, this.lastTimeTaken);
@@ -955,7 +979,12 @@ export class Executor extends Pane<ExecutorState> {
             this.onExecStdinChange($(e.target).val() as string);
         }, 800);
 
-        this.optionsField.on('change', optionsChange).on('input', optionsChange);
+        this.optionsField.on('change input', e => {
+            if (!this.initialStateLoaded) {
+                this.optionsChangedBeforeInitialStateLoad = true;
+            }
+            optionsChange(e);
+        });
 
         this.execArgsField.on('change', execArgsChange).on('input', execArgsChange);
 
@@ -1026,11 +1055,16 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onOptionsChange(options: string): void {
+        // The field fires "change" again when it loses focus after typing; running again would only replay the result
+        // from the cache.
+        if (options === this.options) return;
+        if (!this.initialStateLoaded) this.optionsChangedBeforeInitialStateLoad = true;
         this.options = options;
         this.doTypicalOnChange();
     }
 
     onExecArgsChange(args: string): void {
+        if (args === this.executionArguments) return;
         this.executionArguments = args;
         this.doTypicalOnChange();
     }
@@ -1044,6 +1078,7 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onExecStdinChange(newStdin: string): void {
+        if (newStdin === this.executionStdin) return;
         this.executionStdin = newStdin;
         this.doTypicalOnChange();
     }
@@ -1170,15 +1205,19 @@ export class Executor extends Pane<ExecutorState> {
         return 'Editor #' + this.sourceEditorId;
     }
 
+    protected paneTypeName(): string {
+        return 'Executor';
+    }
+
     override getPaneName(): string {
         const langName = this.getLanguageName();
         const compName = this.getCompilerName();
-        return 'Executor ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
+        return this.paneTypeName() + ' ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
     }
 
     override updateTitle(): void {
         const name = this.paneName ? this.paneName : this.getPaneName();
-        this.container.setTitle(escapeHTML(name));
+        this.container.setTitle(name);
     }
 
     updateCompilerName() {
@@ -1200,6 +1239,13 @@ export class Executor extends Pane<ExecutorState> {
 
     setCompilerVersionPopover(version?: CompilerVersionInfo, notification?: string, compilerId?: string) {
         setCompilerVersionPopoverForPane(this, version, notification, compilerId);
+    }
+
+    onThemeChange(newTheme: Theme | null): void {
+        const darkBackgroundColours = newTheme?.darkBackgroundColours ?? false;
+        if (darkBackgroundColours === this.darkBackgroundColours) return;
+        this.darkBackgroundColours = darkBackgroundColours;
+        if (this.compiler?.supportsDarkBackgroundColours) this.compile();
     }
 
     override onSettingsChange(newSettings: SiteSettings): void {

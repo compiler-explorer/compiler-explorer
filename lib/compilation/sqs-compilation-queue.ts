@@ -24,22 +24,26 @@
 
 import {S3} from '@aws-sdk/client-s3';
 import {SQS} from '@aws-sdk/client-sqs';
-import {Counter} from 'prom-client';
+import {Counter, Histogram} from 'prom-client';
 
 import {
     CompilationResult,
     FiledataPair,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
+import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {PersistentEventsSender} from '../execution/events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
 import {logger} from '../logger.js';
+import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
 import {KnownBuildMethod} from '../stats.js';
+import {sleep} from '../utils.js';
+import {withDefaultFilters} from './compilation-request-parser.js';
 
 export type RemoteCompilationRequest = {
     guid: string;
@@ -59,6 +63,10 @@ export type RemoteCompilationRequest = {
     /** The original, CMake-only spelling of buildSystem. Still sent by producers we don't deploy in lockstep with. */
     isCMake?: boolean;
     queueTimeMs?: number;
+    /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
+    sentTimestampMs?: number;
+    /** SQS ApproximateReceiveCount: above 1 means an earlier receive never deleted the message. */
+    receiveCount?: number;
     headers: Record<string, string | string[]>;
     queryStringParameters: Record<string, string>;
 };
@@ -72,6 +80,12 @@ export type S3OverflowMessage = {
     originalSize: number;
     timestamp: string;
 };
+
+const queueWaitHistogram = new Histogram({
+    name: 'ce_sqs_compilation_queue_wait_seconds',
+    help: 'Time a compilation request spent in SQS before a worker collected it',
+    buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40, 60],
+});
 
 const sqsCompileCounter = new Counter({
     name: 'ce_sqs_compilations_total',
@@ -172,19 +186,29 @@ export class SqsCompilationQueueBase {
             );
         }
 
-        this.sqs = new SQS({region: region});
-        this.s3 = new S3({region: region});
+        this.sqs = new SQS({region: region, credentials: awsCredentials()});
+        this.s3 = new S3({region: region, credentials: awsCredentials()});
     }
 }
 
 export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
+    private draining = false;
+
+    startDraining() {
+        this.draining = true;
+    }
+
+    isDraining() {
+        return this.draining;
+    }
+
     private async receiveMsg(url: string) {
         try {
             return await this.sqs.receiveMessage({
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
-                MessageSystemAttributeNames: ['SentTimestamp'],
+                MessageSystemAttributeNames: ['SentTimestamp', 'ApproximateReceiveCount'],
             });
         } catch (e) {
             logger.error(`Error retrieving compilation message from queue with URL: ${url}`);
@@ -237,6 +261,15 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
         if (queued_messages.Messages && queued_messages.Messages.length === 1) {
             const queued_message = queued_messages.Messages[0];
 
+            // A long poll that started before shutdown can still be handed a message. Left undeleted it would stay
+            // invisible, and hold up the rest of its FIFO group, until the visibility timeout expires.
+            if (this.draining) {
+                await this.makeVisibleAgain(url, queued_message.ReceiptHandle);
+                return undefined;
+            }
+
+            const receiveCount = queued_message.Attributes?.ApproximateReceiveCount;
+
             try {
                 if (queued_message.Body) {
                     const json = queued_message.Body;
@@ -263,7 +296,9 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
                                 if (sentTimestamp) {
                                     const queueTimeMs = Date.now() - Number.parseInt(sentTimestamp, 10);
                                     compilationRequest.queueTimeMs = queueTimeMs;
+                                    compilationRequest.sentTimestampMs = Number.parseInt(sentTimestamp, 10);
                                 }
+                                if (receiveCount) compilationRequest.receiveCount = Number.parseInt(receiveCount, 10);
                                 return compilationRequest;
                             }
                         } catch (s3Error) {
@@ -282,7 +317,9 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
                     if (sentTimestamp) {
                         const queueTimeMs = Date.now() - Number.parseInt(sentTimestamp, 10);
                         parsed.queueTimeMs = queueTimeMs;
+                        parsed.sentTimestampMs = Number.parseInt(sentTimestamp, 10);
                     }
+                    if (receiveCount) parsed.receiveCount = Number.parseInt(receiveCount, 10);
 
                     return parsed as RemoteCompilationRequest;
                 }
@@ -299,13 +336,32 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
 
         return undefined;
     }
+
+    private async makeVisibleAgain(url: string, receiptHandle: string | undefined) {
+        if (!receiptHandle) return;
+        try {
+            await this.sqs.changeMessageVisibility({
+                QueueUrl: url,
+                ReceiptHandle: receiptHandle,
+                VisibilityTimeout: 0,
+            });
+            logger.info('Returned a compilation message to the queue while draining');
+        } catch (e) {
+            logger.error(
+                `Failed to return a compilation message to the queue while draining: ${e instanceof Error ? e.message : String(e)}`,
+            );
+        }
+    }
 }
 
-async function sendCompilationResultViaWebsocket(
+export async function sendCompilationResultViaWebsocket(
     persistentSender: PersistentEventsSender,
+    compilationEnvironment: CompilationEnvironment,
     guid: string,
     result: CompilationResult,
     totalTimeMs: number,
+    sentTimestampMs?: number,
+    request?: unknown,
 ) {
     try {
         const basicResult = {
@@ -314,23 +370,69 @@ async function sendCompilationResultViaWebsocket(
             execTime: result.execTime !== undefined ? result.execTime : totalTimeMs,
         };
 
-        const resultSize = JSON.stringify(basicResult).length;
+        const resultJson = JSON.stringify(basicResult);
+        const resultSize = frameBytes(resultJson);
 
         let webResult;
-        if (result.s3Key && resultSize > WEBSOCKET_SIZE_THRESHOLD) {
-            webResult = {
-                s3Key: result.s3Key,
-                okToCache: result.okToCache ?? false,
-                execTime: result.execTime !== undefined ? result.execTime : totalTimeMs,
-            };
+        let sentAs: string;
+        if (resultSize > WEBSOCKET_SIZE_THRESHOLD) {
+            // Over this size API Gateway closes the connection rather than refusing the frame, and
+            // that connection is shared, so one oversized result costs every other result this
+            // worker has in flight. Send the key and let the router fetch the rest.
+            if (!result.s3Key) {
+                // Whatever produced a result this size was meant to have stored it already, so
+                // storing it here is a repair, not the design: worth saying out loud, or the path
+                // that skipped it stays invisible. The request goes alongside it, because knowing
+                // which one did this is the only way to find the path that skipped it.
+                const requestKey = await storeInTempCache(
+                    compilationEnvironment,
+                    `${guid}_faultyrequest`,
+                    JSON.stringify(request ?? null),
+                );
+                logger.warn(
+                    `Sending ${guid} at ${resultSize} bytes with no s3Key, over the ` +
+                        `${WEBSOCKET_SIZE_THRESHOLD} byte threshold: storing it now` +
+                        (requestKey ? `, request saved at ${requestKey}` : ''),
+                );
+            }
+            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, resultJson));
+            if (s3Key) {
+                webResult = {
+                    s3Key: s3Key,
+                    okToCache: basicResult.okToCache,
+                    execTime: basicResult.execTime,
+                };
+                sentAs = 's3Key reference';
+            } else {
+                logger.error(
+                    `Could not store ${guid} at ${resultSize} bytes, which is too large to send: ` +
+                        'returning an error to the user instead',
+                );
+                webResult = {
+                    code: -1,
+                    stderr: [{text: 'The compilation result was too large to return'}],
+                    stdout: [],
+                    okToCache: false,
+                    timedOut: false,
+                    inputFilename: '',
+                    asm: [],
+                    tools: [],
+                    execTime: basicResult.execTime,
+                };
+                sentAs = 'too-large error';
+            }
         } else {
             webResult = basicResult;
+            sentAs = 'inline';
         }
 
-        await persistentSender.send(guid, webResult);
-        logger.info(`Successfully sent compilation result for ${guid} via WebSocket (total time: ${totalTimeMs}ms)`);
+        await persistentSender.send(guid, webResult, sentTimestampMs);
+        logger.info(
+            `Successfully sent compilation result for ${guid} via WebSocket ` +
+                `(${resultSize} bytes, ${sentAs}, total time: ${totalTimeMs}ms)`,
+        );
     } catch (error) {
-        logger.error('WebSocket send error:', error);
+        logger.error(`WebSocket send error for ${guid}:`, error);
     }
 }
 
@@ -354,6 +456,17 @@ async function doOneCompilation(
         // fail, and the logs for that failure want to say which build system was asked for.
         const compilationType = msg.buildSystem ?? (msg.isCMake ? 'cmake' : 'compile');
 
+        // How long this sat in the queue, which is the half of a slow request the worker's own
+        // timings cannot show: "Completed in 60s" reads the same whether the compile was slow or
+        // nobody collected the message until its requester had already given up.
+        const queuedMs = msg.sentTimestampMs === undefined ? undefined : startTime - msg.sentTimestampMs;
+        if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
+        logger.info(
+            `Picked up ${compilationType} request ${msg.guid}` +
+                (queuedMs === undefined ? '' : ` after ${queuedMs}ms queued`) +
+                (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
+        );
+
         try {
             // Inside the try: an unknown build system is reported to the user like any other failed compilation.
             const buildSystem = getRequestedBuildSystem(msg);
@@ -370,6 +483,7 @@ async function doOneCompilation(
                 query,
                 isJson ? msg : msg.source,
                 compiler,
+                buildSystem,
             );
 
             let result: CompilationResult;
@@ -380,7 +494,7 @@ async function doOneCompilation(
                 sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     buildSystem.id,
                 );
@@ -395,7 +509,7 @@ async function doOneCompilation(
                 sqsCompileCounter.inc({language: compiler.lang.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     KnownBuildMethod.Compile,
                 );
@@ -424,7 +538,15 @@ async function doOneCompilation(
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendCompilationResultViaWebsocket(persistentSender, msg.guid, result, duration);
+            await sendCompilationResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+                msg,
+            );
 
             logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
         } catch (e: any) {
@@ -455,7 +577,15 @@ async function doOneCompilation(
                 errorResult.queueTime = msg.queueTimeMs;
             }
 
-            await sendCompilationResultViaWebsocket(persistentSender, msg.guid, errorResult, duration);
+            await sendCompilationResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                errorResult,
+                duration,
+                msg.sentTimestampMs,
+                msg,
+            );
         }
     }
 }
@@ -488,30 +618,32 @@ export function startCompilationWorkerThread(
 
     const persistentSender = new PersistentEventsSender(compilationEventsProps);
 
-    // Handle graceful shutdown
-    const shutdown = async () => {
-        logger.info('Shutting down compilation worker - closing persistent WebSocket connection');
-        await persistentSender.close();
-        process.exit(0);
-    };
-
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
-
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
-    for (let i = 0; i < numThreads; i++) {
-        const doCompilationWork = async () => {
+    const runThread = async (startDelayMs: number) => {
+        await sleep(startDelayMs);
+        while (!queue.isDraining()) {
             try {
                 await doOneCompilation(queue, compilationEnvironment, persistentSender);
             } catch (error) {
                 logger.error('Error in compilation worker thread:', error);
                 SentryCapture(error, 'compilation worker thread error');
             }
-            setTimeout(doCompilationWork, pollIntervalMs);
-        };
-        setTimeout(doCompilationWork, 1500 + i * 30);
-    }
+            await sleep(pollIntervalMs);
+        }
+    };
+    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
+
+    // Exiting with a receive still open can strand a message SQS has already handed to it, which stalls its whole
+    // FIFO group for the visibility timeout. So stop polling, let the open receives and running compilations finish,
+    // and only then close the connection their results go out on. Graceful bounds how long this may take.
+    Graceful.on('exit', async () => {
+        logger.info('Draining compilation worker - finishing open receives and running compilations');
+        queue.startDraining();
+        await Promise.allSettled(threads);
+        logger.info('Compilation worker drained - closing persistent WebSocket connection');
+        await persistentSender.close();
+    });
 
     return () => !persistentSender.hasFailedPermanently();
 }

@@ -213,9 +213,9 @@ describe('Delphi-Map Line number info', () => {
 });
 
 describe('Delphi-Map load test', () => {
-    it('Minimal map', () => {
+    it('Minimal map', async () => {
         const reader = new MapFileReaderDelphi('test/maps/minimal-delphi.map');
-        reader.run();
+        await reader.run();
 
         expect(reader.segments.length).toEqual(4);
         expect(reader.lineNumbers.length).toEqual(7);
@@ -232,9 +232,9 @@ describe('Delphi-Map load test', () => {
 });
 
 describe('VS-Map load test', () => {
-    it('Minimal map', () => {
+    it('Minimal map', async () => {
         const reader = new MapFileReaderVS('test/maps/minimal-vs15.map');
-        reader.run();
+        await reader.run();
 
         expect(reader.segments.length).toEqual(1);
         expect(unwrap(reader.getSegmentInfoByUnitName('ConsoleApplication1.obj')).addressInt).toEqual(0x411000);
@@ -245,6 +245,20 @@ describe('VS-Map load test', () => {
         expect(reader.getSegmentOffset('0004')).toEqual(0x419000);
         expect(reader.getSegmentOffset('0005')).toEqual(0x41a000);
         expect(reader.getSegmentOffset('0007')).toEqual(0x41c000);
+    });
+
+    it('Skips a map larger than the size cap', async () => {
+        const reader = new MapFileReaderVS('test/maps/minimal-vs15.map');
+        reader.maxMapFileSize = 1024;
+        await reader.run();
+
+        expect(reader.segments.length).toEqual(0);
+        expect(reader.namedAddresses.length).toEqual(0);
+    });
+
+    it('Rejects when the map file does not exist', async () => {
+        const reader = new MapFileReaderVS('test/maps/nonexistent.map');
+        await expect(reader.run()).rejects.toThrow();
     });
 });
 
