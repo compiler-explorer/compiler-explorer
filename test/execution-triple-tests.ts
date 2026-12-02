@@ -62,32 +62,36 @@ const benchmarkRun: ExecutableExecutionOptions = {
 };
 const plainRun: ExecutableExecutionOptions = {args: [], stdin: '', ldPath: [], env: {}};
 
-describe('Execution specialties', () => {
+describe('Host execution specialty', () => {
     afterEach(() => {
         initHostSpecialties(propsWith({}));
     });
 
-    it('parses the profile specialty', () => {
-        expect(tripleFor('amd64-linux-profile').specialty).toEqual(ExecutionSpecialty.profile);
-    });
-
     it('reads a specialty from a property, and refuses one it does not know', () => {
         expect(parseSpecialtyProperty('p', '')).toBeUndefined();
-        expect(parseSpecialtyProperty('p', 'profile')).toEqual(ExecutionSpecialty.profile);
-        expect(() => parseSpecialtyProperty('p', 'proflie')).toThrow('p=proflie is not an execution specialty');
+        expect(parseSpecialtyProperty('p', 'nvgpu')).toEqual(ExecutionSpecialty.nvgpu);
+        expect(() => parseSpecialtyProperty('p', 'nvpgu')).toThrow('p=nvpgu is not an execution specialty');
     });
 
-    it('lets a host say it is a profile host', () => {
-        initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
-        expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.profile);
-        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(true);
+    it('is whatever the host is configured as, and can still run plain CPU work', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'nvgpu'}));
+        expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.nvgpu);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.nvgpu))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.amdgpu))).toBe(false);
+    });
+
+    it('is plain CPU when nothing is configured', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'nvgpu'}));
+        initHostSpecialties(propsWith({}));
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.nvgpu))).toBe(false);
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
     });
+});
 
-    it('goes back to plain CPU when nothing is configured', () => {
-        initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
-        initHostSpecialties(propsWith({}));
-        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(false);
+describe('Benchmark routing', () => {
+    it('parses the profile specialty', () => {
+        expect(tripleFor('amd64-linux-profile').specialty).toEqual(ExecutionSpecialty.profile);
     });
 
     it('sends benchmarks to the configured specialty and nothing else', () => {

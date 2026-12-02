@@ -50,6 +50,7 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    isNoop,
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
@@ -533,7 +534,7 @@ export class Benchmark extends Executor {
 
     private visibleRows(): BenchmarkRow[] {
         const rows = this.shown()?.rows ?? [];
-        return this.showNoop ? rows : rows.filter(r => r.name !== 'Noop');
+        return this.showNoop ? rows : rows.filter(r => !isNoop(r));
     }
 
     private onUserChange(): void {
@@ -718,7 +719,8 @@ export class Benchmark extends Executor {
         const time = (row: BenchmarkRow) => timeOf(row, metric);
         const norm = divisorFor(all, this.normalisation, this.baseline, metric);
         const mode = this.effectiveChartMode(rows);
-        const maxNs = Math.max(...rows.map(time));
+        const plotted = mode === 'line' ? rows.filter(r => r.arg !== undefined) : rows;
+        const maxNs = Math.max(...plotted.map(time));
         const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
         const label = metric === 'real' ? 'Real time' : 'CPU time';
         const yTitle =
@@ -742,8 +744,8 @@ export class Benchmark extends Executor {
                 return {
                     label: family,
                     data: members.map(r => ({x: r.arg!, y: time(r) / scale})),
-                    borderColor: PALETTE[i % PALETTE.length],
-                    backgroundColor: PALETTE[i % PALETTE.length],
+                    borderColor: family === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
+                    backgroundColor: family === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
                 };
             });
             config = {
@@ -776,7 +778,7 @@ export class Benchmark extends Executor {
                 },
             };
         } else {
-            const colours = rows.map((r, i) => (r.name === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
+            const colours = rows.map((r, i) => (isNoop(r) ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
             stddevs.push(rows.map(spread));
             config = {
                 type: 'bar',
