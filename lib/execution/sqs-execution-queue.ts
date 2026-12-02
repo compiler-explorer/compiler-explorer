@@ -293,6 +293,13 @@ async function doOneExecution(
     }
 }
 
+export function executionWorkerThreads(ceProps: PropertyGetter): number {
+    const numThreads = ceProps<number>('execqueue.worker_threads', 2);
+    if (!Number.isInteger(numThreads) || numThreads < 1)
+        throw new Error(`execqueue.worker_threads must be a positive whole number, not ${numThreads}`);
+    return numThreads;
+}
+
 export function startExecutionWorkerThread(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
@@ -303,13 +310,11 @@ export function startExecutionWorkerThread(
     // Create persistent WebSocket sender (execution workers don't require acknowledgments)
     const persistentSender = new PersistentEventsSender(compilationEnvironment.ceProps, false);
 
-    // Executions at the same time. A benchmarking host runs one, so nothing else competes with it.
+    // How many executions run at the same time.
     // Note: With WaitTimeSeconds=20, the receiveMessage call will wait up to 20 seconds
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
-    const numThreads = ceProps<number>('execqueue.worker_threads', 2);
-    if (!Number.isInteger(numThreads) || numThreads < 1)
-        throw new Error(`execqueue.worker_threads must be a positive whole number, not ${numThreads}`);
+    const numThreads = executionWorkerThreads(ceProps);
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
