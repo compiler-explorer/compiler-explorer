@@ -255,7 +255,13 @@ export function getNsJailOptions(
     options: ExecutionOptions,
 ): NsJailOptions {
     options = {...options};
-    const jailingOptions = ['--config', getNsJailCfgFilePath(configName)];
+    // nsjail applies its flags in order, so these override the config file: an environment can, say, lift the CPU
+    // quota with --cgroup_cpu_ms_per_sec=0 without a config file of its own.
+    const jailingOptions = [
+        '--config',
+        getNsJailCfgFilePath(configName),
+        ...splitArguments(execProps<string>(`nsjail.extraArgs.${configName}`, '')),
+    ];
 
     if (options.timeoutMs) {
         const ExtraWallClockLeewayMs = 1000;
