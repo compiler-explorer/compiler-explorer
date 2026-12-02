@@ -28,7 +28,6 @@ import {InstructionSet} from '../../types/instructionsets.js';
 import {OSType} from '../binaries/binary-utils.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
-import * as utils from '../utils.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from './base-execution-triple.js';
 
 let _host_specialty = ExecutionSpecialty.cpu;
@@ -45,19 +44,11 @@ export function parseSpecialtyProperty(propertyName: string, value: string): Exe
     return value as ExecutionSpecialty;
 }
 
-export async function initHostSpecialties(ceProps: PropertyGetter): Promise<void> {
-    // A dedicated host (such as a profile host) says what it is: nothing about the hardware tells it apart.
-    const configured = parseSpecialtyProperty(
-        'execqueue.host_specialty',
-        ceProps<string>('execqueue.host_specialty', ''),
+export function initHostSpecialties(ceProps: PropertyGetter): void {
+    setHostSpecialty(
+        parseSpecialtyProperty('execqueue.host_specialty', ceProps<string>('execqueue.host_specialty', '')) ??
+            ExecutionSpecialty.cpu,
     );
-    if (configured) {
-        setHostSpecialty(configured);
-        return;
-    }
-
-    const nvidiaGpuExists = os.platform() !== 'win32' && (await utils.fileExists('/dev/nvidia0'));
-    setHostSpecialty(nvidiaGpuExists ? ExecutionSpecialty.nvgpu : ExecutionSpecialty.cpu);
 }
 
 export class CurrentHostExecHelper {

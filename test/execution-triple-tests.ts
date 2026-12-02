@@ -63,8 +63,8 @@ const benchmarkRun: ExecutableExecutionOptions = {
 const plainRun: ExecutableExecutionOptions = {args: [], stdin: '', ldPath: [], env: {}};
 
 describe('Execution specialties', () => {
-    afterEach(async () => {
-        await initHostSpecialties(propsWith({}));
+    afterEach(() => {
+        initHostSpecialties(propsWith({}));
     });
 
     it('parses the profile specialty', () => {
@@ -77,16 +77,16 @@ describe('Execution specialties', () => {
         expect(() => parseSpecialtyProperty('p', 'proflie')).toThrow('p=proflie is not an execution specialty');
     });
 
-    it('lets a host say it is a profile host', async () => {
-        await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
+    it('lets a host say it is a profile host', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
         expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.profile);
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(true);
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
     });
 
-    it('goes back to plain CPU when nothing is configured', async () => {
-        await initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
-        await initHostSpecialties(propsWith({}));
+    it('goes back to plain CPU when nothing is configured', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'profile'}));
+        initHostSpecialties(propsWith({}));
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.profile))).toBe(false);
     });
 

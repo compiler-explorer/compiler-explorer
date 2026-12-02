@@ -178,7 +178,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
     }
 
     if (isExecutionWorker) {
-        await initHostSpecialties(ceProps);
+        initHostSpecialties(ceProps);
         controllers.healthcheckController.setExecutionWorkerHealthCheck(
             startExecutionWorkerThread(ceProps, awsProps, compilationEnvironment),
         );
