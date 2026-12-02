@@ -22,11 +22,55 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it} from 'vitest';
 
 import {BinaryInfoLinux} from '../lib/binaries/binary-utils.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from '../lib/execution/base-execution-triple.js';
-import {getExecutionTriplesForCurrentHost, matchesCurrentHost} from '../lib/execution/execution-triple.js';
+import {
+    getExecutionTriplesForCurrentHost,
+    initHostSpecialties,
+    matchesCurrentHost,
+    parseSpecialtyProperty,
+} from '../lib/execution/execution-triple.js';
+import {PropertyGetter} from '../lib/properties.interfaces.js';
+
+function propsWith(values: Record<string, string>): PropertyGetter {
+    return ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as PropertyGetter;
+}
+
+/** A triple this machine could run but for its specialty, whatever the machine running the tests. */
+function onThisHost(specialty: ExecutionSpecialty) {
+    const triple = getExecutionTriplesForCurrentHost()[0];
+    triple.specialty = specialty;
+    return triple;
+}
+
+describe('Host execution specialty', () => {
+    afterEach(() => {
+        initHostSpecialties(propsWith({}));
+    });
+
+    it('reads a specialty from a property, and refuses one it does not know', () => {
+        expect(parseSpecialtyProperty('p', '')).toBeUndefined();
+        expect(parseSpecialtyProperty('p', 'nvgpu')).toEqual(ExecutionSpecialty.nvgpu);
+        expect(() => parseSpecialtyProperty('p', 'nvpgu')).toThrow('p=nvpgu is not an execution specialty');
+    });
+
+    it('is whatever the host is configured as, and can still run plain CPU work', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'nvgpu'}));
+        expect(getExecutionTriplesForCurrentHost()[0].specialty).toEqual(ExecutionSpecialty.nvgpu);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.nvgpu))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.amdgpu))).toBe(false);
+    });
+
+    it('is plain CPU when nothing is configured', () => {
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'nvgpu'}));
+        initHostSpecialties(propsWith({}));
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.nvgpu))).toBe(false);
+        expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
+    });
+});
 
 describe('Execution triple utils', () => {
     it('default always matches', () => {
