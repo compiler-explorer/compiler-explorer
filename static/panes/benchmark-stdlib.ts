@@ -22,16 +22,19 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-// A Quick Bench link that used libc++ opens with -stdlib=libc++ in the options. Only clang-family compilers accept
-// it, so switching the pane to gcc needs it dropped or the build fails with "unrecognized command-line option".
+// A Quick Bench link that used libc++ opens with -stdlib=libc++ in the options. Only clang-based compilers accept it,
+// so switching the pane to anything else needs it dropped or the build fails with "unrecognized command-line option".
 
-// gcc has no compilerType of its own, so an empty one means gcc (or something that likewise has no -stdlib).
+// Compiler types of clang-based compilers (clang, clang-intel, clang-hexagon, ticlang, ...) and zig c++, which is clang.
+const STDLIB_COMPILER_TYPE_RE = /clang|^zigcxx$/;
+
 export function acceptsStdlibFlag(compilerType: string | undefined): boolean {
-    return !!compilerType && compilerType !== 'gcc';
+    return STDLIB_COMPILER_TYPE_RE.test(compilerType ?? '');
 }
 
-const STDLIB_FLAG_RE = /(?:^|\s)--?stdlib(?:=\S+|\s+\S+)(?=\s|$)/g;
+const STDLIB_FLAG_RE = /(?:^|\s+)--?stdlib(?:=\S+|\s+\S+)(?=\s|$)/g;
 
+// Everything else, including the spacing inside quoted flags, is left exactly as the user wrote it.
 export function withoutStdlibFlag(options: string): string {
-    return options.replace(STDLIB_FLAG_RE, ' ').trim().replace(/\s+/g, ' ');
+    return options.replace(STDLIB_FLAG_RE, '').trim();
 }

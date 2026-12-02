@@ -35,6 +35,9 @@ describe('withoutStdlibFlag', () => {
         expect(withoutStdlibFlag('-O2 --stdlib libc++')).toBe('-O2');
         expect(withoutStdlibFlag('-stdlib=libstdc++')).toBe('');
     });
+    it('does not touch spacing when there is no stdlib flag', () => {
+        expect(withoutStdlibFlag('-DMSG="a  b" -O2')).toBe('-DMSG="a  b" -O2');
+    });
     it('leaves unrelated options alone', () => {
         expect(withoutStdlibFlag('-std=c++20 -O2')).toBe('-std=c++20 -O2');
         expect(withoutStdlibFlag('-fno-stdlib-foo -nostdlib')).toBe('-fno-stdlib-foo -nostdlib');
@@ -42,12 +45,15 @@ describe('withoutStdlibFlag', () => {
 });
 
 describe('acceptsStdlibFlag', () => {
-    it('is false for gcc, which has no compiler type', () => {
+    it('is false for compilers that are not clang based', () => {
+        expect(acceptsStdlibFlag('m68k')).toBe(false);
+        expect(acceptsStdlibFlag('qnx')).toBe(false);
         expect(acceptsStdlibFlag('')).toBe(false);
         expect(acceptsStdlibFlag(undefined)).toBe(false);
         expect(acceptsStdlibFlag('gcc')).toBe(false);
     });
     it('is true for clang', () => {
         expect(acceptsStdlibFlag('clang')).toBe(true);
+        expect(acceptsStdlibFlag('clang-intel')).toBe(true);
     });
 });
