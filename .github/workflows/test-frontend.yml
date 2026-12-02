@@ -5,9 +5,20 @@ jobs:
   cypress-run:
     if: github.repository_owner == 'compiler-explorer'
     runs-on: ubuntu-22.04
+    name: cypress-run (${{ matrix.browser }}, ${{ matrix.shard }})
     strategy:
+      fail-fast: false
       matrix:
         browser: ['chrome']
+        # Specs grouped to balance run time (about 170s each, measured from a CI run). Every spec must appear in
+        # exactly one group: the "Check every spec is in a shard" step fails the job otherwise.
+        include:
+          - shard: 1
+            specs: cypress/e2e/frontend.cy.ts,cypress/e2e/conformance.cy.ts,cypress/e2e/gccdump.cy.ts,cypress/e2e/opt-view.cy.ts,cypress/e2e/shortcuts.cy.ts
+          - shard: 2
+            specs: cypress/e2e/claude-explain.cy.ts,cypress/e2e/compile.cy.ts,cypress/e2e/pp-view.cy.ts,cypress/e2e/embed.cy.ts
+          - shard: 3
+            specs: cypress/e2e/diff.cy.ts,cypress/e2e/monaco-integration.cy.ts,cypress/e2e/multi-compiler.cy.ts,cypress/e2e/execute.cy.ts,cypress/e2e/monaco-test.cy.ts
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -17,6 +28,17 @@ jobs:
           node-version: 22.x
           check-latest: true
           cache: npm
+      - name: Check every spec is in a shard
+        run: |
+          status=0
+          for spec in cypress/e2e/*.cy.ts; do
+            count=$(grep -o -F "$spec" .github/workflows/test-frontend.yml | wc -l)
+            if [ "$count" -ne 1 ]; then
+              echo "::error::$spec appears $count times in the shard matrix (expected 1)"
+              status=1
+            fi
+          done
+          exit $status
       - name: Install prerequisites
         run: make prereqs
       - name: Setup Firefox
@@ -29,6 +51,9 @@ jobs:
       - name: Cypress run
         uses: cypress-io/github-action@v7
         with:
+          # make prereqs has already run npm ci; the action's own install would repeat it
+          install: false
+          spec: ${{ matrix.specs }}
           start: npm run dev -- --language c++ c --no-local
           wait-on: 'http://localhost:10240'
           wait-on-timeout: 120
@@ -40,5 +65,5 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: cypress-screenshots
+          name: cypress-screenshots-${{ matrix.shard }}
           path: cypress/screenshots
