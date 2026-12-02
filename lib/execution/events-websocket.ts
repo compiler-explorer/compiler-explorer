@@ -598,14 +598,21 @@ export class PersistentEventsSender extends EventsWsBase {
     }
 }
 
+/**
+ * How long a requester waits for a remote execution's result, from when it queues the execution: the run's own
+ * limit, and some generous network latency between completion and receiving the result.
+ */
+export function remoteExecutionWaitMs(props: PropertyGetter): number {
+    return props<number>('binaryExecTimeoutMs', 10000) + 2500;
+}
+
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
 
     constructor(props: PropertyGetter) {
         super(props);
 
-        // binaryExecTimeoutMs + 2500 to allow for some generous network latency between completion and receiving the result
-        this.timeout = props<number>('binaryExecTimeoutMs', 10000) + 2500;
+        this.timeout = remoteExecutionWaitMs(props);
     }
 
     async subscribe(guid: string): Promise<void> {

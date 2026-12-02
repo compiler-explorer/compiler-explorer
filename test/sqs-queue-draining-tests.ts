@@ -29,6 +29,7 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
 import {
     executionWorkerThreads,
+    isAbandoned,
     resultToSend,
     SqsExecuteRequester,
     SqsWorkerMode,
@@ -154,6 +155,20 @@ describe('How many executions a worker runs at once', () => {
                 'execqueue.worker_threads must be a positive whole number',
             );
         }
+    });
+});
+
+describe('Abandoned remote executions', () => {
+    const sentAt = 1_000_000;
+    const message = {guid: 'g', hash: 'h', params: {} as any, sentTimestampMs: sentAt};
+
+    it('drops a message only once its requester has stopped waiting', () => {
+        expect(isAbandoned(message, sentAt + 22_500, 22_500)).toBe(false);
+        expect(isAbandoned(message, sentAt + 22_501, 22_500)).toBe(true);
+    });
+
+    it('runs a message whose send time is unknown', () => {
+        expect(isAbandoned({...message, sentTimestampMs: undefined}, sentAt + 999_999, 22_500)).toBe(false);
     });
 });
 
