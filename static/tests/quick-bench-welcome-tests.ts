@@ -30,14 +30,19 @@ import {isQuickBenchPage, showQuickBenchWelcome, templateUrl} from '../../static
 import {SiteTemplateConfiguration} from '../../types/features/site-templates.interfaces.js';
 
 // Stands in for the shared #alert modal, which needs Bootstrap and the page's markup.
-const modal = document.createElement('div');
-const alertSpy = vi.fn((_title: string, body: string) => {
-    modal.innerHTML = body;
-    return $(modal);
+const {modal, alertSpy} = vi.hoisted(() => {
+    const modal = document.createElement('div');
+    const alertSpy = vi.fn((_title: string, body: string) => {
+        modal.innerHTML = body;
+        return modal;
+    });
+    return {modal, alertSpy};
 });
 vi.mock('../../static/widgets/alert.js', () => ({
     Alert: class {
-        alert = alertSpy;
+        alert(title: string, body: string) {
+            return $(alertSpy(title, body));
+        }
     },
 }));
 
