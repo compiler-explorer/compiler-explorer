@@ -1,0 +1,90 @@
+mixin chartOption(attr, value, text, title)
+  button.dropdown-item.benchmark-menu-option(type="button" role="menuitemradio" aria-checked="false" title=title)&attributes({[attr]: value})
+    span.fas.fa-check.benchmark-menu-check(aria-hidden="true")
+    | #{text}
+
+#benchmark-results
+  .benchmark-results.d-none
+    .benchmark-toolbar.d-flex.flex-wrap.align-items-center.gap-1.mb-1
+      .btn-group.btn-group-sm.benchmark-source.d-none(role="group" aria-label="Results shown")
+        button.btn.btn-sm.btn-light(type="button" data-source="archive")
+          span.fas.fa-clock-rotate-left(aria-hidden="true")
+          span.benchmark-label Quick Bench
+        button.btn.btn-sm.btn-light(type="button" data-source="live" title="The results of running this code on Compiler Explorer, from this pane's latest run")
+          span.fas.fa-stopwatch(aria-hidden="true")
+          span.benchmark-label Compiler Explorer
+      .btn-group.btn-group-sm.benchmark-view.d-none(role="group" aria-label="View")
+        button.btn.btn-sm.btn-light(type="button" data-view="chart" title="Chart and table of the results")
+          span.fas.fa-chart-column(aria-hidden="true")
+          span.benchmark-label Chart
+        button.btn.btn-sm.btn-light(type="button" data-view="perf" title="Where Quick Bench's run spent its time: perf's samples of each benchmark function, against its disassembly")
+          span.fas.fa-fire(aria-hidden="true")
+          span.benchmark-label Annotated asm
+      .btn-group.btn-group-sm.benchmark-chart-control(role="group")
+        button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-chart-menu-button(type="button" title="Chart type, scale and time measured" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false" aria-label="Chart options")
+          span.fas.fa-sliders(aria-hidden="true")
+          span.benchmark-label Options
+        .dropdown-menu.benchmark-chart-menu(role="menu")
+          .benchmark-menu-group(role="group" aria-label="Chart type")
+            h6.dropdown-header(aria-hidden="true") Chart type
+            +chartOption("data-chart-mode", "auto", "Auto", "A line chart, time against argument on log scales, when at least one benchmark runs at several arguments (such as ->Range(8, 512)); benchmarks without an argument are left off it. A bar chart otherwise")
+            +chartOption("data-chart-mode", "bar", "Bar", "One bar per benchmark")
+          .dropdown-divider(role="separator")
+          .benchmark-menu-group(role="group" aria-label="Scale")
+            h6.dropdown-header(aria-hidden="true") Scale
+            +chartOption("data-normalisation", "absolute", "Absolute time", "Each benchmark's measured time")
+            +chartOption("data-normalisation", "baseline", "Ratio to baseline", "Divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is")
+            +chartOption("data-normalisation", "noop", "Ratio to Noop", "Divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is. Needs a benchmark named Noop (arguments are fine).")
+          .dropdown-divider(role="separator")
+          .benchmark-menu-group(role="group" aria-label="Time measured")
+            h6.dropdown-header(aria-hidden="true") Time measured
+            +chartOption("data-time-metric", "cpu", "CPU time", "Only time the benchmark spent running on a CPU")
+            +chartOption("data-time-metric", "real", "Real time", "Wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine)")
+          .benchmark-noop-controls
+            .dropdown-divider(role="separator")
+            button.dropdown-item.benchmark-menu-option.benchmark-show-noop(type="button" role="menuitemcheckbox" aria-checked="false" title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
+              span.fas.fa-check.benchmark-menu-check(aria-hidden="true")
+              | Show Noop
+      button.btn.btn-sm.btn-light.benchmark-chart-control.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
+        span.fas.fa-download(aria-hidden="true")
+      select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
+      .benchmark-cached.ms-auto.small.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
+    .benchmark-notes
+      .benchmark-note.benchmark-banner.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
+      .benchmark-note.benchmark-unoptimised.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text No optimisation flag (such as -O2) in the compiler options, so this measures an unoptimised build.
+      .benchmark-note.benchmark-notice.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
+      .benchmark-note.benchmark-debug-library.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
+          | This ran with a Debug build of Google Benchmark. From the libraries menu, that usually means there's no Release
+          | build for this compiler; in a CMake project, check CMAKE_BUILD_TYPE. Most timings are unaffected, but calls into
+          | the library, such as PauseTiming, are slower.
+      .benchmark-note.benchmark-note-info.benchmark-provenance.d-none
+        span.fas.fa-clock-rotate-left(aria-hidden="true")
+        span.benchmark-note-text
+      .benchmark-note.benchmark-archive-differs.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
+      .benchmark-note.benchmark-note-info.benchmark-archive-hidden.d-none
+        span.fas.fa-circle-info(aria-hidden="true")
+        span.benchmark-note-text
+    .benchmark-empty.small.opacity-75.d-none
+    .benchmark-chart-view
+      .benchmark-chart-container
+        canvas.benchmark-chart
+      .benchmark-table-scroll
+        table.table.table-sm.benchmark-table
+          thead
+          tbody
+      .benchmark-footer.small.opacity-75
+        span.benchmark-host
+        |  Shared host: compare results within one run, not across runs.
+    .benchmark-perf.d-none
+      .benchmark-perf-editor.d-none
+      .benchmark-footer.small.opacity-75.benchmark-perf-status(aria-live="polite")

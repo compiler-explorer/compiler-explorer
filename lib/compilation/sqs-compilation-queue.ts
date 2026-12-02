@@ -29,13 +29,13 @@ import {Counter, Histogram} from 'prom-client';
 import {
     CompilationResult,
     FiledataPair,
-    TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
+import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {PersistentEventsSender} from '../execution/events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
@@ -43,6 +43,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
 import {KnownBuildMethod} from '../stats.js';
 import {sleep} from '../utils.js';
+import {withDefaultFilters} from './compilation-request-parser.js';
 
 export type RemoteCompilationRequest = {
     guid: string;
@@ -185,8 +186,8 @@ export class SqsCompilationQueueBase {
             );
         }
 
-        this.sqs = new SQS({region: region});
-        this.s3 = new S3({region: region});
+        this.sqs = new SQS({region: region, credentials: awsCredentials()});
+        this.s3 = new S3({region: region, credentials: awsCredentials()});
     }
 }
 
@@ -353,29 +354,6 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
     }
 }
 
-/**
- * Puts a value where the router, or a person investigating, can fetch it later. The key is derived
- * from keyFor, so callers naming it differently get a different object. Returns the key it went
- * under, or undefined if it could not be stored.
- */
-async function storeInTempCache(
-    compilationEnvironment: CompilationEnvironment,
-    keyFor: string,
-    value: unknown,
-): Promise<string | undefined> {
-    try {
-        return await compilationEnvironment.tempCachePutWithTTL(
-            keyFor,
-            JSON.stringify(value),
-            TEMP_STORAGE_TTL_DAYS,
-            undefined,
-        );
-    } catch (error) {
-        logger.error(`Failed to store ${keyFor} in the temp cache:`, error);
-        return undefined;
-    }
-}
-
 export async function sendCompilationResultViaWebsocket(
     persistentSender: PersistentEventsSender,
     compilationEnvironment: CompilationEnvironment,
@@ -392,7 +370,8 @@ export async function sendCompilationResultViaWebsocket(
             execTime: result.execTime !== undefined ? result.execTime : totalTimeMs,
         };
 
-        const resultSize = JSON.stringify(basicResult).length;
+        const resultJson = JSON.stringify(basicResult);
+        const resultSize = frameBytes(resultJson);
 
         let webResult;
         let sentAs: string;
@@ -408,7 +387,7 @@ export async function sendCompilationResultViaWebsocket(
                 const requestKey = await storeInTempCache(
                     compilationEnvironment,
                     `${guid}_faultyrequest`,
-                    request ?? null,
+                    JSON.stringify(request ?? null),
                 );
                 logger.warn(
                     `Sending ${guid} at ${resultSize} bytes with no s3Key, over the ` +
@@ -416,7 +395,7 @@ export async function sendCompilationResultViaWebsocket(
                         (requestKey ? `, request saved at ${requestKey}` : ''),
                 );
             }
-            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, basicResult));
+            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, resultJson));
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,
@@ -515,7 +494,7 @@ async function doOneCompilation(
                 sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     buildSystem.id,
                 );
@@ -530,7 +509,7 @@ async function doOneCompilation(
                 sqsCompileCounter.inc({language: compiler.lang.id});
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
-                    parsedRequest,
+                    withDefaultFilters(parsedRequest, compiler),
                     files,
                     KnownBuildMethod.Compile,
                 );

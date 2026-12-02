@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as fileSaver from 'file-saver';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -41,7 +40,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {GraphLayoutCore} from '../graph-layout-core.js';
-import {Hub} from '../hub.js';
 import * as MonacoConfig from '../monaco-config.js';
 import {replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
@@ -128,7 +126,7 @@ export class Cfg extends Pane<CfgState> {
     bbMap: Record<string, HTMLDivElement> = {};
     renderGeneration = 0;
     tooltipOpen = false;
-    readonly extraTransforms: string;
+    extraTransforms: string;
     fictitiousGraphContainer: HTMLDivElement;
     fictitiousBlockContainer: HTMLDivElement;
     zoom = 1;
@@ -136,7 +134,7 @@ export class Cfg extends Pane<CfgState> {
     firstRender = true;
     contentsAreIr = false;
 
-    constructor(hub: Hub, container: Container, state: CfgState & PaneState) {
+    override initialize(state: CfgState & PaneState): void {
         if ((state as any).selectedFn) {
             state = {
                 id: state.id,
@@ -148,7 +146,7 @@ export class Cfg extends Pane<CfgState> {
                 narrowtreelayout: state.narrowtreelayout,
             };
         }
-        super(hub, container, state);
+        super.initialize(state);
         this.state = state;
         this.eventHub.emit('cfgViewOpened', this.compilerInfo.compilerId, this.state.isircfg === true);
         this.eventHub.emit('requestCompiler', this.compilerInfo.compilerId);
@@ -263,7 +261,15 @@ export class Cfg extends Pane<CfgState> {
             }
         });
         this.graphContainer.addEventListener('wheel', e => {
-            const delta = DZOOM * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
+            // Preserve a full zoom step for a typical mouse-wheel notch.
+            let wheelUnitsPerStep = 100;
+            if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                wheelUnitsPerStep = 3;
+            } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                wheelUnitsPerStep = 1;
+            }
+            const steps = Math.min(1, Math.abs(e.deltaY) / wheelUnitsPerStep);
+            const delta = DZOOM * steps * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
             const prevZoom = this.zoom;
             const zoom = this.zoom + delta;
             if (zoom >= MINZOOM) {
@@ -335,10 +341,11 @@ export class Cfg extends Pane<CfgState> {
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== compilerId) return;
         this.functionSelector.clear(true);
-        const cfg = this.state.isircfg ? result.irOutput?.cfg : result.cfg;
+        const compilation = result.result ?? result;
+        const cfg = this.state.isircfg ? compilation.irOutput?.cfg : compilation.cfg;
         if (cfg) {
             this.results = cfg;
-            this.contentsAreIr = !!this.state.isircfg || !!result.compilationOptions?.includes('-emit-llvm');
+            this.contentsAreIr = !!this.state.isircfg || !!compilation.compilationOptions?.includes('-emit-llvm');
             let selectedFunction: string | null = this.state.selectedFunction;
             const keys = Object.keys(cfg);
             replaceOptions(

@@ -38,7 +38,7 @@ import {MlirAsmParser} from '../parsers/asm-parser-mlir.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {VcAsmParser} from '../parsers/asm-parser-vc.js';
-import {asSafeVer} from '../utils.js';
+import {allSettledOrThrow, asSafeVer} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 export class NvccCompiler extends BaseCompiler {
@@ -144,15 +144,14 @@ export class NvccCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })()
         ).then(asm => {
             result.asm = typeof asm === 'string' ? asm : asm.asm;
             return result;
         });
-        return Promise.all([asmPromise, optPromise, []]);
+        return allSettledOrThrow([asmPromise, optPromise, []]);
     }
 
     // Matches the start/end of a GAS inline-assembly block emitted by the host compiler.
@@ -227,7 +226,7 @@ export class NvccCompiler extends BaseCompiler {
         if (dirPath) {
             const files = await fs.readdir(dirPath);
             const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-            await Promise.all(
+            await allSettledOrThrow(
                 files
                     .filter(
                         f =>
@@ -239,7 +238,7 @@ export class NvccCompiler extends BaseCompiler {
                         const type = name.endsWith('.ptx') ? 'PTX' : name.endsWith('.tilebc') ? 'Tile IR' : 'SASS';
                         const {asm} =
                             type === 'PTX'
-                                ? {asm: await fs.readFile(Path.join(dirPath, name), 'utf8')}
+                                ? {asm: await this.readOutputText(Path.join(dirPath, name), 'PTX', maxSize)}
                                 : type === 'Tile IR'
                                   ? await this.tileirdisasm(Path.join(dirPath, name), {dirPath}, maxSize)
                                   : await this.nvdisasm(Path.join(dirPath, name), {dirPath}, maxSize);

@@ -26,4 +26,6 @@ export type BuildEnvDownloadInfo = {
     step: string;
     packageUrl: string;
     time: number;
+    // Set when this download is a library package: the id of that library.
+    libId?: string;
 };

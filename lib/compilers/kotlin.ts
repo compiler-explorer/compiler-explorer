@@ -155,12 +155,10 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
-        // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = options.findIndex(option => {
-            return option.endsWith('.kt');
-        });
+        // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
+        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
-        const kotlinOptions = _.compact([...this.getClasspathArgument(), ...userOptions, inputFilename]);
+        const kotlinOptions = _.compact([...userOptions, inputFilename]);
         const result = await this.exec(compiler, kotlinOptions, execOptions);
         return {
             ...this.transformToCompilationResult(result, inputFilename),
@@ -230,41 +228,47 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
             ...key,
             options: ['-include-runtime', '-d', 'example.jar'],
         };
-        const executablePackageHash = this.env.getExecutableHash(key);
-        const compileResult = await this.getOrBuildExecutable(alteredKey, BypassCache.None, executablePackageHash);
-        assert(compileResult.dirPath !== undefined);
-        if (compileResult.code !== 0) {
-            return {
-                stdout: compileResult.stdout,
-                stderr: compileResult.stderr,
-                code: compileResult.code,
-                didExecute: false,
-                buildResult: compileResult,
-                timedOut: false,
-            };
-        }
+        const executablePackageHash = this.getExecutablePackageHash(key);
+        return await this.withBuiltExecutable(
+            alteredKey,
+            BypassCache.None,
+            executablePackageHash,
+            async compileResult => {
+                assert(compileResult.dirPath !== undefined);
+                if (compileResult.code !== 0) {
+                    return {
+                        stdout: compileResult.stdout,
+                        stderr: compileResult.stderr,
+                        code: compileResult.code,
+                        didExecute: false,
+                        buildResult: compileResult,
+                        timedOut: false,
+                    };
+                }
 
-        executeParameters.args = [
-            '-Xss136K', // Reduce thread stack size
-            '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
-            '-XX:-UseDynamicNumberOfCompilerThreads',
-            '-XX:-UseDynamicNumberOfGCThreads',
-            '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
-            '-cp',
-            compileResult.dirPath,
-            '-jar',
-            'example.jar',
-            // -jar <jar> has to be the last java parameter, otherwise it will use
-            // our java parameters as program parameters
-            ...executeParameters.args,
-        ];
+                executeParameters.args = [
+                    '-Xss136K', // Reduce thread stack size
+                    '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
+                    '-XX:-UseDynamicNumberOfCompilerThreads',
+                    '-XX:-UseDynamicNumberOfGCThreads',
+                    '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
+                    '-cp',
+                    compileResult.dirPath,
+                    '-jar',
+                    'example.jar',
+                    // -jar <jar> has to be the last java parameter, otherwise it will use
+                    // our java parameters as program parameters
+                    ...executeParameters.args,
+                ];
 
-        const result = await this.runExecutable(this.javaRuntime, executeParameters, compileResult.dirPath);
-        return {
-            ...result,
-            didExecute: true,
-            buildResult: compileResult,
-        };
+                const result = await this.runExecutable(this.javaRuntime, executeParameters, compileResult.dirPath);
+                return {
+                    ...result,
+                    didExecute: true,
+                    buildResult: compileResult,
+                };
+            },
+        );
     }
 
     override getArgumentParserClass() {

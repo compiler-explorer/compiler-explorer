@@ -27,9 +27,10 @@ its language ID. In JSON, all the information is returned as an array of compile
 identifier of each compiler.
 
 Due to the amount of compilers and information available through this api call, by default you will only get these
-fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco']`
+fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco', 'instructionSet']`
 
-If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query.
+If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query. Repeating
+the parameter (`?fields=field1&fields=field2`) works too.
 
 To see all the available fields, you can use `?fields=all`. It is not recommended using this by default.
 
@@ -167,9 +168,21 @@ Execution Only request example:
 }
 ```
 
+A `googlebenchmark` runtime tool (no options) runs a program built with Google Benchmark, which the request has to link
+(for example `{"id": "benchmark", "version": "162"}` in `libraries`). The server appends `--benchmark_out=benchmark.json
+--benchmark_out_format=json` to the program's arguments, after any given in `args`. The result's `artifacts` (for an
+execution-only request) or `execResult.artifacts` (otherwise) then holds an entry with `type` `googlebenchmarkjson` and
+the Google Benchmark JSON, base64 encoded, in `content`. Its `context` has an extra `ce_cpu_model` field naming the CPU
+it ran on. There is no artifact if the program wrote no valid results.
+
 The filters are a JSON object with `true`/`false` values. If not supplied, defaults are used. If supplied, the provided
 filters override their default values. The `compilerOptions` is used to pass extra arguments to the back end, and is
 probably not useful for most REST users.
+
+`compilerOptions` must be an object, or `null` for none. Keys the back end does not recognise are ignored, and a
+recognised key with a value of the wrong type (for example `"skipAsm": "true"` rather than `true`) fails the request. That
+is a 400 response, or, where the request is handled through a compilation queue, a result with `code` -1 and the reason
+in `stderr`.
 
 Set `compilerOptions.darkBackgroundColours` to `true` when the output will be shown on a dark background. A compiler
 whose `supportsDarkBackgroundColours` is set then colours its output to suit one, and colours it for a light background
@@ -198,6 +211,12 @@ arguments for this tool.
 Libraries can be marked to have their directories available when including their header files. The can be listed by
 supplying the library ids and versions in an array. The id's to supply can be found with the
 `/api/libraries/<language-id>`
+
+Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
+is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package, the Debug one is
+used. Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+compilers always prefer Release packages, whatever is requested. For example:
+`{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
 The `files` array allows you to provide additional source files for multi-file compilation. Each file is an object with:
 - `filename`: The name of the file (e.g., "myheader.h", "utils.cpp")
@@ -489,6 +508,12 @@ An example of one the easiest forms of a clientstate:
 }
 ```
 
+`compilers` and `executors` are optional; a session without either opens as just an editor.
+
+An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
+optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark
+name), `showNoop` and `timeMetric` (`cpu`, the default, or `real`). `{}` gives the defaults.
+
 **Usage Examples:**
 
 ```bash
@@ -529,6 +554,12 @@ This call returns plain/text for the code that was previously saved using the bu
 
 If there were multiple editors during the saved session, you can retrieve them by setting `<sourceid>` to 1, 2, 3,
 etcetera, otherwise `<sourceid>` can be set to 1.
+
+### `GET /template/<id>` - Opens the website from a site template
+
+This call opens the website in the state of the site template with the given `id` in
+[`etc/config/site-templates.yaml`](../etc/config/site-templates.yaml), e.g. `/template/Google-Benchmark`. The link
+always reflects the template's current state. An unknown id returns a 404.
 
 ### `GET /clientstate/<base64>` - Opens the website in a given state
 

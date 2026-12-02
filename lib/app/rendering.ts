@@ -65,6 +65,7 @@ const FRONTEND_INLINE_OPTION_KEYS = [
     'motdUrl',
     'pageloadUrl',
     'explainApiEndpoint',
+    'benchmarkWarning',
 ] as const satisfies readonly (keyof ClientOptionsType & keyof FrontendOptions)[];
 
 export function createRenderHandlers(

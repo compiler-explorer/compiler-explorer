@@ -33,6 +33,32 @@ Short URLs do turn up in the web logs: from the short URL of course one can easi
 that short URL. Users are notified of this in the privacy policy. The ultimate recourse for users concerned about this
 is to not use the main Compiler Explorer but instead run their own local service, which is relatively straightforward.
 
+### Quick Bench data
+
+When Quick Bench closed, Fred Tingaud gave CE its saved benchmarks (see `docs/QuickBenchAdoption.md`). About 949k of
+them, each with source code, options, results, an optional perf annotation and two dates, are stored under `bench/qb/`
+and served at `/qb/:id` and `/api/qb/:id`. CE is now the controller for that data and the privacy policy says so.
+They're public to anyone with the link, as they were on Quick Bench, and kept indefinitely like short links. The dump
+had no request logs or other data about the people who made them; keep it that way, and don't import anything else
+from it.
+
+A takedown is a delete: decode the id to its SHA-1 (hex) and remove `bench/qb/<sha1>.json.gz`, and
+`bench/qb/<sha1>.perf.gz` if there is one. The routes are cached for about a day, so a removal takes that long to
+show everywhere.
+
+The original dump is the only other copy, kept as a backup of the import until the first takedown. At that first
+takedown, delete the whole dump: it's a single xz stream, so taking one id out means re-packing all of it, and after
+that the bucket is the only copy.
+
+### Benchmark perf annotations
+
+CE's own benchmark runs keep only their perf annotations, under `bench/ce/`, expiring after 30 days via an S3 lifecycle
+rule in infra's Terraform; nothing may write there until the rule exists. The policy treats these like any other
+cached result, which it says can't be traced back to your code. Keep that true: store the annotation keyed by a hash,
+and don't put source lines in it unless the user is creating a short link (which already holds the code).
+
+### Third parties and retention
+
 We also integrate with third-party services with user consent: Claude Explain sends code to Anthropic for analysis, and
 we use Sentry for error reporting (which keeps IP and browser info for up to 90 days - note this is controlled by Sentry's
 retention settings, not our code). Users can control whether their code is stored for diagnostic purposes through a

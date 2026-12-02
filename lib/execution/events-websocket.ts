@@ -24,8 +24,9 @@
 
 import {WebSocket} from 'ws';
 
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationResult, TEMP_STORAGE_TTL_DAYS} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
+import type {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 
@@ -73,6 +74,33 @@ export class EventsWsSender extends EventsWsBase {
                 resolve();
             });
         });
+    }
+}
+
+/**
+ * The bytes a payload takes in an events websocket frame. API Gateway's limit (WEBSOCKET_SIZE_THRESHOLD) is in
+ * bytes, and output that is not ASCII has more of those than characters.
+ */
+export function frameBytes(json: string): number {
+    return Buffer.byteLength(json);
+}
+
+/**
+ * Puts JSON in the temp cache where its reader can fetch it, and returns the key it went under, or undefined if
+ * it could not be stored. The key is derived from keyFor, so callers naming it differently get a
+ * different object.
+ */
+export async function storeInTempCache(
+    compilationEnvironment: CompilationEnvironment,
+    keyFor: string,
+    json: string,
+): Promise<string | undefined> {
+    try {
+        return await compilationEnvironment.tempCachePutWithTTL(keyFor, json, TEMP_STORAGE_TTL_DAYS, undefined);
+    } catch (error) {
+        const bytes = frameBytes(json);
+        logger.error(`Failed to store ${keyFor} (${bytes} bytes) in the temp cache:`, error);
+        return undefined;
     }
 }
 
@@ -570,14 +598,21 @@ export class PersistentEventsSender extends EventsWsBase {
     }
 }
 
+/**
+ * How long a requester waits for a remote execution's result, from when it queues the execution: the run's own
+ * limit, and some generous network latency between completion and receiving the result.
+ */
+export function remoteExecutionWaitMs(props: PropertyGetter): number {
+    return props<number>('binaryExecTimeoutMs', 10000) + 2500;
+}
+
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
 
     constructor(props: PropertyGetter) {
         super(props);
 
-        // binaryExecTimeoutMs + 2500 to allow for some generous network latency between completion and receiving the result
-        this.timeout = props<number>('binaryExecTimeoutMs', 10000) + 2500;
+        this.timeout = remoteExecutionWaitMs(props);
     }
 
     async subscribe(guid: string): Promise<void> {

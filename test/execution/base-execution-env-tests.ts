@@ -62,7 +62,7 @@ describe('LocalExecutionEnvironment', () => {
         const execEnv = new LocalExecutionEnvironment(environment);
         const execBinary = vi.spyOn(execEnv, 'execBinary').mockResolvedValue(utils.getEmptyExecutionResult());
 
-        await execEnv.downloadExecutablePackage('somehash');
+        await execEnv.downloadExecutablePackage(CompilationEnvironment.prototype.getExecutableHash({}));
         await execEnv.execute({});
 
         const [executable, , homeDir] = execBinary.mock.calls[0];
@@ -71,5 +71,18 @@ describe('LocalExecutionEnvironment', () => {
         // dumb-init searches PATH for a bare name, so nsjail must be handed a path.
         const {args} = exec.getSandboxNsjailOptions(executable, [], {customCwd: homeDir, appHome: homeDir});
         expect(args.slice(-2)).toEqual(['/usr/local/bin/dumb-init', './output.s']);
+    });
+
+    it('refuses a hash that is not a package hash', async () => {
+        const get = vi.fn(async () => ({hit: true, data: Buffer.from('')}));
+        const environment = {
+            ceProps: (_key: string, defaultValue: any) => defaultValue,
+            executableCache: {get},
+        } as unknown as CompilationEnvironment;
+        const execEnv = new LocalExecutionEnvironment(environment);
+
+        await expect(execEnv.downloadExecutablePackage('../../package_exec')).rejects.toThrow('Invalid package hash');
+        expect(get).not.toHaveBeenCalled();
+        await execEnv.cleanup();
     });
 });
