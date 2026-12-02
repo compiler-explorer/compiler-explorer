@@ -2854,6 +2854,8 @@ export class BaseCompiler {
                 stdout: [],
                 execTime: 0,
                 timedOut: false,
+                // The environment may only be missing for now.
+                okToCache: false,
             };
         }
 
