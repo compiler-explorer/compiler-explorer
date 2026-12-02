@@ -148,7 +148,7 @@ describe('Benchmark result parsing', () => {
         expect(suitsLineChart(rowsOf('A/8', 'A/16'))).toBe(true);
         expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(true);
-        expect(suitsLineChart(rowsOf('A/8', 'B', 'C'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B', 'C', 'D'))).toBe(false);
         expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
     });
 });
@@ -229,9 +229,15 @@ describe('Benchmark normalisation', () => {
             JSON.stringify({benchmarks: [entry('A', 10), entry('Noop/1024', 0.7), entry('Noop/512', 0.5)]}),
         )!.rows;
         expect(findNoop(withArgs)?.name).toEqual('Noop/512');
-        expect(divisorFor(withArgs, 'noop', undefined)).toEqual({mode: 'noop', divisor: 0.5, against: 'Noop'});
+        expect(divisorFor(withArgs, 'noop', undefined)).toEqual({mode: 'noop', divisor: 0.5, against: 'Noop/512'});
         expect(divisorFor(withArgs, 'baseline', undefined)).toMatchObject({against: 'A'});
-        expect(looksOptimisedAway(withArgs[1], findNoop(withArgs))).toBe(false);
+        const noopArg = findNoop(withArgs);
+        expect(looksOptimisedAway(withArgs[0], noopArg)).toBe(false);
+        expect(looksOptimisedAway(withArgs[1], noopArg)).toBe(false);
+        const close = parseBenchmarkJson(
+            JSON.stringify({benchmarks: [entry('Gone', 0.6), entry('Noop/512', 0.5)]}),
+        )!.rows;
+        expect(looksOptimisedAway(close[0], findNoop(close))).toBe(true);
     });
 
     it('divides by the chosen baseline, else the first non-Noop benchmark', () => {

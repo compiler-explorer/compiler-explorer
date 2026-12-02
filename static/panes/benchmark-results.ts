@@ -253,11 +253,11 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
 }
 
 // A line chart plots the rows that take an argument, on a log x axis, so those arguments must all be positive. It is
-// only worth drawing if some family has at least two. Benchmarks without an argument aren't plotted; the table and the
-// bar chart still show them.
+// only worth drawing if some family has at least two. Benchmarks without an argument aren't plotted (the table and the
+// bar chart still show them), so at least half the rows must take one, or the chart would hide most of the results.
 export function suitsLineChart(rows: BenchmarkRow[]): boolean {
     const withArg = rows.filter(row => row.arg !== undefined);
-    if (!withArg.every(row => row.arg! > 0)) return false;
+    if (!withArg.every(row => row.arg! > 0) || withArg.length * 2 < rows.length) return false;
     const counts = new Map<string, number>();
     for (const row of withArg) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
@@ -295,7 +295,7 @@ export function divisorFor(
 ): {mode: Normalisation; divisor: number; against?: string} {
     if (mode === 'noop') {
         const noop = findNoop(rows);
-        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: 'Noop'};
+        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: noop.name};
     } else if (mode === 'baseline') {
         const base = rows.find(r => r.name === baseline) ?? rows.find(r => !isNoop(r));
         if (base && timeOf(base, metric) > 0) return {mode, divisor: timeOf(base, metric), against: base.name};
