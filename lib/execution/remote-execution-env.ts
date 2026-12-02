@@ -34,13 +34,10 @@ import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js
 import {IExecutionEnvironment} from './execution-env.interfaces.js';
 import {SentExecutionResult, SqsExecuteRequester} from './sqs-execution-queue.js';
 
-/**
- * What to tell the user when no result came back. Every kind of execution host is started on demand, so the
- * likeliest cause is that none was up yet, and trying again shortly will work.
- */
+/** What to tell the user when no result came back: no host picked the request up, or the run took too long. */
 export const remoteExecutionTimeoutMessage =
-    'No result came back from the execution hosts in time. They are started on demand, so one may still be ' +
-    'starting: please try again in a minute or two. If it keeps happening, the program may be too slow.';
+    'No execution host returned a result in time. Please try again shortly; if it keeps happening, ' +
+    'the program may be taking too long.';
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private packageHash: string;
