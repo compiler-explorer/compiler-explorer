@@ -132,6 +132,7 @@ import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
 import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
+import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
 import * as StackUsage from './stack-usage-transformer.js';
@@ -2877,11 +2878,13 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
+                if (cacheResult.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
                 return {...cacheResult, retreivedFromCache: true};
             }
         }
 
         const result = await this.doExecution(key, executeParameters, bypassCache);
+        if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
 
         this.cleanupResult(result);
 
@@ -3757,9 +3760,11 @@ export class BaseCompiler {
         if (matchesCurrentHost(execTriple)) {
             // Ahead of the user's own, which is where a JVM wants its flags and the class to start from.
             if (plan.args) executeOptions.args = [...plan.args, ...executeOptions.args];
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
             fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
         } else {
