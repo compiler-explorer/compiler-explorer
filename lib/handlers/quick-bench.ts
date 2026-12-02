@@ -90,7 +90,7 @@ export function* layoutComponents(items: Component[] | undefined): Generator<Com
 export function quickBenchLayout(state: ClientState, archive?: {id: string; ranWith: string}): GoldenLayoutRootStruct {
     const layout = goldenLayoutFromClientState(state);
     for (const component of layoutComponents(layout.content as Component[])) {
-        if (component.componentName !== 'executor') continue;
+        if (component.componentName !== 'executor' && component.componentName !== BENCHMARK_COMPONENT) continue;
         component.componentName = BENCHMARK_COMPONENT;
         component.componentState.normalisation = 'noop';
         if (archive) {
