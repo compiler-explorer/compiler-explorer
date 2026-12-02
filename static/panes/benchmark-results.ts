@@ -98,12 +98,37 @@ function asString(v: unknown): string | undefined {
     return isString(v) ? v : undefined;
 }
 
+// Google Benchmark appends what it was asked to vary after the function name: each argument (`/64`, or `/n:64` with
+// ->ArgName), then modifiers such as `/real_time`, `/min_time:1.000`, `/threads:4` or `/iterations:100`. The JSON has
+// no field for the arguments, so they can only come from the name, as they did in Quick Bench. The last argument is
+// the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so each
+// combination of them gets its own line.
+const MODIFIER_NAMES = ['real_time', 'process_time', 'manual_time'];
+const MODIFIER_PREFIXES = ['threads:', 'iterations:', 'repeats:', 'min_time:', 'min_warmup_time:'];
+
+function isModifier(segment: string): boolean {
+    return MODIFIER_NAMES.includes(segment) || MODIFIER_PREFIXES.some(prefix => segment.startsWith(prefix));
+}
+
+// The number in an argument segment (`64`, `-5` or `n:64`), or undefined if it isn't one.
+function argumentOf(segment: string): number | undefined {
+    const text = segment.substring(segment.indexOf(':') + 1);
+    const value = Number(text);
+    return Number.isInteger(value) && String(value) === text ? value : undefined;
+}
+
 export function splitFamily(name: string): {family: string; arg?: number} {
-    const slash = name.lastIndexOf('/');
+    const slash = name.indexOf('/');
     if (slash <= 0) return {family: name};
-    const tail = name.substring(slash + 1);
-    if (!/^\d+$/.test(tail)) return {family: name};
-    return {family: name.substring(0, slash), arg: Number.parseInt(tail, 10)};
+    const segments = name.substring(slash + 1).split('/');
+    for (let i = segments.length - 1; i >= 0; i--) {
+        if (isModifier(segments[i])) continue;
+        const arg = argumentOf(segments[i]);
+        if (arg === undefined) continue;
+        const rest = segments.filter((_, index) => index !== i);
+        return {family: [name.substring(0, slash), ...rest].join('/'), arg};
+    }
+    return {family: name};
 }
 
 function toNs(value: number, unit: string | undefined): number {
@@ -252,15 +277,31 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     return {context, rows};
 }
 
-// A line chart plots the rows that take an argument, on a log x axis, so those arguments must all be positive. It is
-// only worth drawing if some family has at least two. Benchmarks without an argument aren't plotted (the table and the
-// bar chart still show them), so at least half the rows must take one, or the chart would hide most of the results.
+// A line chart plots the rows that take an argument. It is only worth drawing if some family has at least two.
+// Benchmarks without an argument aren't plotted (the table and the bar chart still show them), so at least half the
+// rows must take one, or the chart would hide most of the results.
 export function suitsLineChart(rows: BenchmarkRow[]): boolean {
     const withArg = rows.filter(row => row.arg !== undefined);
-    if (!withArg.every(row => row.arg! > 0) || withArg.length * 2 < rows.length) return false;
+    if (withArg.length * 2 < rows.length) return false;
     const counts = new Map<string, number>();
     for (const row of withArg) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
+}
+
+// Quick Bench's line chart had a linear x axis, which spreads out arguments that are not powers of each other (random
+// or hand-picked ones) and has room for 0. A log axis only pays off for a geometric sweep like ->Range(8, 8<<10),
+// where it spaces the points evenly and a linear axis would squash all but the last into the left edge.
+// Each argument is at least about 1.8 times the one before, for most of them.
+const MIN_LOG_STEP = 0.6;
+
+export function useLogArgAxis(args: number[]): boolean {
+    const sorted = [...new Set(args)].sort((a, b) => a - b);
+    if (sorted.length < 3 || sorted[0] <= 0 || sorted[sorted.length - 1] / sorted[0] < 16) return false;
+    // Every step but the last must be close to the typical one: ->Range(8, 4200) ends on an odd value, which is no reason
+    // to give up the log axis, but a scatter of arguments is not a sweep.
+    const gaps = sorted.slice(1).map((value, i) => Math.log(value / sorted[i]));
+    const typical = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    return typical >= MIN_LOG_STEP && gaps.slice(0, -1).every(gap => gap >= typical / 2 && gap <= typical * 2);
 }
 
 export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
@@ -273,7 +314,7 @@ export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefi
 
 // A Noop given arguments (->Arg(512)) is reported as Noop/512 and so on, so the whole family counts.
 export function isNoop(row: BenchmarkRow): boolean {
-    return row.family === 'Noop';
+    return row.family === 'Noop' || row.family.startsWith('Noop/');
 }
 
 // An empty loop doesn't depend on its argument, so with several Noops the one with the smallest argument stands for all.
