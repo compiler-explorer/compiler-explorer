@@ -426,12 +426,13 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         });
     }
 
-    // Debug unless the request asked for Release for this library; a Release request falls back to
-    // Debug for libraries that have no Release package. MSVC packages are mostly Release only, and
-    // CE compiles MSVC code against the release runtime, so MSVC always prefers Release.
+    // Exactly the build type the request asked for (Debug unless it named Release), so a missing Release package
+    // is an error rather than a silent Debug library that makes Google Benchmark warn it was built as DEBUG.
+    // MSVC packages are mostly Release only, and CE compiles MSVC code against the release runtime, so MSVC
+    // always prefers Release and keeps Debug as a second choice.
     buildTypesToTry(buildType: LibraryBuildType): LibraryBuildType[] {
-        if (this.compilerTypeOrGCC === 'win32-vc' || buildType === 'Release') return ['Release', 'Debug'];
-        return ['Debug'];
+        if (this.compilerTypeOrGCC === 'win32-vc') return ['Release', 'Debug'];
+        return [buildType];
     }
 
     async findBuildHash(
@@ -553,6 +554,11 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                     allDownloads.push(download);
                 } else {
                     const buildProperties = await this.getConanBuildProperties(key, libVerBuilds.buildType);
+                    if (libVerBuilds.buildType === 'Release') {
+                        throw new Error(
+                            `No Release build of ${libVer} for ${this.compiler.id}; Release was requested explicitly`,
+                        );
+                    }
                     logger.warn(`No build found for ${libVer} matching ${JSON.stringify(buildProperties)}`);
                 }
             } else {

@@ -564,12 +564,9 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         });
     });
 
-    it('falls back to Debug when Release is asked for but not built', async () => {
+    it('does not fall back to Debug when Release is asked for but not built', async () => {
         const possibleBuilds = {debughash: await settingsFor('Debug')};
-        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toEqual({
-            hash: 'debughash',
-            buildType: 'Debug',
-        });
+        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
     });
 
     it('returns undefined when nothing matches', async () => {
