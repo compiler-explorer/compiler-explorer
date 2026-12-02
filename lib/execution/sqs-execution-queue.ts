@@ -189,7 +189,9 @@ export async function resultToSend(
     result: BasicExecutionResult,
 ): Promise<SentExecutionResult> {
     const json = JSON.stringify(result);
-    if (json.length <= WEBSOCKET_SIZE_THRESHOLD) return result;
+    // The limit is on bytes, and output that is not ASCII takes more than one byte a character.
+    const bytes = Buffer.byteLength(json);
+    if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
 
     let s3Key: string | undefined;
     try {
@@ -200,21 +202,21 @@ export async function resultToSend(
             undefined,
         );
     } catch (e) {
-        logger.error(`Failed to store the ${json.length} byte result of execution ${guid}:`, e);
+        logger.error(`Failed to store the ${bytes} byte result of execution ${guid}:`, e);
     }
     const stub = {
+        code: -1,
         stdout: [],
         okToCache: false,
         timedOut: result.timedOut,
         filenameTransform: (f: string) => f,
         execTime: result.execTime,
     };
-    if (s3Key) return {...stub, code: result.code, stderr: [], s3Key};
-    return {
-        ...stub,
-        code: -1,
-        stderr: [{text: `The execution's output (${json.length} bytes) was too large to return`}],
-    };
+    // A requester that fetches the stored result never shows this. One too old to know about s3Key shows it
+    // as it is, so it says what happened rather than looking like a run that printed nothing.
+    if (s3Key)
+        return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
+    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
 }
 
 async function sendResultViaWebsocket(

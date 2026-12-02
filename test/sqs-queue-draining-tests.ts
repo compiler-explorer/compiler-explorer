@@ -164,9 +164,17 @@ describe('Remote execution results too large for the websocket', () => {
         const {env, puts} = envStoring('temp/abc');
         const sent = await resultToSend(env, 'g', large);
         expect(sent.s3Key).toEqual('temp/abc');
-        expect(sent.code).toEqual(0);
+        expect(sent.code).toEqual(-1);
+        expect(sent.stderr[0].text).toContain('stored as temp/abc');
         expect(JSON.stringify(sent).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
         expect(JSON.parse(puts[0].json).stdout).toEqual(large.stdout);
+    });
+
+    it('counts bytes, not characters', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        const wide = {...small, stdout: [{text: '\u{fffd}'.repeat(WEBSOCKET_SIZE_THRESHOLD / 2)}]};
+        expect((await resultToSend(env, 'g', wide)).s3Key).toEqual('temp/abc');
+        expect(puts.length).toEqual(1);
     });
 
     it('reports a large result it could not store, rather than sending it', async () => {

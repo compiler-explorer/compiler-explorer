@@ -85,7 +85,8 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             result.processExecutionResultTime = utils.deltaTimeNanoToMili(startTime, endTime) - result.execTime;
 
             return result;
-        } catch {
+        } catch (e) {
+            logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
             waiter.close();
 
             return {
