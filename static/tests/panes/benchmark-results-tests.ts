@@ -148,6 +148,8 @@ describe('Benchmark result parsing', () => {
         });
         expect(splitFamily('BM_x/-5')).toEqual({family: 'BM_x', arg: -5});
         expect(splitFamily('BM_x/-8/16')).toEqual({family: 'BM_x/-8', arg: 16});
+        expect(splitFamily('BM_x/NaN')).toEqual({family: 'BM_x/NaN'});
+        expect(splitFamily('BM_x/0.5')).toEqual({family: 'BM_x/0.5'});
         expect(splitFamily('BM_x/n:64')).toEqual({family: 'BM_x', arg: 64});
         expect(splitFamily('BM_x/threads:4')).toEqual({family: 'BM_x/threads:4'});
         expect(splitFamily('BM_x<std::vector<int>>/16383/1/min_time:1.000')).toEqual({

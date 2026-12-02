@@ -99,25 +99,36 @@ function asString(v: unknown): string | undefined {
 }
 
 // Google Benchmark appends what it was asked to vary after the function name: each argument (`/64`, or `/n:64` with
-// ->ArgName), then modifiers such as `/real_time`, `/min_time:1.000`, `/threads:4` or `/iterations:100`. The last
-// argument is the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so
-// each combination of them gets its own line.
-const MODIFIER_SEGMENT = /^(?:threads|iterations|repeats|min_time|min_warmup_time):/;
-const ARGUMENT_SEGMENT = /^(?:[A-Za-z_]\w*:)?(-?\d+)$/;
+// ->ArgName), then modifiers such as `/real_time`, `/min_time:1.000`, `/threads:4` or `/iterations:100`. The JSON has
+// no field for the arguments, so they can only come from the name, as they did in Quick Bench. The last argument is
+// the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so each
+// combination of them gets its own line.
+const MODIFIER_NAMES = ['real_time', 'process_time', 'manual_time'];
+const MODIFIER_PREFIXES = ['threads:', 'iterations:', 'repeats:', 'min_time:', 'min_warmup_time:'];
+
+function isModifier(segment: string): boolean {
+    return MODIFIER_NAMES.includes(segment) || MODIFIER_PREFIXES.some(prefix => segment.startsWith(prefix));
+}
+
+// The number in an argument segment (`64`, `-5` or `n:64`), or undefined if it isn't one.
+function argumentOf(segment: string): number | undefined {
+    const text = segment.substring(segment.indexOf(':') + 1);
+    const value = Number(text);
+    return Number.isInteger(value) && String(value) === text ? value : undefined;
+}
 
 export function splitFamily(name: string): {family: string; arg?: number} {
     const slash = name.indexOf('/');
     if (slash <= 0) return {family: name};
     const segments = name.substring(slash + 1).split('/');
-    const kinds = segments.map(segment => ARGUMENT_SEGMENT.exec(segment));
-    // Only a numeric segment can be an argument, but a named modifier (`threads:4`) looks like a named argument, so
-    // those are recognised by name first.
-    const isModifier = (segment: string) => MODIFIER_SEGMENT.test(segment);
-    const argIndexes = segments.map((segment, i) => (kinds[i] && !isModifier(segment) ? i : -1)).filter(i => i >= 0);
-    if (argIndexes.length === 0) return {family: name};
-    const last = argIndexes[argIndexes.length - 1];
-    const family = [name.substring(0, slash), ...segments.filter((_, i) => i !== last)].join('/');
-    return {family, arg: Number.parseInt(kinds[last]![1], 10)};
+    for (let i = segments.length - 1; i >= 0; i--) {
+        if (isModifier(segments[i])) continue;
+        const arg = argumentOf(segments[i]);
+        if (arg === undefined) continue;
+        const rest = segments.filter((_, index) => index !== i);
+        return {family: [name.substring(0, slash), ...rest].join('/'), arg};
+    }
+    return {family: name};
 }
 
 function toNs(value: number, unit: string | undefined): number {
