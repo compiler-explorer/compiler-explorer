@@ -753,10 +753,8 @@ export class Benchmark extends Executor {
                 };
             });
             // An empty loop doesn't depend on the argument, so a Noop without one is drawn flat across the whole chart.
-            // The Noop with arguments, if any, is already a line of its own.
-            const flatNoops = rows.some(r => isNoop(r) && r.arg !== undefined)
-                ? []
-                : rows.filter(r => isNoop(r) && r.arg === undefined);
+            // Each Noop without an argument, whether or not another Noop has some.
+            const flatNoops = rows.filter(r => isNoop(r) && r.arg === undefined);
             for (const flatNoop of flatNoops) {
                 stddevs.push([]);
                 datasets.push({
