@@ -29,10 +29,24 @@ import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/exec
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import * as utils from '../utils.js';
-import {BaseExecutionTriple} from './base-execution-triple.js';
-import {EventsWsWaiter} from './events-websocket.js';
+import {BaseExecutionTriple, ExecutionSpecialty} from './base-execution-triple.js';
+import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js';
 import {IExecutionEnvironment} from './execution-env.interfaces.js';
 import {SentExecutionResult, SqsExecuteRequester} from './sqs-execution-queue.js';
+
+/**
+ * What to tell the user when no result came back. The benchmark hosts start from zero on demand, so for those
+ * the likeliest cause is that none is up yet, and trying again shortly will work.
+ */
+export function remoteExecutionTimeoutMessage(triple: BaseExecutionTriple): string {
+    if (triple.specialty === ExecutionSpecialty.profile) {
+        return (
+            'No result came back from the benchmark hosts in time. They are started on demand, so one may still be ' +
+            'starting: please try again in a minute or two. If it keeps happening, the benchmark may be too slow.'
+        );
+    }
+    return 'The remote execution host did not return a result in time. Please try again shortly.';
+}
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private packageHash: string;
@@ -89,10 +103,14 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
             waiter.close();
 
+            const message =
+                e instanceof RemoteExecutionTimeoutError
+                    ? remoteExecutionTimeoutMessage(this.triple)
+                    : 'Internal error while trying to remotely execute';
             return {
                 code: -1,
                 stdout: [],
-                stderr: [{text: 'Internal error while trying to remotely execute'}],
+                stderr: [{text: message}],
                 timedOut: false,
                 execTime: 0,
                 okToCache: false,

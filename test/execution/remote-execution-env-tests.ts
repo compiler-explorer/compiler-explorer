@@ -1,0 +1,86 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {describe, expect, it, vi} from 'vitest';
+
+import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
+import {EventsWsWaiter, RemoteExecutionTimeoutError} from '../../lib/execution/events-websocket.js';
+import {RemoteExecutionEnvironment, remoteExecutionTimeoutMessage} from '../../lib/execution/remote-execution-env.js';
+import {fakeProps} from '../../lib/properties.js';
+
+function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
+    const triple = new BaseExecutionTriple();
+    triple.parse(`amd64-linux-${specialty}`);
+    return triple;
+}
+
+describe('Remote execution timeout message', () => {
+    it('says a benchmark host may be starting when the profile hosts do not answer', () => {
+        const message = remoteExecutionTimeoutMessage(tripleFor(ExecutionSpecialty.profile));
+
+        expect(message).toContain('started on demand');
+        expect(message).toContain('try again');
+    });
+
+    it('is generic for other hosts', () => {
+        const message = remoteExecutionTimeoutMessage(tripleFor(ExecutionSpecialty.cpu));
+
+        expect(message).not.toContain('benchmark');
+        expect(message).toContain('try again');
+    });
+});
+
+describe('Remote execution failure reporting', () => {
+    function makeEnv(specialty: ExecutionSpecialty) {
+        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
+        env.guid = 'a-guid';
+        env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
+        env.triple = tripleFor(specialty);
+        env.queueRemoteExecution = vi.fn();
+        return env as RemoteExecutionEnvironment;
+    }
+
+    function failWaiterWith(error: unknown) {
+        vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockResolvedValue();
+        vi.spyOn(EventsWsWaiter.prototype, 'data').mockRejectedValue(error);
+        vi.spyOn(EventsWsWaiter.prototype, 'close').mockResolvedValue();
+    }
+
+    it('reports a timeout waiting for the profile hosts as a missing benchmark host', async () => {
+        failWaiterWith(new RemoteExecutionTimeoutError());
+
+        const result = await makeEnv(ExecutionSpecialty.profile).execute({} as any);
+
+        expect(result.stderr[0].text).toContain('benchmark hosts');
+        expect(result.okToCache).toBe(false);
+    });
+
+    it('keeps the internal error text for failures that are not timeouts', async () => {
+        failWaiterWith('Unable to complete remote execution due to unexpected situation');
+
+        const result = await makeEnv(ExecutionSpecialty.profile).execute({} as any);
+
+        expect(result.stderr[0].text).toEqual('Internal error while trying to remotely execute');
+    });
+});
