@@ -1554,3 +1554,45 @@ describe('Counting benchmark runs', () => {
         expect(execute).not.toHaveBeenCalled();
     });
 });
+
+describe('Caching a project build', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function cachedProjectBuild(execResult: Partial<CompilationResult> | undefined) {
+        const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}} as any});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
+        const inner = {code: 0, okToCache: true} as CompilationResult;
+        vi.spyOn(compiler as any, 'afterCompilation').mockResolvedValue(inner);
+        const fullResult = {result: inner, execResult} as unknown as CompilationResult;
+
+        await compiler.afterCmakeCompilation(
+            fullResult,
+            true,
+            {} as any,
+            {} as any,
+            [],
+            {},
+            makeFakeParseFiltersAndOutputOptions({}),
+            [],
+            undefined,
+            undefined,
+            BypassCache.None,
+        );
+        return cachePut;
+    }
+
+    it('caches a build whose run went normally', async () => {
+        expect(await cachedProjectBuild({code: 0, okToCache: true})).toHaveBeenCalledOnce();
+    });
+
+    // "No execution available", a timeout or a remote failure may not happen next time.
+    it('does not cache a build whose run may go differently next time', async () => {
+        expect(await cachedProjectBuild({code: -1, okToCache: false})).not.toHaveBeenCalled();
+    });
+});

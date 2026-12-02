@@ -4217,8 +4217,9 @@ export class BaseCompiler {
         // Recombine the processed result back into fullResult
         fullResult.result = processedResult;
 
-        // Cache the complete fullResult (including buildsteps) instead of just the inner result
-        if (fullResult.result?.okToCache) {
+        // Cache the complete fullResult (including buildsteps) instead of just the inner result, unless the run in it
+        // failed in a way that may not happen again, as handleExecution does for a single file
+        if (fullResult.result?.okToCache && fullResult.execResult?.okToCache !== false) {
             await this.env.cachePut(key, fullResult, undefined);
         }
 
