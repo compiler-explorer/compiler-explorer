@@ -34,7 +34,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {frameBytes, PersistentEventsSender, storeForFetching} from './events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeInTempCache} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -188,7 +188,7 @@ export async function resultToSend(
     const bytes = frameBytes(json);
     if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
 
-    const s3Key = await storeForFetching(compilationEnvironment, `${guid}_execution`, json);
+    const s3Key = await storeInTempCache(compilationEnvironment, `${guid}_execution`, json);
     const stub = {
         code: -1,
         stdout: [],

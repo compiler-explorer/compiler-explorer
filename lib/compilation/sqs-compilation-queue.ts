@@ -35,7 +35,7 @@ import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {frameBytes, PersistentEventsSender, storeForFetching} from '../execution/events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
@@ -384,7 +384,7 @@ export async function sendCompilationResultViaWebsocket(
                 // storing it here is a repair, not the design: worth saying out loud, or the path
                 // that skipped it stays invisible. The request goes alongside it, because knowing
                 // which one did this is the only way to find the path that skipped it.
-                const requestKey = await storeForFetching(
+                const requestKey = await storeInTempCache(
                     compilationEnvironment,
                     `${guid}_faultyrequest`,
                     JSON.stringify(request ?? null),
@@ -395,7 +395,7 @@ export async function sendCompilationResultViaWebsocket(
                         (requestKey ? `, request saved at ${requestKey}` : ''),
                 );
             }
-            const s3Key = result.s3Key ?? (await storeForFetching(compilationEnvironment, guid, resultJson));
+            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, resultJson));
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,

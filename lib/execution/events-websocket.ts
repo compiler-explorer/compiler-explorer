@@ -90,7 +90,7 @@ export function frameBytes(json: string): number {
  * it could not be stored. The key is derived from keyFor, so callers naming it differently get a
  * different object.
  */
-export async function storeForFetching(
+export async function storeInTempCache(
     compilationEnvironment: CompilationEnvironment,
     keyFor: string,
     json: string,
