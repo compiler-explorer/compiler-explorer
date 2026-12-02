@@ -24,6 +24,7 @@
 
 import express from 'express';
 
+import {deserialiseState} from '../../shared/url-serialization.js';
 import {Language} from '../../types/languages.interfaces.js';
 import {unwrap, unwrapString} from '../assert.js';
 import {getConfig as getAwsConfig} from '../aws.js';
@@ -39,6 +40,7 @@ import {logger} from '../logger.js';
 import {setupMcpEndpoint} from '../mcp/index.js';
 import {openQuickBenchStore} from '../quick-bench/store.js';
 import {SentryCapture} from '../sentry.js';
+import {getSiteTemplates} from '../site-templates.js';
 import {ExpandedShortLink, ShortLinkNotFoundError} from '../storage/base.js';
 import {StorageBase} from '../storage/index.js';
 import * as utils from '../utils.js';
@@ -100,6 +102,7 @@ export class RouteAPI {
             .get('/z/:id', cached, csp, this.storedStateHandler.bind(this))
             .get('/z/:id/code/:session', cached, csp, this.storedCodeHandler.bind(this))
             .get('/resetlayout/:id', cached, csp, this.storedStateHandlerResetLayout.bind(this))
+            .get('/template/:id', cached, csp, this.siteTemplateHandler.bind(this))
             .get(/^\/clientstate\/(?<clientstatebase64>.*)/, cached, csp, this.unstoredStateHandler.bind(this))
             .get('/fromsimplelayout', cached, csp, this.simpleLayoutHandler.bind(this));
     }
@@ -152,6 +155,18 @@ export class RouteAPI {
                     message: `ID "${id}" could not be found`,
                 });
             });
+    }
+
+    async siteTemplateHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
+        const id = unwrapString(req.params.id);
+        const {templates} = await getSiteTemplates();
+        const template = templates.find(t => t.id === id);
+        const config = template && deserialiseState(template.reference.trim());
+        if (!template || !config) {
+            next({statusCode: 404, message: `Template "${id}" could not be found`});
+            return;
+        }
+        this.renderGoldenLayout(config, {ogTitle: `Compiler Explorer - ${template.name}`}, req, res);
     }
 
     unstoredStateHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
