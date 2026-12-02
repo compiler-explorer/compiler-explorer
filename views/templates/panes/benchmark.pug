@@ -27,14 +27,14 @@ mixin chartOption(attr, value, text, title)
         .dropdown-menu.benchmark-chart-menu(role="menu")
           .benchmark-menu-group(role="group" aria-label="Chart type")
             h6.dropdown-header(aria-hidden="true") Chart type
-            +chartOption("data-chart-mode", "auto", "Auto", "A line chart, time against argument on log scales, when every benchmark shown takes an argument and at least one runs at several (such as ->Range(8, 512)); a bar chart otherwise")
+            +chartOption("data-chart-mode", "auto", "Auto", "A line chart, time against argument on log scales, when at least one benchmark runs at several arguments (such as ->Range(8, 512)); benchmarks without an argument are left off it. A bar chart otherwise")
             +chartOption("data-chart-mode", "bar", "Bar", "One bar per benchmark")
           .dropdown-divider(role="separator")
           .benchmark-menu-group(role="group" aria-label="Scale")
             h6.dropdown-header(aria-hidden="true") Scale
             +chartOption("data-normalisation", "absolute", "Absolute time", "Each benchmark's measured time")
             +chartOption("data-normalisation", "baseline", "Ratio to baseline", "Divides by one benchmark's time (click a bar to choose it), so it shows how many times slower each is")
-            +chartOption("data-normalisation", "noop", "Ratio to Noop", "Divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is. Needs a benchmark named Noop.")
+            +chartOption("data-normalisation", "noop", "Ratio to Noop", "Divides by an empty Noop benchmark, as Quick Bench did, which partly cancels out how fast the machine is. Needs a benchmark named Noop (arguments are fine).")
           .dropdown-divider(role="separator")
           .benchmark-menu-group(role="group" aria-label="Time measured")
             h6.dropdown-header(aria-hidden="true") Time measured
