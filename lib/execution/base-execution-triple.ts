@@ -29,6 +29,7 @@ export enum ExecutionSpecialty {
     cpu = 'cpu',
     nvgpu = 'nvgpu',
     amdgpu = 'amdgpu',
+    profile = 'profile',
 }
 
 export class BaseExecutionTriple {

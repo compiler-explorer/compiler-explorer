@@ -26,6 +26,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 
 import {BinaryInfoLinux} from '../lib/binaries/binary-utils.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from '../lib/execution/base-execution-triple.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {
     getExecutionTriplesForCurrentHost,
     initHostSpecialties,
@@ -33,9 +34,16 @@ import {
     parseSpecialtyProperty,
 } from '../lib/execution/execution-triple.js';
 import {PropertyGetter} from '../lib/properties.interfaces.js';
+import {ExecutableExecutionOptions, RuntimeToolType} from '../types/execution/execution.interfaces.js';
 
 function propsWith(values: Record<string, string>): PropertyGetter {
     return ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as PropertyGetter;
+}
+
+function tripleFor(text: string) {
+    const triple = new BaseExecutionTriple();
+    triple.parse(text);
+    return triple;
 }
 
 /** A triple this machine could run but for its specialty, whatever the machine running the tests. */
@@ -44,6 +52,15 @@ function onThisHost(specialty: ExecutionSpecialty) {
     triple.specialty = specialty;
     return triple;
 }
+
+const benchmarkRun: ExecutableExecutionOptions = {
+    args: [],
+    stdin: '',
+    ldPath: [],
+    env: {},
+    runtimeTools: [{name: RuntimeToolType.googlebenchmark, options: []}],
+};
+const plainRun: ExecutableExecutionOptions = {args: [], stdin: '', ldPath: [], env: {}};
 
 describe('Host execution specialty', () => {
     afterEach(() => {
@@ -69,6 +86,48 @@ describe('Host execution specialty', () => {
         initHostSpecialties(propsWith({}));
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.nvgpu))).toBe(false);
         expect(matchesCurrentHost(onThisHost(ExecutionSpecialty.cpu))).toBe(true);
+    });
+});
+
+describe('Benchmark routing', () => {
+    it('parses the profile specialty', () => {
+        expect(tripleFor('amd64-linux-profile').specialty).toEqual(ExecutionSpecialty.profile);
+    });
+
+    it('sends benchmarks to the configured specialty and nothing else', () => {
+        const props = propsWith({'execqueue.benchmark_specialty': 'profile'});
+        expect(RemoteExecutionQuery.benchmarkSpecialty(props, benchmarkRun)).toEqual(ExecutionSpecialty.profile);
+        expect(RemoteExecutionQuery.benchmarkSpecialty(props, plainRun)).toBeUndefined();
+    });
+
+    it('routes amd64 and x86 benchmarks to the benchmark hosts', () => {
+        for (const built of ['amd64-linux-cpu', 'x86-linux-cpu']) {
+            const triple = tripleFor(built);
+            RemoteExecutionQuery.routeBenchmark(triple, ExecutionSpecialty.profile);
+            expect(triple.toString()).toEqual('amd64-linux-profile');
+        }
+    });
+
+    it('leaves benchmarks the benchmark hosts cannot run where they were going', () => {
+        for (const built of ['aarch64-linux-cpu', 'amd64-linux-nvgpu', 'amd64-win32-cpu', 'amd64-darwin-cpu']) {
+            const triple = tripleFor(built);
+            RemoteExecutionQuery.routeBenchmark(triple, ExecutionSpecialty.profile);
+            expect(triple.toString()).toEqual(built);
+        }
+        const unrouted = tripleFor('amd64-linux-cpu');
+        RemoteExecutionQuery.routeBenchmark(unrouted, undefined);
+        expect(unrouted.toString()).toEqual('amd64-linux-cpu');
+    });
+
+    it('refuses an unknown benchmark specialty', () => {
+        const props = propsWith({'execqueue.benchmark_specialty': 'proflie'});
+        expect(() => RemoteExecutionQuery.configuredBenchmarkSpecialty(props)).toThrow(
+            'execqueue.benchmark_specialty=proflie is not an execution specialty',
+        );
+    });
+
+    it('leaves benchmarks alone when no specialty is configured', () => {
+        expect(RemoteExecutionQuery.benchmarkSpecialty(propsWith({}), benchmarkRun)).toBeUndefined();
     });
 });
 

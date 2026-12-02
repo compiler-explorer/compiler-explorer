@@ -2837,6 +2837,10 @@ export class BaseCompiler {
             .join(path.delimiter);
 
         const execTriple = await RemoteExecutionQuery.guessExecutionTripleForBuildresult(buildResult);
+        RemoteExecutionQuery.routeBenchmark(
+            execTriple,
+            RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters),
+        );
         if (!this.compiler.emulated && !matchesCurrentHost(execTriple)) {
             if (await RemoteExecutionQuery.isPossible(execTriple)) {
                 const result = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
@@ -2877,7 +2881,9 @@ export class BaseCompiler {
         bypassCache: BypassCache,
     ): Promise<CompilationResult> {
         // stringify now so shallow copying isn't a problem, I think the executeParameters get modified
-        const execKey = JSON.stringify({key, executeParameters});
+        // A benchmark sent to dedicated hosts is a different result from one run here, so give it its own key.
+        const executionSpecialty = RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters);
+        const execKey = JSON.stringify({key, executeParameters, ...(executionSpecialty && {executionSpecialty})});
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
@@ -3758,6 +3764,10 @@ export class BaseCompiler {
             executableFilename: outputFilename,
             compilationOptions: fullResult.compilationOptions || [],
         });
+        RemoteExecutionQuery.routeBenchmark(
+            execTriple,
+            RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeOptions),
+        );
 
         if (matchesCurrentHost(execTriple)) {
             // Ahead of the user's own, which is where a JVM wants its flags and the class to start from.
