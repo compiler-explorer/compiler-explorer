@@ -9,18 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Specs grouped to balance run time (about 170s each, measured from a CI run). Every spec must appear in
-        # exactly one group: the "Check every spec is in a shard" step fails the job otherwise.
-        include:
-          - browser: chrome
-            shard: 1
-            specs: cypress/e2e/frontend.cy.ts,cypress/e2e/conformance.cy.ts,cypress/e2e/gccdump.cy.ts,cypress/e2e/opt-view.cy.ts,cypress/e2e/shortcuts.cy.ts
-          - browser: chrome
-            shard: 2
-            specs: cypress/e2e/claude-explain.cy.ts,cypress/e2e/compile.cy.ts,cypress/e2e/pp-view.cy.ts,cypress/e2e/embed.cy.ts
-          - browser: chrome
-            shard: 3
-            specs: cypress/e2e/diff.cy.ts,cypress/e2e/monaco-integration.cy.ts,cypress/e2e/multi-compiler.cy.ts,cypress/e2e/execute.cy.ts,cypress/e2e/monaco-test.cy.ts
+        browser: ['chrome']
+        # Add a number to run more shards. etc/scripts/cypress-shard.js deals the specs out between them.
+        shard: [1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -30,18 +21,12 @@ jobs:
           node-version: 22.x
           check-latest: true
           cache: npm
-      - name: Check every spec is in a shard
+      - name: Choose this shard's specs
+        id: specs
         run: |
-          status=0
-          # The same files Cypress's default specPattern picks up
-          for spec in $(find cypress/e2e -type f -regextype posix-extended -regex '.*\.cy\.(js|jsx|ts|tsx)' | sort); do
-            count=$(grep -o -w -F "$spec" .github/workflows/test-frontend.yml | wc -l)
-            if [ "$count" -ne 1 ]; then
-              echo "::error::$spec appears $count times in the shard matrix (expected 1)"
-              status=1
-            fi
-          done
-          exit $status
+          specs=$(node ./etc/scripts/cypress-shard.js ${{ strategy.job-index }} ${{ strategy.job-total }})
+          echo "Running: $specs"
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
       - name: Install prerequisites
         run: make prereqs
       - name: Setup Firefox
@@ -56,7 +41,7 @@ jobs:
         with:
           # make prereqs has already run npm ci; the action's own install would repeat it
           install: false
-          spec: ${{ matrix.specs }}
+          spec: ${{ steps.specs.outputs.specs }}
           start: npm run dev -- --language c++ c --no-local
           wait-on: 'http://localhost:10240'
           wait-on-timeout: 120
