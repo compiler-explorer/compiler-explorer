@@ -470,12 +470,15 @@ export class GolangCompiler extends BaseCompiler {
 
         // -trimpath was introduced in Go 1.13
         const trimpath = Semver.gte(asSafeVer(this.compiler.semver), '1.13.0', true) ? ['-trimpath'] : [];
+        const isBuildFlag = (opt: string) => opt === '-v' || opt === '-x';
+        const buildFlags = unwrap(userOptions).filter(isBuildFlag);
+        const gcflags = unwrap(userOptions).filter(opt => !isBuildFlag(opt));
 
         if (filters.binary) {
-            return ['build', ...trimpath, '-o', outputFilename, '-gcflags=' + unwrap(userOptions).join(' ')];
+            return ['build', ...trimpath, ...buildFlags, '-o', outputFilename, '-gcflags=' + gcflags.join(' ')];
         }
         // Add userOptions to -gcflags to preserve previous behavior.
-        return ['build', ...trimpath, '-o', outputFilename, '-gcflags=-S ' + unwrap(userOptions).join(' ')];
+        return ['build', ...trimpath, ...buildFlags, '-o', outputFilename, '-gcflags=-S ' + gcflags.join(' ')];
     }
 
     override filterUserOptions(userOptions: string[]) {
