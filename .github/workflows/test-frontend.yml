@@ -35,7 +35,7 @@ jobs:
           status=0
           # The same files Cypress's default specPattern picks up
           for spec in $(find cypress/e2e -type f -regextype posix-extended -regex '.*\.cy\.(js|jsx|ts|tsx)' | sort); do
-            count=$(grep -o -F "$spec" .github/workflows/test-frontend.yml | wc -l)
+            count=$(grep -o -w -F "$spec" .github/workflows/test-frontend.yml | wc -l)
             if [ "$count" -ne 1 ]; then
               echo "::error::$spec appears $count times in the shard matrix (expected 1)"
               status=1
