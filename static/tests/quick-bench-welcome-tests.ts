@@ -22,14 +22,19 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {localStorage} from '../../static/local.js';
-import {isQuickBenchPage, showQuickBenchWelcome} from '../../static/quick-bench-welcome.js';
+import {isQuickBenchPage, showQuickBenchWelcome, templateUrl} from '../../static/quick-bench-welcome.js';
+import {SiteTemplateConfiguration} from '../../types/features/site-templates.interfaces.js';
 
 // Stands in for the shared #alert modal, which needs Bootstrap and the page's markup.
 const modal = document.createElement('div');
-const alertSpy = vi.fn(() => [modal]);
+const alertSpy = vi.fn((_title: string, body: string) => {
+    modal.innerHTML = body;
+    return $(modal);
+});
 vi.mock('../../static/widgets/alert.js', () => ({
     Alert: class {
         alert = alertSpy;
@@ -66,7 +71,12 @@ describe('isQuickBenchPage', () => {
 describe('showQuickBenchWelcome', () => {
     const originalPath = window.location.pathname;
 
+    const fetchSpy = vi.fn();
+
     beforeEach(() => {
+        fetchSpy.mockReset();
+        fetchSpy.mockResolvedValue(new Response('', {status: 404}));
+        vi.stubGlobal('fetch', fetchSpy);
         localStorage.remove('quickBenchWelcomeDismissed');
         alertSpy.mockClear();
         window.httpRoot = '/';
@@ -74,6 +84,31 @@ describe('showQuickBenchWelcome', () => {
 
     afterEach(() => {
         window.history.replaceState(null, '', originalPath);
+        vi.unstubAllGlobals();
+    });
+
+    it('offers the Google Benchmark template once it knows where it is', async () => {
+        window.history.replaceState(null, '', '/qb/');
+        fetchSpy.mockResolvedValue(
+            Response.json({
+                meta: {},
+                templates: [{name: 'Google Benchmark', id: 'Google-Benchmark', reference: 'g:x'}],
+            }),
+        );
+        showQuickBenchWelcome(() => {});
+        const button = $(modal).find('.quick-bench-welcome-try');
+        expect(button.hasClass('d-none')).toBe(true);
+        await vi.waitFor(() => expect(button.hasClass('d-none')).toBe(false));
+        expect(button.attr('href')).toEqual(window.location.origin + '/#g:x');
+    });
+
+    it("keeps the button hidden when the templates can't be fetched", async () => {
+        window.history.replaceState(null, '', '/qb/');
+        fetchSpy.mockRejectedValue(new Error('offline'));
+        showQuickBenchWelcome(() => {});
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+        await Promise.resolve();
+        expect($(modal).find('.quick-bench-welcome-try').hasClass('d-none')).toBe(true);
     });
 
     it('shows the welcome on a Quick Bench page, and carries on once it is closed', () => {
@@ -107,5 +142,18 @@ describe('showQuickBenchWelcome', () => {
         showQuickBenchWelcome(then);
         expect(alertSpy).not.toHaveBeenCalled();
         expect(then).toHaveBeenCalledOnce();
+    });
+});
+
+describe('templateUrl', () => {
+    const meta = {} as SiteTemplateConfiguration['meta'];
+
+    it('is the link the Templates menu uses for the Google Benchmark template', () => {
+        const config = {meta, templates: [{name: 'Google Benchmark', id: 'Google-Benchmark', reference: 'g:!(abc)'}]};
+        expect(templateUrl(config, '/staging/')).toEqual(window.location.origin + '/staging/#g:!(abc)');
+    });
+
+    it("is undefined when the site doesn't have that template", () => {
+        expect(templateUrl({meta, templates: [{name: 'Other', id: 'Other', reference: 'g:!()'}]}, '/')).toBeUndefined();
     });
 });

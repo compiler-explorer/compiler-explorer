@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {SiteTemplateConfiguration} from '../types/features/site-templates.interfaces.js';
 import {localStorage} from './local.js';
 import {Alert} from './widgets/alert.js';
 
@@ -39,7 +40,32 @@ const BODY =
     'rel="noopener noreferrer">his note on Patreon</a>.</p>' +
     "<p>Your benchmark is in the Benchmark pane, which runs it on Compiler Explorer's own machines. For a saved " +
     'link, the pane first shows the results Quick Bench recorded, and its buttons switch between those and the new ' +
-    'run. The machines differ, so compare which benchmark is faster rather than the times themselves.</p>';
+    'run. The machines differ, so compare which benchmark is faster rather than the times themselves.</p>' +
+    '<p><strong>Start a new benchmark:</strong> in Compiler Explorer, choose <strong>Templates \u2192 Google ' +
+    'Benchmark</strong>. <a class="btn btn-sm btn-primary ms-1 d-none quick-bench-welcome-try" target="_blank" ' +
+    'rel="noopener">Try it now \u2192</a></p>';
+
+// Its id in etc/config/site-templates.yaml.
+const TEMPLATE_ID = 'Google-Benchmark';
+
+/** Where the Templates menu would take you for that template, or undefined if the site doesn't have it. */
+export function templateUrl(config: SiteTemplateConfiguration, httpRoot: string): string | undefined {
+    const template = config.templates.find(t => t.id === TEMPLATE_ID);
+    return template ? window.location.origin + httpRoot + '#' + template.reference : undefined;
+}
+
+// The button opens the template in a new tab, so the benchmark the person arrived with stays put. It's only shown
+// once we know where it goes: a site without the template (or a failed fetch) just has the menu directions.
+async function offerTemplate(modal: JQuery) {
+    try {
+        const response = await fetch(window.location.origin + window.httpRoot + 'api/siteTemplates');
+        if (!response.ok) return;
+        const url = templateUrl(await response.json(), window.httpRoot);
+        if (url) modal.find('.quick-bench-welcome-try').attr('href', url).removeClass('d-none');
+    } catch {
+        // Nothing to offer; the directions in the text still stand.
+    }
+}
 
 /** True for the pages the quick-bench.com redirector sends people to. */
 export function isQuickBenchPage(pathname: string, httpRoot: string): boolean {
@@ -57,6 +83,7 @@ export function showQuickBenchWelcome(then: () => void) {
         return;
     }
     const modal = new Alert().alert(TITLE, BODY);
+    void offerTemplate(modal);
     modal[0].addEventListener(
         'hidden.bs.modal',
         () => {
