@@ -22,8 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-// A Quick Bench link that used libc++ opens with -stdlib=libc++ in the options. Only clang-based compilers accept it,
-// so switching the pane to anything else needs it dropped or the build fails with "unrecognized command-line option".
+// An imported Quick Bench link that used libc++ keeps that choice as a setting of the pane rather than as text in the
+// options, so it can follow the compiler: only clang-based compilers take -stdlib, and gcc fails on it.
+
+export type Stdlib = 'libc++';
+
+export const LIBCXX_FLAG = '-stdlib=libc++';
 
 // Compiler types of clang-based compilers (clang, clang-intel, clang-hexagon, ticlang, ...) and zig c++, which is clang.
 const STDLIB_COMPILER_TYPE_RE = /clang|^zigcxx$/;
@@ -32,9 +36,13 @@ export function acceptsStdlibFlag(compilerType: string | undefined): boolean {
     return STDLIB_COMPILER_TYPE_RE.test(compilerType ?? '');
 }
 
-const STDLIB_FLAG_RE = /(?:^|\s+)--?stdlib(?:=\S+|\s+\S+)(?=\s|$)/g;
+// The flag the pane adds to the options it sends, if the choice is made and the compiler can take it.
+export function stdlibFlagFor(stdlib: Stdlib | undefined, compilerType: string | undefined): string | undefined {
+    return stdlib === 'libc++' && acceptsStdlibFlag(compilerType) ? LIBCXX_FLAG : undefined;
+}
 
-// Everything else, including the spacing inside quoted flags, is left exactly as the user wrote it.
-export function withoutStdlibFlag(options: string): string {
-    return options.replace(STDLIB_FLAG_RE, '').trim();
+// What Quick Bench ran with and what the pane runs with, compared without regard to flag order.
+export function sameFlags(a: string, b: string): boolean {
+    const normal = (flags: string) => flags.split(/\s+/).filter(Boolean).sort().join(' ');
+    return normal(a) === normal(b);
 }

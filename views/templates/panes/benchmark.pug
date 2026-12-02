@@ -40,6 +40,10 @@ mixin chartOption(attr, value, text, title)
             h6.dropdown-header(aria-hidden="true") Time measured
             +chartOption("data-time-metric", "cpu", "CPU time", "Only time the benchmark spent running on a CPU")
             +chartOption("data-time-metric", "real", "Real time", "Wall-clock time, including waiting (I/O, sleeps, other threads, being descheduled on a shared machine)")
+          .dropdown-divider(role="separator")
+          button.dropdown-item.benchmark-menu-option.benchmark-libcxx(type="button" role="menuitemcheckbox" aria-checked="false")
+            span.fas.fa-check.benchmark-menu-check(aria-hidden="true")
+            | Use libc++
           .benchmark-noop-controls
             .dropdown-divider(role="separator")
             button.dropdown-item.benchmark-menu-option.benchmark-show-noop(type="button" role="menuitemcheckbox" aria-checked="false" title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")

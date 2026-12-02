@@ -185,6 +185,8 @@ export type ClientStateBenchmarkSettings = {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: string;
+    // The C++ standard library to build with, when it isn't the compiler's default. Only clang-based compilers have one.
+    stdlib?: string;
     // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
     archived?: string;
     archivedCompiler?: string;
@@ -193,7 +195,7 @@ export type ClientStateBenchmarkSettings = {
 };
 
 export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
-    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    const {chartMode, normalisation, baseline, showNoop, timeMetric, stdlib} = state;
     const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
     return {
         chartMode,
@@ -201,6 +203,7 @@ export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings 
         baseline,
         showNoop,
         timeMetric,
+        stdlib,
         archived,
         archivedCompiler,
         archivedOptions,

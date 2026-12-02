@@ -29,6 +29,7 @@ import {describe, expect, it} from 'vitest';
 
 import {ClientState} from '../../lib/clientstate.js';
 import {goldenLayoutFromClientState} from '../../lib/clientstate-normalizer.js';
+import {layoutComponents, quickBenchLayout} from '../../lib/handlers/quick-bench.js';
 import type {QuickBenchCandidates} from '../../lib/quick-bench/compilers.js';
 import {
     convertQuickBenchHash,
@@ -235,15 +236,17 @@ describe('Converting stored Quick Bench benchmarks', () => {
         ['v1', OPT_V1, 'clang381', '-std=c++1z -O1', 0],
         ['v2', OPT_V2, 'clang381', '-std=c++1z -O1', 0],
         // clang-9.1 never existed; the fixture is Quick Bench's own, so it shows the fallback.
-        ['v3', OPT_V3, 'clang901', '-std=c++17 -O1 -stdlib=libc++', 1],
-        ['v4', OPT_V4, 'clang901', '-std=c++17 -O3 -stdlib=libc++', 0],
-        ['v5', OPT_V5, 'clang1701', '-std=c++17 -O3 -stdlib=libc++ -ftest', 0],
+        ['v3', OPT_V3, 'clang901', '-std=c++17 -O1', 1],
+        ['v4', OPT_V4, 'clang901', '-std=c++17 -O3', 0],
+        ['v5', OPT_V5, 'clang1701', '-std=c++17 -O3 -ftest', 0],
     ])('converts protocol %s', (_, opt, compilerId, options, warningCount) => {
         const {state, warnings} = convertStoredQuickBench(CODE_V1, opt, CANDIDATES);
         const {session, executor} = onlyExecutor(state);
         expect(session.source).toEqual(VISIBLE_SOURCE);
         expect(executor.compiler.id).toEqual(compilerId);
         expect(executor.compiler.options).toEqual(options);
+        // Protocols before 3 had no library choice.
+        expect(executor.benchmark?.stdlib).toEqual(_ === 'v1' || _ === 'v2' ? undefined : 'libc++');
         expect(executor.compiler.libs).toEqual([{name: 'benchmark', ver: '161'}]);
         expect(executor.compilerVisible).toBe(true);
         expect(warnings).toHaveLength(warningCount);
@@ -274,7 +277,9 @@ describe('Converting stored Quick Bench benchmarks', () => {
         const roundTripped = new ClientState(JSON.parse(JSON.stringify(state)));
         const components = JSON.stringify(goldenLayoutFromClientState(roundTripped));
         expect(components).toContain('"componentName":"codeEditor"');
-        expect(components).toContain('"componentName":"executor"');
+        // libc++ makes it a benchmark pane that remembers the choice, which a gcc option string could not.
+        expect(components).toContain('"componentName":"benchmark"');
+        expect(components).toContain('"stdlib":"libc++"');
         expect(components).toContain('"compiler":"clang1701"');
     });
 });
@@ -325,7 +330,22 @@ describe('Converting quick-bench.com/#... links', () => {
         const fragment = utf8Hash({text: START_CODE, compiler: 'clang-trunk', lib: 'llvm'});
         const {executor} = onlyExecutor(convertQuickBenchHash(fragment, CANDIDATES)!.state);
         expect(executor.compiler.id).toEqual('clang1701');
-        expect(executor.compiler.options).toEqual('-std=c++20 -O3 -stdlib=libc++');
+        expect(executor.compiler.options).toEqual('-std=c++20 -O3');
+        expect(executor.benchmark?.stdlib).toEqual('libc++');
+    });
+
+    it('sets no stdlib for gcc, and does not warn when libc++ was never asked for', () => {
+        const result = convertQuickBenchHash(utf8Hash({text: START_CODE, compiler: 'gcc-13.2'}), CANDIDATES);
+        expect(onlyExecutor(result!.state).executor.benchmark).toBeUndefined();
+    });
+
+    it('keeps a libc++ benchmark pane laid out as one, with the options Quick Bench uses', () => {
+        const fragment = utf8Hash({text: START_CODE, compiler: 'clang-17.0', lib: 'llvm'});
+        const layout = quickBenchLayout(convertQuickBenchHash(fragment, CANDIDATES)!.state);
+        const [pane] = [...layoutComponents(layout.content as any)].filter(c => c.componentName === 'benchmark');
+        expect(pane.componentState.stdlib).toEqual('libc++');
+        expect(pane.componentState.normalisation).toEqual('noop');
+        expect(pane.componentState.options).not.toContain('stdlib');
     });
 
     it("falls back to Quick Bench's default for a compiler it never had", () => {
@@ -342,7 +362,8 @@ describe('Converting quick-bench.com/#... links', () => {
         ]);
         const {executor} = onlyExecutor(convertQuickBenchHash(fragment, CANDIDATES)!.state);
         expect(executor.compiler.id).toEqual('clang381');
-        expect(executor.compiler.options).toEqual('-std=c++11 -O0 -stdlib=libc++');
+        expect(executor.compiler.options).toEqual('-std=c++11 -O0');
+        expect(executor.benchmark?.stdlib).toEqual('libc++');
     });
 
     it.each([
