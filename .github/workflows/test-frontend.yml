@@ -9,15 +9,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: ['chrome']
         # Specs grouped to balance run time (about 170s each, measured from a CI run). Every spec must appear in
         # exactly one group: the "Check every spec is in a shard" step fails the job otherwise.
         include:
-          - shard: 1
+          - browser: chrome
+            shard: 1
             specs: cypress/e2e/frontend.cy.ts,cypress/e2e/conformance.cy.ts,cypress/e2e/gccdump.cy.ts,cypress/e2e/opt-view.cy.ts,cypress/e2e/shortcuts.cy.ts
-          - shard: 2
+          - browser: chrome
+            shard: 2
             specs: cypress/e2e/claude-explain.cy.ts,cypress/e2e/compile.cy.ts,cypress/e2e/pp-view.cy.ts,cypress/e2e/embed.cy.ts
-          - shard: 3
+          - browser: chrome
+            shard: 3
             specs: cypress/e2e/diff.cy.ts,cypress/e2e/monaco-integration.cy.ts,cypress/e2e/multi-compiler.cy.ts,cypress/e2e/execute.cy.ts,cypress/e2e/monaco-test.cy.ts
     steps:
       - name: Checkout repository
