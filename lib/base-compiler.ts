@@ -2878,7 +2878,6 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
-                if (cacheResult.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
                 return {...cacheResult, retreivedFromCache: true};
             }
         }
@@ -3760,13 +3759,13 @@ export class BaseCompiler {
         if (matchesCurrentHost(execTriple)) {
             // Ahead of the user's own, which is where a JVM wants its flags and the class to start from.
             if (plan.args) executeOptions.args = [...plan.args, ...executeOptions.args];
-            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
-        } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
+        } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else {
             fullResult.execResult = this.cannotExecute(`No execution available for ${execTriple.toString()}`);
             fullResult.didExecute = false;

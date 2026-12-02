@@ -40,7 +40,7 @@ const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
 
 const BenchmarkRunCounter = new Counter({
     name: 'ce_benchmark_runs_total',
-    help: 'Programs run under Google Benchmark, counting results answered from the execution cache',
+    help: 'Programs run under Google Benchmark, not counting results answered from the execution cache',
     labelNames: ['language'],
 });
 
