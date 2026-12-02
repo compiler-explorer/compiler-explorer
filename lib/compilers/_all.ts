@@ -203,7 +203,6 @@ export {Win32Vc6Compiler} from './win32-vc6.js';
 export {WineVcCompiler} from './wine-vc.js';
 export {WslVcCompiler} from './wsl-vc.js';
 export {WyrmCompiler} from './wyrm.js';
-export {YLCCompiler} from './ylc.js';
 export {z88dkCompiler} from './z88dk.js';
 export {ZigCompiler} from './zig.js';
 export {ZigCC} from './zigcc.js';

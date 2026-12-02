@@ -129,7 +129,6 @@ export type LanguageKey =
     | 'vb'
     | 'vyper'
     | 'wasm'
-    | 'ylc'
     | 'yul'
     | 'zig';
 
