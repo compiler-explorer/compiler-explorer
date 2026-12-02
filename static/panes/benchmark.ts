@@ -312,7 +312,7 @@ export class Benchmark extends Executor {
     // The flag added to the user's options, if any. Not when they name a library themselves: theirs wins.
     private addedStdlibFlag(): string | undefined {
         if (/(^|\s)--?stdlib\b/.test(this.options ?? '')) return undefined;
-        return stdlibFlagFor(this.stdlib, this.compiler?.compilerType);
+        return stdlibFlagFor(this.stdlib, this.compiler?.compilerCategories);
     }
 
     protected override paneTypeName(): string {
@@ -634,7 +634,7 @@ export class Benchmark extends Executor {
 
     // Only clang-based compilers can use libc++; for any other the choice is kept, but not applied.
     private renderStdlibOption(): void {
-        const supported = acceptsStdlibFlag(this.compiler?.compilerType);
+        const supported = acceptsStdlibFlag(this.compiler?.compilerCategories);
         this.resultsRoot
             .find('.benchmark-libcxx')
             .attr('aria-checked', String(this.stdlib === 'libc++'))

@@ -29,16 +29,18 @@ export type Stdlib = 'libc++';
 
 export const LIBCXX_FLAG = '-stdlib=libc++';
 
-// Compiler types of clang-based compilers (clang, clang-intel, clang-hexagon, ticlang, ...) and zig c++, which is clang.
-const STDLIB_COMPILER_TYPE_RE = /clang|^zigcxx$/;
-
-export function acceptsStdlibFlag(compilerType: string | undefined): boolean {
-    return STDLIB_COMPILER_TYPE_RE.test(compilerType ?? '');
+// The client is told which compilers are clang-based through their categories, not their compiler type, which the server
+// keeps to itself.
+export function acceptsStdlibFlag(compilerCategories: string[] | undefined): boolean {
+    return compilerCategories?.includes('clang') ?? false;
 }
 
 // The flag the pane adds to the options it sends, if the choice is made and the compiler can take it.
-export function stdlibFlagFor(stdlib: Stdlib | undefined, compilerType: string | undefined): string | undefined {
-    return stdlib === 'libc++' && acceptsStdlibFlag(compilerType) ? LIBCXX_FLAG : undefined;
+export function stdlibFlagFor(
+    stdlib: Stdlib | undefined,
+    compilerCategories: string[] | undefined,
+): string | undefined {
+    return stdlib === 'libc++' && acceptsStdlibFlag(compilerCategories) ? LIBCXX_FLAG : undefined;
 }
 
 // What Quick Bench ran with and what the pane runs with, compared without regard to flag order.

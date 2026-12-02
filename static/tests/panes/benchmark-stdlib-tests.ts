@@ -27,19 +27,22 @@ import {describe, expect, it} from 'vitest';
 import {acceptsStdlibFlag, sameFlags, stdlibFlagFor} from '../../panes/benchmark-stdlib.js';
 
 describe('acceptsStdlibFlag', () => {
-    it.each(['clang', 'clang-intel', 'clang-hexagon', 'ticlang', 'zigcxx'])('accepts %s', type => {
-        expect(acceptsStdlibFlag(type)).toBe(true);
+    it('accepts compilers in the clang category', () => {
+        expect(acceptsStdlibFlag(['clang'])).toBe(true);
+        expect(acceptsStdlibFlag(['clang', 'trunk'])).toBe(true);
     });
-    it.each(['', undefined, 'gcc', 'm68k', 'qnx', 'msp430', 'edg', 'avrgcc6502'])('rejects %j', type => {
-        expect(acceptsStdlibFlag(type)).toBe(false);
+    it('rejects everything else', () => {
+        expect(acceptsStdlibFlag(['gcc'])).toBe(false);
+        expect(acceptsStdlibFlag([])).toBe(false);
+        expect(acceptsStdlibFlag(undefined)).toBe(false);
     });
 });
 
 describe('stdlibFlagFor', () => {
     it('gives the flag only for a chosen libc++ on a compiler that takes it', () => {
-        expect(stdlibFlagFor('libc++', 'clang')).toBe('-stdlib=libc++');
-        expect(stdlibFlagFor('libc++', '')).toBeUndefined();
-        expect(stdlibFlagFor(undefined, 'clang')).toBeUndefined();
+        expect(stdlibFlagFor('libc++', ['clang'])).toBe('-stdlib=libc++');
+        expect(stdlibFlagFor('libc++', ['gcc'])).toBeUndefined();
+        expect(stdlibFlagFor(undefined, ['clang'])).toBeUndefined();
     });
 });
 
