@@ -27,7 +27,12 @@ import {describe, expect, it} from 'vitest';
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
-import {resultToSend, SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
+import {
+    executionWorkerThreads,
+    resultToSend,
+    SqsExecuteRequester,
+    SqsWorkerMode,
+} from '../lib/execution/sqs-execution-queue.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
@@ -128,6 +133,27 @@ describe('Queueing an execution request', () => {
         await requester.push(new BaseExecutionTriple(), {guid: 'g2', hash: 'h', params: {}} as any);
 
         expect(fake.calls.map(call => call.params.MessageGroupId)).toEqual(['g1', 'g2']);
+    });
+});
+
+describe('How many executions a worker runs at once', () => {
+    const propsWith = (values: Record<string, unknown>) =>
+        ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as any;
+
+    it('defaults to two', () => {
+        expect(executionWorkerThreads(propsWith({}))).toEqual(2);
+    });
+
+    it('takes what the property says', () => {
+        expect(executionWorkerThreads(propsWith({'execqueue.worker_threads': 1}))).toEqual(1);
+    });
+
+    it('refuses a count it cannot run', () => {
+        for (const bad of [0, -1, 1.5, 'two']) {
+            expect(() => executionWorkerThreads(propsWith({'execqueue.worker_threads': bad}))).toThrow(
+                'execqueue.worker_threads must be a positive whole number',
+            );
+        }
     });
 });
 
