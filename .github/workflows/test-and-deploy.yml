@@ -150,6 +150,7 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Checkout infra
         uses: actions/checkout@v7
@@ -158,10 +159,13 @@ jobs:
           persist-credentials: false
       - name: Set up the infra python environment
         run: make ce
+      # A short-lived, read-only role rather than the deploy keys: this runs infra main and unpinned dependencies.
+      - name: Get read-only AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::052730242331:role/github-actions/ce-post-deploy-check
+          aws-region: us-east-1
       - name: Check hashes for deploy ${{ needs.build_dist.outputs.release_name }} to cdn
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: us-east-1
           RELEASE_NAME: ${{ needs.build_dist.outputs.release_name }}
         run: bin/ce --env staging builds check_hashes "${RELEASE_NAME}"
