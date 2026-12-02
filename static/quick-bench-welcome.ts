@@ -27,7 +27,7 @@ import {localStorage} from './local.js';
 import {Alert} from './widgets/alert.js';
 
 // People arriving from quick-bench.com land on /qb/<id> (a saved link) or /qb/ (a #state link the redirector posts
-// here). Either way they've been moved to a site they may never have heard of, so the first time, say why.
+// here). Either way they've been moved to a site they may never have heard of, so say why.
 
 const DISMISSED_KEY = 'quickBenchWelcomeDismissed';
 
@@ -43,7 +43,10 @@ const BODY =
     'run. The machines differ, so compare which benchmark is faster rather than the times themselves.</p>' +
     '<p><strong>Start a new benchmark:</strong> in Compiler Explorer, choose <strong>Templates \u2192 Google ' +
     'Benchmark</strong>. <a class="btn btn-sm btn-primary ms-1 d-none quick-bench-welcome-try" target="_blank" ' +
-    'rel="noopener">Try it now \u2192</a></p>';
+    'rel="noopener">Try it now \u2192</a></p>' +
+    '<div class="form-check mt-3"><input class="form-check-input quick-bench-welcome-hide" type="checkbox" ' +
+    'id="quick-bench-welcome-hide"><label class="form-check-label" for="quick-bench-welcome-hide">' +
+    "Don't show this again</label></div>";
 
 // Its id in etc/config/site-templates.yaml.
 const TEMPLATE_ID = 'Google-Benchmark';
@@ -74,8 +77,9 @@ export function isQuickBenchPage(pathname: string, httpRoot: string): boolean {
 }
 
 /**
- * Shows the welcome on a Quick Bench page until it's been closed once, then calls `then`. Anything else that opens a
- * modal at load, like the privacy policy, must wait for `then`: they share one modal, so it would replace the welcome.
+ * Shows the welcome on a Quick Bench page, unless it was once closed with "Don't show this again" ticked, and calls
+ * `then` once it's closed. Anything else that opens a modal at load, like the privacy policy, must wait for `then`:
+ * they share one modal, so it would replace the welcome.
  */
 export function showQuickBenchWelcome(then: () => void) {
     if (!isQuickBenchPage(window.location.pathname, window.httpRoot) || localStorage.get(DISMISSED_KEY, '')) {
@@ -87,7 +91,7 @@ export function showQuickBenchWelcome(then: () => void) {
     modal[0].addEventListener(
         'hidden.bs.modal',
         () => {
-            localStorage.set(DISMISSED_KEY, 'true');
+            if (modal.find('.quick-bench-welcome-hide').is(':checked')) localStorage.set(DISMISSED_KEY, 'true');
             then();
         },
         {once: true},

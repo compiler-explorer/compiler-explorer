@@ -111,13 +111,14 @@ describe('showQuickBenchWelcome', () => {
         expect($(modal).find('.quick-bench-welcome-try').hasClass('d-none')).toBe(true);
     });
 
-    it('shows the welcome on a Quick Bench page, and carries on once it is closed', () => {
+    it("shows the welcome on a Quick Bench page, and carries on once it's closed with the box ticked", () => {
         window.history.replaceState(null, '', '/qb/G2OKF6rgwYz7SeJ2lVpz_MW9N2s');
         const then = vi.fn();
         showQuickBenchWelcome(then);
         expect(alertSpy).toHaveBeenCalledOnce();
         expect(then).not.toHaveBeenCalled();
 
+        $(modal).find('.quick-bench-welcome-hide').prop('checked', true);
         modal.dispatchEvent(new Event('hidden.bs.modal'));
         expect(then).toHaveBeenCalledOnce();
         expect(localStorage.get('quickBenchWelcomeDismissed', '')).toBeTruthy();
@@ -127,7 +128,16 @@ describe('showQuickBenchWelcome', () => {
         expect(then).toHaveBeenCalledOnce();
     });
 
-    it("doesn't show the welcome again once it has been closed", () => {
+    it('shows the welcome again next time unless "Don\'t show this again" was ticked', () => {
+        window.history.replaceState(null, '', '/qb/');
+        const then = vi.fn();
+        showQuickBenchWelcome(then);
+        modal.dispatchEvent(new Event('hidden.bs.modal'));
+        expect(then).toHaveBeenCalledOnce();
+        expect(localStorage.get('quickBenchWelcomeDismissed', '')).toBeFalsy();
+    });
+
+    it("doesn't show the welcome again once it has been turned off", () => {
         window.history.replaceState(null, '', '/qb/');
         localStorage.set('quickBenchWelcomeDismissed', 'true');
         const then = vi.fn();
