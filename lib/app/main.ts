@@ -195,7 +195,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         );
     }
 
-    startListening(webServer, appArgs);
+    startListening(webServer, appArgs, config.httpKeepAliveTimeoutMs);
 
     return {webServer};
 }

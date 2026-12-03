@@ -181,6 +181,7 @@ describe('Main module', () => {
         httpRoot: '/',
         staticRoot: '/static',
         staticUrl: undefined,
+        httpKeepAliveTimeoutMs: 65000,
     };
 
     const mockCompilers = [
@@ -272,7 +273,7 @@ describe('Main module', () => {
         expect(RemoteExecutionQuery.initRemoteExecutionArchs).toHaveBeenCalled();
         expect(CompilationQueue.fromProps).toHaveBeenCalled();
         expect(server.setupWebServer).toHaveBeenCalled();
-        expect(server.startListening).toHaveBeenCalled();
+        expect(server.startListening).toHaveBeenCalledWith(expect.anything(), mockAppArgs, 65000);
     });
 
     it('should load prediscovered compilers if provided', async () => {
