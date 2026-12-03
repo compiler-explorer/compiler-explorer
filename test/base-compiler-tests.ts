@@ -36,6 +36,8 @@ import {ClangCompiler} from '../lib/compilers/clang.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
+import * as exec from '../lib/exec.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
@@ -1594,5 +1596,63 @@ describe('Caching a project build', () => {
     // "No execution available", a timeout or a remote failure may not happen next time.
     it('does not cache a build whose run may go differently next time', async () => {
         expect(await cachedProjectBuild({code: -1, okToCache: false})).not.toHaveBeenCalled();
+    });
+});
+
+describe('Timeouts', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function makeCompiler() {
+        return new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            makeCompilationEnvironment({languages}),
+        );
+    }
+
+    const timedOutStep = {code: 143, timedOut: true, stdout: [], stderr: []};
+
+    it('labels the compiler as compiling', () => {
+        expect(makeCompiler().getDefaultExecOptions().timeoutSubject).toEqual('compilation');
+    });
+
+    it('labels a user program as executing', async () => {
+        const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue({
+            ...timedOutStep,
+            stdout: '',
+            stderr: '',
+        } as any);
+        const execEnv = new LocalExecutionEnvironment(makeCompilationEnvironment({languages}));
+
+        await execEnv.execBinary('/bin/program', {args: [], stdin: '', ldPath: [], env: {}}, '/tmp');
+
+        expect(sandbox.mock.calls[0][2].timeoutSubject).toEqual('execution');
+    });
+
+    it('reports an execution whose build timed out as timed out', async () => {
+        const compiler = makeCompiler();
+        vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue(timedOutStep as any);
+        vi.spyOn(compiler as any, 'getExecutablePackageHash').mockReturnValue('hash');
+
+        const result = await compiler.doExecution({} as any, {} as any, BypassCache.None);
+
+        expect(result.didExecute).toBe(false);
+        expect(result.timedOut).toBe(true);
+    });
+
+    it('reports a project build with a step that timed out as timed out', async () => {
+        const compiler = makeCompiler();
+        vi.spyOn(compiler, 'doBuildstep').mockResolvedValue(timedOutStep as any);
+        const result = {code: 0, timedOut: false, buildsteps: []} as unknown as CompilationResult;
+        const plan = {
+            steps: [{name: 'build', exe: 'cmake', args: [], execParams: {}, failureMessage: '<Build failed>'}],
+            getCompilationOptions: () => [],
+        };
+
+        await (compiler as any).runBuildPlanSteps('/tmp', result, plan);
+
+        expect(result.timedOut).toBe(true);
+        expect(result.result?.timedOut).toBe(true);
     });
 });

@@ -273,6 +273,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
+        execOptions.timeoutSubject = 'execution';
 
         if (executeParameters.runtimeTools) {
             LocalExecutionEnvironment.setEnvironmentVariablesFromRuntime(executeParameters.runtimeTools, execOptions);
