@@ -374,12 +374,18 @@ export function formatNs(ns: number): string {
     return `${formatNumber(ns / scale)} ${unit}`;
 }
 
+// Phrased as a speed ratio, not "Nx faster", which readers split between meaning N times the speed and N+1 times
+// (#9900). Three significant figures tell 1.38x from 1.44x.
 export function describeRatio(value: number, other: number, otherName: string): string {
     if (!(value > 0) || !(other > 0)) return '';
-    const r = value / other;
-    if (r > 0.99 && r < 1.01) return `about the same as ${otherName}`;
-    if (r > 1) return `${r.toPrecision(2)}x slower than ${otherName}`;
-    return `${(1 / r).toPrecision(2)}x faster than ${otherName}`;
+    const speed = other / value;
+    // toPrecision would switch to exponents (1.00e+3) for big ratios, which Noop comparisons easily reach.
+    const shown = speed.toLocaleString('en-US', {
+        minimumSignificantDigits: 3,
+        maximumSignificantDigits: 3,
+        useGrouping: false,
+    });
+    return `${shown}x the speed of ${otherName}`;
 }
 
 // Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been
