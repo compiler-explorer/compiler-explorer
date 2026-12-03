@@ -216,9 +216,10 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         homeDir: string,
         extraConfiguration?: any,
     ): Promise<BasicExecutionResult> {
-        // Windows has no execute bit to check.
+        // Windows has no execute bit to check, and a bare program name is found through PATH.
         const isExecutable =
             process.platform === 'win32' ||
+            !path.isAbsolute(executable) ||
             (await fs.access(executable, fs.constants.X_OK).then(
                 () => true,
                 () => false,

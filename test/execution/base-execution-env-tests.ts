@@ -108,6 +108,17 @@ describe('LocalExecutionEnvironment', () => {
             expect(result.stderr[0].text).toContain('not an executable file');
         });
 
+        it('leaves a bare program name to be found through PATH', async () => {
+            const environment = {ceProps: (_key: string, defaultValue: any) => defaultValue} as CompilationEnvironment;
+            const execEnv = new LocalExecutionEnvironment(environment);
+            const run = vi
+                .spyOn(execEnv as any, 'execBinaryMaybeWrapped')
+                .mockResolvedValue({...utils.getEmptyExecutionResult(), code: 0});
+
+            await execEnv.execBinary('python3', {args: [], ldPath: [], env: {}} as any, newTempDir());
+            expect(run).toHaveBeenCalledOnce();
+        });
+
         it('runs an executable output', async () => {
             const {result, run} = await execBinary(0o755);
             expect(run).toHaveBeenCalledOnce();
