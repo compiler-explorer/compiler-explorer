@@ -738,7 +738,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         alias: [],
         logoFilename: 'mach-tile.svg',
         logoFilenameDark: null,
-        formatter: null,
+        formatter: 'machfmt',
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
@@ -1266,17 +1266,6 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         logoFilenameDark: null,
         formatter: null,
         previewFilter: /^\s*#include/,
-        monacoDisassembly: null,
-    },
-    ylc: {
-        name: 'Ygen',
-        monaco: 'llvm-ir',
-        extensions: ['.yl'],
-        alias: [],
-        logoFilename: null, // ygen does not yet have a logo ping me if it requires one (@Cr0a3)
-        logoFilenameDark: null,
-        formatter: null,
-        previewFilter: null,
         monacoDisassembly: null,
     },
     sway: {

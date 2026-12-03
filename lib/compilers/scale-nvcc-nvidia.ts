@@ -36,6 +36,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
+import {allSettledOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 interface ExecResult {
@@ -156,7 +157,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             result.asm = typeof asm === 'string' ? asm : asm.asm;
             return result;
         });
-        return Promise.all([asmPromise, optPromise, []]);
+        return allSettledOrThrow([asmPromise, optPromise, []]);
     }
 
     // Matches the start/end of a GAS inline-assembly block emitted by the host compiler.
@@ -399,7 +400,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             const ptxFile = files.filter(f => ScaleNvccNvidiaCompiler.scaleDeviceFileRe.test(f)); //Ends with .s, not the host
             const bcDeviceFile = files.filter(f => ScaleNvccNvidiaCompiler.scaleDeviceBcFileRe.test(f)); //ends with .bc, not the host
 
-            await Promise.all([
+            await allSettledOrThrow([
                 ...ptxFile.map(name => this.processPtxFile(name, dirPath, filters, !!demangle, devices)),
                 ...bcDeviceFile.map(name => this.processBcDeviceFile(name, dirPath, filters, !!demangle, devices)),
             ]);

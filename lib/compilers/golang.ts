@@ -72,8 +72,9 @@ type GoEnv = {
 
 export class GolangCompiler extends BaseCompiler {
     private readonly GOENV: GoEnv;
-    private hasLibraries = false;
-    private verboseBuild = false;
+    // The libraries available to each request, keyed by that request's exec options. One compiler object handles
+    // many requests at once, so a plain field would be overwritten by the next request.
+    private readonly requestLibraries = new WeakMap<ExecutionOptionsWithEnv, string[]>();
 
     static get key() {
         return 'golang';
@@ -124,31 +125,22 @@ export class GolangCompiler extends BaseCompiler {
         return undefined;
     }
 
-    override async setupBuildEnvironment(
+    protected override prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
         key: CacheKey,
-        dirPath: string,
-        binary: boolean,
-    ): Promise<BuildEnvDownloadInfo[]> {
-        this.hasLibraries = key.libraries && key.libraries.length > 0;
-        return super.setupBuildEnvironment(key, dirPath, binary);
-    }
-
-    protected async findDownloadedLibraries(dirPath: string): Promise<string[]> {
-        const libraries: string[] = [];
-        try {
-            const entries = await fs.readdir(dirPath, {withFileTypes: true});
-            for (const entry of entries) {
-                if (entry.isDirectory()) {
-                    const metadataPath = path.join(dirPath, entry.name, 'metadata.json');
-                    if (await utils.fileExists(metadataPath)) {
-                        libraries.push(entry.name);
-                    }
-                }
-            }
-        } catch {
-            // Directory doesn't exist or can't be read
-        }
-        return libraries;
+        downloads: BuildEnvDownloadInfo[],
+    ): void {
+        const selected = (key.libraries ?? []).map(lib => lib.id);
+        if (selected.length === 0) return;
+        // Force offline compilation when libraries are selected
+        execOptions.env = {...execOptions.env, GOPROXY: 'off'};
+        // Only use libraries that were actually downloaded. A selected library with no build downloads nothing, so
+        // anything at its path came from the user's own files.
+        const downloaded = downloads.map(download => download.libId).filter(id => id !== undefined);
+        this.requestLibraries.set(
+            execOptions,
+            selected.filter(id => downloaded.includes(id)),
+        );
     }
 
     protected async readLibraryMetadata(dirPath: string, libId: string): Promise<GoLibraryMetadata | null> {
@@ -245,10 +237,8 @@ export class GolangCompiler extends BaseCompiler {
         cachePath: string,
         goPath: string,
         dirPath: string,
+        libraries: string[],
     ): Promise<void> {
-        const libraries = await this.findDownloadedLibraries(dirPath);
-        if (libraries.length === 0) return;
-
         for (const libId of libraries) {
             const libPath = path.join(dirPath, libId);
 
@@ -286,12 +276,7 @@ export class GolangCompiler extends BaseCompiler {
             GOPATH: goPath,
         };
 
-        this.verboseBuild = options.some(opt => opt === '-v' || opt === '-x');
-
-        // Force offline compilation when libraries are selected
-        if (this.hasLibraries) {
-            execOptions.env.GOPROXY = 'off';
-        }
+        const libraries = this.requestLibraries.get(execOptions) ?? [];
 
         const sourceCachePath = await this.getSourceCachePath();
         if (sourceCachePath) {
@@ -303,11 +288,10 @@ export class GolangCompiler extends BaseCompiler {
             }
         }
 
-        // Set up Go libraries if any were downloaded
-        if (this.hasLibraries) {
+        if (libraries.length > 0) {
             try {
                 await fs.mkdir(goPath, {recursive: true});
-                await this.setupGoLibraries(inputDir, tempCachePath, goPath, dirPath);
+                await this.setupGoLibraries(inputDir, tempCachePath, goPath, dirPath, libraries);
             } catch (e) {
                 logger.warn(`Failed to set up Go libraries: ${e}`);
             }
@@ -457,7 +441,8 @@ export class GolangCompiler extends BaseCompiler {
             out = result.stdout;
         }
         const logging = this.extractLogging(out);
-        result.stderr = this.verboseBuild
+        const verboseBuild = (result.compilationOptions ?? []).some(opt => opt === '-v' || opt === '-x');
+        result.stderr = verboseBuild
             ? out.filter(obj => !obj.text.match(LINE_RE) && !obj.text.match(UNKNOWN_RE) && !obj.text.match(LOGGING_RE))
             : [];
         result.stdout = utils.parseOutput(logging, result.inputFilename);
@@ -485,12 +470,15 @@ export class GolangCompiler extends BaseCompiler {
 
         // -trimpath was introduced in Go 1.13
         const trimpath = Semver.gte(asSafeVer(this.compiler.semver), '1.13.0', true) ? ['-trimpath'] : [];
+        const isBuildFlag = (opt: string) => opt === '-v' || opt === '-x';
+        const buildFlags = unwrap(userOptions).filter(isBuildFlag);
+        const gcflags = unwrap(userOptions).filter(opt => !isBuildFlag(opt));
 
         if (filters.binary) {
-            return ['build', ...trimpath, '-o', outputFilename, '-gcflags=' + unwrap(userOptions).join(' ')];
+            return ['build', ...trimpath, ...buildFlags, '-o', outputFilename, '-gcflags=' + gcflags.join(' ')];
         }
         // Add userOptions to -gcflags to preserve previous behavior.
-        return ['build', ...trimpath, '-o', outputFilename, '-gcflags=-S ' + unwrap(userOptions).join(' ')];
+        return ['build', ...trimpath, ...buildFlags, '-o', outputFilename, '-gcflags=-S ' + gcflags.join(' ')];
     }
 
     override filterUserOptions(userOptions: string[]) {

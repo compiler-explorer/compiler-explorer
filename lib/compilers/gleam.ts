@@ -287,7 +287,7 @@ gleam_stdlib = { path = ${JSON.stringify(this.stdlib)} }
             return [{text: '<Gleam produced no Erlang modules>', source: null}];
         }
 
-        const listings = await Promise.all(
+        const listings = await utils.allSettledOrThrow(
             sourceFiles.map(sourceFile =>
                 this.getBeamListing(path.join(artefactsPath, sourceFile), projectDir, execOptions),
             ),

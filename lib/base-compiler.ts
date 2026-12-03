@@ -26,6 +26,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import {default as PQueue} from 'p-queue';
 import * as PromClient from 'prom-client';
 import _ from 'underscore';
 import {parseAllDocuments} from 'yaml';
@@ -109,6 +110,7 @@ import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
+import {frameBytes} from './execution/events-websocket.js';
 import {IExecutionEnvironment} from './execution/execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution/execution-query.js';
 import {matchesCurrentHost} from './execution/execution-triple.js';
@@ -131,6 +133,7 @@ import {AsmParser} from './parsers/asm-parser.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
 import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
+import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
 import * as StackUsage from './stack-usage-transformer.js';
@@ -151,6 +154,13 @@ import {
 } from './toolchain-utils.js';
 import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
+
+function removeOption(options: string[], option: string): void {
+    const index = options.indexOf(option);
+    if (index !== -1) {
+        options.splice(index, 2);
+    }
+}
 
 const compilationTimeHistogram = new PromClient.Histogram({
     name: 'ce_base_compiler_compilation_duration_seconds',
@@ -260,6 +270,7 @@ export class BaseCompiler {
     protected executionEnvironmentClass: typeof LocalExecutionEnvironment;
     protected readonly argParser: BaseParser;
     protected readonly isCompilationWorker: boolean;
+    protected readonly toolConcurrencyPerRequest: number;
 
     constructor(compilerInfo: PreliminaryCompilerInfo & {disabledFilters?: string[]}, env: CompilationEnvironment) {
         // Information about our compiler
@@ -278,6 +289,13 @@ export class BaseCompiler {
         this.alwaysResetLdPath = this.env.ceProps('alwaysResetLdPath', false);
         this.delayCleanupTemp = this.env.ceProps('delayCleanupTemp', false);
         this.isCompilationWorker = this.env.ceProps('compilequeue.is_worker', false);
+        const toolConcurrency = this.env.ceProps('toolConcurrencyPerRequest', 2);
+        if (Number.isInteger(toolConcurrency) && toolConcurrency > 0) {
+            this.toolConcurrencyPerRequest = toolConcurrency;
+        } else {
+            logger.warn(`Ignoring toolConcurrencyPerRequest=${toolConcurrency}: not a positive integer, using 2`);
+            this.toolConcurrencyPerRequest = 2;
+        }
         this.stubRe = new RegExp(this.compilerProps('stubRe', ''));
         this.stubText = this.compilerProps('stubText', '');
         this.compilerWrapper = this.compilerProps<string>('compiler-wrapper');
@@ -459,6 +477,30 @@ export class BaseCompiler {
         return await temp.mkdir(utils.ce_temp_prefix, options);
     }
 
+    /**
+     * Remove a temporary directory this compiler is finished with, rather than leaving it for the sweep: that only
+     * runs when the queue is idle, which a busy server seldom is. Safe to call more than once, and on a directory
+     * that is already gone. Compilers that delay cleanup keep everything for the sweep.
+     */
+    async removeTempDir(dirPath: string) {
+        if (this.delayCleanupTemp) return;
+        await fs.rm(dirPath, {recursive: true, force: true}).catch(() => {});
+    }
+
+    /**
+     * Run `fn` in a fresh temporary directory that is removed once it returns or throws. For work that is done with
+     * its directory by the time it answers; anything that hands the directory on (see getOrBuildExecutable) cannot
+     * use this.
+     */
+    async withTempDir<T>(fn: (dirPath: string) => Promise<T>): Promise<T> {
+        const dirPath = await this.newTempDir();
+        try {
+            return await fn(dirPath);
+        } finally {
+            await this.removeTempDir(dirPath);
+        }
+    }
+
     optOutputRequested(options: string[]) {
         return options.includes('-fsave-optimization-record');
     }
@@ -507,45 +549,47 @@ export class BaseCompiler {
             options.customCwd = await this.newTempDir({hold: true});
         }
 
-        const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
-        const hash = BaseCache.hash(key);
+        try {
+            const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
+            const hash = BaseCache.hash(key);
 
-        let result = await this.env.compilerCacheGet(key);
-        if (result) {
-            if (exec.hasNsjailPermissionsIssue(result)) {
-                logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
-                result = undefined;
+            let result = await this.env.compilerCacheGet(key);
+            if (result) {
+                if (exec.hasNsjailPermissionsIssue(result)) {
+                    logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
+                    result = undefined;
+                }
+            }
+
+            if (!result && this.env.willBeInCacheSoon(hash)) {
+                result = await this.env.enqueue(async () => {
+                    return await this.env.compilerCacheGet(key);
+                });
+            }
+
+            if (!result) {
+                this.env.setCachingInProgress(hash);
+                result = await this.env.enqueue(async () => {
+                    const res = await this.exec(compiler, args, options);
+                    if (res.okToCache) {
+                        try {
+                            await this.env.compilerCachePut(key, res, undefined);
+                        } catch (e) {
+                            logger.info('Uncaught exception caching compilation results', e);
+                        }
+                    }
+                    this.env.clearCachingInProgress(hash);
+                    return res;
+                });
+            }
+
+            return result;
+        } finally {
+            if (options.createAndUseTempDir) {
+                temp.release(options.customCwd!);
+                fs.rm(options.customCwd!, {recursive: true, force: true}).catch(() => {});
             }
         }
-
-        if (!result && this.env.willBeInCacheSoon(hash)) {
-            result = await this.env.enqueue(async () => {
-                return await this.env.compilerCacheGet(key);
-            });
-        }
-
-        if (!result) {
-            this.env.setCachingInProgress(hash);
-            result = await this.env.enqueue(async () => {
-                const res = await this.exec(compiler, args, options);
-                if (res.okToCache) {
-                    try {
-                        await this.env.compilerCachePut(key, res, undefined);
-                    } catch (e) {
-                        logger.info('Uncaught exception caching compilation results', e);
-                    }
-                }
-                this.env.clearCachingInProgress(hash);
-                return res;
-            });
-        }
-
-        if (options.createAndUseTempDir) {
-            temp.release(options.customCwd!);
-            fs.rm(options.customCwd!, {recursive: true, force: true}).catch(() => {});
-        }
-
-        return result;
     }
 
     protected getExtraPaths(): string[] {
@@ -681,6 +725,18 @@ export class BaseCompiler {
         return defaultOutputFilename;
     }
 
+    /**
+     * Every object the asm view disassembles, for a compilation that produces more than one. `dirPath` is the
+     * directory the compilation ran in, when the result names one.
+     */
+    async getObjdumpInputFilenames(
+        defaultOutputFilename: string,
+        filters?: ParseFiltersAndOutputOptions,
+        dirPath?: string,
+    ): Promise<string[]> {
+        return [this.getObjdumpInputFilename(defaultOutputFilename, filters)];
+    }
+
     postProcessObjdumpOutput(output: string) {
         return output;
     }
@@ -708,11 +764,15 @@ export class BaseCompiler {
         dynamicReloc: boolean,
         filters: ParseFiltersAndOutputOptions,
     ) {
-        const objdumpInputFile = result.objdumpInputFilename ?? this.getObjdumpInputFilename(outputFilename, filters);
+        const objectFiles = result.objdumpInputFilename
+            ? [result.objdumpInputFilename]
+            : await this.getObjdumpInputFilenames(outputFilename, filters, result.dirPath);
 
-        if (!(await utils.fileExists(objdumpInputFile))) {
-            result.asm = '<No output file ' + objdumpInputFile + '>';
-            return result;
+        for (const objectFile of objectFiles) {
+            if (!(await utils.fileExists(objectFile))) {
+                result.asm = '<No output file ' + objectFile + '>';
+                return result;
+            }
         }
 
         const objdumperInfo = this.getObjdumperForResult(result);
@@ -723,7 +783,7 @@ export class BaseCompiler {
 
         const objdumper = new objdumperInfo.cls();
         const args = objdumper.getArgs(
-            objdumpInputFile,
+            objectFiles,
             demangle,
             intelAsm,
             staticReloc,
@@ -743,7 +803,7 @@ export class BaseCompiler {
         } else {
             const execOptions: ExecutionOptions = {
                 maxOutput: maxSize,
-                customCwd: (result.dirPath as string) || path.dirname(objdumpInputFile),
+                customCwd: (result.dirPath as string) || path.dirname(objectFiles[0]),
             };
 
             const objResult = await objdumper.executeObjdump(
@@ -777,6 +837,17 @@ export class BaseCompiler {
 
     protected filename(fn: string) {
         return fn;
+    }
+
+    /**
+     * Index of the source file in a compiler's argument list, for compilers that treat the arguments before it as the
+     * user's own options. Matching on the file itself, not its extension, keeps a user option such as
+     * `-Dnotes=Notes.java` from being taken for the source.
+     */
+    protected sourceFileIndex(options: string[], inputFilename: string): number {
+        const index = options.lastIndexOf(this.filename(inputFilename));
+        if (index < 0) throw new Error(`Source file ${inputFilename} is missing from the compiler arguments`);
+        return index;
     }
 
     getGccDumpFileName(outputFilename: string) {
@@ -913,6 +984,21 @@ export class BaseCompiler {
         const copiedResult = structuredClone(result);
         copiedResult.name = foundLib.name;
         return copiedResult;
+    }
+
+    /** Whether any of these library versions is unknown to this compiler, and so was left out of the compilation. */
+    private hasUnresolvedLibraries(libraries: SelectedLibraryVersion[] | undefined): boolean {
+        return !!libraries?.some(library => this.findLibVersion(library) === null);
+    }
+
+    /**
+     * Where an executable built for this key is packaged. A library version this compiler does not have is left out
+     * of the build, so it is left out of the hash too: the package is then exactly what was built, and a later
+     * request for that version, once it resolves, does not find an executable built without it.
+     */
+    protected getExecutablePackageHash(key: CacheKey): string {
+        const libraries = key.libraries?.filter(library => this.findLibVersion(library) !== null);
+        return this.env.getExecutableHash(libraries ? {...key, libraries} : key);
     }
 
     protected optionsForDemangler(filters?: ParseFiltersAndOutputOptions): string[] {
@@ -1428,9 +1514,7 @@ export class BaseCompiler {
     ): Promise<{numberOfLinesFiltered: number; output: string}> {
         // -E to dump preprocessor output, remove -o so it is dumped to stdout
         compilerOptions = compilerOptions.concat(['-E']);
-        if (compilerOptions.includes('-o')) {
-            compilerOptions.splice(compilerOptions.indexOf('-o'), 2);
-        }
+        removeOption(compilerOptions, '-o');
 
         // Avoid the warning/error "argument unused during compilation: '-S'"
         compilerOptions = compilerOptions.filter(option => option !== '-S');
@@ -1573,7 +1657,7 @@ export class BaseCompiler {
             return {...compilation, asm: [{text: 'Failed to run compiler to get IR code'}]};
         }
 
-        const ir = await this.processIrOutput(output, irOptions, filters);
+        const ir = await this.processIrOutput(output, irOptions, filters, options);
         const result: IrPaneResult = {...compilation, asm: ir.asm};
 
         if (result.asm.length > 0 && result.asm[result.asm.length - 1].text === '[truncated; too many lines]') {
@@ -1611,11 +1695,12 @@ export class BaseCompiler {
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
         filters: ParseFiltersAndOutputOptions,
+        options?: string[],
     ): Promise<{
         asm: ParsedAsmResultLine[];
         languageId: string;
     }> {
-        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
+        const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions, options);
         if (await utils.isRegularFile(irPath)) {
             const outputText = await this.readOutputText(irPath, 'LLVM IR');
             return await this.llvmIr.process(outputText, irOptions);
@@ -1643,7 +1728,7 @@ export class BaseCompiler {
         newOptions.push('-Xclang', '-emit-cir');
 
         // Replace `-o <name>.s` with `-o <name>.cir`
-        newOptions.splice(options.indexOf('-o'), 2);
+        removeOption(newOptions, '-o');
         newOptions.push('-o', outputFilename);
 
         const execOptions = this.getDefaultExecOptions();
@@ -1944,8 +2029,8 @@ export class BaseCompiler {
         const execOptions = this.getDefaultExecOptions();
 
         const rustcOptions = [...options];
-        rustcOptions.splice(options.indexOf('-o', 2));
-        rustcOptions.push(inputFilename, '-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
+        removeOption(rustcOptions, '-o');
+        rustcOptions.push('-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
 
         const {code} = await this.runCompiler(this.compiler.exe, rustcOptions, inputFilename, execOptions);
         const output = await (async () => {
@@ -1989,6 +2074,10 @@ export class BaseCompiler {
 
     async generateClojureMacroExpansion(inputFilename: string, options: string[]): Promise<ResultLine[]> {
         return [{text: 'Clojure Macro Expansion not applicable to current compiler.'}];
+    }
+
+    async processMachIrOutput(inputFilename: string, output: CompilationResult): Promise<ParsedAsmResultLine[]> {
+        return [{text: 'Mach IR not applicable to current compiler.'}];
     }
 
     async processHaskellExtraOutput(outpath: string, output: CompilationResult): Promise<ResultLine[]> {
@@ -2075,11 +2164,13 @@ export class BaseCompiler {
      * @param inputFilename Input filename.
      * @param filters Can be used if this base method is overridden. E.g. in order to know whether a binary is being produced (used by Rust).
      * @param irOptions Can be used if this base method is overridden. E.g. in order return an output file based on `irOptions` (used by Resolc).
+     * @param options The options the IR was generated with, when known. E.g. Spice names its IR file after the optimisation level.
      */
     getIrOutputFilename(
         inputFilename: string,
         filters?: ParseFiltersAndOutputOptions,
         irOptions?: LLVMIrBackendOptions,
+        options?: string[],
     ): string {
         return utils.changeExtension(inputFilename, '.ll');
     }
@@ -2304,23 +2395,38 @@ export class BaseCompiler {
         return await this.postProcess(asmResult, outputFilename, filters, produceOptRemarks);
     }
 
+    // The returned promises are in the order the tools were requested, but only `toolConcurrencyPerRequest` of the
+    // tools run at once; the rest wait their turn. The independent and postcompilation calls don't overlap, so this
+    // bounds the tool processes a request has running at any moment.
     runToolsOfType(tools: ActiveTool[], type: ToolTypeKey, compilationInfo: CompilationInfo): Promise<ToolResult>[] {
         const tooling: Promise<ToolResult>[] = [];
         if (tools) {
+            const queue = new PQueue({concurrency: this.toolConcurrencyPerRequest});
+            // The caller fails the request on the first failure, so once a tool has failed, don't go on to start
+            // tools whose results nobody will read.
+            let firstFailure: {error: unknown} | undefined;
             for (const tool of tools) {
                 const matches = this.possibleTools.find(possibleTool => {
                     return possibleTool.id === tool.id && possibleTool.type === type;
                 });
 
                 if (matches) {
-                    const toolPromise: Promise<ToolResult> = matches.runTool(
-                        compilationInfo,
-                        compilationInfo.inputFilename,
-                        tool.args,
-                        tool.stdin,
-                        this.supportedLibraries,
-                        false,
-                    );
+                    const toolPromise: Promise<ToolResult> = queue.add(async () => {
+                        if (firstFailure) throw firstFailure.error;
+                        try {
+                            return await matches.runTool(
+                                compilationInfo,
+                                compilationInfo.inputFilename,
+                                tool.args,
+                                tool.stdin,
+                                this.supportedLibraries,
+                                false,
+                            );
+                        } catch (error) {
+                            firstFailure ??= {error};
+                            throw error;
+                        }
+                    });
                     tooling.push(toolPromise);
                 }
             }
@@ -2366,16 +2472,13 @@ export class BaseCompiler {
     }
 
     protected async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
-        const filesToWrite: Promise<void>[] = [];
-
-        for (const file of files) {
+        // Every name is checked before any write starts, and every write settles before this rejects: the caller
+        // removes the directory as soon as it does, which must not race a write still making its subdirectory.
+        const fullpaths = files.map(file => {
             if (!file.filename) throw new Error('One of more files do not have a filename');
-
-            const fullpath = utils.resolveWithinDir(dirPath, file.filename);
-            filesToWrite.push(utils.outputTextFile(fullpath, file.contents));
-        }
-
-        return Promise.all(filesToWrite);
+            return utils.resolveWithinDir(dirPath, file.filename);
+        });
+        return utils.allSettledOrThrow(files.map((file, i) => utils.outputTextFile(fullpaths[i], file.contents)));
     }
 
     protected async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
@@ -2441,6 +2544,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths(key.libraries, dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
 
@@ -2467,7 +2571,23 @@ export class BaseCompiler {
         executablePackageHash: string,
     ): Promise<BuildResult> {
         const dirPath = await this.newTempDir();
+        try {
+            const buildResult = await this.getOrBuildExecutableIn(key, bypassCache, executablePackageHash, dirPath);
+            // However the build went, the directory is the caller's from here: it runs what is in it, and removes it.
+            if (!buildResult.dirPath) buildResult.dirPath = dirPath;
+            return buildResult;
+        } catch (e) {
+            await this.removeTempDir(dirPath);
+            throw e;
+        }
+    }
 
+    private async getOrBuildExecutableIn(
+        key: CacheKey,
+        bypassCache: BypassCache,
+        executablePackageHash: string,
+        dirPath: string,
+    ): Promise<BuildResult> {
         if (!bypassCompilationCache(bypassCache)) {
             const buildResult = await this.loadPackageWithExecutable(key, executablePackageHash, dirPath);
             if (buildResult) return buildResult;
@@ -2492,10 +2612,6 @@ export class BaseCompiler {
         await this.storePackageWithExecutable(executablePackageHash, dirPath, buildResult);
         const packageStoreEnd = process.hrtime.bigint();
         buildResult.packageStoreTime = utils.deltaTimeNanoToMili(packageStoreStart, packageStoreEnd);
-
-        if (!buildResult.dirPath) {
-            buildResult.dirPath = dirPath;
-        }
 
         return buildResult;
     }
@@ -2628,8 +2744,7 @@ export class BaseCompiler {
 
     async handleInterpreting(key: CacheKey, executeParameters: ExecutableExecutionOptions): Promise<CompilationResult> {
         const source = key.source;
-        const dirPath = await this.newTempDir();
-        try {
+        return await this.withTempDir(async dirPath => {
             const outputFilename = this.getExecutableFilename(dirPath, this.outputFilebase);
 
             // cant use this.writeAllFiles here because outputFilename is used as the file to execute
@@ -2656,9 +2771,7 @@ export class BaseCompiler {
                     compilationOptions: [],
                 },
             };
-        } finally {
-            await this.removeTempDir(dirPath);
-        }
+        });
     }
 
     async doExecution(
@@ -2670,9 +2783,38 @@ export class BaseCompiler {
             return this.handleInterpreting(key, executeParameters);
         }
 
-        const executablePackageHash = this.env.getExecutableHash(key);
+        const executablePackageHash = this.getExecutablePackageHash(key);
+        return await this.withBuiltExecutable(key, bypassCache, executablePackageHash, buildResult =>
+            this.executeBuildResult(key, executeParameters, executablePackageHash, buildResult),
+        );
+    }
 
+    /**
+     * Build (or fetch) the executable for `key` and hand it to `fn` to run. The result `fn` returns carries the
+     * build directory for the caller to remove once it has finished with it (see doTempfolderCleanup); if `fn`
+     * throws instead, this is the last chance to remove it.
+     */
+    protected async withBuiltExecutable(
+        key: CacheKey,
+        bypassCache: BypassCache,
+        executablePackageHash: string,
+        fn: (buildResult: BuildResult) => Promise<CompilationResult>,
+    ): Promise<CompilationResult> {
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
+        try {
+            return await fn(buildResult);
+        } catch (e) {
+            if (buildResult.dirPath) await this.removeTempDir(buildResult.dirPath);
+            throw e;
+        }
+    }
+
+    private async executeBuildResult(
+        key: CacheKey,
+        executeParameters: ExecutableExecutionOptions,
+        executablePackageHash: string,
+        buildResult: BuildResult,
+    ): Promise<CompilationResult> {
         if (buildResult.code !== 0) {
             return {
                 code: -1,
@@ -2716,6 +2858,10 @@ export class BaseCompiler {
             .join(path.delimiter);
 
         const execTriple = await RemoteExecutionQuery.guessExecutionTripleForBuildresult(buildResult);
+        RemoteExecutionQuery.routeBenchmark(
+            execTriple,
+            RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters),
+        );
         if (!this.compiler.emulated && !matchesCurrentHost(execTriple)) {
             if (await RemoteExecutionQuery.isPossible(execTriple)) {
                 const result = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
@@ -2733,6 +2879,8 @@ export class BaseCompiler {
                 stdout: [],
                 execTime: 0,
                 timedOut: false,
+                // The environment may only be missing for now.
+                okToCache: false,
             };
         }
 
@@ -2754,7 +2902,9 @@ export class BaseCompiler {
         bypassCache: BypassCache,
     ): Promise<CompilationResult> {
         // stringify now so shallow copying isn't a problem, I think the executeParameters get modified
-        const execKey = JSON.stringify({key, executeParameters});
+        // A benchmark sent to dedicated hosts is a different result from one run here, so give it its own key.
+        const executionSpecialty = RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters);
+        const execKey = JSON.stringify({key, executeParameters, ...(executionSpecialty && {executionSpecialty})});
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
@@ -2763,15 +2913,18 @@ export class BaseCompiler {
         }
 
         const result = await this.doExecution(key, executeParameters, bypassCache);
+        if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
 
         this.cleanupResult(result);
 
         // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
-        // host can cause one.
+        // host can cause one. Nor when a requested library version did not resolve: the key holds the version
+        // asked for, not the one used.
         if (
             !bypassExecutionCache(bypassCache) &&
             result.buildResult?.okToCache !== false &&
-            result.okToCache !== false
+            result.okToCache !== false &&
+            !this.hasUnresolvedLibraries(key.libraries)
         ) {
             await this.env.cachePut(execKey, result, undefined);
         }
@@ -2882,6 +3035,17 @@ export class BaseCompiler {
         return overrides;
     }
 
+    /**
+     * Called with a request's own execution options once its build environment is set up, before the compiler runs.
+     * One compiler object serves overlapping requests, so anything runCompiler needs from the request (such as which
+     * libraries it selected or got) has to travel with these options rather than be kept on the compiler.
+     */
+    protected prepareExecOptionsForRequest(
+        execOptions: ExecutionOptionsWithEnv,
+        key: CacheKey,
+        downloads: BuildEnvDownloadInfo[],
+    ): void {}
+
     applyOverridesToExecOptions(execOptions: ExecutionOptions, overrides: ConfiguredOverrides): void {
         if (!execOptions.env) execOptions.env = {};
 
@@ -2933,6 +3097,7 @@ export class BaseCompiler {
         execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([], dirPath);
 
         this.applyOverridesToExecOptions(execOptions, overrides);
+        this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
         const makePp = backendOptions.producePp && this.compiler.supportsPpView;
@@ -2953,6 +3118,7 @@ export class BaseCompiler {
         const makeHaskellStg = backendOptions.produceHaskellStg && this.compiler.supportsHaskellStgView;
         const makeHaskellCmm = backendOptions.produceHaskellCmm && this.compiler.supportsHaskellCmmView;
         const makeLeanC = !!backendOptions.produceLeanC && this.compiler.supportsLeanCView;
+        const makeMachIr = backendOptions.produceMachIr && this.compiler.supportsMachIrView;
         const makeGccDump = backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump;
         const makeYul = backendOptions.produceYul && this.compiler.supportsYulView;
 
@@ -2968,7 +3134,7 @@ export class BaseCompiler {
             rustMacroExpResult,
             clojureMacroExpResult,
             toolsResult,
-        ] = await Promise.all([
+        ] = await utils.allSettledOrThrow([
             this.runCompiler(this.compiler.exe, options, inputFilenameSafe, execOptions, filters),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
             makePp ? this.generatePP(inputFilename, options, backendOptions.producePp) : undefined,
@@ -2983,7 +3149,7 @@ export class BaseCompiler {
             makeRustHir ? this.generateRustHir(inputFilename, options) : undefined,
             makeRustMacroExp ? this.generateRustMacroExpansion(inputFilename, options) : undefined,
             makeClojureMacroExp ? this.generateClojureMacroExpansion(inputFilename, options) : undefined,
-            Promise.all(
+            utils.allSettledOrThrow(
                 this.runToolsOfType(
                     tools,
                     'independent',
@@ -3023,6 +3189,8 @@ export class BaseCompiler {
         const haskellCmmResult = makeHaskellCmm
             ? await this.processHaskellExtraOutput(this.getHaskellCmmOutputFilename(inputFilename), asmResult)
             : undefined;
+
+        const machIrResult = makeMachIr ? await this.processMachIrOutput(inputFilename, asmResult) : undefined;
 
         const leanCResult = makeLeanC
             ? await this.processLeanCOutput(outputFilename, asmResult, backendOptions.produceLeanC)
@@ -3082,6 +3250,7 @@ export class BaseCompiler {
         asmResult.haskellCoreOutput = haskellCoreResult;
         asmResult.haskellStgOutput = haskellStgResult;
         asmResult.haskellCmmOutput = haskellCmmResult;
+        asmResult.machIrOutput = machIrResult;
         asmResult.leanCOutput = leanCResult;
 
         asmResult.clojureMacroExpOutput = clojureMacroExpResult;
@@ -3093,12 +3262,6 @@ export class BaseCompiler {
         }
 
         return this.checkOutputFileAndDoPostProcess(asmResult, outputFilename, filters, backendOptions.produceOptInfo);
-    }
-
-    async removeTempDir(dirPath: string) {
-        if (!this.delayCleanupTemp) {
-            await fs.rm(dirPath, {recursive: true, force: true}).catch(() => {});
-        }
     }
 
     async doTempfolderCleanup(buildResult: BuildResult | CompilationResult) {
@@ -3332,7 +3495,7 @@ export class BaseCompiler {
         const doExecute = parsedRequest.filters.execute;
         this.fixBackendOptionsForCompiler(parsedRequest.backendOptions);
         const cacheKey = this.getBuildProjectCacheKey(buildSystem, parsedRequest, files);
-        const executablePackageHash = this.env.getExecutableHash(cacheKey);
+        const executablePackageHash = this.getExecutablePackageHash(cacheKey);
 
         // Asked before any slot is waited for, and before there is anywhere to put the answer: nothing here needs a
         // directory or a compiler, and knowing whether this was built before is what decides if either is needed.
@@ -3357,8 +3520,9 @@ export class BaseCompiler {
                 async () => {
                     compilationQueueTimeHistogram.observe((performance.now() - queueTime) / 1000);
 
-                    const dirPath = await this.newTempDir();
-                    try {
+                    // Removed only once everything is done with it: the executable is run from it, and the tools
+                    // and post-processing in finishProjectBuild read from it.
+                    return await this.withTempDir(async dirPath => {
                         const build = await this.prepareProjectBuild(
                             buildSystem,
                             parsedRequest,
@@ -3391,7 +3555,8 @@ export class BaseCompiler {
                         }
                         if (!fullResult) fullResult = await this.runProjectBuild(build, parsedRequest);
 
-                        // Wanted by the cleanup at the end whether or not there is anything to run.
+                        // Where the post-processing finds what was built, whichever way it got here: a package
+                        // carries the path of the directory it was made in, not the one it was unpacked into.
                         if (fullResult.result) fullResult.result.dirPath = dirPath;
                         if (doExecute) await this.executeProjectArtifact(build, fullResult);
 
@@ -3402,16 +3567,14 @@ export class BaseCompiler {
                             libsAndOptions,
                             bypassCache,
                         );
-                    } finally {
-                        await this.removeTempDir(dirPath);
-                    }
+                    });
                 },
                 {abandonIfStale: !packaged},
             ),
         );
     }
 
-    /** What a project build in `dirPath` is building and how, worked out before any of it starts. */
+    /** What a project build is building and how, worked out before any of it starts in the directory given. */
     private async prepareProjectBuild(
         buildSystem: BuildSystemDriver,
         parsedRequest: ParsedRequest,
@@ -3626,15 +3789,21 @@ export class BaseCompiler {
             executableFilename: outputFilename,
             compilationOptions: fullResult.compilationOptions || [],
         });
+        RemoteExecutionQuery.routeBenchmark(
+            execTriple,
+            RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeOptions),
+        );
 
         if (matchesCurrentHost(execTriple)) {
             // Ahead of the user's own, which is where a JVM wants its flags and the class to start from.
             if (plan.args) executeOptions.args = [...plan.args, ...executeOptions.args];
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
+            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else {
             fullResult.execResult = this.cannotExecute(`No execution available for ${execTriple.toString()}`);
             fullResult.didExecute = false;
@@ -3681,6 +3850,8 @@ export class BaseCompiler {
             buildContext.buildPath,
         );
 
+        // The directory itself is removed by buildProject once this returns; only the paths go from the result.
+        delete fullResult.dirPath;
         if (fullResult.result) delete fullResult.result.dirPath;
 
         this.cleanupResult(fullResult);
@@ -3691,7 +3862,12 @@ export class BaseCompiler {
         return fullResult;
     }
 
-    fixFiltersForCompiler(filters: ParseFiltersAndOutputOptions, options: string[], files: FiledataPair[]) {
+    fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
         // Don't run binary for unsupported compilers, even if we're asked.
         if (filters.binary && !this.compiler.supportsBinary) {
             delete filters.binary;
@@ -3757,7 +3933,7 @@ export class BaseCompiler {
         }
 
         filters = {...this.getDefaultFilters(), ...filters};
-        this.fixFiltersForCompiler(filters, options, files);
+        this.fixFiltersForCompiler(filters, options, files, backendOptions);
         this.fixBackendOptionsForCompiler(backendOptions);
 
         const executeOptions: ExecutableExecutionOptions = {
@@ -3823,52 +3999,54 @@ export class BaseCompiler {
                         return execResult;
                     }
 
-                    const dirPath = await this.newTempDir();
-
-                    let writeSummary;
-                    try {
-                        writeSummary = await this.writeAllFiles(dirPath, source, files);
-                    } catch (e) {
-                        return this.handleUserError(e, dirPath);
-                    }
-                    const inputFilename = writeSummary.inputFilename;
-
-                    let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
-                    try {
-                        compilation = await this.doCompilation(
-                            inputFilename,
-                            dirPath,
-                            adaptedRequest,
-                            options,
-                            filters,
-                            backendOptions,
-                            libraries,
-                            tools,
-                        );
-                    } catch (e) {
-                        if (e instanceof BuildEnvSetupError) {
-                            // Setup has stopped all its downloads before rejecting, so nothing still writes here.
-                            await this.removeTempDir(dirPath);
+                    // Ordinarily gone before this returns, afterCompilation having removed it once everything that
+                    // reads from it was done; withTempDir catches the paths that return or throw before that.
+                    return await this.withTempDir(async dirPath => {
+                        let writeSummary;
+                        try {
+                            writeSummary = await this.writeAllFiles(dirPath, source, files);
+                        } catch (e) {
                             return {...this.handleUserError(e, dirPath), dirPath: undefined};
                         }
-                        throw e;
-                    }
-                    const [result, optOutput, stackUsageOutput] = compilation;
+                        const inputFilename = writeSummary.inputFilename;
 
-                    return await this.afterCompilation(
-                        result,
-                        doExecute!,
-                        adaptedRequest,
-                        compilationCacheKey,
-                        executeOptions,
-                        tools,
-                        backendOptions,
-                        filters,
-                        options,
-                        optOutput,
-                        stackUsageOutput,
-                        bypassCache,
-                    );
+                        let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
+                        try {
+                            compilation = await this.doCompilation(
+                                inputFilename,
+                                dirPath,
+                                adaptedRequest,
+                                options,
+                                filters,
+                                backendOptions,
+                                libraries,
+                                tools,
+                            );
+                        } catch (e) {
+                            if (e instanceof BuildEnvSetupError) {
+                                // Setup has stopped all its downloads before rejecting, so nothing still writes here,
+                                // and withTempDir removes the directory on the way out.
+                                return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                            }
+                            throw e;
+                        }
+                        const [result, optOutput, stackUsageOutput] = compilation;
+
+                        return await this.afterCompilation(
+                            result,
+                            doExecute!,
+                            adaptedRequest,
+                            compilationCacheKey,
+                            executeOptions,
+                            tools,
+                            backendOptions,
+                            filters,
+                            options,
+                            optOutput,
+                            stackUsageOutput,
+                            bypassCache,
+                        );
+                    });
                 })();
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
                 return res;
@@ -3893,97 +4071,113 @@ export class BaseCompiler {
         customBuildPath?: string,
         delayCaching?: boolean,
     ) {
-        // Start the execution as soon as we can, but only await it at the end.
+        // Start the execution as soon as we can, but only await it at the end. Observed from the start: it can reject
+        // while what follows is still awaiting, long before anything awaits it.
         const execPromise =
             doExecute && result.code === 0 ? this.handleExecution(adaptedRequest, executeOptions, bypassCache) : null;
+        execPromise?.catch(() => {});
 
-        if (result.optPath) {
-            delete result.optPath;
-        }
-        result.optOutput = optOutput;
+        try {
+            if (result.optPath) {
+                delete result.optPath;
+            }
+            result.optOutput = optOutput;
 
-        if (result.stackUsagePath) {
-            delete result.stackUsagePath;
-            result.stackUsageOutput = stackUsageOutput;
-        }
+            if (result.stackUsagePath) {
+                delete result.stackUsagePath;
+                result.stackUsageOutput = stackUsageOutput;
+            }
 
-        const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
+            const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
-        result.tools = _.union(
-            result.tools || [],
-            await Promise.all(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
-        );
+            result.tools = _.union(
+                result.tools || [],
+                await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
+            );
 
-        result = await this.extractDeviceCode(result, filters, compilationInfo);
+            result = await this.extractDeviceCode(result, filters, compilationInfo);
 
-        if (backendOptions.skipAsm) {
-            result.asm = [];
-        } else {
-            if (!result.externalParserUsed) {
-                if (result.okToCache) {
-                    const res = await this.processAsm(result, filters, options);
-                    result.asm = res.asm;
-                    result.labelDefinitions = res.labelDefinitions;
-                    result.parsingTime = res.parsingTime;
-                    result.filteredCount = res.filteredCount;
-                    if (res.languageId) result.languageId = res.languageId;
-                    if (res.asmKeywordTypes) result.asmKeywordTypes = res.asmKeywordTypes;
-                    if (result.objdumpTime) {
-                        const dumpAndParseTime =
-                            Number.parseInt(result.objdumpTime, 10) + Number.parseInt(result.parsingTime, 10);
-                        BaseCompiler.objdumpAndParseCounter.inc(dumpAndParseTime);
+            if (backendOptions.skipAsm) {
+                result.asm = [];
+            } else {
+                if (!result.externalParserUsed) {
+                    if (result.okToCache) {
+                        const res = await this.processAsm(result, filters, options);
+                        result.asm = res.asm;
+                        result.labelDefinitions = res.labelDefinitions;
+                        result.parsingTime = res.parsingTime;
+                        result.filteredCount = res.filteredCount;
+                        if (res.languageId) result.languageId = res.languageId;
+                        if (res.asmKeywordTypes) result.asmKeywordTypes = res.asmKeywordTypes;
+                        if (result.objdumpTime) {
+                            const dumpAndParseTime =
+                                Number.parseInt(result.objdumpTime, 10) + Number.parseInt(result.parsingTime, 10);
+                            BaseCompiler.objdumpAndParseCounter.inc(dumpAndParseTime);
+                        }
+                    } else {
+                        result.asm = [{text: result.asm}];
                     }
-                } else {
-                    result.asm = [{text: result.asm}];
+                }
+                // TODO rephrase this so we don't need to reassign
+                result = filters.demangle
+                    ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
+                    : result;
+                if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
+                    const isLlvmIr =
+                        this.compiler.instructionSet === 'llvm' ||
+                        (options && this.isOutputLikelyLlvmIr(options)) ||
+                        this.llvmIr.isLlvmIr(result.asm);
+                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
                 }
             }
-            // TODO rephrase this so we don't need to reassign
-            result = filters.demangle
-                ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
-                : result;
-            if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
-                const isLlvmIr =
-                    this.compiler.instructionSet === 'llvm' ||
-                    (options && this.isOutputLikelyLlvmIr(options)) ||
-                    this.llvmIr.isLlvmIr(result.asm);
-                result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
+
+            if (!backendOptions.skipPopArgs)
+                result.popularArguments = this.possibleArguments.getPopularArguments(options);
+
+            // Only cleanup immediately if not delaying caching (e.g., not in cmake flow)
+            if (!delayCaching) {
+                await this.doTempfolderCleanup(result);
+                if (result.buildResult) {
+                    await this.doTempfolderCleanup(result.buildResult);
+                }
             }
-        }
 
-        if (!backendOptions.skipPopArgs) result.popularArguments = this.possibleArguments.getPopularArguments(options);
+            result = this.postCompilationPreCacheHook(result);
 
-        // Only cleanup immediately if not delaying caching (e.g., not in cmake flow)
-        if (!delayCaching) {
-            await this.doTempfolderCleanup(result);
-            if (result.buildResult) {
-                await this.doTempfolderCleanup(result.buildResult);
+            if (this.compiler.license?.invasive) {
+                result.asm = [
+                    {text: `# License: ${this.compiler.license.name}`},
+                    {text: `# ${this.compiler.license.preamble}`},
+                    {text: `# See ${this.compiler.license.link}`},
+                    ...result.asm,
+                ];
             }
+
+            this.cleanupResult(result);
+
+            // Assembly processing also uses okToCache, so only clear it after that work is done.
+            const irOutput: IrPaneResult | undefined = result.irOutput;
+            if (irOutput?.okToCache === false) result.okToCache = false;
+            if (irOutput) delete irOutput.okToCache;
+
+            // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
+            // without one.
+            if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
+                result.okToCache = false;
+            }
+
+            if (result.okToCache && !delayCaching) {
+                await this.env.cachePut(compilationCacheKey, result, undefined);
+            }
+        } catch (e) {
+            // The execution is still running from its own build directory: wait for it, so the directory can be
+            // removed and the request does not give up its queue slot while it runs.
+            if (execPromise) await this.abandonExecution(execPromise);
+            throw e;
         }
 
-        result = this.postCompilationPreCacheHook(result);
-
-        if (this.compiler.license?.invasive) {
-            result.asm = [
-                {text: `# License: ${this.compiler.license.name}`},
-                {text: `# ${this.compiler.license.preamble}`},
-                {text: `# See ${this.compiler.license.link}`},
-                ...result.asm,
-            ];
-        }
-
-        this.cleanupResult(result);
-
-        // Assembly processing also uses okToCache, so only clear it after that work is done.
-        const irOutput: IrPaneResult | undefined = result.irOutput;
-        if (irOutput?.okToCache === false) result.okToCache = false;
-        if (irOutput) delete irOutput.okToCache;
-
-        if (result.okToCache && !delayCaching) {
-            await this.env.cachePut(compilationCacheKey, result, undefined);
-        }
-
-        if (doExecute && result.code === 0) {
-            result.execResult = (await execPromise) as CompilationResult;
+        if (execPromise) {
+            result.execResult = await execPromise;
 
             if (result.execResult.buildResult) {
                 await this.doTempfolderCleanup(result.execResult.buildResult);
@@ -3998,6 +4192,15 @@ export class BaseCompiler {
         return result;
     }
 
+    private async abandonExecution(execPromise: Promise<CompilationResult>) {
+        try {
+            const execResult = await execPromise;
+            if (execResult.buildResult) await this.doTempfolderCleanup(execResult.buildResult);
+        } catch {
+            // The error the caller is already throwing is the one to report.
+        }
+    }
+
     // A result too big for the websocket is fetched from storage instead, so the worker reports
     // where to find it. When the cache already holds this exact payload the reader is pointed at
     // that; otherwise a copy goes under temp/, which is not a key cacheGet reads, so a result we
@@ -4010,7 +4213,7 @@ export class BaseCompiler {
     ): Promise<void> {
         if (!this.isCompilationWorker) return;
         const resultString = JSON.stringify(result);
-        if (resultString.length <= WEBSOCKET_SIZE_THRESHOLD) return;
+        if (frameBytes(resultString) <= WEBSOCKET_SIZE_THRESHOLD) return;
         if (cacheHoldsThisPayload) {
             if (this.env.hasSharedCache()) result.s3Key = BaseCache.hash(key);
             return;
@@ -4054,8 +4257,9 @@ export class BaseCompiler {
         // Recombine the processed result back into fullResult
         fullResult.result = processedResult;
 
-        // Cache the complete fullResult (including buildsteps) instead of just the inner result
-        if (fullResult.result?.okToCache) {
+        // Cache the complete fullResult (including buildsteps) instead of just the inner result, unless the run in it
+        // failed in a way that may not happen again, as handleExecution does for a single file
+        if (fullResult.result?.okToCache && fullResult.execResult?.okToCache !== false) {
             await this.env.cachePut(key, fullResult, undefined);
         }
 
@@ -4541,7 +4745,7 @@ but nothing was dumped. Possible causes are:
                       result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })();
-        return Promise.all([asmPromise, optPromise, stackUsagePromise]);
+        return utils.allSettledOrThrow([asmPromise, optPromise, stackUsagePromise]);
     }
 
     handlePostProcessResult(result, postResult: UnprocessedExecResult): CompilationResult {

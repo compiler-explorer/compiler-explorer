@@ -190,6 +190,15 @@ describe('Execution tests', async () => {
             expect(options).toEqual({});
             expect(filenameTransform).to.be.undefined;
         });
+        it('should put extra arguments for a config straight after it, so they override it', () => {
+            const {args} = exec.getNsJailOptions('overridden', '/path/to/compiler', [], {});
+            expect(args.slice(0, 4)).toEqual([
+                '--config',
+                exec.getNsJailCfgFilePath('overridden'),
+                '--cgroup_cpu_ms_per_sec=0',
+                '--rlimit_cpu=soft',
+            ]);
+        });
         it('should pass through options', () => {
             const options = exec.getNsJailOptions('sandbox', '/path/to/compiler', [], {
                 timeoutMs: 42,
