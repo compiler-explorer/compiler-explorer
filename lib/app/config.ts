@@ -202,8 +202,8 @@ export function loadConfiguration(appArgs: AppArguments): AppConfiguration {
     };
 }
 
-// Node arms the keep-alive timer with a 32-bit millisecond count and silently uses 1ms for anything larger, which
-// would close every connection straight after its response. A day is far above any load balancer's idle timeout.
+// Node can't arm a timer for longer than 2^31 - 1 milliseconds (about 24.8 days), and warns and truncates anything
+// longer. A day is already far above any load balancer's idle timeout, so reject anything above that.
 const MAX_HTTP_KEEP_ALIVE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 /**
