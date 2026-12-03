@@ -297,9 +297,14 @@ describe('Benchmark formatting', () => {
     });
 
     it('describes ratios', () => {
-        expect(describeRatio(10, 20, 'B')).toEqual('2.0x faster than B');
-        expect(describeRatio(30, 10, 'A')).toEqual('3.0x slower than A');
-        expect(describeRatio(10, 10.05, 'A')).toEqual('about the same as A');
+        expect(describeRatio(10, 14, 'B')).toEqual('1.40x faster than B (14 ns)');
+        expect(describeRatio(14, 10, 'A')).toEqual('1.40x slower than A (10 ns)');
+        expect(describeRatio(10, 13.8, 'B')).toEqual('1.38x faster than B (13.8 ns)');
+        expect(describeRatio(10, 10.04, 'A')).toEqual('same time as A (10 ns)');
+        expect(describeRatio(10, 10.06, 'A')).toEqual('1.01x faster than A (10.1 ns)');
+        expect(describeRatio(999.7, 1, 'Noop')).toEqual('1000x slower than Noop (1 ns)');
+        expect(describeRatio(12345.6, 1, 'Noop')).toEqual('12300x slower than Noop (1 ns)');
+        expect(describeRatio(0.3, 3e7, 'A')).toEqual('100000000x faster than A (30 ms)');
         expect(describeRatio(0, 10, 'A')).toEqual('');
     });
 });
