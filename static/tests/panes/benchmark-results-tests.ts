@@ -297,13 +297,13 @@ describe('Benchmark formatting', () => {
     });
 
     it('describes ratios', () => {
-        expect(describeRatio(10, 14, 'B')).toEqual('1.40x the speed of B');
-        expect(describeRatio(14, 10, 'A')).toEqual('0.714x the speed of A');
-        expect(describeRatio(10, 13.8, 'B')).toEqual('1.38x the speed of B');
-        expect(describeRatio(10, 10, 'A')).toEqual('1.00x the speed of A');
-        expect(describeRatio(1, 999.7, 'A')).toEqual('1000x the speed of A');
-        expect(describeRatio(1, 12345.6, 'A')).toEqual('12300x the speed of A');
-        expect(describeRatio(3e7, 0.3, 'Noop')).toEqual('0.0000000100x the speed of Noop');
+        expect(describeRatio(10, 14, 'B')).toEqual('takes 0.714x as long as B');
+        expect(describeRatio(14, 10, 'A')).toEqual('takes 1.40x as long as A');
+        expect(describeRatio(10, 13.8, 'B')).toEqual('takes 0.725x as long as B');
+        expect(describeRatio(10, 10, 'A')).toEqual('takes 1.00x as long as A');
+        expect(describeRatio(999.7, 1, 'Noop')).toEqual('takes 1000x as long as Noop');
+        expect(describeRatio(12345.6, 1, 'Noop')).toEqual('takes 12300x as long as Noop');
+        expect(describeRatio(0.3, 3e7, 'A')).toEqual('takes 0.0000000100x as long as A');
         expect(describeRatio(0, 10, 'A')).toEqual('');
     });
 });
