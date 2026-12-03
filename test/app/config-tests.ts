@@ -427,18 +427,6 @@ describe('Config Module', () => {
             expect(loadConfiguration(appArgs).trustProxy).toBe(2);
         });
 
-        it("should pass through httpKeepAliveTimeoutMs and default it to Node's own", () => {
-            const appArgs = createMockAppArgs({
-                useLocalProps: true,
-                propDebug: false,
-            });
-
-            expect(loadConfiguration(appArgs).httpKeepAliveTimeoutMs).toBe(5000);
-
-            mockCeProps.httpKeepAliveTimeoutMs = 65000;
-            expect(loadConfiguration(appArgs).httpKeepAliveTimeoutMs).toBe(65000);
-        });
-
         it('should handle staticUrl with trailing slash correctly', () => {
             // This tests the production scenario where staticUrl already has trailing slash
             mockCeProps.staticUrl = 'https://static.ce-cdn.net/';

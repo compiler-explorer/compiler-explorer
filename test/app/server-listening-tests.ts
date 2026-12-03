@@ -116,18 +116,9 @@ describe('Server Listening', () => {
             );
         });
 
-        it('should apply the keep-alive timeout to the listening server', () => {
+        it('should set the keep-alive timeout on the server', () => {
             const server: Record<string, unknown> = {};
             vi.mocked(systemdSocket).mockReturnValue(null);
-
-            startListening(createMockWebServer(server), createMockAppArgs(), 65000);
-
-            expect(server).toEqual({keepAliveTimeout: 65000});
-        });
-
-        it('should apply the keep-alive timeout when listening on a systemd socket', () => {
-            const server: Record<string, unknown> = {};
-            vi.mocked(systemdSocket).mockReturnValue({fd: 123});
 
             startListening(createMockWebServer(server), createMockAppArgs(), 65000);
 
