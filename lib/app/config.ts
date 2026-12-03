@@ -182,6 +182,7 @@ export function loadConfiguration(appArgs: AppArguments): AppConfiguration {
     const staticUrl = ceProps<string | undefined>('staticUrl');
     const staticRoot = withSingleTrailingSlash(staticUrl || httpRoot);
     const trustProxy = ceProps<TrustProxySetting>('trustProxy', 'loopback');
+    const httpKeepAliveTimeoutMs = loadHttpKeepAliveTimeoutMs(ceProps);
 
     return {
         ceProps,
@@ -197,5 +198,25 @@ export function loadConfiguration(appArgs: AppArguments): AppConfiguration {
         staticRoot,
         staticUrl,
         trustProxy,
+        httpKeepAliveTimeoutMs,
     };
+}
+
+// Node arms the keep-alive timer with a 32-bit millisecond count and silently uses 1ms for anything larger, which
+// would close every connection straight after its response. A day is far above any load balancer's idle timeout.
+const MAX_HTTP_KEEP_ALIVE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Load how long the HTTP server keeps an idle connection open. The default is Node's own. Behind a load balancer it
+ * must be longer than the balancer's idle timeout, or the balancer can send a request on a connection the server has
+ * just closed, and the client gets a 502.
+ */
+export function loadHttpKeepAliveTimeoutMs(ceProps: PropertyGetter): number {
+    const timeoutMs = ceProps('httpKeepAliveTimeoutMs', 5000);
+    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_HTTP_KEEP_ALIVE_TIMEOUT_MS) {
+        throw new Error(
+            `httpKeepAliveTimeoutMs must be a whole number of milliseconds from 1 to ${MAX_HTTP_KEEP_ALIVE_TIMEOUT_MS}, not ${timeoutMs}`,
+        );
+    }
+    return timeoutMs;
 }
