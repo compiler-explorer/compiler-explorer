@@ -2805,8 +2805,7 @@ export class BaseCompiler {
             };
         }
 
-        const executableStat = await fs.stat(buildResult.executableFilename).catch(() => undefined);
-        if (!executableStat?.isFile()) {
+        if (!(await utils.fileExists(buildResult.executableFilename))) {
             const verboseResult = {
                 code: -1,
                 didExecute: false,
@@ -2819,23 +2818,6 @@ export class BaseCompiler {
             verboseResult.buildResult.stderr.push({text: 'Compiler did not produce an executable'});
 
             return verboseResult;
-        }
-
-        // Windows has no execute bit to check.
-        const isExecutable = process.platform === 'win32' || (executableStat.mode & 0o111) !== 0;
-        if (!this.compiler.executionWrapper && !isExecutable) {
-            return {
-                code: -1,
-                didExecute: false,
-                buildResult,
-                stderr: [
-                    {
-                        text: 'The compiler output is not an executable file. Options such as -c or -S stop the compiler before it links.',
-                    },
-                ],
-                stdout: [],
-                timedOut: false,
-            };
         }
 
         if (buildResult.preparedLdPaths) {
