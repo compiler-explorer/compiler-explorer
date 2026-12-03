@@ -198,7 +198,7 @@ describe('LLVM IR compilation', () => {
 
     afterEach(() => vi.restoreAllMocks());
 
-    function makeCompiler(Compiler: typeof BaseCompiler) {
+    function makeCompiler(Compiler: typeof BaseCompiler, writeIr = true) {
         const ce = makeCompilationEnvironment({languages, props: {cacheConfig: 'InMemory(10)'}});
         const compiler = new Compiler(
             makeFakeCompilerInfo({
@@ -215,10 +215,11 @@ describe('LLVM IR compilation', () => {
         const runCompiler = vi.spyOn(compiler, 'runCompiler');
         runCompiler.mockImplementation(async (_exe, options, inputFilename) => {
             const dirPath = path.dirname(inputFilename);
-            if (!options.includes('-emit-llvm')) {
+            const isSeparateIr = options.includes('-emit-llvm');
+            if (!isSeparateIr) {
                 await fs.promises.writeFile(compiler.getOutputFilename(dirPath, compiler.outputFilebase), assembly);
             }
-            if (Compiler === MainInvocationIrCompiler || options.includes('-emit-llvm')) {
+            if ((isSeparateIr || Compiler === MainInvocationIrCompiler) && writeIr) {
                 await fs.promises.writeFile(compiler.getIrOutputFilename(inputFilename), ir);
             }
             return {code: 0, stdout: [], stderr: [], timedOut: false, okToCache: true, inputFilename, dirPath};
@@ -346,6 +347,27 @@ describe('LLVM IR compilation', () => {
         expect(retried.irOutput?.code).toBe(0);
         expect(cachePut).toHaveBeenCalledOnce();
         expect((await compile(compiler)).retreivedFromCache).toBe(true);
+    });
+
+    it.each(compilationModes)('caches a missing IR file diagnostic with $name', async ({Compiler, invocations}) => {
+        const {ce, compiler, runCompiler} = makeCompiler(Compiler, false);
+        const cachePut = vi.spyOn(ce, 'cachePut');
+
+        const result = await compile(compiler);
+
+        expect(result).toMatchObject({code: 0, okToCache: true});
+        expect(result.asm).toContainEqual(expect.objectContaining({text: expect.stringMatching(/^\s*ret$/)}));
+        expect(result.irOutput).toMatchObject({
+            code: 0,
+            asm: [{text: 'Internal error; unable to open output path'}],
+        });
+        expect(cachePut).toHaveBeenCalledOnce();
+
+        const cached = await compile(compiler);
+
+        expect(cached.retreivedFromCache).toBe(true);
+        expect(cached.irOutput).toEqual(result.irOutput);
+        expect(runCompiler).toHaveBeenCalledTimes(invocations);
     });
 });
 

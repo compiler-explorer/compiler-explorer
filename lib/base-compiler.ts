@@ -1617,8 +1617,8 @@ export class BaseCompiler {
     }> {
         const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions);
         if (await utils.isRegularFile(irPath)) {
-            const output = await this.readOutputText(irPath, 'LLVM IR');
-            return await this.llvmIr.process(output, irOptions);
+            const outputText = await this.readOutputText(irPath, 'LLVM IR');
+            return await this.llvmIr.process(outputText, irOptions);
         }
         return {
             asm: [{text: 'Internal error; unable to open output path'}],
