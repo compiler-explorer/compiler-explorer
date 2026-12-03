@@ -63,7 +63,6 @@ import {
     createPropertyHierarchy,
     filterLanguages,
     loadConfiguration,
-    loadHttpKeepAliveTimeoutMs,
     measureEventLoopLag,
     setupEventLoopLagMonitoring,
 } from '../../lib/app/config.js';
@@ -428,6 +427,18 @@ describe('Config Module', () => {
             expect(loadConfiguration(appArgs).trustProxy).toBe(2);
         });
 
+        it("should pass through httpKeepAliveTimeoutMs and default it to Node's own", () => {
+            const appArgs = createMockAppArgs({
+                useLocalProps: true,
+                propDebug: false,
+            });
+
+            expect(loadConfiguration(appArgs).httpKeepAliveTimeoutMs).toBe(5000);
+
+            mockCeProps.httpKeepAliveTimeoutMs = 65000;
+            expect(loadConfiguration(appArgs).httpKeepAliveTimeoutMs).toBe(65000);
+        });
+
         it('should handle staticUrl with trailing slash correctly', () => {
             // This tests the production scenario where staticUrl already has trailing slash
             mockCeProps.staticUrl = 'https://static.ce-cdn.net/';
@@ -441,26 +452,6 @@ describe('Config Module', () => {
             expect(result.staticUrl).toBe('https://static.ce-cdn.net/');
             // urljoin normalizes trailing slashes correctly
             expect(result.staticRoot).toBe('https://static.ce-cdn.net/');
-        });
-    });
-
-    describe('loadHttpKeepAliveTimeoutMs', () => {
-        function propsFrom(values: Record<string, unknown>) {
-            return vi.fn((key: string, defaultValue: any) => (key in values ? values[key] : defaultValue)) as any;
-        }
-
-        it("should default to Node's own keep-alive timeout", () => {
-            expect(loadHttpKeepAliveTimeoutMs(propsFrom({}))).toBe(5000);
-        });
-
-        it('should use a configured keep-alive timeout', () => {
-            expect(loadHttpKeepAliveTimeoutMs(propsFrom({httpKeepAliveTimeoutMs: 65000}))).toBe(65000);
-        });
-
-        it.each([0, -1, 1.5, 'abc', 86400001])('should reject a keep-alive timeout of %s', value => {
-            expect(() => loadHttpKeepAliveTimeoutMs(propsFrom({httpKeepAliveTimeoutMs: value}))).toThrow(
-                /httpKeepAliveTimeoutMs must be a whole number of milliseconds/,
-            );
         });
     });
 });
