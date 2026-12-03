@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,7 +29,6 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -49,8 +47,8 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
     // Note: bool | undef here instead of just bool because of an issue with field initialization order
     isCompilerSupported?: boolean;
 
-    constructor(hub: Hub, container: Container, state: StackUsageState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: StackUsageState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.suOutput) {
             this.showStackUsageResults(state.suOutput, state.source);
         }

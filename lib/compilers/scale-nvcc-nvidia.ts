@@ -36,6 +36,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
+import {allSettledOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 interface ExecResult {
@@ -149,15 +150,14 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
                       if (postProcess.length > 0) {
                           return await this.execPostProcess(result, postProcess, outputFilename, maxSize);
                       }
-                      const contents = await fs.readFile(outputFilename, {encoding: 'utf8'});
-                      result.asm = contents.toString();
+                      result.asm = await this.readOutputText(outputFilename, 'assembly', maxSize);
                       return result;
                   })()
         ).then(asm => {
             result.asm = typeof asm === 'string' ? asm : asm.asm;
             return result;
         });
-        return Promise.all([asmPromise, optPromise, []]);
+        return allSettledOrThrow([asmPromise, optPromise, []]);
     }
 
     // Matches the start/end of a GAS inline-assembly block emitted by the host compiler.
@@ -273,7 +273,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             ScaleNvccNvidiaCompiler.scaleDeviceFileRe,
         );
 
-        const asm = await fs.readFile(Path.join(dirPath, name), 'utf8');
+        const asm = await this.readOutputText(Path.join(dirPath, name), 'PTX');
 
         const ptxNameAndArch = `PTX (${archAndCode.toLowerCase()})`;
         Object.assign(devices, {
@@ -369,7 +369,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             const disResult = await this.runLlvmDis(bcPath, dirPath);
             irText =
                 disResult.code === 0
-                    ? await fs.readFile(llPath, 'utf8')
+                    ? await this.readOutputText(llPath, 'LLVM IR')
                     : `<llvm-dis failed with code ${disResult.code}>`;
         } catch (err) {
             irText = `<llvm-dis failed: ${err}>`;
@@ -400,7 +400,7 @@ export class ScaleNvccNvidiaCompiler extends BaseCompiler {
             const ptxFile = files.filter(f => ScaleNvccNvidiaCompiler.scaleDeviceFileRe.test(f)); //Ends with .s, not the host
             const bcDeviceFile = files.filter(f => ScaleNvccNvidiaCompiler.scaleDeviceBcFileRe.test(f)); //ends with .bc, not the host
 
-            await Promise.all([
+            await allSettledOrThrow([
                 ...ptxFile.map(name => this.processPtxFile(name, dirPath, filters, !!demangle, devices)),
                 ...bcDeviceFile.map(name => this.processBcDeviceFile(name, dirPath, filters, !!demangle, devices)),
             ]);

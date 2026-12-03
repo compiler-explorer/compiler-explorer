@@ -190,6 +190,17 @@ describe('Sending a result too large for the events websocket', () => {
         expect(JSON.stringify(sent[0]).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
     });
 
+    // The frame limit is in bytes: output under the limit in characters can be well over it in UTF-8.
+    it('counts bytes, not characters', async () => {
+        const {sent, sender} = makeSender();
+        const {env} = makeEnv('temp/abc123');
+        const wide = {code: 0, stdout: [{text: 'é'.repeat(WEBSOCKET_SIZE_THRESHOLD * 0.75)}]} as any;
+
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', wide, 5);
+
+        expect(sent[0].s3Key).toEqual('temp/abc123');
+    });
+
     it('leaves a result that fits alone', async () => {
         const {sent, sender} = makeSender();
         const {stored, env} = makeEnv('temp/unused');

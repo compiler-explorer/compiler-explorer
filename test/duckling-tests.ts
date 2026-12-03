@@ -92,6 +92,7 @@ describe('Duckling compiler', () => {
             '                           Possible values are: hir, mir, lir, dbc.',
             '  --dump-ir <categories>   Dump selected intermediate representations to files.',
             '                           Supported categories: llvm (.ll), llvm-opt (.opt.ll), asm (.s).',
+            '  --asm-syntax <dialect>  Set the x86 assembly dump syntax.',
             '  --artifact-location <path>',
             '                           Path to compilation artifacts.',
             '',
@@ -102,6 +103,20 @@ describe('Duckling compiler', () => {
 
         expect(compiler.compiler.supportsIrView).toBe(true);
         expect(compiler.compiler.supportsIrViewOptToggleOption).toBe(true);
+        expect(compiler.compiler.supportsIntel).toBe(true);
+        expect(compiler.optionsForFilter({intel: true}, 'example.s')).toEqual([
+            'compile_module',
+            '--no-incremental',
+            '--dump-ir',
+            'asm',
+            '--asm-syntax',
+            'intel',
+        ]);
+        expect(compiler.optionsForFilter({intel: true, binaryObject: true}, 'example.o')).toEqual([
+            'compile_module',
+            '--no-incremental',
+        ]);
+
         const suggestions = compiler.possibleArguments.getPopularArguments();
         expect(suggestions).toEqual({
             '-O 2': {
@@ -134,6 +149,7 @@ describe('Duckling compiler', () => {
         await expect(compiler.initialise(new Date(), {libs: {}} as ClientOptionsType)).resolves.toBe(compiler);
         expect(compiler.possibleArguments.getPopularArguments()).toEqual({});
         expect(compiler.compiler.supportsIrView).toBe(false);
+        expect(compiler.compiler.supportsIntel).toBe(false);
     });
 
     it('puts the module path after the subcommand and preserves user options', () => {

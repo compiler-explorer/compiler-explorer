@@ -44,6 +44,10 @@ function maybeAddBlank(asm: ParsedAsmResultLine[]) {
     if (!lastBlank) asm.push({text: '', source: null, labels: []});
 }
 
+export function truncatedLine(): ParsedAsmResultLine {
+    return {text: '[truncated; too many lines]', source: null, labels: []};
+}
+
 export type ParsingContext = {
     files: Record<number, string>;
     source: AsmResultSource | undefined | null;
@@ -58,6 +62,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected parsingState: ParsingState;
 
     protected maxAsmLines: number;
+    // Filtered text asm output stops at this many lines; the whole input is still read, so label usage and the file
+    // table are unaffected
+    protected maxTextAsmLines: number;
 
     protected labelFindNonMips: RegExp;
     protected labelFindMips: RegExp;
@@ -76,7 +83,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected indentedLabelDef: RegExp;
     protected indentedLocalLabelDef: RegExp;
     protected assignmentDef: RegExp;
-    protected setDef: RegExp;
+    protected setDefs: RegExp[];
     protected directive: RegExp;
     protected startAppBlock: RegExp;
     protected endAppBlock: RegExp;
@@ -160,7 +167,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 this.directive.test(line) &&
                 !this.instOpcodeRe.test(line) &&
                 !this.definesAlias.test(line) &&
-                !this.setDef.test(line)
+                !this.isSetDef(line)
             ) {
                 return true;
             }
@@ -179,12 +186,12 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         asmLength: number,
     ): {match: RegExpMatchArray | null; skipLine: boolean} {
         let match = line.match(this.labelDef);
-        if (!match) match = line.match(this.assignmentDef);
         let isSetDef = false;
         if (!match) {
-            match = line.match(this.setDef);
+            match = this.matchSetDef(line);
             isSetDef = !!match;
         }
+        if (!match) match = line.match(this.assignmentDef);
         if (!match) {
             match = line.match(this.cudaBeginDef);
             if (match) {
@@ -278,6 +285,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             const labelsInLine = match ? [] : this.getUsedLabelsInLine(text);
 
+            if (asm.length >= this.maxTextAsmLines) {
+                asm.push(truncatedLine());
+                break;
+            }
             asm.push({
                 text: text,
                 source: this.hasOpcode(line, this.parsingState.inNvccCode, this.parsingState.inVLIWpacket)
@@ -379,9 +390,12 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         // (V8 echoes the JS source, for example) where an indented `key: value` is not a label definition.
         this.indentedLocalLabelDef = /^\s+\.[\w$.]+:/;
         this.assignmentDef = /^\s*([$.A-Z_a-z][\w$.]*)\s*=\s*(.*)/;
-        // ".set label, label" where "label" is `this.labelFindNonMips`
-        this.setDef =
-            /^\s*\.set\s+([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*"),\s*(?:[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/;
+        this.setDefs = [
+            // ".set label, label" where "label" is `this.labelFindNonMips`
+            /^\s*\.set\s+([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*"),\s*(?:[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/,
+            // "label = label" where "label" is `this.labelFindNonMips`
+            /^\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*=\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/,
+        ];
         this.directive = /^\s*\..*$/;
         // These four regexes when phrased as /\s*#APP.*/ etc exhibit costly polynomial backtracking. Instead use ^$ and
         // test with regex.test(line.trim()), more robust anyway
@@ -398,6 +412,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         this.binaryHideFuncRe = null;
         this.maxAsmLines = 5000;
+        this.maxTextAsmLines = 200000;
         if (compilerProps) {
             const binaryHideFuncReValue = compilerProps('binaryHideFuncRe');
             if (binaryHideFuncReValue) {
@@ -406,6 +421,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             this.maxAsmLines = compilerProps('maxLinesOfAsm', this.maxAsmLines);
+            this.maxTextAsmLines = compilerProps('maxLinesOfTextAsm', this.maxTextAsmLines);
         }
 
         this.asmOpcodeRe = /^\s*(?<address>[\da-f]+):\s*(?<opcodes>([\da-f]{2} ?)+)\s*(?<disasm>.*)/;
@@ -455,11 +471,26 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         if (this.instOpcodeRe.test(line)) return true;
         // Detect assignment, that's not an opcode...
         if (this.assignmentDef.test(line)) return false;
-        if (this.setDef.test(line)) return false;
+        if (this.isSetDef(line)) return false;
         if (inNvccCode) {
             return this.hasNvccOpcodeRe.test(line);
         }
         return this.hasOpcodeRe.test(line);
+    }
+
+    private matchSetDef(line: string) {
+        for (const setDef of this.setDefs) {
+            const match = line.match(setDef);
+            if (match) return match;
+        }
+        return null;
+    }
+
+    private isSetDef(line: string): boolean {
+        for (const setDef of this.setDefs) {
+            if (setDef.test(line)) return true;
+        }
+        return false;
     }
 
     private createLabelContext(): LabelContext {
@@ -668,7 +699,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         };
         const markTruncated = () => {
             if (truncated) return;
-            asm.push({text: '[truncated; too many lines]', source: null, labels: []});
+            asm.push(truncatedLine());
             truncated = true;
         };
         // A function kept for its user code may have run past the limit while it could still be removed
@@ -806,6 +837,17 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     process(asm: string, filters: ParseFiltersAndOutputOptions) {
-        return this.processAsm(asm, filters);
+        const result = this.processAsm(asm, filters);
+        // The binary path has its own limit. This catches parsers whose own processAsm doesn't stop at maxTextAsmLines.
+        if (!filters.binary && !filters.binaryObject && result.asm.length > this.maxTextAsmLines + 1) {
+            result.asm.splice(this.maxTextAsmLines);
+            result.asm.push(truncatedLine());
+            if (result.labelDefinitions) {
+                for (const [label, line] of Object.entries(result.labelDefinitions)) {
+                    if (line > this.maxTextAsmLines) delete result.labelDefinitions[label];
+                }
+            }
+        }
+        return result;
     }
 }

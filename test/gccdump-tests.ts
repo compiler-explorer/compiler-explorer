@@ -250,7 +250,8 @@ describe('GCC dump output processing', () => {
                 ';; Function std::lib (_ZSt3lib)\n[/usr/include/lib.h:2:2] header body\n',
         };
 
-        function mockFs() {
+        function mockFs(overrides: Record<string, string> = {}) {
+            const contentsOf = {...dumpFiles, ...overrides};
             const names = [
                 ...Object.keys(dumpFiles),
                 'example.cpp.s', // compiler output, must be excluded
@@ -258,9 +259,18 @@ describe('GCC dump output processing', () => {
                 'example.cpp.o',
             ];
             vi.spyOn(fs, 'readdir').mockResolvedValue(names as unknown as any);
-            vi.spyOn(utils, 'tryReadTextFile').mockImplementation(
-                async (filename: string) => dumpFiles[path.basename(filename)],
+            vi.spyOn(utils, 'isRegularFile').mockImplementation(
+                async (filename: string) => path.basename(filename) in dumpFiles,
             );
+            vi.spyOn(utils, 'readOutputFile').mockImplementation((async (
+                filename: string,
+                maxBytes: number,
+                encoding?: BufferEncoding,
+            ) => {
+                const contents = Buffer.from(contentsOf[path.basename(filename)]);
+                if (contents.length > maxBytes) throw new utils.OutputFileTooLargeError(contents.length, maxBytes);
+                return encoding ? contents.toString(encoding) : contents;
+            }) as typeof utils.readOutputFile);
         }
 
         const baseOpts = (): GccDumpOptions => ({
@@ -308,18 +318,16 @@ describe('GCC dump output processing', () => {
         });
 
         it('masks the temp dir in RTL insn locations, for the source and other user files', async () => {
-            mockFs();
             // Multi-file compiles write the extra files into the same temp dir, and GCC names them
             // in insn locations too (an inline function from a local header, say).
-            vi.mocked(utils.tryReadTextFile).mockImplementation(async (filename: string) =>
-                path.basename(filename) === 'example.cpp.255r.expand'
-                    ? `;; Function main (main)\n` +
-                      `(insn 2 4 3 2 (set (reg:SI 0) (const_int 1)) "${inputFilename}":3:5 -1)\n` +
-                      `(insn 3 2 4 2 (set (reg:SI 1) (const_int 2)) "${path.join(rootDir, 'inl.h')}":2:14 -1)\n` +
-                      // GCC on Windows may print forward slashes even though the dir uses backslashes.
-                      `(insn 4 3 5 2 (set (reg:SI 2) (const_int 3)) "${rootDir.replaceAll(path.sep, '/')}/fwd.h":7:1 -1)\n`
-                    : dumpFiles[path.basename(filename)],
-            );
+            mockFs({
+                'example.cpp.255r.expand':
+                    `;; Function main (main)\n` +
+                    `(insn 2 4 3 2 (set (reg:SI 0) (const_int 1)) "${inputFilename}":3:5 -1)\n` +
+                    `(insn 3 2 4 2 (set (reg:SI 1) (const_int 2)) "${path.join(rootDir, 'inl.h')}":2:14 -1)\n` +
+                    // GCC on Windows may print forward slashes even though the dir uses backslashes.
+                    `(insn 4 3 5 2 (set (reg:SI 2) (const_int 3)) "${rootDir.replaceAll(path.sep, '/')}/fwd.h":7:1 -1)\n`,
+            });
             const result: any = {inputFilename, stderr: []};
             const output = await compiler.processGccDumpOutput(baseOpts(), result, true, 'example.s');
 
@@ -379,6 +387,20 @@ describe('GCC dump output processing', () => {
             const output = await compiler.processGccDumpOutput(opts, result, true, 'example.s');
 
             expect(output.selectedPass).toBeNull();
+        });
+
+        it('stops reading dumps once they exceed max-asm-size between them', async () => {
+            mockFs();
+            const fits = dumpFiles['example.cpp.005t.original'].length + dumpFiles['example.cpp.081i.cp'].length;
+            vi.spyOn(compiler as any, 'maxOutputSize').mockReturnValue(fits + 1);
+            const result: any = {inputFilename, stderr: []};
+            const output = await compiler.processGccDumpOutput(baseOpts(), result, true, 'example.s');
+
+            expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['t.original', 'i.cp', 'r.expand']);
+            expect(output.passDumps!['i.cp']).toContain('cp body');
+            expect(output.passDumps!['r.expand']).toMatch(
+                /^<No output: the GCC dumps were larger than \d+ bytes in all>$/,
+            );
         });
 
         it('respects the category filters (rtl only)', async () => {

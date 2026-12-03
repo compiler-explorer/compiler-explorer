@@ -24,7 +24,11 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {EventsWsWaiter, PersistentEventsSender} from '../lib/execution/events-websocket.js';
+import {
+    EventsWsWaiter,
+    PersistentEventsSender,
+    RemoteExecutionTimeoutError,
+} from '../lib/execution/events-websocket.js';
 
 // The heartbeat only touches the socket and two timers, so a stand-in socket suffices.
 function makeSender() {
@@ -199,5 +203,26 @@ describe('Labelling a result with the right guid', () => {
         handlers.message(Buffer.from(JSON.stringify({guid: 'an-execution-guid', code: 0})));
 
         return expect(result).resolves.toEqual({code: 0});
+    });
+});
+
+describe('Waiting for a remote execution result', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('rejects with a timeout error when nothing arrives in time', async () => {
+        const waiter = Object.create(EventsWsWaiter.prototype) as any;
+        waiter.timeout = 3_000;
+        waiter.ws = {on: vi.fn()};
+
+        const result = waiter.data();
+        const assertion = expect(result).rejects.toBeInstanceOf(RemoteExecutionTimeoutError);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        await assertion;
     });
 });

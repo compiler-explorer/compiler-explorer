@@ -192,6 +192,12 @@ The nsjail configuration files are already included in the repository:
 | `nsjail`                  | `nsjail`                                | Path to nsjail binary                |
 | `nsjail.config.sandbox`   | `etc/nsjail/user-execution.cfg`         | Config for user binary sandboxing    |
 | `nsjail.config.execute`   | `etc/nsjail/compilers-and-tools.cfg`    | Config for compiler sandboxing       |
+| `nsjail.extraArgs.<name>` | (none)                                  | Flags added after config `<name>`    |
+
+nsjail applies its flags in order, so `nsjail.extraArgs.<name>` overrides settings from that config file without a
+copy of it. For example `nsjail.extraArgs.sandbox=--cgroup_cpu_ms_per_sec=0` lifts the CPU quota on user binaries. Flags
+Compiler Explorer adds for each run (time limit, working directory, mounts, environment) come after these, so they
+still win.
 
 ## Step 4: Customising the nsjail configs (optional)
 

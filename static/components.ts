@@ -31,9 +31,11 @@ import {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import * as BootstrapUtils from './bootstrap-utils.js';
 import {
     AnyComponentConfig,
     AST_VIEW_COMPONENT_NAME,
+    BENCHMARK_COMPONENT_NAME,
     CFG_VIEW_COMPONENT_NAME,
     CLANGIR_VIEW_COMPONENT_NAME,
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -61,6 +63,7 @@ import {
     LayoutItem,
     LEAN_C_VIEW_COMPONENT_NAME,
     LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME,
+    MACH_IR_VIEW_COMPONENT_NAME,
     OPT_PIPELINE_VIEW_COMPONENT_NAME,
     OPT_VIEW_COMPONENT_NAME,
     OUTPUT_COMPONENT_NAME,
@@ -74,6 +77,8 @@ import {
     TREE_COMPONENT_NAME,
     YUL_VIEW_COMPONENT_NAME,
 } from './components.interfaces.js';
+import {DEFAULT_BENCHMARK_LIB} from './panes/benchmark-results.js';
+import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
 import {SentryCapture} from './sentry.js';
 
 /** Get an empty compiler component. */
@@ -144,6 +149,20 @@ export function getExecutor(editorId: number, lang: string): ComponentConfig<typ
     };
 }
 
+/** Get an empty benchmark component: an executor that charts Google Benchmark results. */
+export function getBenchmark(editorId: number, lang: string): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            lang,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+        },
+    };
+}
+
 /** Get a compiler component with the given configuration. */
 export function getExecutorWith(
     editorId: number,
@@ -169,6 +188,38 @@ export function getExecutorWith(
             compilerOutShown: true,
             overrides: overrides,
             runtimeTools: runtimeTools,
+        },
+    };
+}
+
+/** A benchmark pane set up like the given compiler, with Google Benchmark added to its libraries if it isn't there. */
+export function getBenchmarkWith(
+    editorId: number,
+    lang: string,
+    compilerId: string,
+    libraries: {name: string; ver: string}[],
+    compilerArgs: string | undefined,
+    treeId: number,
+    overrides?: ConfiguredOverrides,
+    runtimeTools?: ConfiguredRuntimeTools,
+): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    const libs = libraries.some(lib => lib.name === DEFAULT_BENCHMARK_LIB.name)
+        ? libraries
+        : [...libraries, DEFAULT_BENCHMARK_LIB];
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            tree: treeId,
+            compiler: compilerId,
+            libs,
+            options: compilerArgs,
+            lang,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+            overrides,
+            runtimeTools,
         },
     };
 }
@@ -643,6 +694,7 @@ export function getOptPipelineViewWith(
     compilerName: string,
     editorid: number,
     treeid: number,
+    kind: OptPipelineKind,
 ): ComponentConfig<typeof OPT_PIPELINE_VIEW_COMPONENT_NAME> {
     return {
         type: 'component',
@@ -657,6 +709,7 @@ export function getOptPipelineViewWith(
             selectedGroup: '',
             selectedIndex: 0,
             sidebarWidth: 0,
+            kind,
         },
     };
 }
@@ -867,6 +920,38 @@ export function getLeanCViewWith(
             id,
             source,
             leanCOutput,
+            compilerName,
+            editorid,
+            treeid,
+        },
+    };
+}
+
+/** Get an empty Mach IR view component. */
+export function getMachIrView(): ComponentConfig<typeof MACH_IR_VIEW_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: MACH_IR_VIEW_COMPONENT_NAME,
+        componentState: {},
+    };
+}
+
+/** Get a Mach IR view with the given configuration. */
+export function getMachIrViewWith(
+    id: number,
+    source: string,
+    machIrOutput: ParsedAsmResultLine[] | undefined,
+    compilerName: string,
+    editorid: number,
+    treeid: number,
+): ComponentConfig<typeof MACH_IR_VIEW_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: MACH_IR_VIEW_COMPONENT_NAME,
+        componentState: {
+            id,
+            source,
+            machIrOutput,
             compilerName,
             editorid,
             treeid,
@@ -1237,21 +1322,19 @@ export function toGoldenLayoutConfig(config: GoldenLayoutConfig): GoldenLayout.C
 }
 
 /**
- * Typed wrapper for createDragSource that returns the drag event emitter directly.
- * This simplifies the API by hiding the internal _dragListener implementation detail.
+ * Typed wrapper for createDragSource.
  *
- * Note: We still need to cast internally because GoldenLayout's TypeScript
- * definitions don't properly type the second parameter as accepting a function.
+ * If the element is an item in a dropdown menu, the menu is closed when a drag starts, as it
+ * would be on a click: the drag replaces the click, and Bootstrap never sees one.
  */
 export function createDragSource<K extends keyof ComponentStateMap>(
     layout: GoldenLayout,
     element: HTMLElement | JQuery,
     factory: DragSourceFactory<K>,
-): GoldenLayout.EventEmitter {
-    // TODO(#7808): Fix GoldenLayout TypeScript definitions to eliminate 'as any' cast
-    // Both the factory parameter type and return type are incorrectly defined
-    const result = layout.createDragSource(element, factory as any) as any;
-    return result._dragListener;
+): GoldenLayout.DragSource {
+    const dragSource = layout.createDragSource(element, factory);
+    dragSource.on('dragStart', () => BootstrapUtils.hideDropdownContaining(element));
+    return dragSource;
 }
 
 /**
@@ -1274,6 +1357,7 @@ function validateComponentState(componentName: string, state: any): boolean {
             );
 
         case EXECUTOR_COMPONENT_NAME:
+        case BENCHMARK_COMPONENT_NAME:
             // Executor states require compilation panel booleans
             return typeof state.compilationPanelShown === 'boolean' && typeof state.compilerOutShown === 'boolean';
 
