@@ -275,18 +275,20 @@ describe('Per-request temp directory cleanup', () => {
 
         it('removes the build directory when running the executable throws', async () => {
             const dirs = trackTempDirs(compiler);
-            vi.spyOn(compiler, 'buildExecutableInFolder').mockImplementation(async (_key, dirPath) => ({
-                code: 0,
-                okToCache: true,
-                stdout: [],
-                stderr: [],
-                timedOut: false,
-                downloads: [],
-                executableFilename: `${dirPath}/output.s`,
-                compilationOptions: [],
-            }));
+            vi.spyOn(compiler, 'buildExecutableInFolder').mockImplementation(async (_key, dirPath) => {
+                await fs.writeFile(`${dirPath}/output.s`, '', {mode: 0o755});
+                return {
+                    code: 0,
+                    okToCache: true,
+                    stdout: [],
+                    stderr: [],
+                    timedOut: false,
+                    downloads: [],
+                    executableFilename: `${dirPath}/output.s`,
+                    compilationOptions: [],
+                };
+            });
             vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue();
-            vi.spyOn(utils, 'fileExists').mockResolvedValue(true);
             vi.spyOn(compiler, 'runExecutable').mockRejectedValue(new Error('sandbox missing'));
 
             await expect(compiler.doExecution(key(), executeParameters(), BypassCache.Compilation)).rejects.toThrow(

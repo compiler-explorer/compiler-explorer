@@ -2863,6 +2863,25 @@ export class BaseCompiler {
             };
         }
 
+        const isExecutable = await fs.access(buildResult.executableFilename, fs.constants.X_OK).then(
+            () => true,
+            () => false,
+        );
+        if (!this.compiler.executionWrapper && !isExecutable) {
+            return {
+                code: -1,
+                didExecute: false,
+                buildResult,
+                stderr: [
+                    {
+                        text: 'The compiler output is not an executable file. Options such as -c or -S stop the compiler before it links.',
+                    },
+                ],
+                stdout: [],
+                timedOut: false,
+            };
+        }
+
         const result = await this.runExecutable(
             buildResult.executableFilename,
             executeParameters,
