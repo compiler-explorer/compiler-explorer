@@ -237,8 +237,8 @@
     "main.Sum": {
       "nodes": [
         {
-          "id": "main_Sum_pc0:",
-          "label": "main_Sum_pc0:\nTEXT    main.Sum(SB), NOSPLIT|NOFRAME|ABIInternal, $0-24\n        MOVQ    AX, main.xs+8(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        FUNCDATA        $6, main.Sum.argliveinfo(SB)\n        PCDATA  $3, $1\n        XORL    CX, CX\n        XORL    DX, DX\n        JMP     main_Sum_pc33"
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), NOSPLIT|NOFRAME|ABIInternal, $0-24\n        MOVQ    AX, main.xs+8(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        FUNCDATA        $6, main.Sum.argliveinfo(SB)\n        PCDATA  $3, $1\n        XORL    CX, CX\n        XORL    DX, DX\n        JMP     main_Sum_pc33"
         },
         {
           "id": "main_Sum_pc11:",
@@ -255,7 +255,7 @@
       ],
       "edges": [
         {
-          "from": "main_Sum_pc0:",
+          "from": "main.Sum:",
           "to": "main_Sum_pc33:",
           "arrows": "to",
           "color": "blue"
@@ -283,8 +283,8 @@
     "main.Square": {
       "nodes": [
         {
-          "id": "main_Square_pc0:",
-          "label": "main_Square_pc0:\nTEXT    main.Square(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        FUNCDATA        $6, main.Square.argliveinfo(SB)\n        PCDATA  $3, $1\n        IMULQ   AX, AX\n        RET"
+          "id": "main.Square:",
+          "label": "main.Square:\nTEXT    main.Square(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        FUNCDATA        $6, main.Square.argliveinfo(SB)\n        PCDATA  $3, $1\n        IMULQ   AX, AX\n        RET"
         }
       ],
       "edges": []
@@ -292,8 +292,8 @@
     "main.main": {
       "nodes": [
         {
-          "id": "main_main_pc0:",
-          "label": "main_main_pc0:\nTEXT    main.main(SB), NOSPLIT|NOFRAME|ABIInternal, $0-0\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        RET"
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), NOSPLIT|NOFRAME|ABIInternal, $0-0\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        RET"
         }
       ],
       "edges": []

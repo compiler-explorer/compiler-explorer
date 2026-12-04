@@ -329,8 +329,8 @@
     "main.Sum": {
       "nodes": [
         {
-          "id": "main_Sum_pc0:",
-          "label": "main_Sum_pc0:\nTEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $-4-16\n        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)\n        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        MOVW    main.xs(FP), R1\n        MOVW    main.xs+4(FP), R2\n        MOVW    $0, R3\n        JMP     main_Sum_pc36\n        NOOP"
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $-4-16\n        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)\n        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        MOVW    main.xs(FP), R1\n        MOVW    main.xs+4(FP), R2\n        MOVW    $0, R3\n        JMP     main_Sum_pc36\n        NOOP"
         },
         {
           "id": "main_Sum_pc20:",
@@ -359,7 +359,7 @@
       ],
       "edges": [
         {
-          "from": "main_Sum_pc0:",
+          "from": "main.Sum:",
           "to": "main_Sum_pc36:",
           "arrows": "to",
           "color": "blue"
@@ -411,8 +411,8 @@
     "main.Square": {
       "nodes": [
         {
-          "id": "main_Square_pc0:",
-          "label": "main_Square_pc0:\nTEXT    main.Square(SB), LEAF|NOFRAME|ABIInternal, $-4-8\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        MOVW    main.x(FP), R1\n        MUL     R1, R1, R1\n        MOVW    R1, main.~r0+4(FP)\n        JMP     (R31)\n        NOOP"
+          "id": "main.Square:",
+          "label": "main.Square:\nTEXT    main.Square(SB), LEAF|NOFRAME|ABIInternal, $-4-8\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        MOVW    main.x(FP), R1\n        MUL     R1, R1, R1\n        MOVW    R1, main.~r0+4(FP)\n        JMP     (R31)\n        NOOP"
         }
       ],
       "edges": []
@@ -420,8 +420,8 @@
     "main.main": {
       "nodes": [
         {
-          "id": "main_main_pc0:",
-          "label": "main_main_pc0:\nTEXT    main.main(SB), LEAF|NOFRAME|ABIInternal, $-4-0\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        JMP     (R31)\n        NOOP"
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), LEAF|NOFRAME|ABIInternal, $-4-0\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        JMP     (R31)\n        NOOP"
         }
       ],
       "edges": []

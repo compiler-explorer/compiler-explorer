@@ -329,16 +329,16 @@
     "main.main": {
       "nodes": [
         {
-          "id": "main_main_pc0:",
-          "label": "main_main_pc0:\nTEXT    main.main(SB), ABIInternal, $24-0\n        MOVW    8(g), R1\n        PCDATA  $0, $-2\n        CMP     R1, R13\n        BLS     main_main_pc108"
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), ABIInternal, $24-0\n        MOVW    8(g), R1\n        PCDATA  $0, $-2\n        CMP     R1, R13\n        BLS     main_main_pc108"
         },
         {
-          "id": "main_main_pc0:@6",
-          "label": "main_main_pc0:@6\n        PCDATA  $0, $-1\n        MOVW.W  R14, -28(R13)\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        NOP.EQ\n        AND.EQ  R0, R0\n        MOVW    $20, R0\n        MOVW    R0, 4(R13)\n        MOVW    $0, R0\n        MOVW    R0, 8(R13)\n        MOVW    R0, 12(R13)\n        MOVW    R0, 16(R13)\n        PCDATA  $1, $0\n        CALL    syscall.rawSyscallNoError(SB)\n        MOVW    20(R13), R0\n        CMP     $0, R0\n        BLE     main_main_pc84"
+          "id": "main.main:@6",
+          "label": "main.main:@6\n        PCDATA  $0, $-1\n        MOVW.W  R14, -28(R13)\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        NOP.EQ\n        AND.EQ  R0, R0\n        MOVW    $20, R0\n        MOVW    R0, 4(R13)\n        MOVW    $0, R0\n        MOVW    R0, 8(R13)\n        MOVW    R0, 12(R13)\n        MOVW    R0, 16(R13)\n        PCDATA  $1, $0\n        CALL    syscall.rawSyscallNoError(SB)\n        MOVW    20(R13), R0\n        CMP     $0, R0\n        BLE     main_main_pc84"
         },
         {
-          "id": "main_main_pc0:@23",
-          "label": "main_main_pc0:@23\n        MOVW    $go:string.\"/tmp\"(SB), R0\n        MOVW    R0, 4(R13)\n        MOVW    $4, R0\n        MOVW    R0, 8(R13)\n        CALL    os.Chdir(SB)\n        JMP     main_main_pc104"
+          "id": "main.main:@23",
+          "label": "main.main:@23\n        MOVW    $go:string.\"/tmp\"(SB), R0\n        MOVW    R0, 4(R13)\n        MOVW    $4, R0\n        MOVW    R0, 8(R13)\n        CALL    os.Chdir(SB)\n        JMP     main_main_pc104"
         },
         {
           "id": "main_main_pc84:",
@@ -363,31 +363,31 @@
       ],
       "edges": [
         {
-          "from": "main_main_pc0:",
+          "from": "main.main:",
           "to": "main_main_pc108:",
           "arrows": "to",
           "color": "green"
         },
         {
-          "from": "main_main_pc0:",
-          "to": "main_main_pc0:@6",
+          "from": "main.main:",
+          "to": "main.main:@6",
           "arrows": "to",
           "color": "red"
         },
         {
-          "from": "main_main_pc0:@6",
+          "from": "main.main:@6",
           "to": "main_main_pc84:",
           "arrows": "to",
           "color": "green"
         },
         {
-          "from": "main_main_pc0:@6",
-          "to": "main_main_pc0:@23",
+          "from": "main.main:@6",
+          "to": "main.main:@23",
           "arrows": "to",
           "color": "red"
         },
         {
-          "from": "main_main_pc0:@23",
+          "from": "main.main:@23",
           "to": "main_main_pc104:",
           "arrows": "to",
           "color": "blue"
@@ -400,7 +400,7 @@
         },
         {
           "from": "main_main_pc108:",
-          "to": "main_main_pc0:",
+          "to": "main.main:",
           "arrows": "to",
           "color": "blue"
         }

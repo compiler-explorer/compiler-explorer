@@ -22,16 +22,18 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {unwrap} from '../../assert.js';
 import {GolangInstructionSetInfo} from '../instruction-sets/golang.js';
 import {AssemblyLine, BaseCFGParser, Range} from './base.js';
 
 // Each function starts at its TEXT pseudo-instruction, e.g. `TEXT main.main(SB), ABIInternal, $56-0`
-const TEXT_RE = /^\s*TEXT\s+[".]*(.+?)\(SB\)/;
+const TEXT_RE = /^\s*TEXT\s+(.+?)\(SB\)/;
 // The pseudo-labels GolangCompiler.convertNewGoL gives branch targets, e.g. `main_main_pc85:`
 const LABEL_RE = /^\S.*_pc\d+(?:_\d+)?:$/;
 
 export class GolangCFGParser extends BaseCFGParser {
+    // convertNewGoL's labels on function entries, each mapped to the name the entry gets here
+    private readonly entryLabels = new Map<string, string>();
+
     static override get key() {
         return 'golang';
     }
@@ -41,15 +43,21 @@ export class GolangCFGParser extends BaseCFGParser {
         return asm.some(line => TEXT_RE.test(line.text));
     }
 
-    // Drops directives, and gives every function an entry label named as convertNewGoL names it: it only emits one
-    // when something jumps back to the entry
+    // Drops directives, and names every function's entry after the function. convertNewGoL only labels an entry that
+    // something jumps back to. Go symbols always hold a dot and its labels never do, so these names are unique.
     override filterData(assembly: AssemblyLine[]) {
         const result: AssemblyLine[] = [];
         for (const line of assembly) {
             if (!line.text.trim() || /^\s*\./.test(line.text)) continue;
             const fn = line.text.match(TEXT_RE);
-            if (fn && !LABEL_RE.test(result.at(-1)?.text ?? '')) {
-                result.push({text: `${fn[1].replaceAll(/[()*.]+/g, '_')}_pc0:`});
+            if (fn) {
+                const entry = `${fn[1]}:`;
+                const label = result.at(-1)?.text;
+                if (label && LABEL_RE.test(label)) {
+                    this.entryLabels.set(label, entry);
+                    result.pop();
+                }
+                result.push({text: entry});
             }
             result.push(line);
         }
@@ -66,7 +74,8 @@ export class GolangCFGParser extends BaseCFGParser {
     }
 
     protected override extractJmpTargetName(inst: string) {
-        return `${GolangInstructionSetInfo.getBranchTarget(inst)}:`;
+        const label = `${GolangInstructionSetInfo.getBranchTarget(inst)}:`;
+        return this.entryLabels.get(label) ?? label;
     }
 
     // A function's last block often ends in a call that doesn't return, e.g. to runtime.panicBounds, and would
@@ -78,6 +87,6 @@ export class GolangCFGParser extends BaseCFGParser {
     }
 
     override getFnName(code: AssemblyLine[], fn: Range) {
-        return unwrap(code[fn.start + 1].text.match(TEXT_RE))[1];
+        return code[fn.start].text.slice(0, -1).replace(/^[".]+/, '');
     }
 }

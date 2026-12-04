@@ -27,6 +27,8 @@ import {BaseInstructionSetInfo, InstructionType} from './base.js';
 // GolangCompiler.convertNewGoL turns every branch target into a pseudo-label: <function>_pc<offset>, with a _<n>
 // suffix when two functions' names collide
 const PSEUDO_LABEL = /_pc\d+(?:_\d+)?$/;
+// The runtime functions gc knows never return: panics, throws, and the block behind an empty select
+const NO_RETURN_CALLEE = /^runtime\.(?:gopanic|panic\w*|throw\w*|block)\(SB\)$/;
 
 // gc prints Plan 9 assembly for every target, in which unconditional jumps and returns are the same
 // pseudo-instructions everywhere: JMP and RET
@@ -41,9 +43,18 @@ export class GolangInstructionSetInfo extends BaseInstructionSetInfo {
         return tokens.length > 1 && target && PSEUDO_LABEL.test(target) ? target : undefined;
     }
 
-    // MIPS is the only Go port with branch delay slots, which gc fills with a NOOP
+    static isNoReturnCall(instruction: string) {
+        const tokens = instruction.trim().split(/\s+/);
+        return tokens[0] === 'CALL' && NO_RETURN_CALLEE.test(tokens.at(-1) ?? '');
+    }
+
+    // MIPS is the only Go port with branch delay slots, which gc fills with a NOOP. A function that ends in a call
+    // that doesn't return gets a nop after it, never executed, that belongs to the call's block much like a delay slot.
     override hasDelaySlot(instruction: string) {
-        return this.isa === 'mips' && this.isJmpInstruction(instruction);
+        return (
+            GolangInstructionSetInfo.isNoReturnCall(instruction) ||
+            (this.isa === 'mips' && this.isJmpInstruction(instruction))
+        );
     }
 
     // Every instruction that ends a block, returns included
@@ -60,6 +71,7 @@ export class GolangInstructionSetInfo extends BaseInstructionSetInfo {
         // A JMP without a pseudo-label leaves the function or goes wherever a register says: a tail call, a jump
         // table, or a return on targets that return through a link register (JMP LR on ppc64, JMP (R31) on MIPS)
         if (opcode === 'JMP' || opcode === 'RET') return InstructionType.retInst;
+        if (GolangInstructionSetInfo.isNoReturnCall(instruction)) return InstructionType.retInst;
         // A function with a frame on arm32 returns by popping the saved link register into the PC, R15
         if (this.isa === 'arm32' && tokens.at(-1) === 'R15') return InstructionType.retInst;
         return InstructionType.notRetInst;

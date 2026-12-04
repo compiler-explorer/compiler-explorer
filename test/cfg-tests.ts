@@ -353,7 +353,12 @@ describe('Cfg test cases', () => {
             ['JMP     LR', InstructionType.retInst],
             ['JMP     runtime.morestack(SB)', InstructionType.retInst],
             ['JMP     (CX)(AX*8)', InstructionType.retInst],
+            ['CALL    runtime.panicBounds(SB)', InstructionType.retInst],
+            ['CALL    runtime.gopanic(SB)', InstructionType.retInst],
+            ['CALL    runtime.block(SB)', InstructionType.retInst],
             ['CALL    os.Chdir(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.blockevent(SB)', InstructionType.notRetInst],
             ['MOVW.P  28(R13), R15', InstructionType.notRetInst],
             ['MOVQ    main.xs_pc1+8(FP), AX', InstructionType.notRetInst],
             ['TEXT    main.main(SB), ABIInternal, $56-0', InstructionType.notRetInst],
@@ -371,7 +376,10 @@ describe('Cfg test cases', () => {
             ['mips', 'BEQ     R6, main_Sum_pc80', true],
             ['mips', 'JMP     (R31)', true],
             ['mips', 'CALL    runtime.morestack(SB)', false],
+            ['mips', 'CALL    runtime.panicBounds(SB)', true],
             ['amd64', 'JLE     main_main_pc85', false],
+            ['amd64', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'CALL    os.Chdir(SB)', false],
         ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
             expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
         });
