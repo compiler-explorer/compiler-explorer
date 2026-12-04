@@ -33,6 +33,7 @@ import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GolangCompiler} from '../lib/compilers/golang.js';
 import * as utils from '../lib/utils.js';
+import {InstructionSet} from '../types/instructionsets.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -52,8 +53,8 @@ const info = {
     lang: languages.go.id,
 };
 
-async function testGoAsm(baseFilename: string) {
-    const compiler = new GolangCompiler(makeFakeCompilerInfo(info), ce);
+async function testGoAsm(baseFilename: string, instructionSet: InstructionSet = 'amd64') {
+    const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);
 
     const asmLines = utils.splitLines(fs.readFileSync(baseFilename + '.asm').toString());
 
@@ -90,6 +91,18 @@ describe('GO asm tests', () => {
     });
     it('Rewrites PC jumps to labels', async () => {
         await testGoAsm('test/golang/labels');
+    });
+    it('Keeps the operands before a jump target', async () => {
+        await testGoAsm('test/golang/mips-branch-operands', 'mips');
+    });
+    it('Labels functions whose names hold type literals', async () => {
+        await testGoAsm('test/golang/generic-type-literals');
+    });
+    it('Rewrites riscv64 jump offsets to labels', async () => {
+        await testGoAsm('test/golang/riscv64-branch-offsets', 'riscv64');
+    });
+    it('Rewrites s390x compare-and-branch jumps to labels', async () => {
+        await testGoAsm('test/golang/s390x-compare-and-branch', 's390x');
     });
 });
 
