@@ -512,3 +512,24 @@ describe('GO overlapping requests', () => {
         expect(quiet.stderr).toEqual([]);
     });
 });
+
+describe('GO cfg support', () => {
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+    });
+
+    it.each<[InstructionSet, boolean]>([
+        ['amd64', true],
+        ['x86', true],
+        ['arm32', true],
+        ['aarch64', true],
+        ['mips', true],
+        ['powerpc', true],
+        ['riscv64', false],
+        ['s390x', false],
+        ['wasm32', false],
+    ])('supports a cfg on %s: %s', (instructionSet, expected) => {
+        const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);
+        expect(compiler.isCfgCompiler()).toBe(expected);
+    });
+});

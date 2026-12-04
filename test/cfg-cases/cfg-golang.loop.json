@@ -1,0 +1,302 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.Sum(SB), NOSPLIT|NOFRAME|ABIInternal, $0-24",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main.xs+8(FP)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Sum.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Sum.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        XORL    CX, CX",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        XORL    DX, DX",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc33",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc11:",
+      "source": null
+    },
+    {
+      "text": "        MOVQ    (AX)(CX*8), SI",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        LEAQ    (SI)(DX*1), DI",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        SUBQ    SI, DX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        INCQ    CX",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CMPQ    SI, $10",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        CMOVQGT DI, DX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "main_Sum_pc33:",
+      "source": null
+    },
+    {
+      "text": "        CMPQ    BX, CX",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JGT     main_Sum_pc11",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVQ    DX, AX",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "TEXT    main.Square(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Square.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Square.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        IMULQ   AX, AX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "TEXT    main.main(SB), NOSPLIT|NOFRAME|ABIInternal, $0-0",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    }
+  ],
+  "cfg": {
+    "main.Sum": {
+      "nodes": [
+        {
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), NOSPLIT|NOFRAME|ABIInternal, $0-24\n        MOVQ    AX, main.xs+8(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        FUNCDATA        $6, main.Sum.argliveinfo(SB)\n        PCDATA  $3, $1\n        XORL    CX, CX\n        XORL    DX, DX\n        JMP     main_Sum_pc33"
+        },
+        {
+          "id": "main_Sum_pc11:",
+          "label": "main_Sum_pc11:\n        MOVQ    (AX)(CX*8), SI\n        LEAQ    (SI)(DX*1), DI\n        SUBQ    SI, DX\n        INCQ    CX\n        CMPQ    SI, $10\n        CMOVQGT DI, DX"
+        },
+        {
+          "id": "main_Sum_pc33:",
+          "label": "main_Sum_pc33:\n        CMPQ    BX, CX\n        JGT     main_Sum_pc11"
+        },
+        {
+          "id": "main_Sum_pc33:@21",
+          "label": "main_Sum_pc33:@21\n        MOVQ    DX, AX\n        RET"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Sum:",
+          "to": "main_Sum_pc33:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc11:",
+          "to": "main_Sum_pc33:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_Sum_pc33:",
+          "to": "main_Sum_pc11:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc33:",
+          "to": "main_Sum_pc33:@21",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Square": {
+      "nodes": [
+        {
+          "id": "main.Square:",
+          "label": "main.Square:\nTEXT    main.Square(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        FUNCDATA        $6, main.Square.argliveinfo(SB)\n        PCDATA  $3, $1\n        IMULQ   AX, AX\n        RET"
+        }
+      ],
+      "edges": []
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), NOSPLIT|NOFRAME|ABIInternal, $0-0\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        RET"
+        }
+      ],
+      "edges": []
+    }
+  }
+}

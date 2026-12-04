@@ -515,7 +515,8 @@ export class GolangCompiler extends BaseCompiler {
     }
 
     override isCfgCompiler() {
-        // #6439: `gccgo` is ok, the default go compiler `gc` isn't
-        return !this.compiler.version.includes('go version');
+        // convertNewGoL leaves some branch targets unlabelled: riscv64 prints them as offsets and s390x's
+        // compare-and-branch instructions as plain pcs. Wasm has no branches, only structured control flow.
+        return !['riscv64', 's390x', 'wasm32'].includes(this.compiler.instructionSet ?? '');
     }
 }
