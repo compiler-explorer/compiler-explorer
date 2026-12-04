@@ -29,6 +29,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {generateStructure} from '../lib/cfg/cfg.js';
+import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
     InstructionType,
     LoongArchInstructionSetInfo,
@@ -302,6 +303,85 @@ describe('Cfg test cases', () => {
             ['bitrev.w $a0, $a1', InstructionType.notRetInst],
         ])('classifies %s', (inst, expected) => {
             expect(new LoongArchInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('golang', () => {
+        // As configured on godbolt.org
+        const golangCompilerInfo = (group: string, instructionSet: string) =>
+            makeFakeCompilerInfo({
+                instructionSet: instructionSet as CompilerInfo['instructionSet'],
+                group,
+                version: 'go version go1.26.0 linux/amd64',
+                compilerType: 'golang',
+            });
+
+        for (const filename of files.filter(x => x.startsWith('cfg-golang'))) {
+            const compilerInfo = filename.includes('mips')
+                ? golangCompilerInfo('mips32legl', 'mips')
+                : filename.includes('arm')
+                  ? golangCompilerInfo('arm32gl', 'arm32')
+                  : golangCompilerInfo('amd64gl', 'amd64');
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, compilerInfo);
+            });
+        }
+
+        it('leaves a disassembled binary to the base parser', async () => {
+            const asm = [
+                {text: 'main.main:'},
+                {text: ' cmp    rsp,QWORD PTR [r14+0x10]'},
+                {text: ' jbe    49822c <main.main+0x6c>'},
+                {text: ' ret '},
+            ];
+            const golang = await generateStructure(golangCompilerInfo('amd64gl', 'amd64'), asm, false);
+            const base = await generateStructure(makeFakeCompilerInfo({version: '', compilerType: ''}), asm, false);
+            expect(golang).toEqual(base);
+        });
+
+        it.each([
+            ['JLE     main_main_pc85', InstructionType.conditionalJmpInst],
+            ['BEQ     R6, main_Sum_pc80', InstructionType.conditionalJmpInst],
+            ['TBZ     $3, R1, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['CMPUBGE R1, $3, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['JGE     main_Max[go_shape_string,go_shape_int]_pc9', InstructionType.conditionalJmpInst],
+            ['JMP     main_main_pc102', InstructionType.jmp],
+            ['JMP     main_f_pc4_1', InstructionType.jmp],
+            ['RET', InstructionType.retInst],
+            ['RET     (R30)', InstructionType.retInst],
+            ['JMP     (R31)', InstructionType.retInst],
+            ['JMP     LR', InstructionType.retInst],
+            ['JMP     runtime.morestack(SB)', InstructionType.retInst],
+            ['JMP     (CX)(AX*8)', InstructionType.retInst],
+            ['CALL    runtime.panicBounds(SB)', InstructionType.retInst],
+            ['CALL    runtime.gopanic(SB)', InstructionType.retInst],
+            ['CALL    runtime.block(SB)', InstructionType.retInst],
+            ['CALL    os.Chdir(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.blockevent(SB)', InstructionType.notRetInst],
+            ['MOVW.P  28(R13), R15', InstructionType.notRetInst],
+            ['MOVQ    main.xs_pc1+8(FP), AX', InstructionType.notRetInst],
+            ['TEXT    main.main(SB), ABIInternal, $56-0', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('amd64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it('takes a pop into arm32 R15 for a return', () => {
+            expect(new GolangInstructionSetInfo('arm32').getInstructionType('        MOVW.P  28(R13), R15')).toEqual(
+                InstructionType.retInst,
+            );
+        });
+
+        it.each([
+            ['mips', 'BEQ     R6, main_Sum_pc80', true],
+            ['mips', 'JMP     (R31)', true],
+            ['mips', 'CALL    runtime.morestack(SB)', false],
+            ['mips', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'JLE     main_main_pc85', false],
+            ['amd64', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'CALL    os.Chdir(SB)', false],
+        ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
+            expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
         });
     });
 });

@@ -33,6 +33,7 @@ import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GolangCompiler} from '../lib/compilers/golang.js';
 import * as utils from '../lib/utils.js';
+import {InstructionSet} from '../types/instructionsets.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -497,5 +498,26 @@ describe('GO overlapping requests', () => {
 
         expect(verbose.stderr).toEqual(stderr);
         expect(quiet.stderr).toEqual([]);
+    });
+});
+
+describe('GO cfg support', () => {
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+    });
+
+    it.each<[InstructionSet, boolean]>([
+        ['amd64', true],
+        ['x86', true],
+        ['arm32', true],
+        ['aarch64', true],
+        ['mips', true],
+        ['powerpc', true],
+        ['riscv64', false],
+        ['s390x', false],
+        ['wasm32', false],
+    ])('supports a cfg on %s: %s', (instructionSet, expected) => {
+        const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);
+        expect(compiler.isCfgCompiler()).toBe(expected);
     });
 });
