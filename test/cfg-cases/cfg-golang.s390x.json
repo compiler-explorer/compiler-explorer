@@ -1,0 +1,1754 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.Sum(SB), NOSPLIT|LEAF|NOFRAME|ABIInternal, $0-24",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOVD    R2, main.xs(FP)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Sum.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Sum.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOVD    $0, R0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc24",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc14:",
+      "source": null
+    },
+    {
+      "text": "        ADD     $8, R1, R2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        ADD     $-1, R3, R3",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc24:",
+      "source": null
+    },
+    {
+      "text": "        CGIJ    $12, R3, $0, main_Sum_pc62",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    R2, R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    (R2), R4",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CGIJ    $12, R4, $10, main_Sum_pc54",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        ADD     R0, R4, R0",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc14",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_Sum_pc54:",
+      "source": null
+    },
+    {
+      "text": "        SUB     R4, R0",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc14",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_Sum_pc62:",
+      "source": null
+    },
+    {
+      "text": "        MOVD    R0, R2",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        JMP     R14",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "main_Pair_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Pair(SB), ABIInternal, $16-40",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    16(g), R10",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        CMPUBGE R10, R15, main_Pair_pc196",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R14, -16(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    $-16(R15), R15",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R14, (R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Pair.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Pair.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R5, main.i+24(FP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    R6, main.j+32(FP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    R3, main.xs+8(FP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    R2, main.xs(FP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $2",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    main.i+24(FP), R2",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    main.j+32(FP), R2",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    main.xs+8(FP), R0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    main.i+24(FP), R1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        CLGRJ   $12, R0, R1, main_Pair_pc188",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        SLD     $3, R1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    main.xs(FP), R3",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    (R3)(R1*1), R2",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    main.j+32(FP), R1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        CLGRJ   $12, R0, R1, main_Pair_pc182",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        SLD     $3, R1, R0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADD     R0, R3, R0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    R0, R1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MULLD   (R1), R2",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    (R15), R14",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADD     $16, R15",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JMP     R14",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Pair_pc182:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $135",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Pair_pc188:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $4, $135",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        NOPH",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Pair_pc196:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R2, 8(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R3, 16(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R4, 24(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R5, 32(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R6, 40(R15)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    R14, R5",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    8(R15), R2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    16(R15), R3",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    24(R15), R4",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    32(R15), R5",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVD    40(R15), R6",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        JMP     main_Pair_pc0",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "main_Must_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Must(SB), ABIInternal, $24-8",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVD    16(g), R10",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        CMPUBGE R10, R15, main_Must_pc72",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVD    R14, -24(R15)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVD    $-24(R15), R15",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVD    R14, (R15)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Must.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Must.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVBZ   R2, R0",
+      "source": {
+        "file": null,
+        "line": 21
+      }
+    },
+    {
+      "text": "        CLIJ    $8, R0, $0, main_Must_pc52",
+      "source": {
+        "file": null,
+        "line": 21
+      }
+    },
+    {
+      "text": "        MOVD    (R15), R14",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        ADD     $24, R15",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        JMP     R14",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "main_Must_pc52:",
+      "source": null
+    },
+    {
+      "text": "        MOVD    $type:string(SB), R2",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        MOVD    $main..stmp_0(SB), R3",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        CALL    runtime.gopanic(SB)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        NOPH",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "main_Must_pc72:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVB    R2, 8(R15)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVD    R14, R5",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVBZ   8(R15), R2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        JMP     main_Must_pc0",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "main_main_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.main(SB), ABIInternal, $64-0",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    16(g), R10",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        CMPUBGE R10, R15, main_main_pc256",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    R14, -64(R15)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    $-64(R15), R15",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    R14, (R15)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    $1, main..autotmp_11-16(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    $20, main..autotmp_11-8(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    $main..autotmp_11-16(SP), R0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    $0, R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    $0, R2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc74",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_main_pc58:",
+      "source": null
+    },
+    {
+      "text": "        ADD     $8, R3, R3",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        ADD     $1, R2, R2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    R0, R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    R3, R0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_main_pc74:",
+      "source": null
+    },
+    {
+      "text": "        CGIJ    $10, R2, $2, main_main_pc116",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    R0, R3",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    R0, R4",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    (R4), R0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CGIJ    $12, R0, $10, main_main_pc108",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        ADD     R0, R1, R0",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc58",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_main_pc108:",
+      "source": null
+    },
+    {
+      "text": "        SUB     R0, R1, R0",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc58",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_main_pc116:",
+      "source": null
+    },
+    {
+      "text": "        MOVD    R1, main.s-40(SP)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVD    $3, main..autotmp_17-32(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    $4, main..autotmp_17-24(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    $0, R2",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    $1, R2",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVD    main..autotmp_17-32(SP), R0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MULLD   main..autotmp_17-24(SP), R0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOVD    R0, main.~r0-48(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    main.s-40(SP), R2",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    main.~r0-48(SP), R2",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOVD    (R15), R14",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        ADD     $64, R15",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        JMP     R14",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "main_main_pc256:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVD    R14, R5",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc0",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    }
+  ],
+  "cfg": {
+    "main.Sum": {
+      "nodes": [
+        {
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), NOSPLIT|LEAF|NOFRAME|ABIInternal, $0-24\n        MOVD    R2, main.xs(FP)\n        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)\n        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        FUNCDATA        $6, main.Sum.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVD    $0, R0\n        JMP     main_Sum_pc24"
+        },
+        {
+          "id": "main_Sum_pc14:",
+          "label": "main_Sum_pc14:\n        ADD     $8, R1, R2\n        ADD     $-1, R3, R3"
+        },
+        {
+          "id": "main_Sum_pc24:",
+          "label": "main_Sum_pc24:\n        CGIJ    $12, R3, $0, main_Sum_pc62"
+        },
+        {
+          "id": "main_Sum_pc24:@15",
+          "label": "main_Sum_pc24:@15\n        MOVD    R2, R1\n        MOVD    (R2), R4\n        CGIJ    $12, R4, $10, main_Sum_pc54"
+        },
+        {
+          "id": "main_Sum_pc24:@18",
+          "label": "main_Sum_pc24:@18\n        ADD     R0, R4, R0\n        JMP     main_Sum_pc14"
+        },
+        {
+          "id": "main_Sum_pc54:",
+          "label": "main_Sum_pc54:\n        SUB     R4, R0\n        JMP     main_Sum_pc14"
+        },
+        {
+          "id": "main_Sum_pc62:",
+          "label": "main_Sum_pc62:\n        MOVD    R0, R2\n        JMP     R14"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Sum:",
+          "to": "main_Sum_pc24:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc14:",
+          "to": "main_Sum_pc24:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_Sum_pc24:",
+          "to": "main_Sum_pc62:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc24:",
+          "to": "main_Sum_pc24:@15",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc24:@15",
+          "to": "main_Sum_pc54:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc24:@15",
+          "to": "main_Sum_pc24:@18",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc24:@18",
+          "to": "main_Sum_pc14:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc54:",
+          "to": "main_Sum_pc14:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Pair": {
+      "nodes": [
+        {
+          "id": "main.Pair:",
+          "label": "main.Pair:\nTEXT    main.Pair(SB), ABIInternal, $16-40\n        PCDATA  $0, $-2\n        MOVD    16(g), R10\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        CMPUBGE R10, R15, main_Pair_pc196"
+        },
+        {
+          "id": "main.Pair:@33",
+          "label": "main.Pair:@33\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        MOVD    R14, -16(R15)\n        MOVD    $-16(R15), R15\n        PCDATA  $0, $-1\n        MOVD    R14, (R15)\n        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)\n        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)\n        FUNCDATA        $5, main.Pair.arginfo1(SB)\n        FUNCDATA        $6, main.Pair.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVD    R5, main.i+24(FP)\n        MOVD    R6, main.j+32(FP)\n        MOVD    R3, main.xs+8(FP)\n        MOVD    R2, main.xs(FP)\n        PCDATA  $3, $2\n        PCDATA  $1, $0\n        CALL    runtime.printlock(SB)\n        MOVD    main.i+24(FP), R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVD    main.j+32(FP), R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        MOVD    main.xs+8(FP), R0\n        MOVD    main.i+24(FP), R1\n        CLGRJ   $12, R0, R1, main_Pair_pc188"
+        },
+        {
+          "id": "main.Pair:@61",
+          "label": "main.Pair:@61\n        SLD     $3, R1\n        MOVD    main.xs(FP), R3\n        MOVD    (R3)(R1*1), R2\n        MOVD    main.j+32(FP), R1\n        CLGRJ   $12, R0, R1, main_Pair_pc182"
+        },
+        {
+          "id": "main.Pair:@66",
+          "label": "main.Pair:@66\n        SLD     $3, R1, R0\n        ADD     R0, R3, R0\n        MOVD    R0, R1\n        MULLD   (R1), R2\n        MOVD    (R15), R14\n        ADD     $16, R15\n        JMP     R14"
+        },
+        {
+          "id": "main_Pair_pc182:",
+          "label": "main_Pair_pc182:\n        PCDATA  $1, $1\n        PCDATA  $4, $135\n        CALL    runtime.panicBounds(SB)"
+        },
+        {
+          "id": "main_Pair_pc188:",
+          "label": "main_Pair_pc188:\n        PCDATA  $4, $135\n        CALL    runtime.panicBounds(SB)\n        NOPH"
+        },
+        {
+          "id": "main_Pair_pc196:",
+          "label": "main_Pair_pc196:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVD    R2, 8(R15)\n        MOVD    R3, 16(R15)\n        MOVD    R4, 24(R15)\n        MOVD    R5, 32(R15)\n        MOVD    R6, 40(R15)\n        MOVD    R14, R5\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVD    8(R15), R2\n        MOVD    16(R15), R3\n        MOVD    24(R15), R4\n        MOVD    32(R15), R5\n        MOVD    40(R15), R6\n        JMP     main_Pair_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Pair:",
+          "to": "main_Pair_pc196:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:",
+          "to": "main.Pair:@33",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Pair:@33",
+          "to": "main_Pair_pc188:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:@33",
+          "to": "main.Pair:@61",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Pair:@61",
+          "to": "main_Pair_pc182:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:@61",
+          "to": "main.Pair:@66",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Pair_pc196:",
+          "to": "main.Pair:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Must": {
+      "nodes": [
+        {
+          "id": "main.Must:",
+          "label": "main.Must:\nTEXT    main.Must(SB), ABIInternal, $24-8\n        PCDATA  $0, $-2\n        MOVD    16(g), R10\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        CMPUBGE R10, R15, main_Must_pc72"
+        },
+        {
+          "id": "main.Must:@106",
+          "label": "main.Must:@106\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        MOVD    R14, -24(R15)\n        MOVD    $-24(R15), R15\n        PCDATA  $0, $-1\n        MOVD    R14, (R15)\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $5, main.Must.arginfo1(SB)\n        FUNCDATA        $6, main.Must.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVBZ   R2, R0\n        CLIJ    $8, R0, $0, main_Must_pc52"
+        },
+        {
+          "id": "main.Must:@119",
+          "label": "main.Must:@119\n        MOVD    (R15), R14\n        ADD     $24, R15\n        JMP     R14"
+        },
+        {
+          "id": "main_Must_pc52:",
+          "label": "main_Must_pc52:\n        MOVD    $type:string(SB), R2\n        MOVD    $main..stmp_0(SB), R3\n        PCDATA  $1, $0\n        CALL    runtime.gopanic(SB)\n        NOPH"
+        },
+        {
+          "id": "main_Must_pc72:",
+          "label": "main_Must_pc72:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVB    R2, 8(R15)\n        MOVD    R14, R5\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVBZ   8(R15), R2\n        JMP     main_Must_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Must:",
+          "to": "main_Must_pc72:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Must:",
+          "to": "main.Must:@106",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Must:@106",
+          "to": "main_Must_pc52:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Must:@106",
+          "to": "main.Must:@119",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Must_pc72:",
+          "to": "main.Must:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), ABIInternal, $64-0\n        PCDATA  $0, $-2\n        MOVD    16(g), R10\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        CMPUBGE R10, R15, main_main_pc256"
+        },
+        {
+          "id": "main.main:@145",
+          "label": "main.main:@145\n        PCDATA  $0, $-1\n        PCDATA  $0, $-2\n        MOVD    R14, -64(R15)\n        MOVD    $-64(R15), R15\n        PCDATA  $0, $-1\n        MOVD    R14, (R15)\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        MOVD    $1, main..autotmp_11-16(SP)\n        MOVD    $20, main..autotmp_11-8(SP)\n        NOP\n        MOVD    $main..autotmp_11-16(SP), R0\n        MOVD    $0, R1\n        MOVD    $0, R2\n        JMP     main_main_pc74"
+        },
+        {
+          "id": "main_main_pc58:",
+          "label": "main_main_pc58:\n        ADD     $8, R3, R3\n        ADD     $1, R2, R2\n        MOVD    R0, R1\n        MOVD    R3, R0"
+        },
+        {
+          "id": "main_main_pc74:",
+          "label": "main_main_pc74:\n        CGIJ    $10, R2, $2, main_main_pc116"
+        },
+        {
+          "id": "main_main_pc74:@167",
+          "label": "main_main_pc74:@167\n        MOVD    R0, R3\n        MOVD    R0, R4\n        MOVD    (R4), R0\n        CGIJ    $12, R0, $10, main_main_pc108"
+        },
+        {
+          "id": "main_main_pc74:@171",
+          "label": "main_main_pc74:@171\n        ADD     R0, R1, R0\n        JMP     main_main_pc58"
+        },
+        {
+          "id": "main_main_pc108:",
+          "label": "main_main_pc108:\n        SUB     R0, R1, R0\n        JMP     main_main_pc58"
+        },
+        {
+          "id": "main_main_pc116:",
+          "label": "main_main_pc116:\n        MOVD    R1, main.s-40(SP)\n        MOVD    $3, main..autotmp_17-32(SP)\n        MOVD    $4, main..autotmp_17-24(SP)\n        NOP\n        PCDATA  $1, $0\n        CALL    runtime.printlock(SB)\n        MOVD    $0, R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVD    $1, R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        MOVD    main..autotmp_17-32(SP), R0\n        MULLD   main..autotmp_17-24(SP), R0\n        MOVD    R0, main.~r0-48(SP)\n        CALL    runtime.printlock(SB)\n        MOVD    main.s-40(SP), R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVD    main.~r0-48(SP), R2\n        CALL    runtime.printint(SB)\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        MOVD    (R15), R14\n        ADD     $64, R15\n        JMP     R14"
+        },
+        {
+          "id": "main_main_pc256:",
+          "label": "main_main_pc256:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVD    R14, R5\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        JMP     main_main_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.main:",
+          "to": "main_main_pc256:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.main:",
+          "to": "main.main:@145",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.main:@145",
+          "to": "main_main_pc74:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc58:",
+          "to": "main_main_pc74:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_main_pc74:",
+          "to": "main_main_pc116:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc74:",
+          "to": "main_main_pc74:@167",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc74:@167",
+          "to": "main_main_pc108:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc74:@167",
+          "to": "main_main_pc74:@171",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc74:@171",
+          "to": "main_main_pc58:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc108:",
+          "to": "main_main_pc58:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc256:",
+          "to": "main.main:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    }
+  }
+}

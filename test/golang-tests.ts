@@ -525,8 +525,8 @@ describe('GO cfg support', () => {
         ['aarch64', true],
         ['mips', true],
         ['powerpc', true],
-        ['riscv64', false],
-        ['s390x', false],
+        ['riscv64', true],
+        ['s390x', true],
         ['wasm32', false],
     ])('supports a cfg on %s: %s', (instructionSet, expected) => {
         const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);

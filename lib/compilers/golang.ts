@@ -515,8 +515,7 @@ export class GolangCompiler extends BaseCompiler {
     }
 
     override isCfgCompiler() {
-        // convertNewGoL leaves some branch targets unlabelled: riscv64 prints them as offsets and s390x's
-        // compare-and-branch instructions as plain pcs. Wasm has no branches, only structured control flow.
-        return !['riscv64', 's390x', 'wasm32'].includes(this.compiler.instructionSet ?? '');
+        // Wasm has no branches to follow, only structured control flow
+        return this.compiler.instructionSet !== 'wasm32';
     }
 }

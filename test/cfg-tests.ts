@@ -316,12 +316,16 @@ describe('Cfg test cases', () => {
                 compilerType: 'golang',
             });
 
+        // The target a fixture was compiled for, by a word in its name; amd64 when none matches
+        const targets = [
+            ['mips', 'mips32legl', 'mips'],
+            ['arm', 'arm32gl', 'arm32'],
+            ['riscv64', 'riscvgl', 'riscv64'],
+            ['s390x', 's390xgl', 's390x'],
+        ];
         for (const filename of files.filter(x => x.startsWith('cfg-golang'))) {
-            const compilerInfo = filename.includes('mips')
-                ? golangCompilerInfo('mips32legl', 'mips')
-                : filename.includes('arm')
-                  ? golangCompilerInfo('arm32gl', 'arm32')
-                  : golangCompilerInfo('amd64gl', 'amd64');
+            const [, group, isa] = targets.find(([word]) => filename.includes(word)) ?? ['', 'amd64gl', 'amd64'];
+            const compilerInfo = golangCompilerInfo(group, isa);
             it(filename, async () => {
                 await DoCfgTest('', path.join(testcasespath, filename), false, compilerInfo);
             });
@@ -366,6 +370,20 @@ describe('Cfg test cases', () => {
             expect(new GolangInstructionSetInfo('amd64').getInstructionType(`        ${inst}`)).toEqual(expected);
         });
 
+        it.each([
+            ['JAL     X0, main_Sum_pc14', InstructionType.jmp],
+            ['BLTU    X6, SP, main_Pair_pc36', InstructionType.conditionalJmpInst],
+            ['BLEZ    X11, main_Sum_pc44', InstructionType.conditionalJmpInst],
+            ['JALR    X0, X1', InstructionType.retInst],
+            ['JAL     X0, runtime.morestack(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.panicBounds(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.printint(SB)', InstructionType.notRetInst],
+            ['JAL     X5, runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['JALR    X1, X5', InstructionType.notRetInst],
+        ])('classifies riscv64 %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('riscv64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
         it('takes a pop into arm32 R15 for a return', () => {
             expect(new GolangInstructionSetInfo('arm32').getInstructionType('        MOVW.P  28(R13), R15')).toEqual(
                 InstructionType.retInst,
@@ -380,6 +398,8 @@ describe('Cfg test cases', () => {
             ['amd64', 'JLE     main_main_pc85', false],
             ['amd64', 'CALL    runtime.panicBounds(SB)', true],
             ['amd64', 'CALL    os.Chdir(SB)', false],
+            ['riscv64', 'JAL     X1, runtime.gopanic(SB)', true],
+            ['riscv64', 'JAL     X0, main_Sum_pc8', false],
         ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
             expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
         });
