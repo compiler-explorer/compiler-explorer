@@ -1,0 +1,360 @@
+{
+  "asm": [
+    {
+      "text": "main_main_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.main(SB), ABIInternal, $56-0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JLS     main_main_pc108",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        SUBQ    $48, SP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": "os/exec.go",
+        "line": 239
+      }
+    },
+    {
+      "text": "        MOVQ    $39, (SP)",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        MOVUPS  X15, 8(SP)",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        MOVQ    $0, 24(SP)",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        CALL    syscall.rawSyscallNoError(SB)",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        XORPS   X15, X15",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        MOVQ    (TLS), R14",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        CMPQ    32(SP), $0",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": "syscall/zsyscall_linux_amd64.go",
+        "line": 501
+      }
+    },
+    {
+      "text": "        JLE     main_main_pc85",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"/tmp\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        MOVL    $4, BX",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        CALL    os.Chdir(SB)",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc102",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_main_pc85:",
+      "source": null
+    },
+    {
+      "text": "        LEAQ    go:string.\"/tmp/foo\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVL    $8, BX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        CALL    os.Remove(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_main_pc102:",
+      "source": null
+    },
+    {
+      "text": "        ADDQ    $48, SP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "main_main_pc108:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc0",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    }
+  ],
+  "cfg": {
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main_main_pc0:",
+          "label": "main_main_pc0:\nTEXT    main.main(SB), ABIInternal, $56-0\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_main_pc108"
+        },
+        {
+          "id": "main_main_pc0:@5",
+          "label": "main_main_pc0:@5\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $48, SP\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        NOP\n        XCHGL   AX, AX\n        MOVQ    $39, (SP)\n        MOVUPS  X15, 8(SP)\n        MOVQ    $0, 24(SP)\n        PCDATA  $1, $0\n        CALL    syscall.rawSyscallNoError(SB)\n        XORPS   X15, X15\n        MOVQ    (TLS), R14\n        CMPQ    32(SP), $0\n        NOP\n        JLE     main_main_pc85"
+        },
+        {
+          "id": "main_main_pc0:@23",
+          "label": "main_main_pc0:@23\n        LEAQ    go:string.\"/tmp\"(SB), AX\n        MOVL    $4, BX\n        CALL    os.Chdir(SB)\n        JMP     main_main_pc102"
+        },
+        {
+          "id": "main_main_pc85:",
+          "label": "main_main_pc85:\n        LEAQ    go:string.\"/tmp/foo\"(SB), AX\n        MOVL    $8, BX\n        CALL    os.Remove(SB)"
+        },
+        {
+          "id": "main_main_pc102:",
+          "label": "main_main_pc102:\n        ADDQ    $48, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_main_pc108:",
+          "label": "main_main_pc108:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        JMP     main_main_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main_main_pc0:",
+          "to": "main_main_pc108:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc0:",
+          "to": "main_main_pc0:@5",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc0:@5",
+          "to": "main_main_pc85:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc0:@5",
+          "to": "main_main_pc0:@23",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc0:@23",
+          "to": "main_main_pc102:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc85:",
+          "to": "main_main_pc102:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_main_pc108:",
+          "to": "main_main_pc0:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    }
+  }
+}

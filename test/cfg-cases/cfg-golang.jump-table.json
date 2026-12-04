@@ -1,0 +1,931 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.Kind(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Kind.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Kind.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        CMPQ    AX, $7",
+      "source": {
+        "file": null,
+        "line": 4
+      }
+    },
+    {
+      "text": "        JHI     main_Kind_pc120",
+      "source": {
+        "file": null,
+        "line": 4
+      }
+    },
+    {
+      "text": "        LEAQ    main.Kind.jump3(SB), CX",
+      "source": {
+        "file": null,
+        "line": 4
+      }
+    },
+    {
+      "text": "        JMP     (CX)(AX*8)",
+      "source": {
+        "file": null,
+        "line": 4
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"zero\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        MOVL    $4, BX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"one\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 8
+      }
+    },
+    {
+      "text": "        MOVL    $3, BX",
+      "source": {
+        "file": null,
+        "line": 8
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 8
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"two\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVL    $3, BX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"three\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        MOVL    $5, BX",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"four\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        MOVL    $4, BX",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"five\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVL    $4, BX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"six\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "        MOVL    $3, BX",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "        LEAQ    go:string.\"seven\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVL    $5, BX",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "main_Kind_pc120:",
+      "source": null
+    },
+    {
+      "text": "        LEAQ    go:string.\"many\"(SB), AX",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        MOVL    $4, BX",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "TEXT    main.Index(SB), NOSPLIT|ABIInternal, $8-32",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main.xs+16(FP)",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Index.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Index.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 25
+      }
+    },
+    {
+      "text": "        CMPQ    DI, BX",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        JCC     main_Index_pc20",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOVQ    (AX)(DI*8), AX",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "main_Index_pc20:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $4023",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "main_main_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.main(SB), ABIInternal, $16-0",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        JLS     main_main_pc48",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        SUBQ    $8, SP",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        MOVL    $2, AX",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 37
+      }
+    },
+    {
+      "text": "        ADDQ    $8, SP",
+      "source": {
+        "file": null,
+        "line": 38
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 38
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 38
+      }
+    },
+    {
+      "text": "main_main_pc48:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 38
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc0",
+      "source": {
+        "file": null,
+        "line": 36
+      }
+    },
+    {
+      "text": "TEXT    main.Max[go.shape.string,go.shape.int](SB), DUPOK|NOSPLIT|NOFRAME|ABIInternal, $0-40",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·EVwPOTmEGNnKe4zqm0ZbFQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Max[go.shape.string,go.shape.int].arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Max[go.shape.string,go.shape.int].argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        CMPQ    SI, DI",
+      "source": {
+        "file": null,
+        "line": 30
+      }
+    },
+    {
+      "text": "        JGE     main_Max[go_shape_string,go_shape_int]_pc9",
+      "source": {
+        "file": null,
+        "line": 30
+      }
+    },
+    {
+      "text": "        MOVQ    DI, AX",
+      "source": {
+        "file": null,
+        "line": 31
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 31
+      }
+    },
+    {
+      "text": "main_Max[go_shape_string,go_shape_int]_pc9:",
+      "source": {
+        "file": null,
+        "line": 31
+      }
+    },
+    {
+      "text": "        MOVQ    SI, AX",
+      "source": {
+        "file": null,
+        "line": 33
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 33
+      }
+    },
+    {
+      "text": "TEXT    main.Max[string,int](SB), DUPOK|NOSPLIT|WRAPPER|NOFRAME|ABIInternal, $0-32",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·PqVQJggGJ2Sanl8iJuPOkQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Max[string,int].arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Max[string,int].argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        CMPQ    DI, CX",
+      "source": {
+        "file": null,
+        "line": 30
+      }
+    },
+    {
+      "text": "        CMOVQLT CX, DI",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        MOVQ    DI, AX",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 30
+      }
+    }
+  ],
+  "cfg": {
+    "main.Kind": {
+      "nodes": [
+        {
+          "id": "main_Kind_pc0:",
+          "label": "main_Kind_pc0:\nTEXT    main.Kind(SB), NOSPLIT|NOFRAME|ABIInternal, $0-8\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Kind.arginfo1(SB)\n        FUNCDATA        $6, main.Kind.argliveinfo(SB)\n        PCDATA  $3, $1\n        CMPQ    AX, $7\n        JHI     main_Kind_pc120"
+        },
+        {
+          "id": "main_Kind_pc0:@9",
+          "label": "main_Kind_pc0:@9\n        LEAQ    main.Kind.jump3(SB), CX\n        JMP     (CX)(AX*8)"
+        },
+        {
+          "id": "main_Kind_pc0:@11",
+          "label": "main_Kind_pc0:@11\n        LEAQ    go:string.\"zero\"(SB), AX\n        MOVL    $4, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@14",
+          "label": "main_Kind_pc0:@14\n        LEAQ    go:string.\"one\"(SB), AX\n        MOVL    $3, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@17",
+          "label": "main_Kind_pc0:@17\n        LEAQ    go:string.\"two\"(SB), AX\n        MOVL    $3, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@20",
+          "label": "main_Kind_pc0:@20\n        LEAQ    go:string.\"three\"(SB), AX\n        MOVL    $5, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@23",
+          "label": "main_Kind_pc0:@23\n        LEAQ    go:string.\"four\"(SB), AX\n        MOVL    $4, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@26",
+          "label": "main_Kind_pc0:@26\n        LEAQ    go:string.\"five\"(SB), AX\n        MOVL    $4, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@29",
+          "label": "main_Kind_pc0:@29\n        LEAQ    go:string.\"six\"(SB), AX\n        MOVL    $3, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc0:@32",
+          "label": "main_Kind_pc0:@32\n        LEAQ    go:string.\"seven\"(SB), AX\n        MOVL    $5, BX\n        RET"
+        },
+        {
+          "id": "main_Kind_pc120:",
+          "label": "main_Kind_pc120:\n        LEAQ    go:string.\"many\"(SB), AX\n        MOVL    $4, BX\n        RET"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main_Kind_pc0:",
+          "to": "main_Kind_pc120:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Kind_pc0:",
+          "to": "main_Kind_pc0:@9",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Index": {
+      "nodes": [
+        {
+          "id": "main_Index_pc0:",
+          "label": "main_Index_pc0:\nTEXT    main.Index(SB), NOSPLIT|ABIInternal, $8-32\n        PUSHQ   BP\n        MOVQ    SP, BP\n        MOVQ    AX, main.xs+16(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Index.arginfo1(SB)\n        FUNCDATA        $6, main.Index.argliveinfo(SB)\n        PCDATA  $3, $1\n        CMPQ    DI, BX\n        JCC     main_Index_pc20"
+        },
+        {
+          "id": "main_Index_pc0:@51",
+          "label": "main_Index_pc0:@51\n        MOVQ    (AX)(DI*8), AX\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_Index_pc20:",
+          "label": "main_Index_pc20:\n        PCDATA  $1, $1\n        PCDATA  $4, $4023\n        CALL    runtime.panicBounds(SB)\n        XCHGL   AX, AX"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main_Index_pc0:",
+          "to": "main_Index_pc20:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Index_pc0:",
+          "to": "main_Index_pc0:@51",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main_main_pc0:",
+          "label": "main_main_pc0:\nTEXT    main.main(SB), ABIInternal, $16-0\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_main_pc48"
+        },
+        {
+          "id": "main_main_pc0:@64",
+          "label": "main_main_pc0:@64\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $8, SP\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        PCDATA  $1, $0\n        CALL    runtime.printlock(SB)\n        MOVL    $2, AX\n        CALL    runtime.printint(SB)\n        NOP\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        ADDQ    $8, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_main_pc48:",
+          "label": "main_main_pc48:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        JMP     main_main_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main_main_pc0:",
+          "to": "main_main_pc48:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc0:",
+          "to": "main_main_pc0:@64",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc48:",
+          "to": "main_main_pc0:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Max[go.shape.string,go.shape.int]": {
+      "nodes": [
+        {
+          "id": "main_Max[go_shape_string,go_shape_int]_pc0:",
+          "label": "main_Max[go_shape_string,go_shape_int]_pc0:\nTEXT    main.Max[go.shape.string,go.shape.int](SB), DUPOK|NOSPLIT|NOFRAME|ABIInternal, $0-40\n        FUNCDATA        $0, gclocals·EVwPOTmEGNnKe4zqm0ZbFQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Max[go.shape.string,go.shape.int].arginfo1(SB)\n        FUNCDATA        $6, main.Max[go.shape.string,go.shape.int].argliveinfo(SB)\n        PCDATA  $3, $1\n        CMPQ    SI, DI\n        JGE     main_Max[go_shape_string,go_shape_int]_pc9"
+        },
+        {
+          "id": "main_Max[go_shape_string,go_shape_int]_pc0:@96",
+          "label": "main_Max[go_shape_string,go_shape_int]_pc0:@96\n        MOVQ    DI, AX\n        RET"
+        },
+        {
+          "id": "main_Max[go_shape_string,go_shape_int]_pc9:",
+          "label": "main_Max[go_shape_string,go_shape_int]_pc9:\n        MOVQ    SI, AX\n        RET"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main_Max[go_shape_string,go_shape_int]_pc0:",
+          "to": "main_Max[go_shape_string,go_shape_int]_pc9:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Max[go_shape_string,go_shape_int]_pc0:",
+          "to": "main_Max[go_shape_string,go_shape_int]_pc0:@96",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Max[string,int]": {
+      "nodes": [
+        {
+          "id": "main_Max[string,int]_pc0:",
+          "label": "main_Max[string,int]_pc0:\nTEXT    main.Max[string,int](SB), DUPOK|NOSPLIT|WRAPPER|NOFRAME|ABIInternal, $0-32\n        FUNCDATA        $0, gclocals·PqVQJggGJ2Sanl8iJuPOkQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Max[string,int].arginfo1(SB)\n        FUNCDATA        $6, main.Max[string,int].argliveinfo(SB)\n        PCDATA  $3, $1\n        NOP\n        XCHGL   AX, AX\n        CMPQ    DI, CX\n        CMOVQLT CX, DI\n        MOVQ    DI, AX\n        RET"
+        }
+      ],
+      "edges": []
+    }
+  }
+}
