@@ -383,13 +383,13 @@ export class CompilerOverridesWidget {
     }
 
     set(configured: ConfiguredOverrides) {
-        this.configured = this.filterForCompiler(configured);
+        this.configured = configured;
         this.updateButton();
     }
 
     // Only keep the overrides that apply to this compiler. Set the overrides to their
     // defaults if they are not configured. Without a compiler the applicable overrides are
-    // unknown, so we keep the configuration as-is. setCompiler() re-filters once it resolves.
+    // unknown, so we keep the configuration as-is.
     private filterForCompiler(configured: ConfiguredOverrides): ConfiguredOverrides {
         if (!this.compiler) {
             return configured;

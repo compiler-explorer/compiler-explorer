@@ -25,7 +25,7 @@
 import $ from 'jquery';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
+import {CompilerOverrideType, type ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {compilersService} from '../services/compilers.service.js';
@@ -110,6 +110,14 @@ function findComponent(content: any[], name: string): any {
         }
     }
     return null;
+}
+
+function mockRustAndGcc() {
+    const compilersByLang: Record<string, Record<string, CompilerInfo>> = {
+        rust: {r1970: rustc1970},
+        'c++': {g152: gcc152},
+    };
+    vi.mocked(compilersService.getCompilersForLang).mockImplementation(async lang => compilersByLang[lang]);
 }
 
 function makeDomRoot(): JQuery {
@@ -224,5 +232,30 @@ describe('CompilerShared override restoration', () => {
         await stale;
 
         expect(shared.getOverrides()).toEqual([{name: 'stdver', value: 'c++17'}]);
+    });
+
+    it('drops the overrides the new compiler does not support', async () => {
+        mockRustAndGcc();
+
+        const domRoot = makeDomRoot();
+        const shared = new CompilerShared(domRoot, () => {});
+
+        await shared.updateState({compiler: 'r1970', lang: 'rust', overrides: urlOverrides} as any);
+        await shared.updateState({compiler: 'g152', lang: 'c++', overrides: shared.getOverrides()} as any);
+
+        expect(shared.getOverrides()).toEqual([]);
+        expect(domRoot.find('.show-overrides').hasClass('btn-success')).toBe(false);
+    });
+
+    it('applies set overrides that only the next compiler supports', async () => {
+        mockRustAndGcc();
+
+        const shared = new CompilerShared(makeDomRoot(), () => {});
+
+        await shared.updateState({compiler: 'g152', lang: 'c++', overrides: []} as any);
+        shared.setOverrides(urlOverrides as ConfiguredOverrides);
+        await shared.updateState({compiler: 'r1970', lang: 'rust', overrides: shared.getOverrides()} as any);
+
+        expect(shared.getOverrides()).toEqual(urlOverrides);
     });
 });

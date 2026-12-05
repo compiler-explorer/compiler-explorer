@@ -26,6 +26,7 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
 import * as fetchJson from '../../services/fetch-json.js';
@@ -251,9 +252,35 @@ describe('Compiler language change', () => {
             getActiveTools: vi.fn(() => []),
             compileFromEditorSource: vi.fn(),
             optPipelineViewOpenCount: vi.fn(),
+            compilerShared: {getOverrides: vi.fn(() => []), setOverrides: vi.fn()},
         });
         return compiler;
     }
+
+    it('restores the overrides of a language when switching back to it', async () => {
+        const compiler = compilerForEditor(false);
+        const cppOverrides: ConfiguredOverrides = [{name: CompilerOverrideType.stdver, value: 'c++20'}];
+        let overrides = cppOverrides;
+        Object.assign(compiler, {
+            updateCompilersSelector: Compiler.prototype.updateCompilersSelector,
+            optionsField: $('<input>'),
+            compilerShared: {
+                getOverrides: () => overrides,
+                setOverrides: (restored: ConfiguredOverrides) => {
+                    overrides = restored;
+                },
+            },
+        });
+
+        compiler.onLanguageChange(1, 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(1));
+        expect(overrides).toEqual([]);
+
+        overrides = [{name: CompilerOverrideType.stdver, value: 'c11'}];
+        compiler.onLanguageChange(1, 'c++');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(2));
+        expect(overrides).toEqual(cppOverrides);
+    });
 
     it.each([
         [true, 1],
