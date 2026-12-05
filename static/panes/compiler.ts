@@ -38,6 +38,7 @@ import {
     FiledataPair,
     GccDumpFlags,
 } from '../../types/compilation/compilation.interfaces.js';
+import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
@@ -156,7 +157,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private sourceEditorId: number | null;
     originalCompilerId: string;
     originalLang?: string;
-    private infoByLang: Record<string, {compiler: string; options: string}>;
+    private infoByLang: Record<string, {compiler: string; options: string; overrides: ConfiguredOverrides}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
     private deviceViewOpen: boolean;
@@ -3756,6 +3757,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     ? this.compiler.id
                     : (languages[oldLangId as LanguageKey]?.defaultCompiler ?? ''),
                 options: this.options,
+                overrides: this.compilerShared.getOverrides(),
             };
 
             const info = this.infoByLang[this.currentLangId] || {};
@@ -3804,10 +3806,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             });
         });
     }
-    updateCompilersSelector(info: {options?: string}) {
+    updateCompilersSelector(info: {options?: string; overrides?: ConfiguredOverrides}) {
         if (this.compilerPicker instanceof CompilerPicker)
             this.compilerPicker.update(this.currentLangId ?? '', this.compiler?.id ?? '');
         this.options = info.options || '';
         this.optionsField.val(this.options);
+        this.compilerShared.setOverrides(info.overrides ?? []);
     }
 }
