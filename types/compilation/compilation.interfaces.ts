@@ -280,6 +280,8 @@ export type CompilationResult = {
 
 export type ExecutionOptions = {
     timeoutMs?: number;
+    // What is running under `timeoutMs`, so that the message on timing out can say so.
+    timeoutSubject?: 'compilation' | 'execution';
     maxErrorOutput?: number;
     env?: Record<string, string>;
     wrapper?: any;
