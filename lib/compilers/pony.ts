@@ -78,7 +78,7 @@ export class PonyCompiler extends BaseCompiler {
         execOptions.maxOutput = 1024 * 1024 * 1024;
 
         const output = await this.runCompiler(this.compiler.exe, newOptions, this.filename(inputFilename), execOptions);
-        const result = {code: output.code, compilationOptions: newOptions};
+        const result = {code: output.code, compilationOptions: newOptions, okToCache: output.okToCache};
         if (output.code !== 0) {
             return {
                 asm: [{text: 'Failed to run compiler to get IR code'}],
