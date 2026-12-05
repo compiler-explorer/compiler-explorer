@@ -406,7 +406,13 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             .mockImplementation(async () => new Response('{}', {status: 200}) as Response);
         const setup = makeSetup({host: 'http://conan.invalid', maxLibraries: 2});
         // No builds match the empty search results, so nothing is downloaded.
-        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual([]);
+        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [
+                {id: 'lib0', version: '1.0'},
+                {id: 'lib1', version: '1.0'},
+            ],
+        });
         expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
@@ -478,10 +484,37 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             expect(error.message).toMatch(/^Library setup failed: Too many libraries selected/);
         });
 
-        it('skips a library conan does not have', async () => {
+        it('skips and reports a library conan does not have', async () => {
             const setup = makeSetup({host: 'http://conan.invalid'});
             vi.spyOn(setup, 'getAllPossibleBuilds').mockRejectedValue('Not found (http://conan.invalid/x)');
-            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual([]);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [{id: 'lib0', version: '1.0'}],
+            });
+        });
+
+        it('reports only the libraries with no build matching the compiler', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid'});
+            stubLookups(setup, {});
+            vi.spyOn(setup, 'findBuildHash').mockImplementation(async (_key, builds: any) =>
+                'hash-lib0' in builds ? {hash: 'hash-lib0', buildType: 'Debug'} : undefined,
+            );
+            const download = {step: 'Download lib0', packageUrl: 'http://pkg/lib0', time: 1, libId: 'lib0'};
+            vi.spyOn(setup, 'downloadAndExtractPackage').mockResolvedValue(download);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+                downloads: [download],
+                unavailableLibraries: [{id: 'lib1', version: '1.0'}],
+            });
+        });
+
+        it('reports nothing unavailable when it was not asked to download', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid', onlyonstaticliblink: true});
+            const search = vi.spyOn(setup, 'getAllPossibleBuilds');
+            await expect(setup.setup(fakeKey, '/nonexistent', makeLibraryDetails(1), false)).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [],
+            });
+            expect(search).not.toHaveBeenCalled();
         });
 
         it('handles a failed download while later libraries are still being looked up', async () => {

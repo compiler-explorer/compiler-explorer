@@ -91,7 +91,11 @@ import {copyCopperSpicePlugins} from './binaries/copperspice-utils.js';
 import type {BuildContext, BuildPlan, BuildSystemDriver} from './build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystemArgs} from './build-systems/index.js';
 import {BuildEnvSetupError} from './buildenvsetup/base.js';
-import type {BuildEnvDownloadInfo} from './buildenvsetup/buildenv.interfaces.js';
+import type {
+    BuildEnvDownloadInfo,
+    BuildEnvSetupResult,
+    UnavailableLibrary,
+} from './buildenvsetup/buildenv.interfaces.js';
 import {BuildEnvSetupBase, getBuildEnvTypeByKey} from './buildenvsetup/index.js';
 import {BaseCache} from './cache/base.js';
 import * as cfg from './cfg/cfg.js';
@@ -2442,12 +2446,24 @@ export class BaseCompiler {
         return libraryDetails;
     }
 
-    async setupBuildEnvironment(key: CacheKey, dirPath: string, binary: boolean): Promise<BuildEnvDownloadInfo[]> {
+    async setupBuildEnvironment(key: CacheKey, dirPath: string, binary: boolean): Promise<BuildEnvSetupResult> {
         if (this.buildenvsetup) {
             const libraryDetails = await this.getRequiredLibraryVersions(key.libraries);
             return this.buildenvsetup.setup(key, dirPath, libraryDetails, binary);
         }
-        return [];
+        return {downloads: [], unavailableLibraries: []};
+    }
+
+    // Otherwise the user sees only what the missing package causes, such as a header not found, with no hint that
+    // the library they selected is the reason.
+    protected noteUnavailableLibraries(result: {stderr: ResultLine[]}, libraries: UnavailableLibrary[]) {
+        if (libraries.length === 0) return;
+        result.stderr = [
+            ...libraries.map(lib => ({
+                text: `Library ${lib.id} version ${lib.version} is not available for this compiler and options`,
+            })),
+            ...result.stderr,
+        ];
     }
 
     protected async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
@@ -2493,7 +2509,7 @@ export class BaseCompiler {
 
     async buildExecutableInFolder(key: CacheKey, dirPath: string): Promise<BuildResult> {
         const writeSummary = await this.writeAllFiles(dirPath, key.source, key.files);
-        const downloads = await this.setupBuildEnvironment(key, dirPath, true);
+        const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(key, dirPath, true);
 
         const inputFilename = writeSummary.inputFilename;
 
@@ -2526,6 +2542,7 @@ export class BaseCompiler {
         this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
+        this.noteUnavailableLibraries(result, unavailableLibraries);
 
         return await this.afterBuild(key, dirPath, {
             ...result,
@@ -3058,7 +3075,11 @@ export class BaseCompiler {
 
         const overrides = this.sanitizeCompilerOverrides(backendOptions.overrides || []);
 
-        const downloads = await this.setupBuildEnvironment(key, dirPath, !!filters.binary || !!filters.binaryObject);
+        const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(
+            key,
+            dirPath,
+            !!filters.binary || !!filters.binaryObject,
+        );
 
         options = _.compact(
             this.prepareArguments(
@@ -3178,6 +3199,7 @@ export class BaseCompiler {
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
         asmResult.downloads = downloads;
+        this.noteUnavailableLibraries(asmResult, unavailableLibraries);
         // Here before the check to ensure dump reports even on failure cases
         if (this.compiler.supportsGccDump && gccDumpResult) {
             asmResult.gccDumpOutput = gccDumpResult;
@@ -3630,7 +3652,9 @@ export class BaseCompiler {
         };
 
         try {
-            result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+            const buildEnv = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+            result.downloads = buildEnv.downloads;
+            this.noteUnavailableLibraries(result, buildEnv.unavailableLibraries);
         } catch (e) {
             if (e instanceof BuildEnvSetupError) {
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
