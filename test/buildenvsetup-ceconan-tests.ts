@@ -564,12 +564,27 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         });
     });
 
-    it('falls back to Debug when Release is asked for but not built', async () => {
+    it('does not fall back to Debug when Release is asked for but not built', async () => {
         const possibleBuilds = {debughash: await settingsFor('Debug')};
-        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toEqual({
-            hash: 'debughash',
-            buildType: 'Debug',
-        });
+        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
+    });
+
+    it('fails the download when Release is requested and only Debug is built', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({debughash: await settingsFor('Debug')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).rejects.toThrow(/No Release build of lib\/1.0/);
+    });
+
+    it('fails the download when Release is requested and the library has no packages', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockRejectedValue('Not found (lib/1.0)');
+        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).rejects.toThrow(/not available; Release/);
+    });
+
+    it('only warns when Debug is requested and nothing matches', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({releasehash: await settingsFor('Release')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual([]);
     });
 
     it('returns undefined when nothing matches', async () => {
