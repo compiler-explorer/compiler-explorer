@@ -3651,10 +3651,11 @@ export class BaseCompiler {
             executableFilename: outputFilename,
         };
 
+        let unavailableLibraries: UnavailableLibrary[];
         try {
             const buildEnv = await this.setupBuildEnvironment(cacheKey, dirPath, true);
             result.downloads = buildEnv.downloads;
-            this.noteUnavailableLibraries(result, buildEnv.unavailableLibraries);
+            unavailableLibraries = buildEnv.unavailableLibraries;
         } catch (e) {
             if (e instanceof BuildEnvSetupError) {
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
@@ -3663,7 +3664,10 @@ export class BaseCompiler {
             throw e;
         }
 
-        if (!(await this.runBuildPlanSteps(dirPath, result, buildPlan))) {
+        const stepsSucceeded = await this.runBuildPlanSteps(dirPath, result, buildPlan);
+        // The panes show a project build's steps in place of its own output, so the note goes with the first step.
+        this.noteUnavailableLibraries(result.buildsteps?.[0] ?? result, unavailableLibraries);
+        if (!stepsSucceeded) {
             compilationTimeHistogram.observe((performance.now() - start) / 1000);
             return result;
         }
