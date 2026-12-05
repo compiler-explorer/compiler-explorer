@@ -641,3 +641,43 @@ describe('Conan subclasses honour the requested build type', () => {
         expect((await setup.getConanBuildProperties(key, 'Release')).build_type).toEqual('Release');
     });
 });
+
+describe('Arch detection for clang compilers', () => {
+    const ce = makeCompilationEnvironment({languages});
+    const key = {options: [] as string[]} as any;
+    const llcVersion =
+        '  Registered Targets:\n    x86    - 32-bit X86: Pentium-Pro and above\n    x86-64 - 64-bit X86: EM64T and AMD64\n';
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    let bindir: string;
+
+    afterEach(async () => {
+        if (platform) Object.defineProperty(process, 'platform', platform);
+        await fs.promises.rm(bindir, {recursive: true, force: true});
+    });
+
+    it.each([
+        {os: 'win32', compilerType: 'win32-mingw-clang', clang: 'clang++.exe', llc: 'llc.exe'},
+        {os: 'linux', compilerType: 'clang', clang: 'clang++', llc: 'llc'},
+    ] as const)(
+        'asks conan for x86_64 when $llc is next to a $compilerType compiler',
+        async ({os, compilerType, clang, llc}) => {
+            Object.defineProperty(process, 'platform', {value: os});
+            bindir = await temp.mkdir('ce-llc-test');
+            await fs.promises.writeFile(path.join(bindir, llc), '');
+            const compilerInfo = makeFakeCompilerInfo({
+                lang: 'c++',
+                compilerType,
+                exe: path.join(bindir, clang),
+                options: '',
+                buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+            });
+            const setup = new BuildEnvSetupCeConanDirect(compilerInfo, ce);
+            const exec = vi.fn().mockResolvedValue({code: 0, stdout: llcVersion, stderr: ''});
+
+            await setup.initialise(exec);
+
+            expect(exec).toHaveBeenCalledWith(path.join(bindir, llc), ['--version']);
+            expect((await setup.getConanBuildProperties(key, 'Debug')).arch).toEqual('x86_64');
+        },
+    );
+});
