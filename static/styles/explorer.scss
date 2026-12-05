@@ -21,6 +21,12 @@
     visibility: visible;
 }
 
+// Monaco sizes the code action (quick fix) popup for content-box: under Bootstrap's global border-box its padding and
+// border come out of the width it measured for the longest title, truncating it
+.action-widget {
+    box-sizing: content-box;
+}
+
 .monaco-editor .asm-label-link {
     text-decoration: underline;
     cursor: pointer;
