@@ -31,7 +31,7 @@ const PSEUDO_LABEL = /_pc\d+(?:_\d+)?$/;
 const NO_RETURN_CALLEE = /^runtime\.(?:gopanic|panic\w*|throw\w*|block)\(SB\)$/;
 
 // gc prints Plan 9 assembly for every target, in which unconditional jumps and returns are the same
-// pseudo-instructions everywhere: JMP and RET
+// pseudo-instructions nearly everywhere: JMP and RET
 export class GolangInstructionSetInfo extends BaseInstructionSetInfo {
     constructor(private readonly isa?: string | null) {
         super();
@@ -43,9 +43,18 @@ export class GolangInstructionSetInfo extends BaseInstructionSetInfo {
         return tokens.length > 1 && target && PSEUDO_LABEL.test(target) ? target : undefined;
     }
 
+    // riscv64 calls with JAL too
     static isNoReturnCall(instruction: string) {
         const tokens = instruction.trim().split(/\s+/);
-        return tokens[0] === 'CALL' && NO_RETURN_CALLEE.test(tokens.at(-1) ?? '');
+        return (tokens[0] === 'CALL' || tokens[0] === 'JAL') && NO_RETURN_CALLEE.test(tokens.at(-1) ?? '');
+    }
+
+    // riscv64 has no JMP or RET: a JAL or JALR that links to X0, discarding the return address, is a jump
+    private isJump(tokens: string[]) {
+        return (
+            tokens[0] === 'JMP' ||
+            (this.isa === 'riscv64' && (tokens[0] === 'JAL' || tokens[0] === 'JALR') && tokens[1] === 'X0,')
+        );
     }
 
     // MIPS is the only Go port with branch delay slots, which gc fills with a NOOP. A function that ends in a call
@@ -64,13 +73,14 @@ export class GolangInstructionSetInfo extends BaseInstructionSetInfo {
 
     override getInstructionType(instruction: string) {
         const tokens = instruction.trim().split(/\s+/);
-        const opcode = tokens[0];
+        const isJump = this.isJump(tokens);
         if (GolangInstructionSetInfo.getBranchTarget(instruction)) {
-            return opcode === 'JMP' ? InstructionType.jmp : InstructionType.conditionalJmpInst;
+            return isJump ? InstructionType.jmp : InstructionType.conditionalJmpInst;
         }
-        // A JMP without a pseudo-label leaves the function or goes wherever a register says: a tail call, a jump
-        // table, or a return on targets that return through a link register (JMP LR on ppc64, JMP (R31) on MIPS)
-        if (opcode === 'JMP' || opcode === 'RET') return InstructionType.retInst;
+        // A jump without a pseudo-label leaves the function or goes wherever a register says: a tail call, a jump
+        // table, or a return on targets that return through a link register (JMP LR on ppc64, JMP (R31) on MIPS,
+        // JALR X0, X1 on riscv64)
+        if (isJump || tokens[0] === 'RET') return InstructionType.retInst;
         if (GolangInstructionSetInfo.isNoReturnCall(instruction)) return InstructionType.retInst;
         // A function with a frame on arm32 returns by popping the saved link register into the PC, R15
         if (this.isa === 'arm32' && tokens.at(-1) === 'R15') return InstructionType.retInst;
