@@ -135,7 +135,7 @@ export class BuildEnvSetupBase {
             result = await execCompilerCached(this.compiler.exe, ['--target-help']);
         } else if (this.compilerTypeOrGCC === 'clang' || this.compilerTypeOrGCC === 'win32-mingw-clang') {
             const binpath = path.dirname(this.compiler.exe);
-            const llc = path.join(binpath, 'llc');
+            const llc = path.join(binpath, process.platform === 'win32' ? 'llc.exe' : 'llc');
             if (await utils.fileExists(llc)) {
                 result = await execCompilerCached(llc, ['--version']);
             }
