@@ -237,13 +237,6 @@ describe('Compile slot metrics publishing', () => {
         expect(warn.mock.calls[0][0]).toContain('AccessDenied');
         expect(warn.mock.calls[1][0]).toContain('9 more failures not logged');
     });
-
-    it('names the colour none when the instance has none', () => {
-        expect(slotMetricsDimensions('staging', undefined)).toEqual([
-            {Name: 'Environment', Value: 'staging'},
-            {Name: 'Color', Value: 'none'},
-        ]);
-    });
 });
 
 describe('Starting compile slot metrics', () => {
@@ -255,7 +248,14 @@ describe('Starting compile slot metrics', () => {
         return (<T>(key: string, defaultValue?: T) => (key in values ? values[key] : defaultValue)) as any;
     }
 
-    function start(ceValues: Record<string, unknown>, awsValues: Record<string, unknown>, env = ['amazon']) {
+    const enabled = {publishCompileSlotMetrics: true, metricsEnvironment: 'staging'};
+    const aws = {region: 'us-east-1'};
+
+    function start(
+        ceValues: Record<string, unknown>,
+        awsValues: Record<string, unknown> = aws,
+        appArgs: {instanceColor?: string} = {instanceColor: 'green'},
+    ) {
         const graceful = vi.spyOn(Graceful, 'on').mockImplementation(() => ({}) as any);
         const putMetricData = vi.fn().mockResolvedValue({});
         const makePutMetricData = vi.fn().mockReturnValue(putMetricData);
@@ -263,7 +263,7 @@ describe('Starting compile slot metrics', () => {
             props(ceValues),
             props(awsValues),
             new SlotTimeAccounting(3),
-            {instanceColor: 'green', env},
+            appArgs,
             makePutMetricData,
         );
         publisher?.stop();
@@ -271,56 +271,40 @@ describe('Starting compile slot metrics', () => {
     }
 
     it('does nothing unless turned on', () => {
-        const {publisher, makePutMetricData} = start({}, {region: 'us-east-1'});
+        const {publisher, makePutMetricData} = start({}, {}, {});
         expect(publisher).toBeUndefined();
         expect(makePutMetricData).not.toHaveBeenCalled();
     });
 
-    it('names the environment from sentryEnvironment, or else the last --env', async () => {
-        const named = start({publishCompileSlotMetrics: true, sentryEnvironment: 'prod'}, {region: 'us-east-1'});
+    it('publishes under metricsEnvironment and the instance colour', async () => {
+        const {publisher, makePutMetricData, putMetricData} = start(enabled);
+        expect(makePutMetricData).toHaveBeenCalledWith('us-east-1');
         // Some time must pass for there to be anything to publish.
         await new Promise(resolve => setTimeout(resolve, 5));
-        await named.publisher?.publish();
-        expect(named.putMetricData.mock.calls[0][0].MetricData[0].Dimensions).toEqual([
-            {Name: 'Environment', Value: 'prod'},
+        await publisher?.publish();
+        expect(putMetricData.mock.calls[0][0].MetricData[0].Dimensions).toEqual([
+            {Name: 'Environment', Value: 'staging'},
             {Name: 'Color', Value: 'green'},
         ]);
-        const fallback = start({publishCompileSlotMetrics: true}, {region: 'us-east-1'}, ['amazon', 'beta']);
-        expect(fallback.makePutMetricData).toHaveBeenCalledWith('us-east-1');
-        await new Promise(resolve => setTimeout(resolve, 5));
-        await fallback.publisher?.publish();
-        expect(fallback.putMetricData.mock.calls[0][0].MetricData[0].Dimensions[0]).toEqual({
-            Name: 'Environment',
-            Value: 'beta',
-        });
     });
 
-    it('warns and publishes nothing without an AWS region, rather than stopping startup', () => {
-        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
-        const {publisher, makePutMetricData} = start({publishCompileSlotMetrics: true}, {});
-        expect(publisher).toBeUndefined();
-        expect(makePutMetricData).not.toHaveBeenCalled();
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('no AWS region'));
-    });
-
-    it('warns and publishes nothing if setting up the client fails', () => {
-        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
-        vi.spyOn(Graceful, 'on').mockImplementation(() => ({}) as any);
-        const publisher = startCompileSlotMetrics(
-            props({publishCompileSlotMetrics: true}),
-            props({region: 'us-east-1'}),
-            new SlotTimeAccounting(3),
-            {env: ['amazon']},
-            () => {
-                throw new Error("Attempt to get AWS credentials before they've been initialised");
-            },
+    it('fails startup without metricsEnvironment', () => {
+        expect(() => start({publishCompileSlotMetrics: true})).toThrow(/metricsEnvironment is required/);
+        expect(() => start({publishCompileSlotMetrics: true, metricsEnvironment: ''})).toThrow(
+            /metricsEnvironment is required/,
         );
-        expect(publisher).toBeUndefined();
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('credentials'));
+    });
+
+    it('fails startup without an AWS region', () => {
+        expect(() => start(enabled, {})).toThrow(/AWS region is required/);
+    });
+
+    it('fails startup without an instance colour', () => {
+        expect(() => start(enabled, aws, {})).toThrow(/--instance-color is required/);
     });
 
     it('stops publishing when the process starts shutting down', () => {
-        const {publisher, graceful} = start({publishCompileSlotMetrics: true}, {region: 'us-east-1'});
+        const {publisher, graceful} = start(enabled);
         expect(publisher).toBeDefined();
         expect(graceful).toHaveBeenCalledWith('exit', expect.any(Function));
         const stop = vi.spyOn(publisher as SlotMetricsPublisher, 'stop');

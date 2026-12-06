@@ -124,52 +124,51 @@ export function makeCloudWatchPutMetricData(region: string): PutMetricData {
 }
 
 /**
- * The dimensions the slot metrics are published under: the deployment environment (prod, staging, beta, as
- * sentryEnvironment names it in each environment's properties) and the blue-green colour, so each colour's fleet can be
- * read on its own.
+ * The dimensions the slot metrics are published under: the deployment environment, from metricsEnvironment in that
+ * environment's properties, and the blue-green colour, so each colour's fleet can be read on its own.
  */
-export function slotMetricsDimensions(environment: string, instanceColor: string | undefined): Dimension[] {
+export function slotMetricsDimensions(environment: string, instanceColor: string): Dimension[] {
     return [
         {Name: 'Environment', Value: environment},
-        {Name: 'Color', Value: instanceColor || 'none'},
+        {Name: 'Color', Value: instanceColor},
     ];
 }
 
 /**
  * Starts publishing the compilation queue's slot metrics if publishCompileSlotMetrics is on, and stops when the process
  * starts shutting down. Called once the server is about to take work, so neither startup nor a discovery-only run
- * (which exits before this) is ever reported. Nothing here may stop the server starting: any problem is logged and the
- * metrics are simply not published.
+ * (which exits before this) is ever reported. Configuration it needs but doesn't have is a startup error; only failures
+ * while publishing are caught.
  */
 export function startCompileSlotMetrics(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     slotTime: SlotTimeAccounting,
-    appArgs: {instanceColor?: string; env: string[]},
+    appArgs: {instanceColor?: string},
     makePutMetricData: (region: string) => PutMetricData = makeCloudWatchPutMetricData,
 ): SlotMetricsPublisher | undefined {
     if (!ceProps<boolean>('publishCompileSlotMetrics', false)) return undefined;
-    try {
-        const region = awsProps<string>('region', '');
-        if (!region) {
-            logger.warn('publishCompileSlotMetrics is on but no AWS region is configured: not publishing them');
-            return undefined;
-        }
-        const environment = ceProps<string>('sentryEnvironment', '') || appArgs.env.at(-1) || 'unknown';
-        const publisher = new SlotMetricsPublisher(
-            slotTime,
-            makePutMetricData(region),
-            slotMetricsDimensions(environment, appArgs.instanceColor),
-        );
-        logger.info(
-            `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, ` +
-                `Color=${appArgs.instanceColor || 'none'})`,
-        );
-        publisher.start();
-        Graceful.on('exit', () => publisher.stop());
-        return publisher;
-    } catch (e) {
-        logger.warn(`Not publishing compile slot metrics: ${e instanceof Error ? e.message : String(e)}`);
-        return undefined;
+    const environment = ceProps<string>('metricsEnvironment', '');
+    if (!environment) {
+        throw new Error('Configuration error: metricsEnvironment is required when publishCompileSlotMetrics=true');
     }
+    const region = awsProps<string>('region', '');
+    if (!region) {
+        throw new Error('Configuration error: the AWS region is required when publishCompileSlotMetrics=true');
+    }
+    const color = appArgs.instanceColor;
+    if (!color) {
+        throw new Error('Configuration error: --instance-color is required when publishCompileSlotMetrics=true');
+    }
+    const publisher = new SlotMetricsPublisher(
+        slotTime,
+        makePutMetricData(region),
+        slotMetricsDimensions(environment, color),
+    );
+    logger.info(
+        `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, Color=${color})`,
+    );
+    publisher.start();
+    Graceful.on('exit', () => publisher.stop());
+    return publisher;
 }

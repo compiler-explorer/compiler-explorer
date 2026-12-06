@@ -65,7 +65,7 @@ export class SlotTimeAccounting {
     finish(token: number) {
         const since = this.runningSince.get(token);
         if (since === undefined) return;
-        this.busyMs += Math.max(0, this.now() - since);
+        this.busyMs += this.now() - since;
         this.runningSince.delete(token);
     }
 
@@ -73,10 +73,10 @@ export class SlotTimeAccounting {
     takeInterval(): IntervalTotals {
         const now = this.now();
         for (const [token, since] of this.runningSince) {
-            this.busyMs += Math.max(0, now - since);
+            this.busyMs += now - since;
             this.runningSince.set(token, now);
         }
-        const elapsedMs = Math.max(0, now - this.intervalStartMs);
+        const elapsedMs = now - this.intervalStartMs;
         const totals = {
             busySeconds: this.busyMs / 1000,
             availableSeconds: (this.slots * elapsedMs) / 1000,
