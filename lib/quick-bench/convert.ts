@@ -93,13 +93,31 @@ function cppStandardFor(version: string, compiler: string, warnings: string[]): 
     return '14';
 }
 
+const LIBCXX_FLAG = '-stdlib=libc++';
+
 /**
- * Builds the compiler options for a Quick Bench benchmark.
+ * The standard library a Quick Bench benchmark asked for, if it wasn't the compiler's default. CE keeps this apart from
+ * the options text, so the benchmark pane can drop it for a compiler that has no such choice.
+ */
+export function quickBenchStdlib(options: QuickBenchOptions, warnings: string[] = []): 'libc++' | undefined {
+    if (options.lib !== 'llvm') return undefined;
+    // Quick Bench disabled the library choice for gcc, so libc++ only ever went with clang.
+    if (parseQuickBenchCompiler(options.compiler)?.family === 'clang') return 'libc++';
+    warnings.push(`Ignored libc++ for non-clang compiler ${options.compiler}`);
+    return undefined;
+}
+
+/**
+ * Builds the compiler options for a Quick Bench benchmark, with libc++ as a flag unless inlineStdlib is false.
  *
  * This is what the user chose, which isn't always what Quick Bench ran: from protocol 5 it ran the lib choice and
  * the flags together as one argument, so a benchmark with flags actually got libstdc++ and lost its first flag.
  */
-export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: string[] = []): string {
+export function quickBenchCompilerOptions(
+    options: QuickBenchOptions,
+    warnings: string[] = [],
+    inlineStdlib = true,
+): string {
     const result: string[] = [];
     const std = CPP_VERSION_RE.exec(options.cppVersion);
     if (std) result.push(`-std=c++${cppStandardFor(std[1], options.compiler, warnings)}`);
@@ -110,11 +128,7 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
     if (optim) result.push(optim);
     else warnings.push(`Ignored unrecognised optimisation level "${options.optim}"`);
 
-    if (options.lib === 'llvm') {
-        // Quick Bench disabled the library choice for gcc, so libc++ only ever went with clang.
-        if (parseQuickBenchCompiler(options.compiler)?.family === 'clang') result.push('-stdlib=libc++');
-        else warnings.push(`Ignored libc++ for non-clang compiler ${options.compiler}`);
-    }
+    if (inlineStdlib && quickBenchStdlib(options, warnings)) result.push(LIBCXX_FLAG);
 
     // Whitespace would split one flag into several options.
     for (const flag of options.flags ?? []) {
@@ -138,16 +152,18 @@ function convert(code: string, options: QuickBenchOptions, candidates: QuickBenc
     // /usr/include, so code could use it without asking.
     const libs = [{name: 'benchmark', ver: '161'}];
     if (RANGES_V3_RE.test(source)) libs.push({name: 'rangesv3', ver: '030'});
+    const stdlib = quickBenchStdlib(options, warnings);
     const session = {
         id: 1,
         language: 'c++',
         source,
         executors: [
             {
-                compiler: {id: resolution.id ?? '', options: quickBenchCompilerOptions(options, warnings), libs},
+                compiler: {id: resolution.id ?? '', options: quickBenchCompilerOptions(options, warnings, false), libs},
                 compilerVisible: true,
                 compilerOutputVisible: true,
                 arguments: '',
+                ...(stdlib && {benchmark: {stdlib}}),
             },
         ],
     };
