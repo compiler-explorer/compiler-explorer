@@ -1418,6 +1418,11 @@ export class DucklingParser extends BaseParser {
                 ? this.parseLines(result.stdout + result.stderr, optionWithDescription, optionWithoutDescription)
                 : {};
         const options: PossibleArguments = {};
+        const dumpIr = discoveredOptions['--dump-ir <categories>'];
+        const supportsIr = /\bllvm-opt\b/.test(dumpIr?.description ?? '');
+        this.compiler.compiler.supportsIrView = supportsIr;
+        this.compiler.compiler.supportsIrViewOptToggleOption = supportsIr;
+
         if (discoveredOptions['--asm-syntax <dialect>']) {
             this.compiler.compiler.intelAsm = '--asm-syntax intel';
             this.compiler.compiler.supportsIntel = true;
