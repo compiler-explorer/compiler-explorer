@@ -219,4 +219,18 @@ describe('Execution triple utils', () => {
         expect(info?.instructionSet).toEqual(instructionSet);
         expect(info?.os).toEqual('darwin');
     });
+    it.each([
+        'ELF 64-bit LSB executable, NVIDIA CUDA architecture, version 1',
+        'ELF 64-bit LSB executable, NVIDIA CUDA architecture,, version 1 (SYSV)',
+    ])('recognizes a cubin, which nothing can run, from %s', output => {
+        expect(BinaryInfoLinux.parseFileInfo(output)?.instructionSet).toEqual('sass');
+        initHostSpecialties(propsWith({'execqueue.host_specialty': 'nvgpu'}));
+        try {
+            const cubin = onThisHost(ExecutionSpecialty.nvgpu);
+            cubin.instructionSet = 'sass';
+            expect(matchesCurrentHost(cubin)).toBe(false);
+        } finally {
+            initHostSpecialties(propsWith({}));
+        }
+    });
 });
