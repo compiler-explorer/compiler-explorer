@@ -131,17 +131,12 @@ export class TornadoVmTcCompiler extends JavaCompiler {
 
         const sourceIndex = this.sourceFileIndex(options, inputFilename);
         const {tc: tcOptions, javac: userOptions} = this.splitOptions(options.slice(0, sourceIndex));
+        // TornadoVM keeps the base argument order, so the selected libraries' jars follow the source file. javac takes
+        // only source files as positional arguments: the jars go on the javac and tc classpaths instead.
+        const libraryJars = options.slice(sourceIndex + 1);
         const preview = (await this.needsPreview()) ? ['--release', '21', '--enable-preview'] : [];
-        const classpath = (await this.tornadoApiJars()).join(':');
-        const javacOptions = [
-            ...preview,
-            '-cp',
-            classpath,
-            '-d',
-            dirPath,
-            ...userOptions,
-            ...options.slice(sourceIndex),
-        ];
+        const classpath = [...(await this.tornadoApiJars()), ...libraryJars].join(':');
+        const javacOptions = [...preview, '-cp', classpath, '-d', dirPath, ...userOptions, options[sourceIndex]];
         const javac = await this.exec(compiler, javacOptions, execOptions);
         if (javac.code !== 0) {
             return {
@@ -151,7 +146,8 @@ export class TornadoVmTcCompiler extends JavaCompiler {
         }
 
         const tcExe = path.join(this.tornadovmHome, 'bin', 'tc');
-        const tcArgs = ['emit', '--target', this.target, ...tcOptions, '--cp', dirPath, '--all'];
+        const tcClasspath = [dirPath, ...libraryJars].join(':');
+        const tcArgs = ['emit', '--target', this.target, ...tcOptions, '--cp', tcClasspath, '--all'];
         const tc = await this.exec(tcExe, tcArgs, execOptions);
         await fs.writeFile(this.getOutputFilename(dirPath), tc.stdout);
         // One refused kernel must not hide the others: their refusals stay in stderr, marking the editor.
