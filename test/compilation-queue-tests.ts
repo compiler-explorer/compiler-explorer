@@ -27,6 +27,7 @@ import PromClient from 'prom-client';
 import {describe, expect, it} from 'vitest';
 
 import {CompilationQueue} from '../lib/compilation-queue.js';
+import {SlotPool} from '../lib/slot-pool.js';
 
 async function completedCount(): Promise<number> {
     const counter = PromClient.register.getSingleMetric('ce_compilation_queue_completed_total');
@@ -129,7 +130,7 @@ describe('CompilationQueue slot time', () => {
         second.open();
         await secondJob;
         clock.advance(43_000);
-        expect(queue.slotTime.takeInterval()).toEqual({busySeconds: 17, availableSeconds: 60, elapsedMs: 60_000});
+        expect(queue.pool.slotTime.takeInterval()).toEqual({busySeconds: 17, availableSeconds: 60, elapsedMs: 60_000});
     });
 
     it('counts a job that fails', async () => {
@@ -147,7 +148,7 @@ describe('CompilationQueue slot time', () => {
         failing.open();
         await expect(job).rejects.toThrow('compiler crashed');
         clock.advance(55_000);
-        expect(queue.slotTime.takeInterval()).toEqual({busySeconds: 5, availableSeconds: 180, elapsedMs: 60_000});
+        expect(queue.pool.slotTime.takeInterval()).toEqual({busySeconds: 5, availableSeconds: 180, elapsedMs: 60_000});
     });
 
     it('does not count an enqueue made before the job first awaits, which takes the shortcut into its slot', async () => {
@@ -161,7 +162,7 @@ describe('CompilationQueue slot time', () => {
             clock.advance(1_000);
         });
         clock.advance(56_000);
-        expect(queue.slotTime.takeInterval().busySeconds).toBe(4);
+        expect(queue.pool.slotTime.takeInterval().busySeconds).toBe(4);
     });
 
     it('counts an enqueue made after the job has awaited as a slot of its own, as it takes one', async () => {
@@ -178,7 +179,7 @@ describe('CompilationQueue slot time', () => {
             clock.advance(1_000);
         });
         clock.advance(56_000);
-        expect(queue.slotTime.takeInterval().busySeconds).toBe(4 + 2);
+        expect(queue.pool.slotTime.takeInterval().busySeconds).toBe(4 + 2);
     });
 
     it('never counts more busy time than there is when a job hands its slot straight to the next', async () => {
@@ -194,7 +195,7 @@ describe('CompilationQueue slot time', () => {
             return Promise.resolve();
         });
         await Promise.all([first, second]);
-        const totals = queue.slotTime.takeInterval();
+        const totals = queue.pool.slotTime.takeInterval();
         expect(totals).toEqual({busySeconds: 15, availableSeconds: 15, elapsedMs: 15_000});
         expect(totals.busySeconds).toBeLessThanOrEqual(totals.availableSeconds);
     });
@@ -224,11 +225,11 @@ describe('CompilationQueue slot time', () => {
         clock.advance(2_000);
         nextDone.open();
         await next;
-        const totals = queue.slotTime.takeInterval();
+        const totals = queue.pool.slotTime.takeInterval();
         expect(totals).toEqual({busySeconds: 12, availableSeconds: 12, elapsedMs: 12_000});
     }, 15_000);
 
-    it('counts nothing for a job abandoned as stale before it starts', async () => {
+    it('adds nothing for a job abandoned as stale, which gives its slot straight back', async () => {
         const clock = fakeClock();
         const queue = new CompilationQueue(1, 10_000, 1, clock.now);
         const blocker = gate();
@@ -246,7 +247,7 @@ describe('CompilationQueue slot time', () => {
         await blocking;
         await expect(stale).rejects.toThrow('in the queue too long');
         clock.advance(58_000);
-        expect(queue.slotTime.takeInterval().busySeconds).toBe(2);
+        expect(queue.pool.slotTime.takeInterval().busySeconds).toBe(2);
     });
 
     it('stops counting a job when it times out, as its slot is given back then', async () => {
@@ -261,6 +262,26 @@ describe('CompilationQueue slot time', () => {
         clock.advance(7_000);
         await expect(wedged).rejects.toThrow(TimeoutError);
         clock.advance(53_000);
-        expect(queue.slotTime.takeInterval().busySeconds).toBe(7);
+        expect(queue.pool.slotTime.takeInterval().busySeconds).toBe(7);
     }, 15_000);
+});
+
+describe('SlotPool', () => {
+    it('accounts for its own slots, and gives a slot back when the job throws before returning', async () => {
+        let nowMs = 0;
+        const pool = new SlotPool('execute', 2, undefined, () => nowMs);
+        await expect(
+            pool.run(() => {
+                nowMs += 1_000;
+                throw new Error('could not start');
+            }),
+        ).rejects.toThrow('could not start');
+        await pool.run(async () => {
+            nowMs += 4_000;
+            return 'ran';
+        });
+        nowMs += 5_000;
+        expect(pool.name).toBe('execute');
+        expect(pool.slotTime.takeInterval()).toEqual({busySeconds: 5, availableSeconds: 20, elapsedMs: 10_000});
+    });
 });

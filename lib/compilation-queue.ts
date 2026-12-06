@@ -24,11 +24,10 @@
 
 import {executionAsyncId} from 'node:async_hooks';
 
-import {default as Queue} from 'p-queue';
 import PromClient from 'prom-client';
 
 import {PropertyGetter} from './properties.interfaces.js';
-import {SlotTimeAccounting} from './slot-time-accounting.js';
+import {SlotPool} from './slot-pool.js';
 
 // globals as essentially the compilation queue is a singleton, and if we make them members of the queue, tests fail as
 // when we create a second queue, the previous counters are still registered.
@@ -58,14 +57,12 @@ export type EnqueueOptions = {
 
 export class CompilationQueue {
     private readonly _running: Set<number> = new Set();
-    private readonly _queue: Queue;
     private readonly _staleAfterMs: number;
-    readonly slotTime: SlotTimeAccounting;
+    readonly pool: SlotPool;
 
     constructor(concurrency: number, timeout: number, staleAfterMs: number, now?: () => number) {
-        this._queue = new Queue({concurrency, timeout});
+        this.pool = new SlotPool('compile', concurrency, timeout, now);
         this._staleAfterMs = staleAfterMs;
-        this.slotTime = new SlotTimeAccounting(concurrency, now);
     }
 
     static fromProps(ceProps: PropertyGetter) {
@@ -84,8 +81,10 @@ export class CompilationQueue {
         // This prevents a deadlock.
         if (this._running.has(enqueueAsyncId)) return job();
         queueEnqueued.inc();
-        return this._queue.add(
-            ({signal}) => {
+        // A job abandoned as stale holds its slot only for the moment it takes to reject it. An enqueue taking the
+        // shortcut above runs in its parent's slot and isn't counted again.
+        return this.pool.run(
+            () => {
                 const dequeuedAt = Date.now();
                 queueDequeued.inc();
                 if (options?.abandonIfStale && dequeuedAt > enqueuedAt + this._staleAfterMs) {
@@ -103,19 +102,9 @@ export class CompilationQueue {
                 if (this._running.has(jobAsyncId)) {
                     throw new Error('somehow we entered the context twice');
                 }
-                // The slot is busy from here until p-queue gives it back: when the job settles, or when the timeout
-                // aborts it (it may run on, but no longer holds the slot). Released here rather than from the promise
-                // add() returns, which settles only after p-queue has started the next job. A job abandoned as stale
-                // never gets this far, and an enqueue taking the shortcut above isn't counted again.
-                const slotToken = this.slotTime.start();
-                const releaseSlot = () => this.slotTime.finish(slotToken);
-                signal?.addEventListener('abort', releaseSlot, {once: true});
-                let started = false;
                 try {
                     this._running.add(jobAsyncId);
                     const result = job();
-                    started = true;
-                    Promise.resolve(result).then(releaseSlot, releaseSlot);
                     // Count completion when the job settles (even by rejection), not when it
                     // merely returns its promise. Deliberately not awaited here: a job that
                     // never settles must not hold _running (and so status().busy) forever.
@@ -126,16 +115,15 @@ export class CompilationQueue {
                     return result;
                 } finally {
                     this._running.delete(jobAsyncId);
-                    if (!started) releaseSlot();
                 }
             },
-            {priority: options?.highPriority ? 100 : 0},
+            options?.highPriority ? 100 : 0,
         );
     }
 
     status(): {busy: boolean; pending: number; size: number} {
-        const pending = this._queue.pending;
-        const size = this._queue.size;
+        const pending = this.pool.pending;
+        const size = this.pool.size;
         const running = this._running.size;
         return {
             busy: pending > 0 || size > 0 || running > 0,

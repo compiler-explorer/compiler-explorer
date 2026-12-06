@@ -28,18 +28,21 @@ import {awsCredentials} from './aws.js';
 import {logger} from './logger.js';
 import {Graceful} from './node-graceful.js';
 import {PropertyGetter} from './properties.interfaces.js';
-import {SlotTimeAccounting} from './slot-time-accounting.js';
+import type {SlotPool} from './slot-pool.js';
 
 export const SLOT_METRICS_NAMESPACE = 'CompilerExplorer';
-export const SLOT_BUSY_SECONDS_METRIC = 'CompileSlotBusySeconds';
-export const SLOT_AVAILABLE_SECONDS_METRIC = 'CompileSlotAvailableSeconds';
+export const SLOT_BUSY_SECONDS_METRIC = 'SlotBusySeconds';
+export const SLOT_AVAILABLE_SECONDS_METRIC = 'SlotAvailableSeconds';
+
+export type MeasuredPool = Pick<SlotPool, 'name' | 'slotTime'>;
 
 export type PutMetricData = (input: ConstructorParameters<typeof PutMetricDataCommand>[0]) => Promise<unknown>;
 
 const WARN_EVERY_MS = 10 * 60 * 1000;
 
 /**
- * Publishes a SlotTimeAccounting's totals to CloudWatch once per interval, as two Sums. It never publishes a ratio:
+ * Publishes each slot pool's totals to CloudWatch once per interval, as two Sums per pool, told apart by a Pool
+ * dimension. It never publishes a ratio:
  * per-host ratios can't be combined into a fleet figure, whereas sums from any number of hosts can, with
  * `SUM(busy) / SUM(available)`. A failed publish loses that interval's figures and is logged (at most once every ten
  * minutes); it never affects the jobs in the queue.
@@ -50,7 +53,7 @@ export class SlotMetricsPublisher {
     private suppressedWarnings = 0;
 
     constructor(
-        private readonly accounting: SlotTimeAccounting,
+        private readonly pools: MeasuredPool[],
         private readonly putMetricData: PutMetricData,
         private readonly dimensions: Dimension[],
         private readonly intervalMs = 60_000,
@@ -60,7 +63,7 @@ export class SlotMetricsPublisher {
     start() {
         if (this.timer) return;
         // Starts a fresh interval, so time before publishing began is never reported.
-        this.accounting.takeInterval();
+        for (const pool of this.pools) pool.slotTime.takeInterval();
         this.timer = setInterval(() => void this.publish(), this.intervalMs);
         this.timer.unref();
     }
@@ -73,25 +76,29 @@ export class SlotMetricsPublisher {
 
     async publish() {
         try {
-            const {busySeconds, availableSeconds, elapsedMs} = this.accounting.takeInterval();
-            if (availableSeconds <= 0) return;
-            // Both values share a timestamp, the middle of the interval they cover, so they always fall in the same
-            // CloudWatch period as each other.
-            const timestamp = new Date(this.wallClock() - elapsedMs / 2);
-            const datum = (name: string, value: number) => ({
-                MetricName: name,
-                Dimensions: this.dimensions,
-                Timestamp: timestamp,
-                Value: value,
-                Unit: 'Seconds' as const,
-            });
-            await this.putMetricData({
-                Namespace: SLOT_METRICS_NAMESPACE,
-                MetricData: [
+            const wallNow = this.wallClock();
+            const metricData = this.pools.flatMap(pool => {
+                const {busySeconds, availableSeconds, elapsedMs} = pool.slotTime.takeInterval();
+                // Nothing to report until some time has passed.
+                if (availableSeconds <= 0) return [];
+                // A pool's two values share a timestamp, the middle of the interval they cover, so they always fall
+                // in the same CloudWatch period as each other.
+                const timestamp = new Date(wallNow - elapsedMs / 2);
+                const dimensions = [...this.dimensions, {Name: 'Pool', Value: pool.name}];
+                const datum = (name: string, value: number) => ({
+                    MetricName: name,
+                    Dimensions: dimensions,
+                    Timestamp: timestamp,
+                    Value: value,
+                    Unit: 'Seconds' as const,
+                });
+                return [
                     datum(SLOT_BUSY_SECONDS_METRIC, busySeconds),
                     datum(SLOT_AVAILABLE_SECONDS_METRIC, availableSeconds),
-                ],
+                ];
             });
+            if (metricData.length === 0) return;
+            await this.putMetricData({Namespace: SLOT_METRICS_NAMESPACE, MetricData: metricData});
         } catch (e) {
             this.warn(e);
         }
@@ -104,9 +111,7 @@ export class SlotMetricsPublisher {
             return;
         }
         const suppressed = this.suppressedWarnings ? ` (${this.suppressedWarnings} more failures not logged)` : '';
-        logger.warn(
-            `Failed to publish compile slot metrics: ${e instanceof Error ? e.message : String(e)}${suppressed}`,
-        );
+        logger.warn(`Failed to publish slot metrics: ${e instanceof Error ? e.message : String(e)}${suppressed}`);
         this.lastWarnMs = now;
         this.suppressedWarnings = 0;
     }
@@ -124,8 +129,9 @@ export function makeCloudWatchPutMetricData(region: string): PutMetricData {
 }
 
 /**
- * The dimensions the slot metrics are published under: the deployment environment, from metricsEnvironment in that
- * environment's properties, and the blue-green colour, so each colour's fleet can be read on its own.
+ * The dimensions every slot metric is published under: the deployment environment, from metricsEnvironment in that
+ * environment's properties, and the blue-green colour, so each colour's fleet can be read on its own. The publisher adds
+ * the Pool dimension per pool.
  */
 export function slotMetricsDimensions(environment: string, instanceColor: string): Dimension[] {
     return [
@@ -135,38 +141,53 @@ export function slotMetricsDimensions(environment: string, instanceColor: string
 }
 
 /**
- * Starts publishing the compilation queue's slot metrics if publishCompileSlotMetrics is on, and stops when the process
- * starts shutting down. Called once the server is about to take work, so neither startup nor a discovery-only run
- * (which exits before this) is ever reported. Configuration it needs but doesn't have is a startup error; only failures
- * while publishing are caught.
+ * Starts publishing the slot metrics of the pools named in slotMetricsPools, and stops when the process starts
+ * shutting down. With it empty, nothing is published. Called once the server is about to take work, so neither startup
+ * nor a discovery-only run (which exits before this) is ever reported. Configuration it needs but doesn't have is a
+ * startup error, and so is naming a pool this process doesn't run; only failures while publishing are caught.
  */
-export function startCompileSlotMetrics(
+export function startSlotMetrics(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
-    slotTime: SlotTimeAccounting,
+    runningPools: MeasuredPool[],
     appArgs: {instanceColor?: string},
     makePutMetricData: (region: string) => PutMetricData = makeCloudWatchPutMetricData,
 ): SlotMetricsPublisher | undefined {
-    if (!ceProps<boolean>('publishCompileSlotMetrics', false)) return undefined;
+    const poolNames = ceProps<string>('slotMetricsPools', '')
+        .split(',')
+        .map(name => name.trim())
+        .filter(name => name !== '');
+    if (poolNames.length === 0) return undefined;
+    const pools = poolNames.map(name => {
+        const pool = runningPools.find(running => running.name === name);
+        if (!pool) {
+            throw new Error(
+                `Configuration error: slotMetricsPools names '${name}', but this process runs only ` +
+                    `[${runningPools.map(running => running.name).join(', ')}]`,
+            );
+        }
+        return pool;
+    });
     const environment = ceProps<string>('metricsEnvironment', '');
     if (!environment) {
-        throw new Error('Configuration error: metricsEnvironment is required when publishCompileSlotMetrics=true');
+        throw new Error('Configuration error: metricsEnvironment is required when slotMetricsPools is set');
     }
     const region = awsProps<string>('region', '');
     if (!region) {
-        throw new Error('Configuration error: the AWS region is required when publishCompileSlotMetrics=true');
+        throw new Error('Configuration error: the AWS region is required when slotMetricsPools is set');
     }
     const color = appArgs.instanceColor;
     if (!color) {
-        throw new Error('Configuration error: --instance-color is required when publishCompileSlotMetrics=true');
+        throw new Error('Configuration error: --instance-color is required when slotMetricsPools is set');
     }
     const publisher = new SlotMetricsPublisher(
-        slotTime,
+        pools,
         makePutMetricData(region),
         slotMetricsDimensions(environment, color),
     );
     logger.info(
-        `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, Color=${color})`,
+        `Publishing slot metrics for ${pools.map(pool => `${pool.name} (${pool.slotTime.slots} slots)`).join(', ')} ` +
+            `(Environment=${environment}, Color=${color})`,
     );
     publisher.start();
     Graceful.on('exit', () => publisher.stop());

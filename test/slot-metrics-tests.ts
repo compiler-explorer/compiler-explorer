@@ -24,16 +24,16 @@
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {logger} from '../lib/logger.js';
+import {Graceful} from '../lib/node-graceful.js';
 import {
     SLOT_AVAILABLE_SECONDS_METRIC,
     SLOT_BUSY_SECONDS_METRIC,
     SLOT_METRICS_NAMESPACE,
     SlotMetricsPublisher,
     slotMetricsDimensions,
-    startCompileSlotMetrics,
-} from '../lib/compile-slot-metrics.js';
-import {logger} from '../lib/logger.js';
-import {Graceful} from '../lib/node-graceful.js';
+    startSlotMetrics,
+} from '../lib/slot-metrics.js';
 import {SlotTimeAccounting} from '../lib/slot-time-accounting.js';
 
 function fakeClock(startMs = 1000) {
@@ -125,18 +125,24 @@ describe('Compile slot time accounting', () => {
     });
 });
 
-describe('Compile slot metrics publishing', () => {
+describe('Slot metrics publishing', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         vi.useRealTimers();
     });
 
-    function setup(putMetricData = vi.fn().mockResolvedValue({})) {
+    function setup(putMetricData = vi.fn().mockResolvedValue({}), pools: 'compile' | 'both' = 'compile') {
         const clock = fakeClock();
         let wallMs = Date.UTC(2026, 11, 6, 12, 0, 0);
         const accounting = new SlotTimeAccounting(3, clock.now);
+        const executeAccounting = new SlotTimeAccounting(2, clock.now);
         const publisher = new SlotMetricsPublisher(
-            accounting,
+            pools === 'both'
+                ? [
+                      {name: 'compile', slotTime: accounting},
+                      {name: 'execute', slotTime: executeAccounting},
+                  ]
+                : [{name: 'compile', slotTime: accounting}],
             putMetricData,
             slotMetricsDimensions('prod', 'blue'),
             60_000,
@@ -145,6 +151,7 @@ describe('Compile slot metrics publishing', () => {
         return {
             clock,
             accounting,
+            executeAccounting,
             publisher,
             putMetricData,
             advance: (ms: number) => {
@@ -167,6 +174,7 @@ describe('Compile slot metrics publishing', () => {
         const dimensions = [
             {Name: 'Environment', Value: 'prod'},
             {Name: 'Color', Value: 'blue'},
+            {Name: 'Pool', Value: 'compile'},
         ];
         const timestamp = new Date(wallMs() - 30_000);
         expect(putMetricData.mock.calls[0][0]).toEqual({
@@ -188,6 +196,25 @@ describe('Compile slot metrics publishing', () => {
                 },
             ],
         });
+    });
+
+    it('publishes every pool in the same call, told apart by the Pool dimension', async () => {
+        const {executeAccounting, publisher, putMetricData, advance} = setup(undefined, 'both');
+        const job = executeAccounting.start();
+        advance(60_000);
+        executeAccounting.finish(job);
+        await publisher.publish();
+        expect(putMetricData).toHaveBeenCalledTimes(1);
+        const summary = putMetricData.mock.calls[0][0].MetricData.map(
+            (d: {MetricName: string; Value: number; Dimensions: {Name: string; Value: string}[]}) =>
+                `${d.Dimensions[2].Value} ${d.MetricName} ${d.Value}`,
+        );
+        expect(summary).toEqual([
+            `compile ${SLOT_BUSY_SECONDS_METRIC} 0`,
+            `compile ${SLOT_AVAILABLE_SECONDS_METRIC} 180`,
+            `execute ${SLOT_BUSY_SECONDS_METRIC} 60`,
+            `execute ${SLOT_AVAILABLE_SECONDS_METRIC} 120`,
+        ]);
     });
 
     it('publishes idle intervals too, so the sums stay comparable', async () => {
@@ -239,7 +266,7 @@ describe('Compile slot metrics publishing', () => {
     });
 });
 
-describe('Starting compile slot metrics', () => {
+describe('Starting slot metrics', () => {
     afterEach(() => {
         vi.restoreAllMocks();
     });
@@ -248,49 +275,60 @@ describe('Starting compile slot metrics', () => {
         return (<T>(key: string, defaultValue?: T) => (key in values ? values[key] : defaultValue)) as any;
     }
 
-    const enabled = {publishCompileSlotMetrics: true, metricsEnvironment: 'staging'};
+    const enabled = {slotMetricsPools: 'compile', metricsEnvironment: 'staging'};
     const aws = {region: 'us-east-1'};
+    const running = () => [
+        {name: 'compile' as const, slotTime: new SlotTimeAccounting(3)},
+        {name: 'execute' as const, slotTime: new SlotTimeAccounting(2)},
+    ];
 
     function start(
         ceValues: Record<string, unknown>,
         awsValues: Record<string, unknown> = aws,
         appArgs: {instanceColor?: string} = {instanceColor: 'green'},
+        runningPools = running(),
     ) {
         const graceful = vi.spyOn(Graceful, 'on').mockImplementation(() => ({}) as any);
         const putMetricData = vi.fn().mockResolvedValue({});
         const makePutMetricData = vi.fn().mockReturnValue(putMetricData);
-        const publisher = startCompileSlotMetrics(
-            props(ceValues),
-            props(awsValues),
-            new SlotTimeAccounting(3),
-            appArgs,
-            makePutMetricData,
-        );
+        const publisher = startSlotMetrics(props(ceValues), props(awsValues), runningPools, appArgs, makePutMetricData);
         publisher?.stop();
         return {publisher, graceful, makePutMetricData, putMetricData};
     }
 
-    it('does nothing unless turned on', () => {
-        const {publisher, makePutMetricData} = start({}, {}, {});
-        expect(publisher).toBeUndefined();
-        expect(makePutMetricData).not.toHaveBeenCalled();
+    it('does nothing when no pools are named', () => {
+        for (const ceValues of [{}, {slotMetricsPools: ''}]) {
+            const {publisher, makePutMetricData} = start(ceValues, {}, {});
+            expect(publisher).toBeUndefined();
+            expect(makePutMetricData).not.toHaveBeenCalled();
+        }
     });
 
-    it('publishes under metricsEnvironment and the instance colour', async () => {
-        const {publisher, makePutMetricData, putMetricData} = start(enabled);
+    it('publishes only the named pools, under metricsEnvironment and the instance colour', async () => {
+        const {publisher, makePutMetricData, putMetricData} = start({...enabled, slotMetricsPools: ' execute '});
         expect(makePutMetricData).toHaveBeenCalledWith('us-east-1');
         // Some time must pass for there to be anything to publish.
         await new Promise(resolve => setTimeout(resolve, 5));
         await publisher?.publish();
-        expect(putMetricData.mock.calls[0][0].MetricData[0].Dimensions).toEqual([
+        const data = putMetricData.mock.calls[0][0].MetricData;
+        expect(data).toHaveLength(2);
+        expect(data[0].Dimensions).toEqual([
             {Name: 'Environment', Value: 'staging'},
             {Name: 'Color', Value: 'green'},
+            {Name: 'Pool', Value: 'execute'},
         ]);
     });
 
+    it('fails startup when a named pool is not running here', () => {
+        expect(() =>
+            start({...enabled, slotMetricsPools: 'compile,execute'}, aws, undefined, running().slice(0, 1)),
+        ).toThrow(/slotMetricsPools names 'execute', but this process runs only \[compile\]/);
+        expect(() => start({...enabled, slotMetricsPools: 'compiel'})).toThrow(/slotMetricsPools names 'compiel'/);
+    });
+
     it('fails startup without metricsEnvironment', () => {
-        expect(() => start({publishCompileSlotMetrics: true})).toThrow(/metricsEnvironment is required/);
-        expect(() => start({publishCompileSlotMetrics: true, metricsEnvironment: ''})).toThrow(
+        expect(() => start({slotMetricsPools: 'compile'})).toThrow(/metricsEnvironment is required/);
+        expect(() => start({slotMetricsPools: 'compile', metricsEnvironment: ''})).toThrow(
             /metricsEnvironment is required/,
         );
     });
