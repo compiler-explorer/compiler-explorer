@@ -31,6 +31,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {SlotPool} from '../slot-pool.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
@@ -230,6 +231,7 @@ async function doOneExecution(
     queue: SqsWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -249,9 +251,12 @@ async function doOneExecution(
         const startTime = Date.now();
         let executor: LocalExecutionEnvironment | undefined;
         try {
-            executor = new LocalExecutionEnvironment(compilationEnvironment);
-            await executor.downloadExecutablePackage(msg.hash);
-            const result = await executor.execute(msg.params);
+            const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
+            executor = localExecutor;
+            const result = await executePool.run(async () => {
+                await localExecutor.downloadExecutablePackage(msg.hash);
+                return await localExecutor.execute(msg.params);
+            });
 
             const endTime = Date.now();
             const duration = endTime - startTime;
@@ -304,6 +309,7 @@ export function startExecutionWorkerThread(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     compilationEnvironment: CompilationEnvironment,
+    executePool: SlotPool,
 ): () => boolean {
     const queue = new SqsWorkerMode(ceProps, awsProps);
 
@@ -318,7 +324,7 @@ export function startExecutionWorkerThread(
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            await doOneExecution(queue, compilationEnvironment, persistentSender);
+            await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
             await sleep(100);
         }
     };
