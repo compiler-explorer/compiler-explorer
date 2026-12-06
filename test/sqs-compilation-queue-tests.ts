@@ -28,6 +28,7 @@ import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js'
 import {
     getRequestedBuildSystem,
     isJsonContentType,
+    isTooLateToCompile,
     type RemoteCompilationRequest,
     sendCompilationResultViaWebsocket,
 } from '../lib/compilation/sqs-compilation-queue.js';
@@ -57,6 +58,26 @@ describe('Which build system a queued request asked for', () => {
             /Unknown build system 'gradle'/,
         );
         expect(() => getRequestedBuildSystem(makeMessage({buildSystem: 'toString'}))).toThrow(/Unknown build system/);
+    });
+});
+
+describe('Whether a queued request waited too long to be worth compiling', () => {
+    const sentAt = 1_700_000_000_000;
+    const message = makeMessage({guid: 'abc', sentTimestampMs: sentAt});
+
+    it("compiles one with enough of its requester's time left", () => {
+        expect(isTooLateToCompile(message, sentAt, 45_000)).toBe(false);
+        expect(isTooLateToCompile(message, sentAt + 45_000, 45_000)).toBe(false);
+    });
+
+    it('drops one that has waited past the threshold, though still inside the deadline', () => {
+        // The queue never hands out a message older than the requester's 60s, so this is the case that matters.
+        expect(isTooLateToCompile(message, sentAt + 45_001, 45_000)).toBe(true);
+        expect(isTooLateToCompile(message, sentAt + 59_835, 45_000)).toBe(true);
+    });
+
+    it('compiles one with no SentTimestamp, as it cannot tell how long it waited', () => {
+        expect(isTooLateToCompile(makeMessage({guid: 'abc'}), sentAt + 999_999, 45_000)).toBe(false);
     });
 });
 
