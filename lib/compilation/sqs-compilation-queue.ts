@@ -44,6 +44,12 @@ import {SentryCapture} from '../sentry.js';
 import {KnownBuildMethod} from '../stats.js';
 import {sleep} from '../utils.js';
 import {withDefaultFilters} from './compilation-request-parser.js';
+import {
+    BusyMetricsPublisher,
+    BusyTimeAccounting,
+    busyMetricsDimensions,
+    makeCloudWatchPutMetricData,
+} from './worker-busy-metrics.js';
 
 export type RemoteCompilationRequest = {
     guid: string;
@@ -455,6 +461,7 @@ async function doOneCompilation(
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
     maxQueueWaitMs: number,
+    onPickedUp?: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -466,6 +473,7 @@ async function doOneCompilation(
     const msg = await queue.pop();
 
     if (msg?.guid) {
+        onPickedUp?.();
         const startTime = Date.now();
         // Named from the request rather than from a resolved driver, because resolving is itself something that can
         // fail, and the logs for that failure want to say which build system was asked for.
@@ -619,7 +627,7 @@ export function startCompilationWorkerThread(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     compilationEnvironment: CompilationEnvironment,
-    appArgs?: {instanceColor?: string},
+    appArgs?: {instanceColor?: string; env?: string[]},
 ): () => boolean {
     const queue = new SqsCompilationWorkerMode(ceProps, awsProps, appArgs);
     const numThreads = ceProps<number>('compilequeue.worker_threads', 2);
@@ -646,25 +654,43 @@ export function startCompilationWorkerThread(
 
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
-    const runThread = async (startDelayMs: number) => {
+    const busyTime = new BusyTimeAccounting(numThreads);
+    const busyMetrics = ceProps<boolean>('compilequeue.publish_busy_metrics', false)
+        ? new BusyMetricsPublisher(
+              busyTime,
+              makeCloudWatchPutMetricData(awsProps<string>('region', '')),
+              busyMetricsDimensions(
+                  ceProps<string>('sentryEnvironment', '') || appArgs?.env?.at(-1) || 'unknown',
+                  appArgs?.instanceColor,
+              ),
+          )
+        : undefined;
+
+    const runThread = async (thread: number, startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
             try {
-                await doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs);
+                await doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, () =>
+                    busyTime.markBusy(thread),
+                );
             } catch (error) {
                 logger.error('Error in compilation worker thread:', error);
                 SentryCapture(error, 'compilation worker thread error');
+            } finally {
+                busyTime.markIdle(thread);
             }
             await sleep(pollIntervalMs);
         }
     };
-    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
+    const threads = Array.from({length: numThreads}, (_, i) => runThread(i, 1500 + i * 30));
+    busyMetrics?.start();
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, which stalls its whole
     // FIFO group for the visibility timeout. So stop polling, let the open receives and running compilations finish,
     // and only then close the connection their results go out on. Graceful bounds how long this may take.
     Graceful.on('exit', async () => {
         logger.info('Draining compilation worker - finishing open receives and running compilations');
+        busyMetrics?.stop();
         queue.startDraining();
         await Promise.allSettled(threads);
         logger.info('Compilation worker drained - closing persistent WebSocket connection');
