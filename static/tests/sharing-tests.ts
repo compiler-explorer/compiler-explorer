@@ -26,7 +26,7 @@ import GoldenLayout from 'golden-layout';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {options} from '../options.js';
-import {LAYOUT_SETTLE_MS, SharingBase} from '../sharing.js';
+import {LAYOUT_SETTLE_MS, LinkType, Sharing, SharingBase} from '../sharing.js';
 
 // A layout that only does what SharingBase asks of it: hand over a config and let
 // something subscribe to `stateChanged`.
@@ -178,5 +178,20 @@ describe('SharingBase URL freshness', () => {
         layout.change(USER_EDITED);
 
         expect(replaceState).not.toHaveBeenCalled();
+    });
+});
+
+describe('Sharing.getLinks', () => {
+    const HUGE_STATE = {
+        content: [{componentName: 'codeEditor', componentState: {id: 1, source: 'x'.repeat(9 * 1024 * 1024)}}],
+    };
+
+    it.each([
+        ['a full', LinkType.Full],
+        ['an embed', LinkType.Embed],
+    ])('reports a state too large for %s link', (_, type) => {
+        const done = vi.fn();
+        Sharing.getLinks(HUGE_STATE, type, done);
+        expect(done).toHaveBeenCalledExactlyOnceWith('This is too large to share as a link', null);
     });
 });
