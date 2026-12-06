@@ -26,12 +26,14 @@ import {performance} from 'node:perf_hooks';
 
 import {CloudWatchClient, type Dimension, PutMetricDataCommand} from '@aws-sdk/client-cloudwatch';
 
-import {awsCredentials} from '../aws.js';
-import {logger} from '../logger.js';
+import {awsCredentials} from './aws.js';
+import {logger} from './logger.js';
+import {Graceful} from './node-graceful.js';
+import {PropertyGetter} from './properties.interfaces.js';
 
-export const BUSY_METRICS_NAMESPACE = 'CompilerExplorer';
-export const BUSY_THREAD_SECONDS_METRIC = 'CompileWorkerBusyThreadSeconds';
-export const AVAILABLE_THREAD_SECONDS_METRIC = 'CompileWorkerAvailableThreadSeconds';
+export const SLOT_METRICS_NAMESPACE = 'CompilerExplorer';
+export const SLOT_BUSY_SECONDS_METRIC = 'CompileSlotBusySeconds';
+export const SLOT_AVAILABLE_SECONDS_METRIC = 'CompileSlotAvailableSeconds';
 
 export type IntervalTotals = {
     busySeconds: number;
@@ -40,56 +42,51 @@ export type IntervalTotals = {
 };
 
 /**
- * Accumulates how long each compilation worker thread spends busy, interval by interval, for a fleet-wide
- * `SUM(busy) / SUM(available)` utilisation figure.
+ * Accumulates how long the compilation queue's slots (maxConcurrentCompiles of them) spend occupied, interval by
+ * interval, for a fleet-wide `SUM(busy) / SUM(available)` utilisation figure. CompilationQueue calls start() when a job
+ * takes a slot and finish() when the slot is given back.
  *
- * A thread counts as busy from the moment it picks up a message (queue.pop() handed it a request) until it has sent
- * the result, or the error result, including waiting for the router to acknowledge it when acknowledgements are on.
- * That is the whole time a request keeps the thread from taking another. A request dropped for waiting too long in
- * the queue is busy only for the moment it takes to drop. Waiting for a message, the poll interval between messages,
- * and waiting because the persistent sender isn't ready for new messages all count as idle: no request holds the
- * thread then, even though it isn't taking one.
- *
- * Time is measured, not sampled, and lands in the interval it happened in: when an interval is taken, a thread still
- * busy is credited with its time so far, and the rest goes to the next interval.
+ * Time is measured, not sampled, and lands in the interval it happened in: when an interval is taken, a job still
+ * running is credited with its time so far, and the rest goes to the next interval.
  */
-export class BusyTimeAccounting {
-    private readonly busySince: (number | undefined)[];
+export class SlotTimeAccounting {
+    private readonly runningSince = new Map<number, number>();
+    private nextToken = 0;
     private busyMs = 0;
     private intervalStartMs: number;
 
     constructor(
-        readonly numThreads: number,
+        readonly slots: number,
         private readonly now: () => number = () => performance.now(),
     ) {
-        this.busySince = new Array(numThreads).fill(undefined);
         this.intervalStartMs = now();
     }
 
-    markBusy(thread: number) {
-        if (this.busySince[thread] === undefined) this.busySince[thread] = this.now();
+    /** Notes that a job has taken a slot, returning the token to finish() it with. */
+    start(): number {
+        const token = this.nextToken++;
+        this.runningSince.set(token, this.now());
+        return token;
     }
 
-    markIdle(thread: number) {
-        const since = this.busySince[thread];
+    finish(token: number) {
+        const since = this.runningSince.get(token);
         if (since === undefined) return;
         this.busyMs += Math.max(0, this.now() - since);
-        this.busySince[thread] = undefined;
+        this.runningSince.delete(token);
     }
 
     /** Closes the current interval and returns its totals; the next interval starts at the same instant. */
     takeInterval(): IntervalTotals {
         const now = this.now();
-        for (let thread = 0; thread < this.busySince.length; thread++) {
-            const since = this.busySince[thread];
-            if (since === undefined) continue;
+        for (const [token, since] of this.runningSince) {
             this.busyMs += Math.max(0, now - since);
-            this.busySince[thread] = now;
+            this.runningSince.set(token, now);
         }
         const elapsedMs = Math.max(0, now - this.intervalStartMs);
         const totals = {
             busySeconds: this.busyMs / 1000,
-            availableSeconds: (this.numThreads * elapsedMs) / 1000,
+            availableSeconds: (this.slots * elapsedMs) / 1000,
             elapsedMs,
         };
         this.busyMs = 0;
@@ -103,18 +100,18 @@ export type PutMetricData = (input: ConstructorParameters<typeof PutMetricDataCo
 const WARN_EVERY_MS = 10 * 60 * 1000;
 
 /**
- * Publishes a BusyTimeAccounting's totals to CloudWatch once per interval, as two Sums. It never publishes a ratio:
+ * Publishes a SlotTimeAccounting's totals to CloudWatch once per interval, as two Sums. It never publishes a ratio:
  * per-host ratios can't be combined into a fleet figure, whereas sums from any number of hosts can, with
  * `SUM(busy) / SUM(available)`. A failed publish loses that interval's figures and is logged (at most once every ten
- * minutes); it never reaches the compilation threads.
+ * minutes); it never affects the jobs in the queue.
  */
-export class BusyMetricsPublisher {
+export class SlotMetricsPublisher {
     private timer: NodeJS.Timeout | undefined;
     private lastWarnMs: number | undefined;
     private suppressedWarnings = 0;
 
     constructor(
-        private readonly accounting: BusyTimeAccounting,
+        private readonly accounting: SlotTimeAccounting,
         private readonly putMetricData: PutMetricData,
         private readonly dimensions: Dimension[],
         private readonly intervalMs = 60_000,
@@ -150,10 +147,10 @@ export class BusyMetricsPublisher {
                 Unit: 'Seconds' as const,
             });
             await this.putMetricData({
-                Namespace: BUSY_METRICS_NAMESPACE,
+                Namespace: SLOT_METRICS_NAMESPACE,
                 MetricData: [
-                    datum(BUSY_THREAD_SECONDS_METRIC, busySeconds),
-                    datum(AVAILABLE_THREAD_SECONDS_METRIC, availableSeconds),
+                    datum(SLOT_BUSY_SECONDS_METRIC, busySeconds),
+                    datum(SLOT_AVAILABLE_SECONDS_METRIC, availableSeconds),
                 ],
             });
         } catch (e) {
@@ -169,7 +166,7 @@ export class BusyMetricsPublisher {
         }
         const suppressed = this.suppressedWarnings ? ` (${this.suppressedWarnings} more failures not logged)` : '';
         logger.warn(
-            `Failed to publish compilation worker busy metrics: ${e instanceof Error ? e.message : String(e)}${suppressed}`,
+            `Failed to publish compile slot metrics: ${e instanceof Error ? e.message : String(e)}${suppressed}`,
         );
         this.lastWarnMs = now;
         this.suppressedWarnings = 0;
@@ -186,13 +183,39 @@ export function makeCloudWatchPutMetricData(region: string): PutMetricData {
 }
 
 /**
- * The dimensions the busy metrics are published under: the deployment environment (prod, staging, beta, as
+ * The dimensions the slot metrics are published under: the deployment environment (prod, staging, beta, as
  * sentryEnvironment names it in each environment's properties) and the blue-green colour, so each colour's fleet can be
  * read on its own.
  */
-export function busyMetricsDimensions(environment: string, instanceColor: string | undefined): Dimension[] {
+export function slotMetricsDimensions(environment: string, instanceColor: string | undefined): Dimension[] {
     return [
         {Name: 'Environment', Value: environment},
         {Name: 'Color', Value: instanceColor || 'none'},
     ];
+}
+
+/**
+ * Starts publishing the compilation queue's slot metrics if publishCompileSlotMetrics is on, and stops when the process
+ * starts shutting down. Called once the server is about to take work, so neither startup nor a discovery-only run
+ * (which exits before this) is ever reported.
+ */
+export function startCompileSlotMetrics(
+    ceProps: PropertyGetter,
+    awsProps: PropertyGetter,
+    slotTime: SlotTimeAccounting,
+    appArgs: {instanceColor?: string; env: string[]},
+) {
+    if (!ceProps<boolean>('publishCompileSlotMetrics', false)) return;
+    const environment = ceProps<string>('sentryEnvironment', '') || appArgs.env.at(-1) || 'unknown';
+    const publisher = new SlotMetricsPublisher(
+        slotTime,
+        makeCloudWatchPutMetricData(awsProps<string>('region', '')),
+        slotMetricsDimensions(environment, appArgs.instanceColor),
+    );
+    logger.info(
+        `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, ` +
+            `Color=${appArgs.instanceColor || 'none'})`,
+    );
+    publisher.start();
+    Graceful.on('exit', () => publisher.stop());
 }

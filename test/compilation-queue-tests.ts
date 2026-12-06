@@ -85,3 +85,118 @@ describe('CompilationQueue', () => {
         expect(await completedCount()).toEqual(before + 1);
     });
 });
+
+describe('CompilationQueue slot time', () => {
+    function fakeClock() {
+        let nowMs = 0;
+        return {
+            now: () => nowMs,
+            advance: (ms: number) => {
+                nowMs += ms;
+            },
+        };
+    }
+
+    function gate() {
+        let open: () => void = () => {};
+        const promise = new Promise<void>(resolve => {
+            open = resolve;
+        });
+        return {promise, open};
+    }
+
+    it('counts the time a job holds a slot, not the time it waits for one', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(1, 10_000, 60_000, clock.now);
+        const first = gate();
+        const firstStarted = gate();
+        const second = gate();
+        const secondStarted = gate();
+        const firstJob = queue.enqueue(() => {
+            firstStarted.open();
+            return first.promise;
+        });
+        const secondJob = queue.enqueue(() => {
+            secondStarted.open();
+            return second.promise;
+        });
+        await firstStarted.promise;
+        clock.advance(14_000);
+        first.open();
+        await firstJob;
+        await secondStarted.promise;
+        clock.advance(3_000);
+        second.open();
+        await secondJob;
+        clock.advance(43_000);
+        expect(queue.slotTime.takeInterval()).toEqual({busySeconds: 17, availableSeconds: 60, elapsedMs: 60_000});
+    });
+
+    it('counts a job that fails', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(3, 10_000, 60_000, clock.now);
+        const started = gate();
+        const failing = gate();
+        const job = queue.enqueue(async () => {
+            started.open();
+            await failing.promise;
+            throw new Error('compiler crashed');
+        });
+        await started.promise;
+        clock.advance(5_000);
+        failing.open();
+        await expect(job).rejects.toThrow('compiler crashed');
+        clock.advance(55_000);
+        expect(queue.slotTime.takeInterval()).toEqual({busySeconds: 5, availableSeconds: 180, elapsedMs: 60_000});
+    });
+
+    it('does not count a nested enqueue again, as it runs in the slot of the job that enqueued it', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(2, 10_000, 60_000, clock.now);
+        await queue.enqueue(async () => {
+            clock.advance(1_000);
+            await queue.enqueue(async () => {
+                clock.advance(2_000);
+            });
+            clock.advance(1_000);
+        });
+        clock.advance(56_000);
+        expect(queue.slotTime.takeInterval().busySeconds).toBe(4);
+    });
+
+    it('counts nothing for a job abandoned as stale before it starts', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(1, 10_000, 1, clock.now);
+        const blocker = gate();
+        const blockerStarted = gate();
+        const blocking = queue.enqueue(() => {
+            blockerStarted.open();
+            return blocker.promise;
+        });
+        const stale = queue.enqueue(async () => 'never runs', {abandonIfStale: true});
+        await blockerStarted.promise;
+        // The stale check uses the wall clock: wait past the 1ms limit before letting the stale job reach a slot.
+        await new Promise(resolve => setTimeout(resolve, 10));
+        clock.advance(2_000);
+        blocker.open();
+        await blocking;
+        await expect(stale).rejects.toThrow('in the queue too long');
+        clock.advance(58_000);
+        expect(queue.slotTime.takeInterval().busySeconds).toBe(2);
+    });
+
+    it('stops counting a job when it times out, as its slot is given back then', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(1, 100, 60_000, clock.now);
+        const started = gate();
+        const wedged = queue.enqueue(() => {
+            started.open();
+            return new Promise(() => {});
+        });
+        await started.promise;
+        clock.advance(7_000);
+        await expect(wedged).rejects.toThrow(TimeoutError);
+        clock.advance(53_000);
+        expect(queue.slotTime.takeInterval().busySeconds).toBe(7);
+    }, 15_000);
+});

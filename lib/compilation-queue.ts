@@ -27,6 +27,7 @@ import {executionAsyncId} from 'node:async_hooks';
 import {default as Queue} from 'p-queue';
 import PromClient from 'prom-client';
 
+import {SlotTimeAccounting} from './compile-slot-metrics.js';
 import {PropertyGetter} from './properties.interfaces.js';
 
 // globals as essentially the compilation queue is a singleton, and if we make them members of the queue, tests fail as
@@ -59,10 +60,12 @@ export class CompilationQueue {
     private readonly _running: Set<number> = new Set();
     private readonly _queue: Queue;
     private readonly _staleAfterMs: number;
+    readonly slotTime: SlotTimeAccounting;
 
-    constructor(concurrency: number, timeout: number, staleAfterMs: number) {
+    constructor(concurrency: number, timeout: number, staleAfterMs: number, now?: () => number) {
         this._queue = new Queue({concurrency, timeout});
         this._staleAfterMs = staleAfterMs;
+        this.slotTime = new SlotTimeAccounting(concurrency, now);
     }
 
     static fromProps(ceProps: PropertyGetter) {
@@ -81,7 +84,11 @@ export class CompilationQueue {
         // This prevents a deadlock.
         if (this._running.has(enqueueAsyncId)) return job();
         queueEnqueued.inc();
-        return this._queue.add(
+        // A slot counts as busy from when the job starts running until p-queue gives the slot back: when the job
+        // settles, or when it times out (it may run on, but no longer holds the slot). A job abandoned as stale
+        // never starts, so it adds nothing. A nested enqueue (above) runs in its parent's slot, so isn't counted.
+        let slotToken: number | undefined;
+        const queued = this._queue.add(
             () => {
                 const dequeuedAt = Date.now();
                 queueDequeued.inc();
@@ -100,6 +107,7 @@ export class CompilationQueue {
                 if (this._running.has(jobAsyncId)) {
                     throw new Error('somehow we entered the context twice');
                 }
+                slotToken = this.slotTime.start();
                 try {
                     this._running.add(jobAsyncId);
                     const result = job();
@@ -117,6 +125,11 @@ export class CompilationQueue {
             },
             {priority: options?.highPriority ? 100 : 0},
         );
+        const releaseSlot = () => {
+            if (slotToken !== undefined) this.slotTime.finish(slotToken);
+        };
+        queued.then(releaseSlot, releaseSlot);
+        return queued;
     }
 
     status(): {busy: boolean; pending: number; size: number} {

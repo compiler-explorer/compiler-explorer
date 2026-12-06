@@ -28,6 +28,7 @@ import path from 'node:path';
 import type {AppArguments} from '../app.interfaces.js';
 import * as aws from '../aws.js';
 import {startCompilationWorkerThread} from '../compilation/sqs-compilation-queue.js';
+import {startCompileSlotMetrics} from '../compile-slot-metrics.js';
 import {CompilerFinder} from '../compiler-finder.js';
 import {startWineInit} from '../exec.js';
 import {RemoteExecutionQuery} from '../execution/execution-query.js';
@@ -195,6 +196,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         );
     }
 
+    startCompileSlotMetrics(ceProps, awsProps, compilationEnvironment.compilationQueue.slotTime, appArgs);
     startListening(webServer, appArgs, config.httpKeepAliveTimeoutMs);
 
     return {webServer};
