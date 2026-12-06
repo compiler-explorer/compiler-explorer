@@ -75,6 +75,10 @@ const USER_EDITED = {
         },
     ],
 };
+// Too large for any link.
+const HUGE_STATE = {
+    content: [{componentName: 'codeEditor', componentState: {id: 1, source: 'x'.repeat(9 * 1024 * 1024)}}],
+};
 
 describe('SharingBase URL freshness', () => {
     let replaceState: ReturnType<typeof vi.fn>;
@@ -96,6 +100,7 @@ describe('SharingBase URL freshness', () => {
         vi.runOnlyPendingTimers();
         vi.useRealTimers();
         options.embedded = wasEmbedded;
+        document.body.innerHTML = '';
     });
 
     function newSharing(config: any): FakeLayout {
@@ -179,13 +184,22 @@ describe('SharingBase URL freshness', () => {
 
         expect(replaceState).not.toHaveBeenCalled();
     });
+
+    it('keeps the embedded link when the state grows too large for one', () => {
+        options.embedded = true;
+        document.body.innerHTML = '<a class="link"></a>';
+        const link = document.querySelector('a.link')!;
+        const layout = newSharing(DURING_INIT);
+        layout.change(AFTER_INIT);
+        const lastLink = link.getAttribute('href');
+
+        expect(() => layout.change(HUGE_STATE)).not.toThrow();
+        expect(lastLink).toMatch(/^\/z\/#/);
+        expect(link.getAttribute('href')).toBe(lastLink);
+    });
 });
 
 describe('Sharing.getLinks', () => {
-    const HUGE_STATE = {
-        content: [{componentName: 'codeEditor', componentState: {id: 1, source: 'x'.repeat(9 * 1024 * 1024)}}],
-    };
-
     it.each([
         ['a full', LinkType.Full],
         ['an embed', LinkType.Embed],

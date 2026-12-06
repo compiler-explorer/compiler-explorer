@@ -145,7 +145,12 @@ export class SharingBase {
         // Update embedded links if present (works in both modes)
         if (options.embedded) {
             const strippedToLast = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-            $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            try {
+                $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            } catch (e) {
+                // No link can hold this state, so the link keeps the last one that fitted.
+                if (!(e instanceof StateTooLargeError)) throw e;
+            }
         }
     }
 
