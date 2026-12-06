@@ -22,78 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {performance} from 'node:perf_hooks';
-
 import {CloudWatchClient, type Dimension, PutMetricDataCommand} from '@aws-sdk/client-cloudwatch';
 
 import {awsCredentials} from './aws.js';
 import {logger} from './logger.js';
 import {Graceful} from './node-graceful.js';
 import {PropertyGetter} from './properties.interfaces.js';
+import {SlotTimeAccounting} from './slot-time-accounting.js';
 
 export const SLOT_METRICS_NAMESPACE = 'CompilerExplorer';
 export const SLOT_BUSY_SECONDS_METRIC = 'CompileSlotBusySeconds';
 export const SLOT_AVAILABLE_SECONDS_METRIC = 'CompileSlotAvailableSeconds';
-
-export type IntervalTotals = {
-    busySeconds: number;
-    availableSeconds: number;
-    elapsedMs: number;
-};
-
-/**
- * Accumulates how long the compilation queue's slots (maxConcurrentCompiles of them) spend occupied, interval by
- * interval, for a fleet-wide `SUM(busy) / SUM(available)` utilisation figure. CompilationQueue calls start() when a job
- * takes a slot and finish() when the slot is given back.
- *
- * Time is measured, not sampled, and lands in the interval it happened in: when an interval is taken, a job still
- * running is credited with its time so far, and the rest goes to the next interval.
- */
-export class SlotTimeAccounting {
-    private readonly runningSince = new Map<number, number>();
-    private nextToken = 0;
-    private busyMs = 0;
-    private intervalStartMs: number;
-
-    constructor(
-        readonly slots: number,
-        private readonly now: () => number = () => performance.now(),
-    ) {
-        this.intervalStartMs = now();
-    }
-
-    /** Notes that a job has taken a slot, returning the token to finish() it with. */
-    start(): number {
-        const token = this.nextToken++;
-        this.runningSince.set(token, this.now());
-        return token;
-    }
-
-    finish(token: number) {
-        const since = this.runningSince.get(token);
-        if (since === undefined) return;
-        this.busyMs += Math.max(0, this.now() - since);
-        this.runningSince.delete(token);
-    }
-
-    /** Closes the current interval and returns its totals; the next interval starts at the same instant. */
-    takeInterval(): IntervalTotals {
-        const now = this.now();
-        for (const [token, since] of this.runningSince) {
-            this.busyMs += Math.max(0, now - since);
-            this.runningSince.set(token, now);
-        }
-        const elapsedMs = Math.max(0, now - this.intervalStartMs);
-        const totals = {
-            busySeconds: this.busyMs / 1000,
-            availableSeconds: (this.slots * elapsedMs) / 1000,
-            elapsedMs,
-        };
-        this.busyMs = 0;
-        this.intervalStartMs = now;
-        return totals;
-    }
-}
 
 export type PutMetricData = (input: ConstructorParameters<typeof PutMetricDataCommand>[0]) => Promise<unknown>;
 
@@ -177,6 +116,8 @@ export function makeCloudWatchPutMetricData(region: string): PutMetricData {
     const client = new CloudWatchClient({
         region,
         credentials: awsCredentials(),
+        // One attempt: a metric a minute late is no use, and the next minute's publish is the retry.
+        maxAttempts: 1,
         requestHandler: {connectionTimeout: 5000, requestTimeout: 10_000},
     });
     return input => client.send(new PutMetricDataCommand(input));
@@ -197,25 +138,38 @@ export function slotMetricsDimensions(environment: string, instanceColor: string
 /**
  * Starts publishing the compilation queue's slot metrics if publishCompileSlotMetrics is on, and stops when the process
  * starts shutting down. Called once the server is about to take work, so neither startup nor a discovery-only run
- * (which exits before this) is ever reported.
+ * (which exits before this) is ever reported. Nothing here may stop the server starting: any problem is logged and the
+ * metrics are simply not published.
  */
 export function startCompileSlotMetrics(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     slotTime: SlotTimeAccounting,
     appArgs: {instanceColor?: string; env: string[]},
-) {
-    if (!ceProps<boolean>('publishCompileSlotMetrics', false)) return;
-    const environment = ceProps<string>('sentryEnvironment', '') || appArgs.env.at(-1) || 'unknown';
-    const publisher = new SlotMetricsPublisher(
-        slotTime,
-        makeCloudWatchPutMetricData(awsProps<string>('region', '')),
-        slotMetricsDimensions(environment, appArgs.instanceColor),
-    );
-    logger.info(
-        `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, ` +
-            `Color=${appArgs.instanceColor || 'none'})`,
-    );
-    publisher.start();
-    Graceful.on('exit', () => publisher.stop());
+    makePutMetricData: (region: string) => PutMetricData = makeCloudWatchPutMetricData,
+): SlotMetricsPublisher | undefined {
+    if (!ceProps<boolean>('publishCompileSlotMetrics', false)) return undefined;
+    try {
+        const region = awsProps<string>('region', '');
+        if (!region) {
+            logger.warn('publishCompileSlotMetrics is on but no AWS region is configured: not publishing them');
+            return undefined;
+        }
+        const environment = ceProps<string>('sentryEnvironment', '') || appArgs.env.at(-1) || 'unknown';
+        const publisher = new SlotMetricsPublisher(
+            slotTime,
+            makePutMetricData(region),
+            slotMetricsDimensions(environment, appArgs.instanceColor),
+        );
+        logger.info(
+            `Publishing compile slot metrics for ${slotTime.slots} slots (Environment=${environment}, ` +
+                `Color=${appArgs.instanceColor || 'none'})`,
+        );
+        publisher.start();
+        Graceful.on('exit', () => publisher.stop());
+        return publisher;
+    } catch (e) {
+        logger.warn(`Not publishing compile slot metrics: ${e instanceof Error ? e.message : String(e)}`);
+        return undefined;
+    }
 }

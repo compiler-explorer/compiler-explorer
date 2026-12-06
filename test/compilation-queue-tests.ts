@@ -150,7 +150,7 @@ describe('CompilationQueue slot time', () => {
         expect(queue.slotTime.takeInterval()).toEqual({busySeconds: 5, availableSeconds: 180, elapsedMs: 60_000});
     });
 
-    it('does not count a nested enqueue again, as it runs in the slot of the job that enqueued it', async () => {
+    it('does not count an enqueue made before the job first awaits, which takes the shortcut into its slot', async () => {
         const clock = fakeClock();
         const queue = new CompilationQueue(2, 10_000, 60_000, clock.now);
         await queue.enqueue(async () => {
@@ -163,6 +163,70 @@ describe('CompilationQueue slot time', () => {
         clock.advance(56_000);
         expect(queue.slotTime.takeInterval().busySeconds).toBe(4);
     });
+
+    it('counts an enqueue made after the job has awaited as a slot of its own, as it takes one', async () => {
+        // The shortcut only recognises the job's synchronous start, so a later enqueue really does queue for a
+        // second slot, and is counted for as long as it holds it.
+        const clock = fakeClock();
+        const queue = new CompilationQueue(2, 10_000, 60_000, clock.now);
+        await queue.enqueue(async () => {
+            await Promise.resolve();
+            clock.advance(1_000);
+            await queue.enqueue(async () => {
+                clock.advance(2_000);
+            });
+            clock.advance(1_000);
+        });
+        clock.advance(56_000);
+        expect(queue.slotTime.takeInterval().busySeconds).toBe(4 + 2);
+    });
+
+    it('never counts more busy time than there is when a job hands its slot straight to the next', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(1, 10_000, 60_000, clock.now);
+        const first = queue.enqueue(async () => {
+            await Promise.resolve();
+            clock.advance(10_000);
+        });
+        // The next job's synchronous start runs as soon as p-queue hands it the slot: none of it is the first job's.
+        const second = queue.enqueue(() => {
+            clock.advance(5_000);
+            return Promise.resolve();
+        });
+        await Promise.all([first, second]);
+        const totals = queue.slotTime.takeInterval();
+        expect(totals).toEqual({busySeconds: 15, availableSeconds: 15, elapsedMs: 15_000});
+        expect(totals.busySeconds).toBeLessThanOrEqual(totals.availableSeconds);
+    });
+
+    it('stops counting a timed-out job when its slot goes, even if it settles later', async () => {
+        const clock = fakeClock();
+        const queue = new CompilationQueue(1, 100, 60_000, clock.now);
+        const lateStarted = gate();
+        const late = gate();
+        const timedOut = queue.enqueue(() => {
+            lateStarted.open();
+            return late.promise;
+        });
+        const nextStarted = gate();
+        const nextDone = gate();
+        const next = queue.enqueue(() => {
+            nextStarted.open();
+            return nextDone.promise;
+        });
+        await lateStarted.promise;
+        clock.advance(7_000);
+        await expect(timedOut).rejects.toThrow(TimeoutError);
+        await nextStarted.promise;
+        clock.advance(3_000);
+        late.open();
+        await late.promise;
+        clock.advance(2_000);
+        nextDone.open();
+        await next;
+        const totals = queue.slotTime.takeInterval();
+        expect(totals).toEqual({busySeconds: 12, availableSeconds: 12, elapsedMs: 12_000});
+    }, 15_000);
 
     it('counts nothing for a job abandoned as stale before it starts', async () => {
         const clock = fakeClock();

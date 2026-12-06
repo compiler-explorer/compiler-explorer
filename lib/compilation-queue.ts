@@ -27,8 +27,8 @@ import {executionAsyncId} from 'node:async_hooks';
 import {default as Queue} from 'p-queue';
 import PromClient from 'prom-client';
 
-import {SlotTimeAccounting} from './compile-slot-metrics.js';
 import {PropertyGetter} from './properties.interfaces.js';
+import {SlotTimeAccounting} from './slot-time-accounting.js';
 
 // globals as essentially the compilation queue is a singleton, and if we make them members of the queue, tests fail as
 // when we create a second queue, the previous counters are still registered.
@@ -84,12 +84,8 @@ export class CompilationQueue {
         // This prevents a deadlock.
         if (this._running.has(enqueueAsyncId)) return job();
         queueEnqueued.inc();
-        // A slot counts as busy from when the job starts running until p-queue gives the slot back: when the job
-        // settles, or when it times out (it may run on, but no longer holds the slot). A job abandoned as stale
-        // never starts, so it adds nothing. A nested enqueue (above) runs in its parent's slot, so isn't counted.
-        let slotToken: number | undefined;
-        const queued = this._queue.add(
-            () => {
+        return this._queue.add(
+            ({signal}) => {
                 const dequeuedAt = Date.now();
                 queueDequeued.inc();
                 if (options?.abandonIfStale && dequeuedAt > enqueuedAt + this._staleAfterMs) {
@@ -107,10 +103,19 @@ export class CompilationQueue {
                 if (this._running.has(jobAsyncId)) {
                     throw new Error('somehow we entered the context twice');
                 }
-                slotToken = this.slotTime.start();
+                // The slot is busy from here until p-queue gives it back: when the job settles, or when the timeout
+                // aborts it (it may run on, but no longer holds the slot). Released here rather than from the promise
+                // add() returns, which settles only after p-queue has started the next job. A job abandoned as stale
+                // never gets this far, and an enqueue taking the shortcut above isn't counted again.
+                const slotToken = this.slotTime.start();
+                const releaseSlot = () => this.slotTime.finish(slotToken);
+                signal?.addEventListener('abort', releaseSlot, {once: true});
+                let started = false;
                 try {
                     this._running.add(jobAsyncId);
                     const result = job();
+                    started = true;
+                    Promise.resolve(result).then(releaseSlot, releaseSlot);
                     // Count completion when the job settles (even by rejection), not when it
                     // merely returns its promise. Deliberately not awaited here: a job that
                     // never settles must not hold _running (and so status().busy) forever.
@@ -121,15 +126,11 @@ export class CompilationQueue {
                     return result;
                 } finally {
                     this._running.delete(jobAsyncId);
+                    if (!started) releaseSlot();
                 }
             },
             {priority: options?.highPriority ? 100 : 0},
         );
-        const releaseSlot = () => {
-            if (slotToken !== undefined) this.slotTime.finish(slotToken);
-        };
-        queued.then(releaseSlot, releaseSlot);
-        return queued;
     }
 
     status(): {busy: boolean; pending: number; size: number} {
