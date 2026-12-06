@@ -537,6 +537,7 @@ export class Cfg extends Pane<CfgState> {
         this.blockContainer.innerHTML = '';
         this.svg.innerHTML = '';
         this.estimatedPNGSize.innerHTML = '';
+        this.layout = undefined;
         if (!name || !(name in this.results)) {
             return;
         }
