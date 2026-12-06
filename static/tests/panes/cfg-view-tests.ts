@@ -79,6 +79,20 @@ describe('Cfg view', () => {
     });
 });
 
+describe('Cfg view before any graph is drawn', () => {
+    it('ignores Reset View', () => {
+        const view = Object.create(Cfg.prototype) as Cfg;
+
+        expect(() => view.resetView(true)).not.toThrow();
+    });
+
+    it('exports no PNG', async () => {
+        const view = Object.create(Cfg.prototype) as Cfg;
+
+        await expect(view.exportPNG()).resolves.toBeUndefined();
+    });
+});
+
 describe('CFG wheel zoom', () => {
     afterEach(() => {
         $('body').off('click');
