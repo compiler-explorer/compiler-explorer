@@ -221,6 +221,27 @@ describe('Historical URL Backward Compatibility', () => {
                 deserialiseState('(z:invalid_base64_data)');
             }).toThrow();
         });
+
+        // g is content, h componentName, l type; a type of '2' is row and '5' component
+        it.each([
+            ['an item without a type', 'g:!((h:codeEditor)),version:4'],
+            ['an item whose type is an unknown minified value', "g:!((h:codeEditor,l:'x')),version:4"],
+            ['an unknown item type', 'g:!((h:codeEditor,l:banana)),version:4'],
+            ['a non-object item', 'g:!(42),version:4'],
+            ['a component without a name', "g:!((l:'5')),version:4"],
+            ['non-array content', 'g:(h:codeEditor),version:4'],
+            ['an invalid nested item', "g:!((g:!((h:codeEditor)),l:'2')),version:4"],
+        ])('should reject a layout with %s', (_description, urlHash) => {
+            expect(() => deserialiseState(urlHash)).toThrow('URL state is not a valid layout');
+        });
+
+        it('should accept a layout item with no content, as links from before golden-layout#22 have', () => {
+            const state = deserialiseState("g:!((g:!((h:codeEditor,l:'5')),l:'2'),(l:'4')),version:4");
+            expect(state.content).toEqual([
+                {type: 'row', content: [{type: 'component', componentName: 'codeEditor'}]},
+                {type: 'stack'},
+            ]);
+        });
     });
 });
 
