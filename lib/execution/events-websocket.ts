@@ -616,6 +616,7 @@ export class RemoteExecutionTimeoutError extends Error {
 
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
+    private result: Promise<BasicExecutionResult> | undefined;
 
     constructor(props: PropertyGetter) {
         super(props);
@@ -625,6 +626,7 @@ export class EventsWsWaiter extends EventsWsBase {
 
     async subscribe(guid: string): Promise<void> {
         this.connect();
+        this.result = this.listenForResult();
         return new Promise((resolve, reject) => {
             const errorCheck = setInterval(() => {
                 if (this.got_error) {
@@ -640,19 +642,27 @@ export class EventsWsWaiter extends EventsWsBase {
         });
     }
 
+    /**
+     * The result listeners are attached by subscribe(), not here: the caller queues the work between the two, and
+     * a result that arrives in that gap has no listener and is dropped by the socket.
+     */
     async data(): Promise<BasicExecutionResult> {
-        let runningTime = 0;
-        return new Promise((resolve, reject) => {
-            const t = setInterval(() => {
-                runningTime = runningTime + 1000;
-                if (runningTime > this.timeout) {
-                    clearInterval(t);
-                    reject(new RemoteExecutionTimeoutError());
-                }
-            }, 1000);
+        if (!this.result) throw new Error('data() called before subscribe()');
+        // The wait is counted from here, once the caller has queued the work, not from subscribe().
+        let timer: NodeJS.Timeout | undefined;
+        const timedOut = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new RemoteExecutionTimeoutError()), this.timeout);
+        });
+        try {
+            return await Promise.race([this.result, timedOut]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
 
+    private listenForResult(): Promise<BasicExecutionResult> {
+        const result = new Promise<BasicExecutionResult>((resolve, reject) => {
             this.ws!.on('message', async (message: any) => {
-                clearInterval(t);
                 try {
                     const data = JSON.parse(message.toString());
                     // The frame carries the guid it was relayed under. Returned as part of the
@@ -666,11 +676,14 @@ export class EventsWsWaiter extends EventsWsBase {
             });
 
             this.ws!.on('close', () => {
-                clearInterval(t);
                 if (!this.expectClose) {
                     reject('Unable to complete remote execution due to unexpected situation');
                 }
             });
         });
+        // The result can fail before data() is called, while the work is still being queued. Without this the
+        // rejection is unhandled and takes the process down; data() still sees it.
+        result.catch(() => {});
+        return result;
     }
 }

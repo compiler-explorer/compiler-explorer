@@ -24,7 +24,11 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {PersistentEventsSender} from '../../lib/execution/events-websocket.js';
+import {
+    EventsWsWaiter,
+    PersistentEventsSender,
+    RemoteExecutionTimeoutError,
+} from '../../lib/execution/events-websocket.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 
 vi.mock('ws', async () => {
@@ -120,5 +124,56 @@ describe('PersistentEventsSender permanent failure', () => {
         failPermanently();
 
         await expect(sent).rejects.toThrow('WebSocket connection failed permanently');
+    });
+});
+
+describe('EventsWsWaiter', () => {
+    it('keeps a result that arrives before data() is called', async () => {
+        const waiter = new EventsWsWaiter(props as any);
+        const subscribed = waiter.subscribe('a-guid');
+        latestSocket().emit('open');
+        await subscribed;
+
+        // The caller queues its work between subscribe() and data(); a fast worker answers in that gap.
+        latestSocket().emit('message', Buffer.from(JSON.stringify({guid: 'a-guid', code: 0})));
+
+        await expect(waiter.data()).resolves.toEqual({code: 0});
+        await waiter.close();
+    });
+
+    it('does not leave an unhandled rejection when the socket closes before data() is called', async () => {
+        const unhandled = vi.fn();
+        process.on('unhandledRejection', unhandled);
+        try {
+            const waiter = new EventsWsWaiter(props as any);
+            const subscribed = waiter.subscribe('a-guid');
+            latestSocket().emit('open');
+            await subscribed;
+
+            latestSocket().emit('close');
+            await new Promise(resolve => setImmediate(resolve));
+
+            expect(unhandled).not.toHaveBeenCalled();
+            await expect(waiter.data()).rejects.toBeDefined();
+        } finally {
+            process.off('unhandledRejection', unhandled);
+        }
+    });
+
+    it('times out when no result arrives, counting from data()', async () => {
+        vi.useFakeTimers();
+        try {
+            const waiter = new EventsWsWaiter(props as any);
+            const subscribed = waiter.subscribe('a-guid');
+            latestSocket().emit('open');
+            await subscribed;
+
+            const data = waiter.data();
+            const assertion = expect(data).rejects.toBeInstanceOf(RemoteExecutionTimeoutError);
+            await vi.advanceTimersByTimeAsync(12501);
+            await assertion;
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
