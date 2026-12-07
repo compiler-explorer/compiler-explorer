@@ -22,18 +22,24 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
 import {
+    doOneExecution,
     executionWorkerThreads,
-    isAbandoned,
+    maxExecTimeoutMs,
+    messageRunTimeoutMs,
+    messageTimeLeftMs,
+    messageWaitMs,
     resultToSend,
     SqsExecuteRequester,
     SqsWorkerMode,
 } from '../lib/execution/sqs-execution-queue.js';
+import {fakeProps} from '../lib/properties.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
@@ -158,17 +164,144 @@ describe('How many executions a worker runs at once', () => {
     });
 });
 
-describe('Abandoned remote executions', () => {
+describe('Run limits for remote execution messages', () => {
     const sentAt = 1_000_000;
-    const message = {guid: 'g', hash: 'h', params: {} as any, sentTimestampMs: sentAt};
+    const message = {guid: 'g', hash: 'h', params: {} as any};
+    const ordinaryHost = fakeProps({binaryExecTimeoutMs: 20_000});
+    const benchmarkHost = fakeProps({binaryExecTimeoutMs: 20_000, 'execqueue.max_exec_timeout_ms': 30_000});
+    const benchmark = {...message, timeoutMs: 30_000, waitMs: 35_000, sentTimestampMs: sentAt};
 
-    it('drops a message only once its requester has stopped waiting', () => {
-        expect(isAbandoned(message, sentAt + 22_500, 22_500)).toBe(false);
-        expect(isAbandoned(message, sentAt + 22_501, 22_500)).toBe(true);
+    it("runs a message that asks for nothing for this host's own limit", () => {
+        expect(messageRunTimeoutMs(message, benchmarkHost, sentAt)).toEqual(20_000);
+    });
+
+    it('runs a message for as long as it asks, up to the cap', () => {
+        expect(messageRunTimeoutMs({...message, timeoutMs: 25_000}, benchmarkHost, sentAt)).toEqual(25_000);
+        expect(messageRunTimeoutMs({...message, timeoutMs: 120_000}, benchmarkHost, sentAt)).toEqual(30_000);
+        expect(messageRunTimeoutMs({...message, timeoutMs: 5_000}, ordinaryHost, sentAt)).toEqual(5_000);
+    });
+
+    it('holds a host that sets no cap to its own limit', () => {
+        expect(messageRunTimeoutMs({...message, timeoutMs: 30_000}, ordinaryHost, sentAt)).toEqual(20_000);
+    });
+
+    it('ignores a limit that is not a positive number', () => {
+        for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '30000']) {
+            expect(messageRunTimeoutMs({...message, timeoutMs: bad as any}, benchmarkHost, sentAt)).toEqual(20_000);
+        }
+    });
+
+    it('gives a message that has just arrived its whole limit', () => {
+        expect(messageRunTimeoutMs(benchmark, benchmarkHost, sentAt + 200)).toEqual(30_000);
+        const ordinary = {...message, timeoutMs: 20_000, waitMs: 22_500, sentTimestampMs: sentAt};
+        expect(messageRunTimeoutMs(ordinary, ordinaryHost, sentAt + 200)).toEqual(20_000);
+    });
+
+    it('gives a message that queued only the time its requester has left', () => {
+        expect(messageRunTimeoutMs(benchmark, benchmarkHost, sentAt + 14_000)).toEqual(20_000);
+    });
+
+    it("times a message from an older requester by this host's own wait", () => {
+        const old = {...message, sentTimestampMs: sentAt};
+        expect(messageRunTimeoutMs(old, ordinaryHost, sentAt + 10_000)).toEqual(11_500);
+    });
+
+    it('never gives a run no limit at all, however late it starts', () => {
+        expect(messageRunTimeoutMs(benchmark, benchmarkHost, sentAt + 34_000)).toEqual(1);
+        expect(messageRunTimeoutMs(benchmark, benchmarkHost, sentAt + 60_000)).toEqual(1);
+    });
+
+    it('knows when the requester has stopped waiting', () => {
+        expect(messageTimeLeftMs(benchmark, benchmarkHost, sentAt + 33_999)).toBeGreaterThan(0);
+        expect(messageTimeLeftMs(benchmark, benchmarkHost, sentAt + 34_000)).toBeLessThanOrEqual(0);
     });
 
     it('runs a message whose send time is unknown', () => {
-        expect(isAbandoned({...message, sentTimestampMs: undefined}, sentAt + 999_999, 22_500)).toBe(false);
+        expect(messageTimeLeftMs({...message}, benchmarkHost, sentAt + 999_999)).toEqual(Number.POSITIVE_INFINITY);
+        expect(messageRunTimeoutMs({...message, timeoutMs: 30_000}, benchmarkHost, sentAt + 999_999)).toEqual(30_000);
+    });
+
+    it('waits as long as the requester says it does', () => {
+        expect(messageWaitMs({...message, waitMs: 35_000}, ordinaryHost)).toEqual(35_000);
+    });
+
+    it('assumes a requester that does not say waits as this host would', () => {
+        expect(messageWaitMs(message, ordinaryHost)).toEqual(22_500);
+        expect(messageWaitMs({...message, waitMs: -5 as any}, ordinaryHost)).toEqual(22_500);
+    });
+
+    it('refuses a cap that would mean no limit at all', () => {
+        for (const bad of [0, -1, 'thirty']) {
+            expect(() => maxExecTimeoutMs(fakeProps({'execqueue.max_exec_timeout_ms': bad}))).toThrow(
+                'execqueue.max_exec_timeout_ms must be a positive number of milliseconds',
+            );
+        }
+        expect(maxExecTimeoutMs(benchmarkHost)).toEqual(30_000);
+        expect(maxExecTimeoutMs(ordinaryHost)).toEqual(20_000);
+    });
+});
+
+describe('An execution worker running a message', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    function setUp(message: Record<string, unknown>) {
+        const queue = {pop: async () => message} as any;
+        const sender = {isReadyForNewMessages: () => true, getPendingAckCount: () => 0, send: vi.fn()} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const environment = {
+            ceProps: fakeProps({binaryExecTimeoutMs: 20_000, 'execqueue.max_exec_timeout_ms': 30_000}),
+        } as unknown as CompilationEnvironment;
+        const limits: number[] = [];
+        const download = vi
+            .spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage')
+            .mockImplementation(async () => {
+                vi.advanceTimersByTime(3_000);
+            });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
+            limits.push(this.timeoutMs);
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        return {run: () => doOneExecution(queue, environment, sender, pool), sender, download, limits};
+    }
+
+    it('runs a message for the time its requester has left after the download', async () => {
+        vi.useFakeTimers({now: 1_000_000 + 10_000});
+        const worker = setUp({
+            guid: 'g',
+            hash: 'h',
+            params: {},
+            timeoutMs: 30_000,
+            waitMs: 35_000,
+            sentTimestampMs: 1_000_000,
+        });
+
+        await worker.run();
+
+        // 35s wait, 10s queued, 3s downloading and 1s kept back for the reply.
+        expect(worker.limits).toEqual([21_000]);
+        expect(worker.sender.send).toHaveBeenCalledOnce();
+    });
+
+    it('drops a message its requester has stopped waiting for without downloading it', async () => {
+        vi.useFakeTimers({now: 1_000_000 + 40_000});
+        const worker = setUp({
+            guid: 'g',
+            hash: 'h',
+            params: {},
+            timeoutMs: 30_000,
+            waitMs: 35_000,
+            sentTimestampMs: 1_000_000,
+        });
+
+        await worker.run();
+
+        expect(worker.download).not.toHaveBeenCalled();
+        expect(worker.limits).toEqual([]);
+        expect(worker.sender.send).not.toHaveBeenCalled();
     });
 });
 

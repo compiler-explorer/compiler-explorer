@@ -598,12 +598,15 @@ export class PersistentEventsSender extends EventsWsBase {
     }
 }
 
+/** What a requester allows on top of a remote run's own limit: queueing, the package download and the reply. */
+export const REMOTE_RESULT_SLACK_MS = 2500;
+
 /**
  * How long a requester waits for a remote execution's result, from when it queues the execution: the run's own
  * limit, and some generous network latency between completion and receiving the result.
  */
 export function remoteExecutionWaitMs(props: PropertyGetter): number {
-    return props<number>('binaryExecTimeoutMs', 10000) + 2500;
+    return props<number>('binaryExecTimeoutMs', 10000) + REMOTE_RESULT_SLACK_MS;
 }
 
 /** No worker returned a result in time: none picked the request up, or one did and then took too long. */
@@ -617,10 +620,10 @@ export class RemoteExecutionTimeoutError extends Error {
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
 
-    constructor(props: PropertyGetter) {
+    constructor(props: PropertyGetter, waitMs: number) {
         super(props);
 
-        this.timeout = remoteExecutionWaitMs(props);
+        this.timeout = waitMs;
     }
 
     async subscribe(guid: string): Promise<void> {

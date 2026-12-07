@@ -53,10 +53,15 @@ async function retrieveAllRemoteExecutionArchs(ceProps: PropertyGetter, envs: st
 
 let _available_remote_execution_archs: Promise<BaseExecutionTriple[]>;
 
+export function isPositiveNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 export class RemoteExecutionQuery {
     static initRemoteExecutionArchs(ceProps: PropertyGetter, envs: string[]) {
         // A misspelt value would otherwise only show up as a 500 on every benchmark.
         RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
+        RemoteExecutionQuery.benchmarkExecTimeoutMs(ceProps);
         _available_remote_execution_archs = new Promise(resolve => {
             retrieveAllRemoteExecutionArchs(ceProps, envs).then(archs => {
                 const triples: BaseExecutionTriple[] = [];
@@ -80,6 +85,17 @@ export class RemoteExecutionQuery {
             'execqueue.benchmark_specialty',
             ceProps<string>('execqueue.benchmark_specialty', ''),
         );
+    }
+
+    /**
+     * How long a benchmark sent to the benchmark hosts may run: benchmarkExecTimeoutMs, which can be longer than an
+     * ordinary run's binaryExecTimeoutMs since nothing else runs there, and is binaryExecTimeoutMs if unset.
+     */
+    static benchmarkExecTimeoutMs(ceProps: PropertyGetter): number {
+        const timeoutMs = ceProps<number>('benchmarkExecTimeoutMs', ceProps<number>('binaryExecTimeoutMs', 10000));
+        if (!isPositiveNumber(timeoutMs))
+            throw new Error(`benchmarkExecTimeoutMs must be a positive number of milliseconds, not ${timeoutMs}`);
+        return timeoutMs;
     }
 
     /**

@@ -180,6 +180,11 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         return execOptions;
     }
 
+    /** Runs from now on get this limit instead of binaryExecTimeoutMs: a remote worker's run, held to its requester's. */
+    setTimeoutMs(timeoutMs: number) {
+        this.timeoutMs = timeoutMs;
+    }
+
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
         assert(this.buildResult);
         assert(this.dirPath);

@@ -85,4 +85,22 @@ describe('LocalExecutionEnvironment', () => {
         expect(get).not.toHaveBeenCalled();
         await execEnv.cleanup();
     });
+
+    it('runs for a limit it is given rather than binaryExecTimeoutMs', async () => {
+        const environment = {
+            ceProps: (key: string, defaultValue: any) => (key === 'binaryExecTimeoutMs' ? 20_000 : defaultValue),
+        } as unknown as CompilationEnvironment;
+        const limitFor = async (execEnv: LocalExecutionEnvironment) => {
+            const run = vi
+                .spyOn(execEnv as any, 'execBinaryMaybeWrapped')
+                .mockResolvedValue(utils.getEmptyExecutionResult());
+            await execEnv.execBinary('/bin/true', {args: [], stdin: '', ldPath: [], env: {}}, '/tmp');
+            return (run.mock.calls[0][2] as {timeoutMs: number}).timeoutMs;
+        };
+
+        expect(await limitFor(new LocalExecutionEnvironment(environment))).toEqual(20_000);
+        const limited = new LocalExecutionEnvironment(environment);
+        limited.setTimeoutMs(30_000);
+        expect(await limitFor(limited)).toEqual(30_000);
+    });
 });
