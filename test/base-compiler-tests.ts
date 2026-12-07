@@ -28,7 +28,7 @@ import path from 'node:path';
 import PromClient from 'prom-client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution, extractFlattenedClangir} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -982,7 +982,7 @@ describe('Clang demangling for Windows MSVC targets', () => {
             libraries: [],
             files: [],
         };
-        const result = await compiler.afterCompilation(
+        const {result} = await compiler.afterCompilation(
             {
                 code: 0,
                 timedOut: false,
@@ -1157,6 +1157,63 @@ describe('Rust overrides', () => {
     });
 });
 
+describe('A remote execution being waited for', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const languages = {
+        'c++': {id: 'c++', name: 'C++', monaco: 'cppp', extensions: ['.cpp'], supportsExecute: true},
+    } as any;
+
+    // The slot is given back once the run is started, which both ways into compile() have to do.
+    it.each([
+        ['an answer from the cache', {executorRequest: false}, {code: 0, stdout: [], stderr: [], asm: []}],
+        ['an executor request', {executorRequest: true}, null],
+    ])('frees the compile slot for %s', async (_name, backendOptions, cached) => {
+        const env = makeCompilationEnvironment({languages, concurrency: 1});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({
+                remote: undefined,
+                lang: 'c++',
+                exe: '/dev/null',
+                options: '',
+                supportsExecute: true,
+            }),
+            env,
+        );
+        vi.spyOn(env, 'cacheGet').mockResolvedValue(cached);
+        const execResult = {code: 0, stdout: [], stderr: [], okToCache: false} as unknown as CompilationResult;
+        let arrive!: () => void;
+        const finish = vi.fn(
+            () =>
+                new Promise<CompilationResult>(resolve => {
+                    arrive = () => resolve(execResult);
+                }),
+        );
+        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue({remote: true, finish, cancel: vi.fn()});
+        const onWaiting = vi.fn();
+
+        const compiled = compiler.compile(
+            'int main() {}',
+            [],
+            backendOptions,
+            makeFakeParseFiltersAndOutputOptions({execute: true}),
+            BypassCache.None,
+            [],
+            {args: [], stdin: ''} as any,
+            [],
+            [],
+            onWaiting,
+        );
+        await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+
+        expect(onWaiting).toHaveBeenCalledOnce();
+        expect(await env.enqueue(async () => 'second compile')).toEqual('second compile');
+        arrive();
+        const result = await compiled;
+        expect(backendOptions.executorRequest ? result : result.execResult).toBe(execResult);
+    });
+});
+
 describe('An executor request whose result is too large to send', () => {
     // Executor requests return before afterCompilation, so if this path does not store an oversized
     // result nothing else will, and it goes to the router inline - which at websocket message size
@@ -1178,7 +1235,7 @@ describe('An executor request whose result is too large to send', () => {
         );
 
         const execResult = {code: 0, stdout: [], stderr: [], okToCache: true} as unknown as CompilationResult;
-        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue(execResult);
+        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue(completedExecution(execResult));
         const stored = vi.spyOn(compiler as any, 'storeOversizedResult').mockResolvedValue(undefined);
 
         const result = await compiler.compile(
@@ -1237,14 +1294,16 @@ describe('Execution results', () => {
         );
         const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
         vi.spyOn(env, 'cacheGet').mockResolvedValue(null);
-        vi.spyOn(compiler, 'doExecution').mockResolvedValue({
-            code: 0,
-            stdout: [],
-            stderr: [],
-            timedOut: false,
-            ...result,
-        } as CompilationResult);
-        await compiler.handleExecution({} as any, {} as any, BypassCache.None);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(
+            completedExecution({
+                code: 0,
+                stdout: [],
+                stderr: [],
+                timedOut: false,
+                ...result,
+            } as CompilationResult),
+        );
+        await (await compiler.handleExecution({} as any, {} as any, BypassCache.None)).finish();
         return cachePut.mock.calls.length > 0;
     }
 
@@ -1602,18 +1661,22 @@ describe('Counting benchmark runs', () => {
     it('counts a benchmark that ran', async () => {
         vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
         vi.spyOn(ce, 'cachePut').mockResolvedValue();
-        vi.spyOn(compiler, 'doExecution').mockResolvedValue({didExecute: true} as any);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({didExecute: true} as any));
         expect(
-            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
         ).toEqual(1);
     });
 
     it('does not count one whose build failed', async () => {
         vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
         vi.spyOn(ce, 'cachePut').mockResolvedValue();
-        vi.spyOn(compiler, 'doExecution').mockResolvedValue({didExecute: false} as any);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({didExecute: false} as any));
         expect(
-            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
         ).toEqual(0);
     });
 
@@ -1644,7 +1707,9 @@ describe('Counting benchmark runs', () => {
         elsewhere.specialty = 'nonexistent-specialty' as any;
         vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
         vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
-        const run = vi.spyOn(compiler as any, 'runExecutableRemotely').mockResolvedValue({code: 0} as any);
+        const run = vi
+            .spyOn(compiler as any, 'runExecutableRemotely')
+            .mockResolvedValue({result: Promise.resolve({code: 0}), cancel: vi.fn()} as any);
         const result: any = {result: {code: 0}};
         expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
         expect(run).toHaveBeenCalledOnce();
@@ -1659,7 +1724,9 @@ describe('Counting benchmark runs', () => {
         vi.spyOn(ce, 'cacheGet').mockResolvedValue({didExecute: true} as any);
         const execute = vi.spyOn(compiler, 'doExecution');
         expect(
-            await runsAfter(() => compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)),
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
         ).toEqual(0);
         expect(execute).not.toHaveBeenCalled();
     });
@@ -1678,22 +1745,9 @@ describe('Caching a project build', () => {
         );
         const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
         const inner = {code: 0, okToCache: true} as CompilationResult;
-        vi.spyOn(compiler as any, 'afterCompilation').mockResolvedValue(inner);
         const fullResult = {result: inner, execResult} as unknown as CompilationResult;
 
-        await compiler.afterCmakeCompilation(
-            fullResult,
-            true,
-            {} as any,
-            {} as any,
-            [],
-            {},
-            makeFakeParseFiltersAndOutputOptions({}),
-            [],
-            undefined,
-            undefined,
-            BypassCache.None,
-        );
+        await compiler.cacheProjectBuild({} as any, fullResult);
         return cachePut;
     }
 
@@ -1743,7 +1797,7 @@ describe('Timeouts', () => {
         vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue(timedOutStep as any);
         vi.spyOn(compiler as any, 'getExecutablePackageHash').mockReturnValue('hash');
 
-        const result = await compiler.doExecution({} as any, {} as any, BypassCache.None);
+        const result = await (await compiler.doExecution({} as any, {} as any, BypassCache.None)).finish();
 
         expect(result.didExecute).toBe(false);
         expect(result.timedOut).toBe(true);
