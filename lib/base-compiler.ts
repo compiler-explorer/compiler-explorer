@@ -538,7 +538,9 @@ export class BaseCompiler {
         args: string[],
         options: ExecutionOptionsWithEnv,
     ): CompilationCacheKey {
-        return {mtime: this.mtime, compiler, args, options};
+        // timeoutSubject only changes the wording of the timeout message, and a run that timed out is never cached.
+        const {timeoutSubject, ...optionsForKey} = options;
+        return {mtime: this.mtime, compiler, args, options: optionsForKey};
     }
 
     public async execCompilerCached(
