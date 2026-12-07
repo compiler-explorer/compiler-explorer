@@ -3117,13 +3117,13 @@ export class BaseCompiler {
         this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
-        const makePp = backendOptions.producePp && this.compiler.supportsPpView;
+        const makePp = this.compiler.supportsPpView ? backendOptions.producePp : undefined;
         const makeGnatDebug = backendOptions.produceGnatDebug && this.compiler.supportsGnatDebugViews;
         const makeGnatDebugTree = backendOptions.produceGnatDebugTree && this.compiler.supportsGnatDebugViews;
-        const makeIr = backendOptions.produceIr && this.compiler.supportsIrView;
-        const makeClangir = backendOptions.produceClangir && this.compiler.supportsClangirView;
+        const makeIr = this.compiler.supportsIrView ? backendOptions.produceIr : undefined;
+        const makeClangir = this.compiler.supportsClangirView ? backendOptions.produceClangir : undefined;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
-        const makeOptPipeline = backendOptions.produceOptPipeline && this.compiler.optPipeline;
+        const makeOptPipeline = this.compiler.optPipeline ? backendOptions.produceOptPipeline : undefined;
         const makeRustMirOptPipeline = backendOptions.produceRustMirOptPipeline && this.compiler.rustMirOptPipeline;
         const makeRustMir = backendOptions.produceRustMir && this.compiler.supportsRustMirView;
         const makeRustMacroExp = backendOptions.produceRustMacroExp && this.compiler.supportsRustMacroExpView;
@@ -3133,8 +3133,11 @@ export class BaseCompiler {
         const makeHaskellCmm = backendOptions.produceHaskellCmm && this.compiler.supportsHaskellCmmView;
         const makeLeanC = !!backendOptions.produceLeanC && this.compiler.supportsLeanCView;
         const makeMachIr = backendOptions.produceMachIr && this.compiler.supportsMachIrView;
-        const makeGccDump = backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump;
-        const makeYul = backendOptions.produceYul && this.compiler.supportsYulView;
+        const makeGccDump =
+            this.compiler.supportsGccDump && backendOptions.produceGccDump?.opened
+                ? backendOptions.produceGccDump
+                : undefined;
+        const makeYul = this.compiler.supportsYulView ? backendOptions.produceYul : undefined;
 
         const [
             asmResult,
@@ -3151,24 +3154,18 @@ export class BaseCompiler {
         ] = await utils.allSettledOrThrow([
             this.runCompiler(this.compiler.exe, options, inputFilenameSafe, execOptions, filters),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
-            makePp && backendOptions.producePp
-                ? this.generatePP(inputFilename, options, backendOptions.producePp)
-                : undefined,
-            makeIr && backendOptions.produceIr
+            makePp ? this.generatePP(inputFilename, options, makePp) : undefined,
+            makeIr
                 ? this.generateIR(
                       inputFilename,
                       options,
-                      backendOptions.produceIr,
+                      makeIr,
                       backendOptions.produceCfg ? backendOptions.produceCfg.ir : false,
                       filters,
                   )
                 : undefined,
-            makeClangir && backendOptions.produceClangir
-                ? this.generateClangir(inputFilename, options, backendOptions.produceClangir)
-                : undefined,
-            makeOptPipeline && backendOptions.produceOptPipeline
-                ? this.generateOptPipeline(inputFilename, options, filters, backendOptions.produceOptPipeline)
-                : undefined,
+            makeClangir ? this.generateClangir(inputFilename, options, makeClangir) : undefined,
+            makeOptPipeline ? this.generateOptPipeline(inputFilename, options, filters, makeOptPipeline) : undefined,
             makeRustMirOptPipeline ? this.generateRustMirOptPipeline(inputFilename, options) : undefined,
             makeRustHir ? this.generateRustHir(inputFilename, options) : undefined,
             makeRustMacroExp ? this.generateRustMacroExpansion(inputFilename, options) : undefined,
@@ -3187,15 +3184,14 @@ export class BaseCompiler {
         const gnatDebugResults =
             makeGnatDebug || makeGnatDebugTree ? await this.processGnatDebugOutput(inputFilenameSafe, asmResult) : '';
 
-        const gccDumpResult =
-            makeGccDump && backendOptions.produceGccDump
-                ? await this.processGccDumpOutput(
-                      backendOptions.produceGccDump,
-                      asmResult,
-                      !!this.compiler.removeEmptyGccDump,
-                      outputFilename,
-                  )
-                : null;
+        const gccDumpResult = makeGccDump
+            ? await this.processGccDumpOutput(
+                  makeGccDump,
+                  asmResult,
+                  !!this.compiler.removeEmptyGccDump,
+                  outputFilename,
+              )
+            : null;
         const rustMirResult = makeRustMir ? await this.processRustMirOutput(outputFilename, asmResult) : undefined;
 
         const haskellCoreResult = makeHaskellCore
@@ -3214,10 +3210,7 @@ export class BaseCompiler {
             ? await this.processLeanCOutput(outputFilename, asmResult, backendOptions.produceLeanC)
             : undefined;
 
-        const yulResult =
-            makeYul && backendOptions.produceYul
-                ? await this.processYulOutput(outputFilename, asmResult, backendOptions.produceYul)
-                : undefined;
+        const yulResult = makeYul ? await this.processYulOutput(outputFilename, asmResult, makeYul) : undefined;
 
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
@@ -3910,7 +3903,7 @@ export class BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         // Don't run binary for unsupported compilers, even if we're asked.
         if (filters.binary && !this.compiler.supportsBinary) {
