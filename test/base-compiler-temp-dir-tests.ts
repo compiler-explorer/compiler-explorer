@@ -422,17 +422,26 @@ describe('Per-request temp directory cleanup', () => {
             await vi.waitFor(async () => expect(await utils.dirExists(dirs[0])).toBe(false));
         });
 
-        it('stops marking the result as on its way to the cache when the compiler throws', async () => {
+        it('runs identical concurrent probes once', async () => {
             (compiler as any).mtime = new Date();
-            vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
-            const marked = vi.spyOn(ce, 'setCachingInProgress');
+            const result = {code: 0, okToCache: true, stdout: 'v1'} as any;
+            const execSpy = vi.spyOn(compiler, 'exec').mockResolvedValue(result);
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
 
-            await expect(
-                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions()),
-            ).rejects.toThrow('cannot spawn');
+            expect(await Promise.all([probe(), probe()])).toEqual([result, result]);
+            expect(execSpy).toHaveBeenCalledOnce();
+        });
 
-            expect(marked).toHaveBeenCalledOnce();
-            expect(ce.willBeInCacheSoon(marked.mock.calls[0][0])).toBe(false);
+        it('runs a probe again after it failed', async () => {
+            (compiler as any).mtime = new Date();
+            const execSpy = vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            expect(execSpy).toHaveBeenCalledTimes(2);
         });
     });
 });
