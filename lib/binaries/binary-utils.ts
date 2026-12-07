@@ -176,11 +176,13 @@ export class BinaryInfoLinux {
         return header.length >= 4 && header.readUInt32LE(0) === BinaryInfoLinux.fatbinMagic;
     }
 
-    // `file` exits 0 even for a path it cannot open, so an unreadable file must land here too, and is not a fatbin
+    // `file` exits 0 for whatever it finds at the path, a FIFO or nothing at all included, so anything but a readable
+    // regular file must land here too, and gives no header. O_NONBLOCK stops opening a FIFO waiting for a writer.
     private static async readHeader(filepath: string, length: number): Promise<Buffer> {
         try {
-            const file = await fs.open(filepath, 'r');
+            const file = await fs.open(filepath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
             try {
+                if (!(await file.stat()).isFile()) return Buffer.alloc(0);
                 const {buffer, bytesRead} = await file.read(Buffer.alloc(length), 0, length, 0);
                 return buffer.subarray(0, bytesRead);
             } finally {

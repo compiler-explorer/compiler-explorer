@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -269,5 +270,11 @@ describe('Fatbin detection', () => {
         );
         expect(await BinaryInfoLinux.readFile(await writeTemp('output.s', 'echo hello\n'))).toBe(undefined);
         expect(await BinaryInfoLinux.readFile(path.join(newTempDir(), 'missing'))).toBe(undefined);
+    });
+
+    it.skipIf(process.platform === 'win32')('does not wait for a writer when the output is a FIFO', async () => {
+        const fifo = path.join(newTempDir(), 'output.s');
+        execFileSync('mkfifo', [fifo]);
+        expect(await BinaryInfoLinux.readFile(fifo)).toBe(undefined);
     });
 });
