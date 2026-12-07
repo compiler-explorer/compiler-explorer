@@ -124,7 +124,7 @@ class SiteTemplatesWidget {
                 const userTemplates: Record<string, UserSiteTemplate> = JSON.parse(
                     localStorage.get('userSiteTemplates', '{}'),
                 );
-                delete userTemplates[unwrap($(e.target).parent('.delete').attr('data-id'))];
+                delete userTemplates[unwrap($(e.currentTarget).attr('data-id'))];
                 localStorage.set('userSiteTemplates', JSON.stringify(userTemplates));
                 this.populate();
             });
