@@ -50,7 +50,7 @@ export type SelectedLibraryVersion = {
     id: string;
     version: string;
     // Which prebuilt package to link. Absent means Debug, as it always has; send it only when it
-    // isn't Debug so existing requests keep their cache keys. Release falls back to Debug when a
-    // library has no Release package.
+    // isn't Debug so existing requests keep their cache keys. The compilation fails when a
+    // library has no Release package for the compiler (MSVC falls back to Debug).
     buildType?: LibraryBuildType;
 };
