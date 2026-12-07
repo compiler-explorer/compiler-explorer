@@ -38,7 +38,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
-import type {BuildEnvDownloadInfo} from '../buildenvsetup/buildenv.interfaces.js';
+import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
@@ -211,12 +211,12 @@ export class RustCompiler extends BaseCompiler {
         ]);
     }
 
-    override async setupBuildEnvironment(key: any, dirPath: string): Promise<BuildEnvDownloadInfo[]> {
+    override async setupBuildEnvironment(key: any, dirPath: string): Promise<BuildEnvSetupResult> {
         if (this.buildenvsetup) {
             const libraryDetails = await this.getRequiredLibraryVersions(key.libraries);
             return this.buildenvsetup.setup(key, dirPath, libraryDetails);
         }
-        return [];
+        return {downloads: [], unavailableLibraries: []};
     }
 
     override fixIncompatibleOptions(

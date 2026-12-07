@@ -41,7 +41,8 @@ export type BinaryInfo = {
 
 export class BinaryInfoLinux {
     static getInstructionSetForArchText(value: string): InstructionSet {
-        switch (value) {
+        // Some versions of `file` print a comma of their own after an architecture, giving `NVIDIA CUDA architecture,,`
+        switch (value.replace(/,+$/, '')) {
             case 'x86-64':
             case 'x86_64': {
                 return 'amd64';
@@ -86,6 +87,12 @@ export class BinaryInfoLinux {
             }
             case 'loongarch': {
                 return 'loongarch';
+            }
+            case 'nvidia cuda architecture': {
+                // A cubin, as built by nvcc -cubin or clang --cuda-device-only: GPU code alone, with no host code that
+                // could launch it, so nowhere can run it. A host executable carrying GPU code reports the host's
+                // architecture instead.
+                return 'sass';
             }
             default: {
                 logger.error(`Unknown architecture text: ${value}`);

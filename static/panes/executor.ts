@@ -1276,6 +1276,7 @@ export class Executor extends Pane<ExecutorState> {
             this.infoByLang[oldLangId] = {
                 compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
                 options: this.options,
+                overrides: this.compilerShared.getOverrides(),
                 execArgs: this.executionArguments,
                 execStdin: this.executionStdin,
             };
@@ -1315,6 +1316,7 @@ export class Executor extends Pane<ExecutorState> {
         this.compilerPicker.update(this.currentLangId, this.compiler?.id ?? '');
         this.options = info?.options || '';
         this.optionsField.val(this.options);
+        this.compilerShared.setOverrides(info?.overrides ?? []);
         this.executionArguments = info?.execArgs || '';
         this.execArgsField.val(this.executionArguments);
         this.executionStdin = info?.execStdin || '';

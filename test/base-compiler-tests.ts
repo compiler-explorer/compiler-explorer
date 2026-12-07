@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import PromClient from 'prom-client';
-import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
@@ -267,6 +267,64 @@ describe('Compiler execution', () => {
     //         return Promise.resolve(result);
     //     });
     // }
+
+    describe('a selected library with no package', () => {
+        beforeEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        const unavailable = {downloads: [], unavailableLibraries: [{id: 'date', version: 'trunk'}]};
+        const note = 'Library date version trunk is not available for this compiler and options';
+        const compilerError = {text: "'date/date.h': No such file"};
+        const failedBuild = () => ({code: 2, timedOut: false, stdout: [], stderr: [compilerError]});
+
+        it('is noted ahead of the compiler output', async () => {
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async () => failedBuild());
+            const [result] = await compiler.doCompilation(
+                '/tmp/ce-dir/example.cpp',
+                '/tmp/ce-dir',
+                {backendOptions: {}} as any,
+                [],
+                makeFakeParseFiltersAndOutputOptions({}),
+                {},
+                [],
+                [],
+            );
+            expect(result.stderr).toEqual([{text: note}, compilerError]);
+        });
+
+        it('is noted ahead of the build output for execution', async () => {
+            vi.spyOn(compiler as any, 'writeAllFiles').mockResolvedValue({inputFilename: '/tmp/ce-dir/example.cpp'});
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler, 'buildExecutable').mockImplementation(async () => failedBuild());
+            const result = await compiler.buildExecutableInFolder(
+                {source: '', files: [], options: [], filters: {}, backendOptions: {}, libraries: []} as any,
+                '/tmp/ce-dir',
+            );
+            expect(result.stderr).toEqual([{text: note}, compilerError]);
+        });
+
+        it('leaves the output alone when every library was found', async () => {
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue({downloads: [], unavailableLibraries: []});
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async () => failedBuild());
+            const [result] = await compiler.doCompilation(
+                '/tmp/ce-dir/example.cpp',
+                '/tmp/ce-dir',
+                {backendOptions: {}} as any,
+                [],
+                makeFakeParseFiltersAndOutputOptions({}),
+                {},
+                [],
+                [],
+            );
+            expect(result.stderr).toEqual([compilerError]);
+        });
+    });
 
     it('basecompiler should handle spaces in options correctly', () => {
         const userOptions: string[] = [];

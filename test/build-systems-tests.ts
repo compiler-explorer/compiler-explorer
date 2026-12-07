@@ -1214,6 +1214,71 @@ describe('Make build system', () => {
         vi.restoreAllMocks();
     });
 
+    describe('a selected library with no package', () => {
+        const unavailable = {downloads: [], unavailableLibraries: [{id: 'date', version: 'trunk'}]};
+        const note = {text: 'Library date version trunk is not available for this compiler and options'};
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('is noted in the first build step, as the panes show the steps', async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            const makeError = {text: 'date/date.h: No such file or directory'};
+            vi.spyOn(compiler, 'doBuildstep').mockImplementation(async () => ({
+                code: 2,
+                timedOut: false,
+                okToCache: true,
+                stdout: [],
+                stderr: [makeError],
+                execTime: 1,
+                filenameTransform: (name: string) => name,
+            }));
+
+            class OneStep extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {
+                        getCompilationOptions: () => [],
+                        steps: [{name: 'make', exe: 'make', args: [], execParams: {env: {}}, failureMessage: '<x>'}],
+                    };
+                }
+            }
+
+            const result = await compiler.buildProject(new OneStep(), [], makeParsedRequest(), BypassCache.Compilation);
+
+            expect(result.buildsteps?.[0].stderr).toEqual([note, makeError]);
+            expect(result.stderr).toEqual([]);
+        });
+
+        it("is noted in the build's own output when there is no step to put it in", async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+
+            class NoSteps extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {getCompilationOptions: () => [], steps: []};
+                }
+
+                override async finaliseArtifact(): Promise<string | undefined> {
+                    return undefined;
+                }
+            }
+
+            const result = await compiler.buildProject(
+                new NoSteps(),
+                [],
+                makeParsedRequest({skipAsm: true}),
+                BypassCache.Compilation,
+            );
+
+            expect(result.stderr).toEqual([note]);
+        });
+    });
+
     it('reports a missing launcher, which is thrown while working out what to run', async () => {
         // maven defaults to empty and asserts, so this has to arrive as a compilation result rather than a bare 400.
         const env = makeMakeEnv();

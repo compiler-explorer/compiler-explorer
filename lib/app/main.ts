@@ -32,12 +32,14 @@ import {CompilerFinder} from '../compiler-finder.js';
 import {startWineInit} from '../exec.js';
 import {RemoteExecutionQuery} from '../execution/execution-query.js';
 import {initHostSpecialties} from '../execution/execution-triple.js';
-import {startExecutionWorkerThread} from '../execution/sqs-execution-queue.js';
+import {executionWorkerThreads, startExecutionWorkerThread} from '../execution/sqs-execution-queue.js';
 import {createFormDataHandler} from '../handlers/middleware.js';
 import {logger} from '../logger.js';
 import {setupMetricsServer} from '../metrics-server.js';
 import {ClientOptionsHandler} from '../options-handler.js';
 import {SetupSentry} from '../sentry.js';
+import {startSlotMetrics} from '../slot-metrics.js';
+import {SlotPool} from '../slot-pool.js';
 import {createSources} from '../sources/index.js';
 import {loadSponsorsFromString} from '../sponsors.js';
 import {startupPhases} from '../startup-phases.js';
@@ -177,10 +179,13 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         logger.info('  with disabled caching');
     }
 
+    const slotPools: SlotPool[] = [compilationEnvironment.compilationQueue.pool];
     if (isExecutionWorker) {
         initHostSpecialties(ceProps);
+        const executePool = new SlotPool('execute', executionWorkerThreads(ceProps));
+        slotPools.push(executePool);
         controllers.healthcheckController.setExecutionWorkerHealthCheck(
-            startExecutionWorkerThread(ceProps, awsProps, compilationEnvironment),
+            startExecutionWorkerThread(ceProps, awsProps, compilationEnvironment, executePool),
         );
     }
 
@@ -195,7 +200,8 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         );
     }
 
-    startListening(webServer, appArgs);
+    startSlotMetrics(ceProps, awsProps, slotPools, appArgs);
+    startListening(webServer, appArgs, config.httpKeepAliveTimeoutMs);
 
     return {webServer};
 }

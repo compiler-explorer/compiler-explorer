@@ -606,6 +606,14 @@ export function remoteExecutionWaitMs(props: PropertyGetter): number {
     return props<number>('binaryExecTimeoutMs', 10000) + 2500;
 }
 
+/** No worker returned a result in time: none picked the request up, or one did and then took too long. */
+export class RemoteExecutionTimeoutError extends Error {
+    constructor() {
+        super('Remote execution timed out without returning a result');
+        this.name = 'RemoteExecutionTimeoutError';
+    }
+}
+
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
 
@@ -639,7 +647,7 @@ export class EventsWsWaiter extends EventsWsBase {
                 runningTime = runningTime + 1000;
                 if (runningTime > this.timeout) {
                     clearInterval(t);
-                    reject('Remote execution timed out without returning a result');
+                    reject(new RemoteExecutionTimeoutError());
                 }
             }, 1000);
 

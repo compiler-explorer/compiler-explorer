@@ -34,7 +34,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {VersionInfo} from '../options-handler.js';
 import * as utils from '../utils.js';
-import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
+import type {BuildEnvSetupResult} from './buildenv.interfaces.js';
 
 // Setting up a compilation's libraries failed: the user gets this message as the compilation's result, not as an
 // internal error, and the result is not cached since the cause (e.g. the conan server) may be transient.
@@ -135,7 +135,7 @@ export class BuildEnvSetupBase {
             result = await execCompilerCached(this.compiler.exe, ['--target-help']);
         } else if (this.compilerTypeOrGCC === 'clang' || this.compilerTypeOrGCC === 'win32-mingw-clang') {
             const binpath = path.dirname(this.compiler.exe);
-            const llc = path.join(binpath, 'llc');
+            const llc = path.join(binpath, process.platform === 'win32' ? 'llc.exe' : 'llc');
             if (await utils.fileExists(llc)) {
                 result = await execCompilerCached(llc, ['--version']);
             }
@@ -161,8 +161,8 @@ export class BuildEnvSetupBase {
         dirPath: string,
         selectedLibraries: Record<string, VersionInfo>,
         binary: boolean,
-    ): Promise<BuildEnvDownloadInfo[]> {
-        return [];
+    ): Promise<BuildEnvSetupResult> {
+        return {downloads: [], unavailableLibraries: []};
     }
 
     getCompilerArch(): string | false {
