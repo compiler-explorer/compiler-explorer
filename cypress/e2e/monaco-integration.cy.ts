@@ -94,6 +94,18 @@ describe('Vim mode', () => {
         cy.get('.v-status').should('not.contain.text', 'INSERT');
     });
 
+    it('leaves visual mode on Escape', () => {
+        cy.focused().type('v');
+        cy.get('.v-status').should('contain.text', 'VISUAL');
+        cy.focused().type('{esc}');
+        cy.get('.v-status').should('not.contain.text', 'VISUAL');
+    });
+
+    it('enters insert mode on the Insert key', () => {
+        cy.focused().type('{insert}');
+        cy.get('.v-status').should('contain.text', 'INSERT');
+    });
+
     it('moves the cursor with G and gg', () => {
         cy.window().then((win: Cypress.AUTWindow) => {
             win.monaco.editor.getEditors()[0].setPosition({lineNumber: 2, column: 1});
