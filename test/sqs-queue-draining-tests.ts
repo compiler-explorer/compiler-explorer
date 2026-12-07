@@ -26,6 +26,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
 import {
     executionWorkerThreads,
@@ -124,7 +125,10 @@ describe('An execution worker receiving a message', () => {
 });
 
 describe('An execution worker thread', () => {
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
 
     it('survives a failed SQS receive and reports the failure', async () => {
         const fake = makeFakeSqs();
@@ -159,6 +163,38 @@ describe('An execution worker thread', () => {
         const callsWhenDrained = runOnePass.mock.calls.length;
         await vi.advanceTimersByTimeAsync(1000);
         expect(runOnePass).toHaveBeenCalledTimes(callsWhenDrained);
+    });
+
+    it('runs a message for the limit it asks for, cut to what its requester will still wait', async () => {
+        vi.useFakeTimers({now: 1_000_000});
+        const limits: number[] = [];
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockImplementation(async () => {
+            vi.advanceTimersByTime(1_000);
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
+            limits.push(this.timeoutMs);
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        const sender = {isReadyForNewMessages: () => true, send: vi.fn()} as any;
+        const environment = {ceProps: makeProps({binaryExecTimeoutMs: 20_000 as any})} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const run = (sentTimestampMs: number) =>
+            tryOneExecution(
+                {pop: async () => ({guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, sentTimestampMs})} as any,
+                environment,
+                sender,
+                pool,
+            );
+
+        await run(Date.now());
+        // Queued for 10s: 32.5s wait, less 10s queued, 1s downloading and 1s for the reply.
+        await run(Date.now() - 10_000);
+        // Queued so long that the download used up the rest of the wait: not run, and nothing sent.
+        await run(Date.now() - 32_000);
+
+        expect(limits).toEqual([30_000, 20_500]);
+        expect(sender.send).toHaveBeenCalledTimes(2);
     });
 });
 

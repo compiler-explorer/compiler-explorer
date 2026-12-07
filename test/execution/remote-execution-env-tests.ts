@@ -35,6 +35,28 @@ function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
     return triple;
 }
 
+describe('Remote execution limits', () => {
+    it('gives benchmarks sent to the benchmark hosts benchmarkExecTimeoutMs', async () => {
+        const ceProps = fakeProps({
+            binaryExecTimeoutMs: 20_000,
+            benchmarkExecTimeoutMs: 30_000,
+            'execqueue.benchmark_specialty': 'profile',
+            'execqueue.queue_url': 'https://sqs/prod-execqueue',
+        });
+        const limitFor = (specialty: ExecutionSpecialty) =>
+            (
+                new RemoteExecutionEnvironment(
+                    {ceProps, awsProps: fakeProps({region: 'us-east-1'})} as any,
+                    tripleFor(specialty),
+                    'h',
+                ) as any
+            ).timeoutMs;
+
+        expect(limitFor(ExecutionSpecialty.profile)).toEqual(30_000);
+        expect(limitFor(ExecutionSpecialty.cpu)).toEqual(20_000);
+    });
+});
+
 describe('Remote execution failure reporting', () => {
     function makeEnv(specialty: ExecutionSpecialty) {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;

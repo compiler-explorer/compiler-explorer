@@ -32,6 +32,7 @@ import * as utils from '../utils.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js';
 import {IExecutionEnvironment} from './execution-env.interfaces.js';
+import {RemoteExecutionQuery} from './execution-query.js';
 import {SentExecutionResult, SqsExecuteRequester} from './sqs-execution-queue.js';
 
 /** What to tell the user when no result came back: no host picked the request up, or the run took too long. */
@@ -45,10 +46,17 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private execQueue: SqsExecuteRequester;
     private guid: string;
     private environment: CompilationEnvironment;
+    private timeoutMs: number;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
         this.triple = triple;
+        const ceProps = environment.ceProps;
+        const binaryExecTimeoutMs = ceProps<number>('binaryExecTimeoutMs', 10000);
+        const isBenchmark = triple.specialty === RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
+        this.timeoutMs = isBenchmark
+            ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
+            : binaryExecTimeoutMs;
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);
@@ -69,12 +77,13 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             guid: this.guid,
             hash: this.packageHash,
             params: params,
+            timeoutMs: this.timeoutMs,
         });
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
         const startTime = process.hrtime.bigint();
-        const waiter = new EventsWsWaiter(this.environment.ceProps);
+        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs);
         try {
             await waiter.subscribe(this.guid);
 
