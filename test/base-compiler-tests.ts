@@ -1068,6 +1068,31 @@ describe('Rust options', () => {
     });
 });
 
+describe('Rust IR emit filtering', () => {
+    beforeAll(() => props.initialize(path.resolve('./test/test-properties/rust'), ['local']));
+    afterAll(() => props.reset());
+    afterEach(() => vi.restoreAllMocks());
+
+    it('removes only asm and mir emits, in any spelling', async () => {
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({semver: 'nightly', lang: 'rust', options: ''}),
+            makeCompilationEnvironment({languages}),
+        );
+        const superIR = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
+        const options = ['--crate-name', 'asm', '--emit=asm=/tmp/x.s,llvm-ir', '--emit', 'mir', 'a.rs', '--emit'];
+        await compiler.generateIR('/tmp/dir/example.rs', options, {} as any, false, {});
+        expect(superIR.mock.calls[0][1]).toEqual([
+            '--crate-name',
+            'asm',
+            '--emit=llvm-ir',
+            'a.rs',
+            '--emit',
+            '--codegen',
+            'extra-filename=llvm-ir-gen',
+        ]);
+    });
+});
+
 describe('Rust overrides', () => {
     let ce: CompilationEnvironment;
     const executingCompilerInfo = makeFakeCompilerInfo({
@@ -1434,7 +1459,16 @@ describe('Flat ClangIR', () => {
 
         const result = await compiler.generateClangir(
             '/tmp/example.cpp',
-            ['-S', '-fcolor-diagnostics', '-fsave-optimization-record', '-o', '/tmp/output.s', '/tmp/example.cpp'],
+            [
+                '-S',
+                '-fcolor-diagnostics',
+                '-fsave-optimization-record',
+                '-fsave-optimization-record=yaml',
+                '-foptimization-record-file=/tmp/r.yaml',
+                '-o',
+                '/tmp/output.s',
+                '/tmp/example.cpp',
+            ],
             {flatCFG: true},
         );
 
@@ -1443,6 +1477,8 @@ describe('Flat ClangIR', () => {
         expect(args).not.toContain('-emit-cir-flat');
         expect(args).not.toContain('-fcolor-diagnostics');
         expect(args).not.toContain('-fsave-optimization-record');
+        expect(args).not.toContain('-fsave-optimization-record=yaml');
+        expect(args).not.toContain('-foptimization-record-file=/tmp/r.yaml');
         expect(args).not.toContain('/tmp/output.s');
         const clangir = args.indexOf('-fclangir');
         expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
@@ -1520,6 +1556,20 @@ describe('Flat ClangIR', () => {
 
         const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
         expect(result).toEqual([{text: 'Exceeded max output limit'}]);
+    });
+});
+
+describe('Preprocessor output options', () => {
+    it('drops every -o pair so the output goes to stdout', async () => {
+        const compiler = new ClangCompiler(
+            makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+        const run = vi
+            .spyOn(compiler, 'runCompilerRawOutput')
+            .mockResolvedValue({code: 0, stdout: '', stderr: '', filenameTransform: (x: string) => x} as any);
+        await compiler.generatePP('/tmp/example.cpp', ['-o', '/tmp/output.s', '-o', 'user.o'], {} as any);
+        expect(run.mock.calls[0][1]).toEqual(['-E']);
     });
 });
 

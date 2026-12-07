@@ -53,6 +53,28 @@ export type ExecCompilerCachedFunc = (
     options?: ExecutionOptionsWithEnv,
 ) => Promise<UnprocessedExecResult>;
 
+// Clang takes the last occurrence of these flags, and accepts both the joined and the separate spelling.
+function lastOptionValue(options: string[], joinedPrefixes: string[], separateFlags: string[]): string | undefined {
+    let value: string | undefined;
+    options.forEach((option, i) => {
+        const prefix = joinedPrefixes.find(candidate => option.startsWith(candidate));
+        if (prefix) {
+            value = option.substring(prefix.length);
+        } else if (separateFlags.includes(option) && i + 1 < options.length) {
+            value = options[i + 1];
+        }
+    });
+    return value;
+}
+
+function lastTargetOption(options: string[]): string | undefined {
+    return lastOptionValue(options, ['-target=', '--target='], ['-target', '--target']);
+}
+
+function lastStdlibOption(options: string[]): string | undefined {
+    return lastOptionValue(options, ['-stdlib=', '--stdlib='], ['--stdlib']);
+}
+
 export class BuildEnvSetupBase {
     protected compiler: any;
     protected env: any;
@@ -170,18 +192,7 @@ export class BuildEnvSetupBase {
             return option.startsWith('-march=');
         });
 
-        let target = _.find(this.compilerOptionsArr, option => {
-            return option.startsWith('-target=') || option.startsWith('--target=');
-        });
-
-        if (target) {
-            target = target.substring(target.indexOf('=') + 1);
-        } else {
-            const targetIdx = this.compilerOptionsArr.indexOf('-target');
-            if (targetIdx !== -1) {
-                target = this.compilerOptionsArr[targetIdx + 1];
-            }
-        }
+        const target = lastTargetOption(this.compilerOptionsArr);
 
         if (arch) {
             arch = arch.substring(7);
@@ -200,19 +211,7 @@ export class BuildEnvSetupBase {
     }
 
     getLibcxx(key: CacheKey): string {
-        const match = this.compiler.options.match(/-stdlib=(\S*)/i);
-        if (match) {
-            return match[1];
-        }
-        const stdlibOption: string | undefined = _.find(key.options, option => {
-            return option.startsWith('-stdlib=');
-        });
-
-        if (stdlibOption) {
-            return stdlibOption.substring(8);
-        }
-
-        return this.defaultLibCxx;
+        return lastStdlibOption(this.compilerOptionsArr) ?? lastStdlibOption(key.options) ?? this.defaultLibCxx;
     }
 
     getTarget(key: CacheKey): string {
@@ -228,15 +227,7 @@ export class BuildEnvSetupBase {
         if (key.options.includes('-m32')) {
             return 'x86';
         }
-        const target: string | undefined = _.find(key.options, option => {
-            return option.startsWith('-target=') || option.startsWith('--target=');
-        });
-
-        if (target) {
-            return target.substring(target.indexOf('=') + 1);
-        }
-
-        return 'x86_64';
+        return lastTargetOption(key.options) ?? 'x86_64';
     }
 
     hasBinariesToLink(details: VersionInfo) {

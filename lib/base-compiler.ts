@@ -159,10 +159,12 @@ import {
 import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
 
+// Removes every occurrence of the option and its value, so that a user-supplied copy cannot survive CE's own.
 function removeOption(options: string[], option: string): void {
-    const index = options.indexOf(option);
-    if (index !== -1) {
+    let index = options.indexOf(option);
+    while (index !== -1) {
         options.splice(index, 2);
+        index = options.indexOf(option);
     }
 }
 
@@ -220,6 +222,20 @@ type ProjectBuild = {
     outputFilename: string;
     executeOptions: ExecutableExecutionOptions;
 };
+
+// Options that make a second compiler run write files the main run also writes, see bugs #5854 / #6745. Clang's
+// -foptimization-record-file= implies -fsave-optimization-record, so it needs to go too. -foptimization-record-passes=
+// only narrows an existing record and does not enable one, so it is left alone.
+const optionsDroppedForExtraPasses = ['-fcolor-diagnostics', '-E', '-fsave-optimization-record'];
+const optionPrefixesDroppedForExtraPasses = ['-fsave-optimization-record=', '-foptimization-record-file='];
+
+function removeOptionsThatClashWithMainOutput(options: string[]): string[] {
+    return options.filter(
+        option =>
+            !optionsDroppedForExtraPasses.includes(option) &&
+            !optionPrefixesDroppedForExtraPasses.some(prefix => option.startsWith(prefix)),
+    );
+}
 
 const flattenedClangirHeader = '// -----// IR Dump After CIRFlattenCFG';
 
@@ -1630,7 +1646,7 @@ export class BaseCompiler {
         newOptions.push(
             // `-E` /`-fsave-optimization-record` switches caused simultaneus writes into some output files,
             // see bugs #5854 / #6745
-            ...options.filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option)),
+            ...removeOptionsThatClashWithMainOutput(options),
             // produce IR
             ...unwrap(this.compiler.irArg),
         );
@@ -1734,9 +1750,8 @@ export class BaseCompiler {
     // dumping the module after the cir-flatten-cfg pass. That pass only runs on the -fclangir codegen path, and
     // MLIR writes the dump to stderr.
     async generateFlatClangir(inputFilename: string, options: string[]): Promise<ResultLine[]> {
-        const newOptions = options
-            // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
-            .filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option))
+        // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
+        const newOptions = removeOptionsThatClashWithMainOutput(options)
             // -S -emit-llvm stops after lowering to LLVM IR: the pass we want has run by then, and the backend hasn't.
             // In binary mode that leaves any linker flags unused, which -Werror would otherwise turn into an error.
             .concat([
@@ -3378,7 +3393,7 @@ export class BaseCompiler {
         }
         options.push(...libsAndOptions.options, ...libIncludes);
 
-        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(options.join(' ')));
+        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(this.joinFlagsForEnvironment(options)));
 
         cmakeExecParams.ldPath = [dirPath];
 
@@ -3433,20 +3448,37 @@ export class BaseCompiler {
         return '';
     }
 
+    /**
+     * The shell quoting is for the POSIX shell Make and Ninja use. On Windows the generated commands are not parsed
+     * that way, and the quoting there is not handled yet, so the arguments are joined as they always were.
+     * RUSTFLAGS is also joined plainly, because cargo splits it on whitespace and never parses quotes.
+     */
+    private usesPlainFlagJoin(): boolean {
+        return process.platform === 'win32' || this.lang.id === 'rust';
+    }
+
+    private joinFlagsForEnvironment(options: string[]): string {
+        return this.usesPlainFlagJoin() ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
+    }
+
+    private splitFlagsFromEnvironment(flags: string | undefined): string[] {
+        return this.usesPlainFlagJoin() ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
+    }
+
     getUsedEnvironmentVariableFlags(makeExecParams: ExecutionOptionsWithEnv) {
         if (this.lang.id === 'c++') {
-            return splitArguments(makeExecParams.env.CXXFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CXXFLAGS);
         }
         if (this.lang.id === 'fortran') {
-            return splitArguments(makeExecParams.env.FFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.FFLAGS);
         }
         if (this.lang.id === 'cuda') {
-            return splitArguments(makeExecParams.env.CUDAFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CUDAFLAGS);
         }
         if (this.lang.id === 'rust') {
-            return splitArguments(makeExecParams.env.RUSTFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.RUSTFLAGS);
         }
-        return splitArguments(makeExecParams.env.CFLAGS);
+        return this.splitFlagsFromEnvironment(makeExecParams.env.CFLAGS);
     }
 
     async cmake(
