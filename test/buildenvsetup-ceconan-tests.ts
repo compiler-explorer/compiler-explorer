@@ -710,7 +710,9 @@ describe('Option spellings used to pick the prebuilt library variant', () => {
     );
 
     it('takes the last stdlib and target, in their separate spellings too', () => {
-        const key = {options: ['-stdlib=libstdc++', '--stdlib', 'libc++', '-target', 'i686-linux-gnu']} as any;
+        const key = {
+            options: ['-stdlib=libstdc++', '--stdlib', 'libc++', '--target=aarch64', '-target', 'i686-linux-gnu'],
+        } as any;
         expect(setup.getLibcxx(key)).toEqual('libc++');
         expect(setup.getTarget(key)).toEqual('i686-linux-gnu');
     });
