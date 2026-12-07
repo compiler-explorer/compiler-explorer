@@ -3393,7 +3393,7 @@ export class BaseCompiler {
         }
         options.push(...libsAndOptions.options, ...libIncludes);
 
-        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(options.join(' ')));
+        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(this.joinFlagsForEnvironment(options)));
 
         cmakeExecParams.ldPath = [dirPath];
 
@@ -3448,20 +3448,32 @@ export class BaseCompiler {
         return '';
     }
 
+    /**
+     * The shell quoting is for the POSIX shell Make and Ninja use. On Windows the generated commands are not parsed
+     * that way, and the quoting there is not handled yet, so the arguments are joined as they always were.
+     */
+    private joinFlagsForEnvironment(options: string[]): string {
+        return process.platform === 'win32' ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
+    }
+
+    private splitFlagsFromEnvironment(flags: string | undefined): string[] {
+        return process.platform === 'win32' ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
+    }
+
     getUsedEnvironmentVariableFlags(makeExecParams: ExecutionOptionsWithEnv) {
         if (this.lang.id === 'c++') {
-            return splitArguments(makeExecParams.env.CXXFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CXXFLAGS);
         }
         if (this.lang.id === 'fortran') {
-            return splitArguments(makeExecParams.env.FFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.FFLAGS);
         }
         if (this.lang.id === 'cuda') {
-            return splitArguments(makeExecParams.env.CUDAFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CUDAFLAGS);
         }
         if (this.lang.id === 'rust') {
-            return splitArguments(makeExecParams.env.RUSTFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.RUSTFLAGS);
         }
-        return splitArguments(makeExecParams.env.CFLAGS);
+        return this.splitFlagsFromEnvironment(makeExecParams.env.CFLAGS);
     }
 
     async cmake(

@@ -1206,3 +1206,24 @@ describe('allSettledOrThrow', () => {
         expect(slowFinished).toBe(true);
     });
 });
+
+describe('Shell environment argument joining', () => {
+    const awkward = ['-DMSG=a b', "-DQUOTE=it's", '-DHOME=$HOME', '-DDQ="x"', ''];
+
+    it('leaves plain arguments alone', () => {
+        expect(utils.joinArgumentsForShellEnvironment(['-O2', '-I/some/dir-1.0', '-DX=1'])).toEqual(
+            '-O2 -I/some/dir-1.0 -DX=1',
+        );
+    });
+
+    it('quotes spaces, single quotes and dollars', () => {
+        expect(utils.joinArgumentsForShellEnvironment(['-DMSG=a b'])).toEqual("'-DMSG=a b'");
+        expect(utils.joinArgumentsForShellEnvironment(["-DQ=it's"])).toEqual("'-DQ=it'\\''s'");
+        expect(utils.joinArgumentsForShellEnvironment(['-DH=$HOME'])).toEqual("'-DH=$$HOME'");
+    });
+
+    it('round-trips through the splitter', () => {
+        const joined = utils.joinArgumentsForShellEnvironment(awkward);
+        expect(utils.splitArgumentsFromShellEnvironment(joined)).toEqual(awkward);
+    });
+});
