@@ -421,6 +421,19 @@ describe('Per-request temp directory cleanup', () => {
             expect(dirs).toHaveLength(1);
             await vi.waitFor(async () => expect(await utils.dirExists(dirs[0])).toBe(false));
         });
+
+        it('stops marking the result as on its way to the cache when the compiler throws', async () => {
+            (compiler as any).mtime = new Date();
+            vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
+            const marked = vi.spyOn(ce, 'setCachingInProgress');
+
+            await expect(
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions()),
+            ).rejects.toThrow('cannot spawn');
+
+            expect(marked).toHaveBeenCalledOnce();
+            expect(ce.willBeInCacheSoon(marked.mock.calls[0][0])).toBe(false);
+        });
     });
 });
 

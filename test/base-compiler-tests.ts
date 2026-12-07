@@ -1791,6 +1791,14 @@ describe('Timeouts', () => {
         expect(makeCompiler().getDefaultExecOptions().timeoutSubject).toEqual('compilation');
     });
 
+    it('keeps the label out of the compiler cache key', () => {
+        const compiler = makeCompiler() as any;
+        const options = compiler.getDefaultExecOptions();
+        const {timeoutSubject, ...unlabelled} = options;
+        const key = (opts: object) => JSON.stringify(compiler.getCompilerCacheKey('/dev/null', ['--version'], opts));
+        expect(key(options)).toEqual(key(unlabelled));
+    });
+
     it('labels a user program as executing', async () => {
         const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue({
             ...timedOutStep,

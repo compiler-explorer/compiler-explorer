@@ -555,7 +555,9 @@ export class BaseCompiler {
         args: string[],
         options: ExecutionOptionsWithEnv,
     ): CompilationCacheKey {
-        return {mtime: this.mtime, compiler, args, options};
+        // timeoutSubject only changes the wording of the timeout message, and a run that timed out is never cached.
+        const {timeoutSubject, ...optionsForKey} = options;
+        return {mtime: this.mtime, compiler, args, options: optionsForKey};
     }
 
     public async execCompilerCached(
@@ -604,18 +606,21 @@ export class BaseCompiler {
 
             if (!result) {
                 this.env.setCachingInProgress(hash);
-                result = await this.env.enqueue(async () => {
-                    const res = await this.exec(compiler, args, options);
-                    if (res.okToCache) {
-                        try {
-                            await this.env.compilerCachePut(key, res, undefined);
-                        } catch (e) {
-                            logger.info('Uncaught exception caching compilation results', e);
+                try {
+                    result = await this.env.enqueue(async () => {
+                        const res = await this.exec(compiler, args, options);
+                        if (res.okToCache) {
+                            try {
+                                await this.env.compilerCachePut(key, res, undefined);
+                            } catch (e) {
+                                logger.info('Uncaught exception caching compilation results', e);
+                            }
                         }
-                    }
+                        return res;
+                    });
+                } finally {
                     this.env.clearCachingInProgress(hash);
-                    return res;
-                });
+                }
             }
 
             return result;
