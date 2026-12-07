@@ -223,6 +223,20 @@ type ProjectBuild = {
     executeOptions: ExecutableExecutionOptions;
 };
 
+// Options that make a second compiler run write files the main run also writes, see bugs #5854 / #6745. Clang's
+// -foptimization-record-file= implies -fsave-optimization-record, so it needs to go too. -foptimization-record-passes=
+// only narrows an existing record and does not enable one, so it is left alone.
+const optionsDroppedForExtraPasses = ['-fcolor-diagnostics', '-E', '-fsave-optimization-record'];
+const optionPrefixesDroppedForExtraPasses = ['-fsave-optimization-record=', '-foptimization-record-file='];
+
+export function removeOptionsThatClashWithMainOutput(options: string[]): string[] {
+    return options.filter(
+        option =>
+            !optionsDroppedForExtraPasses.includes(option) &&
+            !optionPrefixesDroppedForExtraPasses.some(prefix => option.startsWith(prefix)),
+    );
+}
+
 const flattenedClangirHeader = '// -----// IR Dump After CIRFlattenCFG';
 
 // Pulls the module printed by --mlir-print-ir-after=cir-flatten-cfg out of stderr, which also holds the compiler's
@@ -1632,7 +1646,7 @@ export class BaseCompiler {
         newOptions.push(
             // `-E` /`-fsave-optimization-record` switches caused simultaneus writes into some output files,
             // see bugs #5854 / #6745
-            ...options.filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option)),
+            ...removeOptionsThatClashWithMainOutput(options),
             // produce IR
             ...unwrap(this.compiler.irArg),
         );
@@ -1736,9 +1750,8 @@ export class BaseCompiler {
     // dumping the module after the cir-flatten-cfg pass. That pass only runs on the -fclangir codegen path, and
     // MLIR writes the dump to stderr.
     async generateFlatClangir(inputFilename: string, options: string[]): Promise<ResultLine[]> {
-        const newOptions = options
-            // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
-            .filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option))
+        // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
+        const newOptions = removeOptionsThatClashWithMainOutput(options)
             // -S -emit-llvm stops after lowering to LLVM IR: the pass we want has run by then, and the backend hasn't.
             // In binary mode that leaves any linker flags unused, which -Werror would otherwise turn into an error.
             .concat([

@@ -28,7 +28,7 @@ import path from 'node:path';
 import PromClient from 'prom-client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
+import {BaseCompiler, extractFlattenedClangir, removeOptionsThatClashWithMainOutput} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -1391,6 +1391,61 @@ describe('Rust MIR opt pipeline output cap', () => {
     });
 });
 
+describe('Options dropped from extra compiler passes', () => {
+    it('drops the exact options and their =value forms', () => {
+        const options = [
+            '-O2',
+            '-fcolor-diagnostics',
+            '-E',
+            '-fsave-optimization-record',
+            '-fsave-optimization-record=yaml',
+            '-fsave-optimization-record=bitstream',
+            '-foptimization-record-file=/tmp/remarks.yaml',
+            '-foptimization-record-passes=inline',
+            '-fno-save-optimization-record',
+        ];
+        expect(removeOptionsThatClashWithMainOutput(options)).toEqual([
+            '-O2',
+            '-foptimization-record-passes=inline',
+            '-fno-save-optimization-record',
+        ]);
+    });
+
+    it('does not modify the options it is given', () => {
+        const options = ['-E', '-fsave-optimization-record=yaml'];
+        removeOptionsThatClashWithMainOutput(options);
+        expect(options).toEqual(['-E', '-fsave-optimization-record=yaml']);
+    });
+
+    it('applies to the IR pass', async () => {
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({lang: 'c++', exe: 'clang', irArg: ['-S', '-emit-llvm']}),
+            makeCompilationEnvironment({languages}),
+        );
+        const run = vi.spyOn(compiler, 'runCompiler').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            stdout: [],
+            stderr: [],
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+        await compiler.generateIR(
+            '/tmp/example.cpp',
+            ['-O2', '-fsave-optimization-record=yaml', '-foptimization-record-file=/tmp/r.yaml'],
+            {} as any,
+            false,
+            makeFakeParseFiltersAndOutputOptions({}),
+        );
+        const args = run.mock.calls[0][1];
+        expect(args).toContain('-O2');
+        expect(args).not.toContain('-fsave-optimization-record=yaml');
+        expect(args).not.toContain('-foptimization-record-file=/tmp/r.yaml');
+    });
+});
+
 describe('Flat ClangIR', () => {
     const header = '// -----// IR Dump After CIRFlattenCFG: cir-flatten-cfg //----- //';
     const module = ['!s32i = !cir.int<s, 32>', 'module @"<source>" {', '  cir.func @f() {', '  }', '}'];
@@ -1434,7 +1489,15 @@ describe('Flat ClangIR', () => {
 
         const result = await compiler.generateClangir(
             '/tmp/example.cpp',
-            ['-S', '-fcolor-diagnostics', '-fsave-optimization-record', '-o', '/tmp/output.s', '/tmp/example.cpp'],
+            [
+                '-S',
+                '-fcolor-diagnostics',
+                '-fsave-optimization-record',
+                '-fsave-optimization-record=yaml',
+                '-o',
+                '/tmp/output.s',
+                '/tmp/example.cpp',
+            ],
             {flatCFG: true},
         );
 
@@ -1443,6 +1506,7 @@ describe('Flat ClangIR', () => {
         expect(args).not.toContain('-emit-cir-flat');
         expect(args).not.toContain('-fcolor-diagnostics');
         expect(args).not.toContain('-fsave-optimization-record');
+        expect(args).not.toContain('-fsave-optimization-record=yaml');
         expect(args).not.toContain('/tmp/output.s');
         const clangir = args.indexOf('-fclangir');
         expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
