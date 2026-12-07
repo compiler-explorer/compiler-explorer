@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {AppArguments} from '../app.interfaces.js';
-import {CompilationEnvironment} from '../compilation-env.js';
+import {CompilationEnvironment, findMultiarch} from '../compilation-env.js';
 import {CompilationQueue} from '../compilation-queue.js';
 import {FormattingService} from '../formatting-service.js';
 import {CompileHandler} from '../handlers/compile.js';
@@ -54,6 +54,7 @@ export async function initializeCompilationEnvironment(
         compilationQueue,
         formattingService,
         appArgs.doCache,
+        await findMultiarch(),
     );
 
     const compileHandler = new CompileHandler(compilationEnvironment, awsProps, appArgs);
