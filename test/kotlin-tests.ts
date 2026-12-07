@@ -29,7 +29,8 @@ import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {KotlinCompiler} from '../lib/compilers/index.js';
-import {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {BuildResult, CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {BasicExecutionResult} from '../types/execution/execution.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
@@ -170,5 +171,27 @@ describe('Kotlin IR in the AST view', () => {
             const result = await compiler.readIrDumps(path.join(newTempDir(), 'kotlin-ir'));
             expect(result).toEqual([{text: '<No Kotlin IR generated>'}]);
         });
+    });
+});
+
+describe('Running a Kotlin program', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('runs the jar with a stack deep enough to load the standard library, passing on the user arguments', async () => {
+        const compiler = makeCompiler(makeCompilationEnvironment({languages}), '2.4.21');
+        const dirPath = newTempDir();
+        vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 0, dirPath} as BuildResult);
+        const runExecutable = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as BasicExecutionResult);
+
+        const key = compiler.getCacheKey('fun main() {}', [], {}, {}, [], [], []);
+        await compiler.handleInterpreting(key, {args: ['first', 'second'], stdin: '', ldPath: [], env: {}});
+
+        const [, {args}, homeDir] = runExecutable.mock.calls[0];
+        expect(homeDir).toEqual(dirPath);
+        expect(args).toContain('-Xss512K');
+        expect(args).not.toContain('-cp');
+        expect(args.slice(-4)).toEqual(['-jar', 'example.jar', 'first', 'second']);
     });
 });
