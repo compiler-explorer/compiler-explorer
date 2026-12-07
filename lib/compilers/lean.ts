@@ -32,14 +32,26 @@ import {CompilationEnvironment} from '../compilation-env.js';
 
 export class LeanCompiler extends BaseCompiler {
     // Lean frontend options that are forwarded to `lean` instead of `leanc`; everything else is a C compiler flag.
-    // Short options that clang also uses (-c, -o, -l, -s, -p, -MD, ...) are deliberately not listed.
-    private readonly leanFlags = new Set(['--profile', '--stats', '--quiet', '--json', '--exitOnPanic']);
-    // Options whose value is either joined with `=` or is the next argument.
+    // This is a subset of the options in Lean's src/util/shell.cpp. Short options that clang also uses (-c, -o, -l, -s,
+    // -p, -E, -M, -MD, ...) are deliberately not listed. The options that choose an output or change what lean does
+    // (--c, --bc, --o, --i, --run, --stdin, --server, --worker, --print-*, --help, --version) are not listed either:
+    // Compiler Explorer passes its own --c= to read the generated C, and the others make no sense for a compile step.
+    private readonly leanFlags = new Set([
+        '--profile',
+        '--stats',
+        '--quiet',
+        '--json',
+        '--exitOnPanic',
+        '--deps',
+        '--src-deps',
+        '--deps-json',
+        '--features',
+    ]);
+    // Options whose value is either joined with `=` or is the next argument. -D and -j are special: their value may
+    // also be joined directly to the option, see isJoinedLeanFlag.
     private readonly leanFlagsWithValue = new Set([
         '-D',
         '-j',
-        '-E',
-        '-M',
         '--memory',
         '--threads',
         '--tstack',
@@ -49,6 +61,10 @@ export class LeanCompiler extends BaseCompiler {
         '--load-dynlib',
         '--setup',
         '--error',
+        '--incr-save',
+        '--incr-load',
+        '--incr-header-save',
+        '--debug',
     ]);
 
     static get key() {

@@ -1,4 +1,4 @@
-// Copyright (c) 2018, Compiler Explorer Authors
+// Copyright (c) 2026, Compiler Explorer Authors
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -41,26 +41,31 @@ describe('Lean option routing', () => {
         compiler = new LeanCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'lean' as LanguageKey}), env);
     });
 
-    function partition(options: string[]): Partition {
+    // Real requests look like: --c=<out>, user options, input file.
+    function partition(userOptions: string[]): Partition {
         const partitionOptions = (compiler as any).partitionOptionsForSteps.bind(compiler);
-        return partitionOptions(options, '/tmp/example.lean');
+        return partitionOptions(['--c=/tmp/out.c', ...userOptions, '/tmp/example.lean'], '/tmp/example.lean');
     }
 
+    const cOut = '--c=/tmp/out.c';
+    const input = '/tmp/example.lean';
+
     it('sends -D with a separate value to lean', () => {
-        const result = partition(['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '/tmp/example.lean']);
-        expect(result.leanOptions).toEqual(['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '/tmp/example.lean']);
+        const result = partition(['-D', 'maxRecDepth=2000']);
+        expect(result.leanOptions).toEqual([cOut, '-D', 'maxRecDepth=2000', input]);
         expect(result.leancOptions).toEqual([]);
     });
 
     it('sends joined -Dname=value to lean', () => {
-        const result = partition(['-Dpp.all=true', '/tmp/example.lean']);
-        expect(result.leanOptions).toEqual(['-Dpp.all=true', '/tmp/example.lean']);
+        const result = partition(['-Dpp.all=true']);
+        expect(result.leanOptions).toEqual([cOut, '-Dpp.all=true', input]);
         expect(result.leancOptions).toEqual([]);
     });
 
     it('keeps separate-value long options together with their value', () => {
         const result = partition(['--threads', '2', '--memory=512', '-j', '4', '--error', 'warning', '--json']);
         expect(result.leanOptions).toEqual([
+            cOut,
             '--threads',
             '2',
             '--memory=512',
@@ -69,19 +74,47 @@ describe('Lean option routing', () => {
             '--error',
             'warning',
             '--json',
+            input,
         ]);
         expect(result.leancOptions).toEqual([]);
     });
 
     it('does not take a following argument for --timeout', () => {
         const result = partition(['--timeout', '-O3']);
-        expect(result.leanOptions).toEqual(['--timeout']);
+        expect(result.leanOptions).toEqual([cOut, '--timeout', input]);
         expect(result.leancOptions).toEqual(['-O3']);
     });
 
     it('still sends C compiler flags to leanc', () => {
         const result = partition(['-O3', '-march=native', '-MD', '-lm', '-D', 'x=1', '--stats']);
-        expect(result.leanOptions).toEqual(['-D', 'x=1', '--stats']);
+        expect(result.leanOptions).toEqual([cOut, '-D', 'x=1', '--stats', input]);
         expect(result.leancOptions).toEqual(['-O3', '-march=native', '-MD', '-lm']);
+    });
+
+    it('sends the clang short options -E and -M to leanc without consuming the next option', () => {
+        const result = partition(['-M', '-O3', '-E', '-g']);
+        expect(result.leanOptions).toEqual([cOut, input]);
+        expect(result.leancOptions).toEqual(['-M', '-O3', '-E', '-g']);
+    });
+
+    it('still sends the long forms of --memory and --error to lean', () => {
+        const result = partition(['--memory', '512', '--error=warning']);
+        expect(result.leanOptions).toEqual([cOut, '--memory', '512', '--error=warning', input]);
+        expect(result.leancOptions).toEqual([]);
+    });
+
+    it('sends incremental and dependency options to lean with their values', () => {
+        const result = partition(['--incr-save', 'a.inc', '--incr-load=b.inc', '--incr-header-save', 'h', '--deps']);
+        expect(result.leanOptions).toEqual([
+            cOut,
+            '--incr-save',
+            'a.inc',
+            '--incr-load=b.inc',
+            '--incr-header-save',
+            'h',
+            '--deps',
+            input,
+        ]);
+        expect(result.leancOptions).toEqual([]);
     });
 });
