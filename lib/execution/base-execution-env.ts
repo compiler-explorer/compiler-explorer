@@ -180,6 +180,10 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         return execOptions;
     }
 
+    setTimeoutMs(timeoutMs: number) {
+        this.timeoutMs = timeoutMs;
+    }
+
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
         assert(this.buildResult);
         assert(this.dirPath);

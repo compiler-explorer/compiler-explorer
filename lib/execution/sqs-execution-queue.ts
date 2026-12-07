@@ -31,6 +31,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {SentryCapture} from '../sentry.js';
 import {SlotPool} from '../slot-pool.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
@@ -44,6 +45,8 @@ export type RemoteExecutionMessage = {
     params: ExecutionParams;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
     sentTimestampMs?: number;
+    /** How long the run may take. Requesters from before this field leave it out. */
+    timeoutMs?: number;
 };
 
 export class SqsExecuteQueueBase {
@@ -241,7 +244,10 @@ async function doOneExecution(
     }
 
     const msg = await queue.pop();
-    if (msg?.guid && isAbandoned(msg, Date.now(), remoteExecutionWaitMs(compilationEnvironment.ceProps))) {
+    // A requester from before timeoutMs doesn't send it, and runs by its own binaryExecTimeoutMs, assumed to be this host's.
+    const timeoutMs = msg?.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
+    const waitMs = remoteExecutionWaitMs(timeoutMs);
+    if (msg?.guid && isAbandoned(msg, Date.now(), waitMs)) {
         // A worker that falls behind would otherwise spend its time on these while every newer
         // request waits behind them and is abandoned in turn.
         logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
@@ -255,8 +261,18 @@ async function doOneExecution(
             executor = localExecutor;
             const result = await executePool.run(async () => {
                 await localExecutor.downloadExecutablePackage(msg.hash);
+                // Queueing and the download used some of the requester's wait, so the run gets only what is left,
+                // less a second for the reply: a run that used its whole limit would finish after the requester gave up.
+                const leftMs =
+                    msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
+                if (leftMs <= 0) return undefined;
+                localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
                 return await localExecutor.execute(msg.params);
             });
+            if (result === undefined) {
+                logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
+                return;
+            }
 
             const endTime = Date.now();
             const duration = endTime - startTime;
@@ -272,6 +288,8 @@ async function doOneExecution(
         } catch (e) {
             // todo: e is undefined somehow?
             logger.error(e);
+            // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
+            if (isAbandoned(msg, Date.now(), waitMs)) return;
 
             const endTime = Date.now();
             const duration = endTime - startTime;
@@ -298,6 +316,39 @@ async function doOneExecution(
     }
 }
 
+// How long a worker thread backs off after an error, so a persistently failing queue is not hammered.
+const WORKER_ERROR_BACKOFF_MS = 5000;
+
+// Runs one pass of the worker loop and returns false if it threw, so the loop keeps going and can back off.
+export async function tryOneExecution(
+    queue: SqsWorkerMode,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
+): Promise<boolean> {
+    try {
+        await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
+        return true;
+    } catch (error) {
+        logger.error('Error in execution worker thread:', error);
+        SentryCapture(error, 'execution worker thread error');
+        return false;
+    }
+}
+
+export async function runWorkerLoop(
+    queue: SqsWorkerMode,
+    startDelayMs: number,
+    runOnePass: () => Promise<boolean>,
+): Promise<void> {
+    await sleep(startDelayMs);
+    while (!queue.isDraining()) {
+        const ok = await runOnePass();
+        if (!ok && queue.isDraining()) break;
+        await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
+    }
+}
+
 export function executionWorkerThreads(ceProps: PropertyGetter): number {
     const numThreads = ceProps<number>('execqueue.worker_threads', 2);
     if (!Number.isInteger(numThreads) || numThreads < 1)
@@ -321,14 +372,11 @@ export function startExecutionWorkerThread(
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
     const numThreads = executionWorkerThreads(ceProps);
-    const runThread = async (startDelayMs: number) => {
-        await sleep(startDelayMs);
-        while (!queue.isDraining()) {
-            await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
-            await sleep(100);
-        }
-    };
-    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
+    const threads = Array.from({length: numThreads}, (_, i) =>
+        runWorkerLoop(queue, 1500 + i * 30, () =>
+            tryOneExecution(queue, compilationEnvironment, persistentSender, executePool),
+        ),
+    );
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
     // and running executions finish first. Graceful bounds how long this may take.
