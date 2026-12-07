@@ -33,7 +33,7 @@ import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
-import {RustCompiler} from '../lib/compilers/rust.js';
+import {RustCompiler, removeEmitKinds} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
 import * as exec from '../lib/exec.js';
@@ -1065,6 +1065,81 @@ describe('Rust options', () => {
         expect(options).not.toContain('--crate-type');
         const optionsTwoArgs = compiler.optionsForFilter({}, 'output.o', ['--crate-type', 'bin']);
         expect(optionsTwoArgs).not.toContain('--crate-type');
+    });
+});
+
+describe('Rust IR emit filtering', () => {
+    let ce: CompilationEnvironment;
+    const compilerInfo = makeFakeCompilerInfo({semver: 'nightly', lang: 'rust', options: ''});
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        props.initialize(path.resolve('./test/test-properties/rust'), ['local']);
+    });
+
+    afterAll(() => {
+        props.reset();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function irOptionsFor(options: string[]): Promise<string[]> {
+        const compiler = new RustCompiler(compilerInfo, ce);
+        const spy = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
+        await compiler.generateIR('/tmp/dir/example.rs', options, {} as any, false, {});
+        return spy.mock.calls[0][1];
+    }
+
+    const extra = ['--codegen', 'extra-filename=llvm-ir-gen'];
+
+    it('removes the emit options CE adds', async () => {
+        const options = ['-C', 'debuginfo=2', '-o', '/tmp/dir/output.s', '--emit', 'asm', '--crate-type', 'rlib'];
+        expect(await irOptionsFor(options)).toEqual([
+            '-C',
+            'debuginfo=2',
+            '-o',
+            '/tmp/dir/output.ll',
+            '--crate-type',
+            'rlib',
+            ...extra,
+        ]);
+        const withMir = [...options, '--emit', 'mir=/tmp/dir/output.mir'];
+        expect(await irOptionsFor(withMir)).not.toContain('--emit');
+    });
+
+    it('does not mutate the options it is given', async () => {
+        const options = ['--emit', 'asm', 'input.rs'];
+        await irOptionsFor(options);
+        expect(options).toEqual(['--emit', 'asm', 'input.rs']);
+    });
+
+    it('keeps user values that only look like emit kinds', async () => {
+        expect(await irOptionsFor(['--crate-name', 'asm', '--cfg', 'mir=foo', '-C', 'mir=x'])).toEqual([
+            '--crate-name',
+            'asm',
+            '--cfg',
+            'mir=foo',
+            '-C',
+            'mir=x',
+            ...extra,
+        ]);
+    });
+
+    it('removes the joined --emit=asm form', async () => {
+        expect(await irOptionsFor(['--emit=asm', '--emit=mir=/tmp/x.mir', 'a.rs'])).toEqual(['a.rs', ...extra]);
+    });
+
+    it('does not throw when --emit is the last argument', async () => {
+        expect(await irOptionsFor(['a.rs', '--emit'])).toEqual(['a.rs', '--emit', ...extra]);
+    });
+
+    it('drops only the asm and mir entries of an emit list', () => {
+        const remove = (opts: string[]) => removeEmitKinds(opts, kind => kind === 'asm' || kind.startsWith('mir='));
+        expect(remove(['--emit', 'asm,llvm-ir'])).toEqual(['--emit', 'llvm-ir']);
+        expect(remove(['--emit=asm,mir=path'])).toEqual([]);
+        expect(remove(['--emit=link,asm,mir=path,obj'])).toEqual(['--emit=link,obj']);
     });
 });
 
