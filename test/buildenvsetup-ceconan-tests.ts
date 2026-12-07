@@ -597,11 +597,26 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         });
     });
 
-    it('falls back to Debug when Release is asked for but not built', async () => {
+    it('does not fall back to Debug when Release is asked for but not built', async () => {
         const possibleBuilds = {debughash: await settingsFor('Debug')};
-        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toEqual({
-            hash: 'debughash',
-            buildType: 'Debug',
+        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
+    });
+
+    it('reports the library as unavailable when Release is requested and only Debug is built', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({debughash: await settingsFor('Debug')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
+        });
+    });
+
+    it('does not use the Release package when Debug is requested', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({releasehash: await settingsFor('Release')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
         });
     });
 
