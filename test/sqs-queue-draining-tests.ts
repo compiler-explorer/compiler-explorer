@@ -294,7 +294,7 @@ describe('An execution worker running a message', () => {
         vi.useRealTimers();
     });
 
-    function setUp(message: Record<string, unknown>, downloadMs = 3_000) {
+    function setUp(message: Record<string, unknown>, downloadMs = 3_000, downloadFails = false) {
         const queue = {pop: async () => message} as any;
         const sender = {isReadyForNewMessages: () => true, getPendingAckCount: () => 0, send: vi.fn()} as any;
         const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
@@ -306,6 +306,7 @@ describe('An execution worker running a message', () => {
             .spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage')
             .mockImplementation(async () => {
                 vi.advanceTimersByTime(downloadMs);
+                if (downloadFails) throw new Error('download failed');
             });
         vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
             limits.push(this.timeoutMs);
@@ -344,6 +345,33 @@ describe('An execution worker running a message', () => {
 
         expect(worker.download).toHaveBeenCalledOnce();
         expect(worker.limits).toEqual([]);
+        expect(worker.sender.send).not.toHaveBeenCalled();
+    });
+
+    it('answers with an error when the download fails while the requester is still waiting', async () => {
+        vi.useFakeTimers({now: 1_000_000 + 10_000});
+        const worker = setUp(
+            {guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, waitMs: 35_000, sentTimestampMs: 1_000_000},
+            3_000,
+            true,
+        );
+
+        await worker.run();
+
+        expect(worker.limits).toEqual([]);
+        expect(worker.sender.send).toHaveBeenCalledOnce();
+    });
+
+    it('sends no error for a failed download once the requester has stopped waiting', async () => {
+        vi.useFakeTimers({now: 1_000_000 + 10_000});
+        const worker = setUp(
+            {guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, waitMs: 35_000, sentTimestampMs: 1_000_000},
+            24_000,
+            true,
+        );
+
+        await worker.run();
+
         expect(worker.sender.send).not.toHaveBeenCalled();
     });
 

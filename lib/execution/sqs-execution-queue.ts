@@ -322,6 +322,8 @@ export async function doOneExecution(
     } catch (e) {
         // todo: e is undefined somehow?
         logger.error(e);
+        // Nobody would read the error, and waiting for an acknowledgement that never comes holds up new work.
+        if (messageTimeLeftMs(msg, ceProps, Date.now()) <= 0) return;
 
         const endTime = Date.now();
         const duration = endTime - startTime;
