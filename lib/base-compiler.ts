@@ -3117,13 +3117,13 @@ export class BaseCompiler {
         this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
-        const makePp = this.compiler.supportsPpView ? backendOptions.producePp : undefined;
+        const makePp = this.compiler.supportsPpView && backendOptions.producePp;
         const makeGnatDebug = backendOptions.produceGnatDebug && this.compiler.supportsGnatDebugViews;
         const makeGnatDebugTree = backendOptions.produceGnatDebugTree && this.compiler.supportsGnatDebugViews;
-        const makeIr = this.compiler.supportsIrView ? backendOptions.produceIr : undefined;
-        const makeClangir = this.compiler.supportsClangirView ? backendOptions.produceClangir : undefined;
+        const makeIr = this.compiler.supportsIrView && backendOptions.produceIr;
+        const makeClangir = this.compiler.supportsClangirView && backendOptions.produceClangir;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
-        const makeOptPipeline = this.compiler.optPipeline ? backendOptions.produceOptPipeline : undefined;
+        const makeOptPipeline = this.compiler.optPipeline && backendOptions.produceOptPipeline;
         const makeRustMirOptPipeline = backendOptions.produceRustMirOptPipeline && this.compiler.rustMirOptPipeline;
         const makeRustMir = backendOptions.produceRustMir && this.compiler.supportsRustMirView;
         const makeRustMacroExp = backendOptions.produceRustMacroExp && this.compiler.supportsRustMacroExpView;
@@ -3133,11 +3133,7 @@ export class BaseCompiler {
         const makeHaskellCmm = backendOptions.produceHaskellCmm && this.compiler.supportsHaskellCmmView;
         const makeLeanC = !!backendOptions.produceLeanC && this.compiler.supportsLeanCView;
         const makeMachIr = backendOptions.produceMachIr && this.compiler.supportsMachIrView;
-        const makeGccDump =
-            this.compiler.supportsGccDump && backendOptions.produceGccDump?.opened
-                ? backendOptions.produceGccDump
-                : undefined;
-        const makeYul = this.compiler.supportsYulView ? backendOptions.produceYul : undefined;
+        const makeYul = this.compiler.supportsYulView && backendOptions.produceYul;
 
         const [
             asmResult,
@@ -3184,14 +3180,15 @@ export class BaseCompiler {
         const gnatDebugResults =
             makeGnatDebug || makeGnatDebugTree ? await this.processGnatDebugOutput(inputFilenameSafe, asmResult) : '';
 
-        const gccDumpResult = makeGccDump
-            ? await this.processGccDumpOutput(
-                  makeGccDump,
-                  asmResult,
-                  !!this.compiler.removeEmptyGccDump,
-                  outputFilename,
-              )
-            : null;
+        const gccDumpResult =
+            this.compiler.supportsGccDump && backendOptions.produceGccDump?.opened
+                ? await this.processGccDumpOutput(
+                      backendOptions.produceGccDump,
+                      asmResult,
+                      !!this.compiler.removeEmptyGccDump,
+                      outputFilename,
+                  )
+                : null;
         const rustMirResult = makeRustMir ? await this.processRustMirOutput(outputFilename, asmResult) : undefined;
 
         const haskellCoreResult = makeHaskellCore
