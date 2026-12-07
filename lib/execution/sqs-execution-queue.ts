@@ -266,7 +266,7 @@ async function doOneExecution(
                 const leftMs =
                     msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
                 if (leftMs <= 0) return undefined;
-                localExecutor.timeoutMs = Math.min(timeoutMs, leftMs);
+                localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
                 return await localExecutor.execute(msg.params);
             });
             if (result === undefined) {

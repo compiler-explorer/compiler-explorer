@@ -58,7 +58,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     protected dirPath: string | undefined;
     protected buildResult: BuildResult | undefined;
     protected environment: CompilationEnvironment;
-    timeoutMs: number;
+    protected timeoutMs: number;
     protected sandboxType: string;
     protected useSanitizerEnvHints: boolean;
     protected maxExecOutputSize: number;
@@ -178,6 +178,10 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         }
 
         return execOptions;
+    }
+
+    setTimeoutMs(timeoutMs: number) {
+        this.timeoutMs = timeoutMs;
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
