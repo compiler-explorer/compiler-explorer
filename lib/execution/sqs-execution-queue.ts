@@ -37,7 +37,6 @@ import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
-import {isPositiveNumber} from './execution-query.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -46,10 +45,8 @@ export type RemoteExecutionMessage = {
     params: ExecutionParams;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
     sentTimestampMs?: number;
-    /** How long the requester lets the run take. Requesters from before this field leave it out. */
+    /** How long the run may take. Requesters from before this field leave it out. */
     timeoutMs?: number;
-    /** How long the requester waits for the result, from when it queued the message. Absent like timeoutMs. */
-    waitMs?: number;
 };
 
 export class SqsExecuteQueueBase {
@@ -228,48 +225,12 @@ async function sendResultViaWebsocket(
     }
 }
 
-// Kept back from the time the requester has left, for sending the result back.
-const RESULT_RETURN_MARGIN_MS = 1000;
-
-/**
- * The longest run this host gives any message: execqueue.max_exec_timeout_ms, or binaryExecTimeoutMs if that is
- * unset, so that a host has to opt in to running anything for longer than its own limit.
- */
-export function maxExecTimeoutMs(ceProps: PropertyGetter): number {
-    const capMs = ceProps<number>('execqueue.max_exec_timeout_ms', ceProps<number>('binaryExecTimeoutMs', 2000));
-    if (!isPositiveNumber(capMs))
-        throw new Error(`execqueue.max_exec_timeout_ms must be a positive number of milliseconds, not ${capMs}`);
-    return capMs;
+/** Whether the requester has stopped waiting for this execution, so running it would be for nobody. */
+export function isAbandoned(message: RemoteExecutionMessage, nowMs: number, waitMs: number): boolean {
+    return message.sentTimestampMs !== undefined && nowMs - message.sentTimestampMs > waitMs;
 }
 
-/**
- * How long this message's requester waits for the result. A requester from before waitMs doesn't say: it waits by its
- * own binaryExecTimeoutMs, which is assumed to match this host's.
- */
-export function messageWaitMs(message: RemoteExecutionMessage, ceProps: PropertyGetter): number {
-    return isPositiveNumber(message.waitMs) ? message.waitMs : remoteExecutionWaitMs(ceProps);
-}
-
-/** How long a run starting now could take and still reach its requester; unbounded if the send time is unknown. */
-export function messageTimeLeftMs(message: RemoteExecutionMessage, ceProps: PropertyGetter, nowMs: number): number {
-    if (message.sentTimestampMs === undefined) return Number.POSITIVE_INFINITY;
-    return message.sentTimestampMs + messageWaitMs(message, ceProps) - nowMs - RESULT_RETURN_MARGIN_MS;
-}
-
-/**
- * How long this message may run if it starts now: what its requester asked for (this host's own binaryExecTimeoutMs
- * if it didn't say), up to maxExecTimeoutMs, and no longer than the requester will still be waiting. A message that
- * queued behind another run gets only the time it has left, so it returns what it managed instead of a result that
- * nobody receives. Never 0, which would mean no limit at all.
- */
-export function messageRunTimeoutMs(message: RemoteExecutionMessage, ceProps: PropertyGetter, nowMs: number): number {
-    const askedMs = isPositiveNumber(message.timeoutMs)
-        ? message.timeoutMs
-        : ceProps<number>('binaryExecTimeoutMs', 2000);
-    return Math.max(1, Math.min(askedMs, maxExecTimeoutMs(ceProps), messageTimeLeftMs(message, ceProps, nowMs)));
-}
-
-export async function doOneExecution(
+async function doOneExecution(
     queue: SqsWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
@@ -283,69 +244,75 @@ export async function doOneExecution(
     }
 
     const msg = await queue.pop();
-    if (!msg?.guid) return;
-    const ceProps = compilationEnvironment.ceProps;
-    if (messageTimeLeftMs(msg, ceProps, Date.now()) <= 0) {
+    // A requester from before timeoutMs doesn't send it, and runs by its own binaryExecTimeoutMs, assumed to be this host's.
+    const timeoutMs = msg?.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
+    const waitMs = remoteExecutionWaitMs(timeoutMs);
+    if (msg?.guid && isAbandoned(msg, Date.now(), waitMs)) {
         // A worker that falls behind would otherwise spend its time on these while every newer
         // request waits behind them and is abandoned in turn.
         logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
         return;
     }
-    const startTime = Date.now();
-    let executor: LocalExecutionEnvironment | undefined;
-    try {
-        const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
-        executor = localExecutor;
-        const result = await executePool.run(async () => {
-            await localExecutor.downloadExecutablePackage(msg.hash);
-            // The download used some of the time the requester has left, perhaps all of it.
-            if (messageTimeLeftMs(msg, ceProps, Date.now()) <= 0) return undefined;
-            localExecutor.setTimeoutMs(messageRunTimeoutMs(msg, ceProps, Date.now()));
-            return await localExecutor.execute(msg.params);
-        });
-        if (result === undefined) {
-            logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
-            return;
+    if (msg?.guid) {
+        const startTime = Date.now();
+        let executor: LocalExecutionEnvironment | undefined;
+        try {
+            const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
+            executor = localExecutor;
+            const result = await executePool.run(async () => {
+                await localExecutor.downloadExecutablePackage(msg.hash);
+                // Queueing and the download used some of the requester's wait, so the run gets only what is left,
+                // less a second for the reply: a run that used its whole limit would finish after the requester gave up.
+                const leftMs =
+                    msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
+                if (leftMs <= 0) return undefined;
+                localExecutor.timeoutMs = Math.min(timeoutMs, leftMs);
+                return await localExecutor.execute(msg.params);
+            });
+            if (result === undefined) {
+                logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
+                return;
+            }
+
+            const endTime = Date.now();
+            const duration = endTime - startTime;
+
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+            );
+        } catch (e) {
+            // todo: e is undefined somehow?
+            logger.error(e);
+            // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
+            if (isAbandoned(msg, Date.now(), waitMs)) return;
+
+            const endTime = Date.now();
+            const duration = endTime - startTime;
+
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                {
+                    code: -1,
+                    stderr: [{text: 'Internal error when remotely executing'}],
+                    stdout: [],
+                    okToCache: false,
+                    timedOut: false,
+                    filenameTransform: f => f,
+                    execTime: 0,
+                },
+                duration,
+                msg.sentTimestampMs,
+            );
+        } finally {
+            await executor?.cleanup();
         }
-
-        const endTime = Date.now();
-        const duration = endTime - startTime;
-
-        await sendResultViaWebsocket(
-            persistentSender,
-            compilationEnvironment,
-            msg.guid,
-            result,
-            duration,
-            msg.sentTimestampMs,
-        );
-    } catch (e) {
-        // todo: e is undefined somehow?
-        logger.error(e);
-        // Nobody would read the error, and waiting for an acknowledgement that never comes holds up new work.
-        if (messageTimeLeftMs(msg, ceProps, Date.now()) <= 0) return;
-
-        const endTime = Date.now();
-        const duration = endTime - startTime;
-
-        await sendResultViaWebsocket(
-            persistentSender,
-            compilationEnvironment,
-            msg.guid,
-            {
-                code: -1,
-                stderr: [{text: 'Internal error when remotely executing'}],
-                stdout: [],
-                okToCache: false,
-                timedOut: false,
-                filenameTransform: f => f,
-                execTime: 0,
-            },
-            duration,
-            msg.sentTimestampMs,
-        );
-    } finally {
-        await executor?.cleanup();
     }
 }
 
@@ -405,8 +372,6 @@ export function startExecutionWorkerThread(
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
     const numThreads = executionWorkerThreads(ceProps);
-    // Checked now rather than when the first message arrives, so a host with a bad limit never starts.
-    maxExecTimeoutMs(ceProps);
     const threads = Array.from({length: numThreads}, (_, i) =>
         runWorkerLoop(queue, 1500 + i * 30, () =>
             tryOneExecution(queue, compilationEnvironment, persistentSender, executePool),

@@ -28,10 +28,9 @@ import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
-import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {EventsWsWaiter, REMOTE_RESULT_SLACK_MS, RemoteExecutionTimeoutError} from './events-websocket.js';
+import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js';
 import {IExecutionEnvironment} from './execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution-query.js';
 import {SentExecutionResult, SqsExecuteRequester} from './sqs-execution-queue.js';
@@ -41,40 +40,23 @@ export const remoteExecutionTimeoutMessage =
     'No execution host returned a result in time. Please try again shortly; if it keeps happening, ' +
     'the program may be taking too long.';
 
-// The benchmark hosts run one benchmark at a time, so a benchmark can wait a few seconds for one to finish. One that
-// waits longer is cut short by the host, which gives it only the time this wait leaves.
-const BENCHMARK_RESULT_SLACK_MS = 5000;
-
-export type RemoteExecutionLimits = {
-    /** How long the run itself may take; the worker holds it to its own execqueue.max_exec_timeout_ms. */
-    timeoutMs: number;
-    /** How long the requester waits for the result, counted from when it queues the execution. */
-    waitMs: number;
-};
-
-/** Benchmarks sent to the benchmark hosts get benchmarkExecTimeoutMs; everything else gets binaryExecTimeoutMs. */
-export function remoteExecutionLimits(ceProps: PropertyGetter, triple: BaseExecutionTriple): RemoteExecutionLimits {
-    const benchmarkSpecialty = RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
-    if (benchmarkSpecialty !== undefined && triple.specialty === benchmarkSpecialty) {
-        const timeoutMs = RemoteExecutionQuery.benchmarkExecTimeoutMs(ceProps);
-        return {timeoutMs, waitMs: timeoutMs + BENCHMARK_RESULT_SLACK_MS};
-    }
-    const timeoutMs = ceProps<number>('binaryExecTimeoutMs', 10000);
-    return {timeoutMs, waitMs: timeoutMs + REMOTE_RESULT_SLACK_MS};
-}
-
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private packageHash: string;
     private triple: BaseExecutionTriple;
     private execQueue: SqsExecuteRequester;
     private guid: string;
     private environment: CompilationEnvironment;
-    private limits: RemoteExecutionLimits;
+    private timeoutMs: number;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
         this.triple = triple;
-        this.limits = remoteExecutionLimits(environment.ceProps, triple);
+        const ceProps = environment.ceProps;
+        const binaryExecTimeoutMs = ceProps<number>('binaryExecTimeoutMs', 10000);
+        const isBenchmark = triple.specialty === RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
+        this.timeoutMs = isBenchmark
+            ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
+            : binaryExecTimeoutMs;
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);
@@ -95,14 +77,13 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             guid: this.guid,
             hash: this.packageHash,
             params: params,
-            timeoutMs: this.limits.timeoutMs,
-            waitMs: this.limits.waitMs,
+            timeoutMs: this.timeoutMs,
         });
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
         const startTime = process.hrtime.bigint();
-        const waiter = new EventsWsWaiter(this.environment.ceProps, this.limits.waitMs);
+        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs);
         try {
             await waiter.subscribe(this.guid);
 

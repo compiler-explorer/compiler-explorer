@@ -22,15 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from '../../lib/execution/events-websocket.js';
-import {
-    RemoteExecutionEnvironment,
-    remoteExecutionLimits,
-    remoteExecutionTimeoutMessage,
-} from '../../lib/execution/remote-execution-env.js';
+import {RemoteExecutionEnvironment, remoteExecutionTimeoutMessage} from '../../lib/execution/remote-execution-env.js';
 import {fakeProps} from '../../lib/properties.js';
 
 function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
@@ -39,13 +35,34 @@ function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
     return triple;
 }
 
+describe('Remote execution limits', () => {
+    it('gives benchmarks sent to the benchmark hosts benchmarkExecTimeoutMs', async () => {
+        const ceProps = fakeProps({
+            binaryExecTimeoutMs: 20_000,
+            benchmarkExecTimeoutMs: 30_000,
+            'execqueue.benchmark_specialty': 'profile',
+            'execqueue.queue_url': 'https://sqs/prod-execqueue',
+        });
+        const limitFor = (specialty: ExecutionSpecialty) =>
+            (
+                new RemoteExecutionEnvironment(
+                    {ceProps, awsProps: fakeProps({region: 'us-east-1'})} as any,
+                    tripleFor(specialty),
+                    'h',
+                ) as any
+            ).timeoutMs;
+
+        expect(limitFor(ExecutionSpecialty.profile)).toEqual(30_000);
+        expect(limitFor(ExecutionSpecialty.cpu)).toEqual(20_000);
+    });
+});
+
 describe('Remote execution failure reporting', () => {
     function makeEnv(specialty: ExecutionSpecialty) {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
         env.guid = 'a-guid';
         env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
         env.triple = tripleFor(specialty);
-        env.limits = {timeoutMs: 20_000, waitMs: 22_500};
         env.queueRemoteExecution = vi.fn();
         return env as RemoteExecutionEnvironment;
     }
@@ -71,101 +88,5 @@ describe('Remote execution failure reporting', () => {
         const result = await makeEnv(ExecutionSpecialty.profile).execute({} as any);
 
         expect(result.stderr[0].text).toEqual('Internal error while trying to remotely execute');
-    });
-});
-
-describe('Remote execution limits', () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    const props = fakeProps({
-        binaryExecTimeoutMs: 20_000,
-        benchmarkExecTimeoutMs: 30_000,
-        'execqueue.benchmark_specialty': 'profile',
-    });
-
-    it('gives a benchmark on the benchmark hosts the benchmark limit, and more slack', () => {
-        expect(remoteExecutionLimits(props, tripleFor(ExecutionSpecialty.profile))).toEqual({
-            timeoutMs: 30_000,
-            waitMs: 35_000,
-        });
-    });
-
-    it('gives anything else the ordinary limit', () => {
-        expect(remoteExecutionLimits(props, tripleFor(ExecutionSpecialty.cpu))).toEqual({
-            timeoutMs: 20_000,
-            waitMs: 22_500,
-        });
-    });
-
-    it('treats nothing as a benchmark when benchmarks are not sent anywhere', () => {
-        const unrouted = fakeProps({binaryExecTimeoutMs: 20_000, benchmarkExecTimeoutMs: 30_000});
-        expect(remoteExecutionLimits(unrouted, tripleFor(ExecutionSpecialty.profile))).toEqual({
-            timeoutMs: 20_000,
-            waitMs: 22_500,
-        });
-    });
-
-    it('gives a benchmark the ordinary run limit when it has none of its own', () => {
-        const noBenchmarkLimit = fakeProps({binaryExecTimeoutMs: 20_000, 'execqueue.benchmark_specialty': 'profile'});
-        expect(remoteExecutionLimits(noBenchmarkLimit, tripleFor(ExecutionSpecialty.profile))).toEqual({
-            timeoutMs: 20_000,
-            waitMs: 25_000,
-        });
-    });
-
-    it('refuses a benchmark limit that would mean no limit at all', () => {
-        for (const bad of [0, 'thirty']) {
-            const misconfigured = fakeProps({benchmarkExecTimeoutMs: bad, 'execqueue.benchmark_specialty': 'profile'});
-            expect(() => remoteExecutionLimits(misconfigured, tripleFor(ExecutionSpecialty.profile))).toThrow(
-                'benchmarkExecTimeoutMs must be a positive number of milliseconds',
-            );
-        }
-    });
-
-    it('works out its limits from where it sends the run', () => {
-        const environment = {
-            ceProps: fakeProps({
-                binaryExecTimeoutMs: 20_000,
-                benchmarkExecTimeoutMs: 30_000,
-                'execqueue.benchmark_specialty': 'profile',
-                'execqueue.queue_url': 'https://sqs.invalid/queue',
-            }),
-            awsProps: fakeProps({region: 'us-east-1'}),
-        } as any;
-        const benchmark = new RemoteExecutionEnvironment(environment, tripleFor(ExecutionSpecialty.profile), 'h');
-        const ordinary = new RemoteExecutionEnvironment(environment, tripleFor(ExecutionSpecialty.cpu), 'h');
-
-        expect((benchmark as any).limits).toEqual({timeoutMs: 30_000, waitMs: 35_000});
-        expect((ordinary as any).limits).toEqual({timeoutMs: 20_000, waitMs: 22_500});
-    });
-
-    it('tells the worker the limits and waits for as long as it said', async () => {
-        const push = vi.fn();
-        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
-        env.guid = 'a-guid';
-        env.packageHash = 'a-hash';
-        env.triple = tripleFor(ExecutionSpecialty.profile);
-        env.limits = {timeoutMs: 30_000, waitMs: 35_000};
-        env.execQueue = {push};
-        env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
-        const waiterTimeouts: number[] = [];
-        vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockImplementation(async function (this: any) {
-            waiterTimeouts.push(this.timeout);
-        });
-        vi.spyOn(EventsWsWaiter.prototype, 'data').mockRejectedValue(new RemoteExecutionTimeoutError());
-        vi.spyOn(EventsWsWaiter.prototype, 'close').mockResolvedValue();
-
-        await (env as RemoteExecutionEnvironment).execute({args: []});
-
-        expect(push).toHaveBeenCalledWith(env.triple, {
-            guid: 'a-guid',
-            hash: 'a-hash',
-            params: {args: []},
-            timeoutMs: 30_000,
-            waitMs: 35_000,
-        });
-        expect(waiterTimeouts).toEqual([35_000]);
     });
 });

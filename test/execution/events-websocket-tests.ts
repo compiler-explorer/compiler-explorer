@@ -134,7 +134,7 @@ describe('EventsWsWaiter subscribe', () => {
     });
 
     it('subscribes once the socket opens and leaves no timer behind', async () => {
-        const waiter = new EventsWsWaiter(props, 1000);
+        const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
         latestSocket().emit('open');
         await subscribed;
@@ -143,7 +143,7 @@ describe('EventsWsWaiter subscribe', () => {
     });
 
     it('rejects if sending the subscription throws and stops polling', async () => {
-        const waiter = new EventsWsWaiter(props, 1000);
+        const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
         const assertion = expect(subscribed).rejects.toThrow('send failed');
         latestSocket().send = () => {
@@ -155,7 +155,7 @@ describe('EventsWsWaiter subscribe', () => {
     });
 
     it('rejects on a socket error and stops polling for it', async () => {
-        const waiter = new EventsWsWaiter(props, 1000);
+        const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
         const assertion = expect(subscribed).rejects.toThrow('websocket error');
         latestSocket().emit('error', new Error('boom'));
@@ -165,7 +165,7 @@ describe('EventsWsWaiter subscribe', () => {
     });
 
     it('rejects if the socket closes before opening and stops polling', async () => {
-        const waiter = new EventsWsWaiter(props, 1000);
+        const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
         const assertion = expect(subscribed).rejects.toThrow('websocket closed');
         latestSocket().emit('close');

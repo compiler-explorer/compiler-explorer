@@ -58,7 +58,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     protected dirPath: string | undefined;
     protected buildResult: BuildResult | undefined;
     protected environment: CompilationEnvironment;
-    protected timeoutMs: number;
+    timeoutMs: number;
     protected sandboxType: string;
     protected useSanitizerEnvHints: boolean;
     protected maxExecOutputSize: number;
@@ -178,11 +178,6 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         }
 
         return execOptions;
-    }
-
-    /** Runs from now on get this limit instead of binaryExecTimeoutMs: a remote worker's run, held to its requester's. */
-    setTimeoutMs(timeoutMs: number) {
-        this.timeoutMs = timeoutMs;
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
