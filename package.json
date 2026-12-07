@@ -157,7 +157,7 @@
     "debugger": "cross-env NODE_ENV=DEV node --import=tsx --inspect-brk app.ts",
     "debug": "cross-env NODE_ENV=DEV node --no-warnings=ExperimentalWarning --import=tsx app.ts --debug",
     "start": "npm run webpack && cross-env NODE_ENV=LOCAL node --no-warnings=ExperimentalWarning --import=tsx app.ts",
-    "sentry": "npx -p @sentry/cli sentry-cli",
+    "sentry": "npx -p @sentry/cli@3 sentry-cli",
     "update-browserslist": "npx update-browserslist-db@latest",
     "prepare": "husky",
     "ts-compile": "tsc",
