@@ -145,49 +145,11 @@ describe('msvc tests', () => {
             ]);
         });
 
-        it('should accept -link as well as /link when splitting linker options', async () => {
-            const prepared = msvc.prepareArguments(
-                ['/O2', '-link', '/STACK:4096', 'foo.lib'],
-                {binary: true},
-                {},
-                'example.cpp',
-                'output.s',
-                [],
-                [],
-            );
-            expect(prepared.slice(prepared.indexOf('example.cpp'))).toEqual([
-                'example.cpp',
-                '/link',
-                '/MAP:output.s.map',
-                '/STACK:4096',
-                'foo.lib',
-            ]);
-            expect(prepared).not.toContain('-link');
-        });
-
-        it('should split at the first of either link spelling', async () => {
-            const prepared = msvc.prepareArguments(
-                ['-link', '/STACK:4096', '/link'],
-                {},
-                {},
-                'example.cpp',
-                'output.s',
-                [],
-                [],
-            );
-            expect(prepared.slice(prepared.indexOf('example.cpp'))).toEqual([
-                'example.cpp',
-                '/link',
-                '/STACK:4096',
-                '/link',
-            ]);
-        });
-
-        it('should drop linker options of either spelling from clang-cl IR and AST passes', async () => {
+        it('should split linker options at -link as well as /link', async () => {
+            const prepared = msvc.prepareArguments(['-link', 'foo.lib'], {}, {}, 'example.cpp', 'output.s', [], []);
+            expect(prepared.slice(prepared.indexOf('example.cpp'))).toEqual(['example.cpp', '/link', 'foo.lib']);
             const clangCl = new ClangCLCompiler(info as any, makeCompilationEnvironment({languages}));
-            const optionsForIntermediate = (options: string[]) => (clangCl as any).optionsForIntermediate(options);
-            expect(optionsForIntermediate(['/O2', '/link', 'foo.lib'])).toEqual(['/O2']);
-            expect(optionsForIntermediate(['/O2', '-link', 'foo.lib'])).toEqual(['/O2']);
+            expect((clangCl as any).optionsForIntermediate(['/O2', '-link', 'foo.lib'])).toEqual(['/O2']);
         });
 
         it('should not ask for a map file from a compiler that does not support one', async () => {

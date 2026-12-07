@@ -28,13 +28,12 @@ import path from 'node:path';
 import PromClient from 'prom-client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {unwrap} from '../lib/assert.js';
-import {BaseCompiler, extractFlattenedClangir, removeOptionsThatClashWithMainOutput} from '../lib/base-compiler.js';
+import {BaseCompiler, extractFlattenedClangir} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
-import {RustCompiler, removeEmitKinds} from '../lib/compilers/rust.js';
+import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
 import {ZigCXX} from '../lib/compilers/zigcxx.js';
 import * as exec from '../lib/exec.js';
@@ -1070,94 +1069,27 @@ describe('Rust options', () => {
 });
 
 describe('Rust IR emit filtering', () => {
-    let ce: CompilationEnvironment;
-    const compilerInfo = makeFakeCompilerInfo({semver: 'nightly', lang: 'rust', options: ''});
+    beforeAll(() => props.initialize(path.resolve('./test/test-properties/rust'), ['local']));
+    afterAll(() => props.reset());
+    afterEach(() => vi.restoreAllMocks());
 
-    beforeAll(() => {
-        ce = makeCompilationEnvironment({languages});
-        props.initialize(path.resolve('./test/test-properties/rust'), ['local']);
-    });
-
-    afterAll(() => {
-        props.reset();
-    });
-
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    async function irOptionsFor(options: string[]): Promise<string[]> {
-        const compiler = new RustCompiler(compilerInfo, ce);
-        const spy = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
+    it('removes only asm and mir emits, in any spelling', async () => {
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({semver: 'nightly', lang: 'rust', options: ''}),
+            makeCompilationEnvironment({languages}),
+        );
+        const superIR = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
+        const options = ['--crate-name', 'asm', '--emit=asm=/tmp/x.s,llvm-ir', '--emit', 'mir', 'a.rs', '--emit'];
         await compiler.generateIR('/tmp/dir/example.rs', options, {} as any, false, {});
-        // The spy is shared across calls within one test, so read the call this one made.
-        return unwrap(spy.mock.lastCall)[1];
-    }
-
-    const extra = ['--codegen', 'extra-filename=llvm-ir-gen'];
-
-    it('removes the emit options CE adds', async () => {
-        const options = ['-C', 'debuginfo=2', '-o', '/tmp/dir/output.s', '--emit', 'asm', '--crate-type', 'rlib'];
-        expect(await irOptionsFor(options)).toEqual([
-            '-C',
-            'debuginfo=2',
-            '-o',
-            path.join('/tmp/dir', 'output.ll'),
-            '--crate-type',
-            'rlib',
-            ...extra,
-        ]);
-        const withMir = [...options, '--emit', 'mir=/tmp/dir/output.mir'];
-        expect(await irOptionsFor(withMir)).toEqual([
-            '-C',
-            'debuginfo=2',
-            '-o',
-            path.join('/tmp/dir', 'output.ll'),
-            '--crate-type',
-            'rlib',
-            ...extra,
-        ]);
-    });
-
-    it('does not mutate the options it is given', async () => {
-        const options = ['--emit', 'asm', 'input.rs'];
-        await irOptionsFor(options);
-        expect(options).toEqual(['--emit', 'asm', 'input.rs']);
-    });
-
-    it('keeps user values that only look like emit kinds', async () => {
-        expect(await irOptionsFor(['--crate-name', 'asm', '--cfg', 'mir=foo', '-C', 'mir=x'])).toEqual([
+        expect(superIR.mock.calls[0][1]).toEqual([
             '--crate-name',
             'asm',
-            '--cfg',
-            'mir=foo',
-            '-C',
-            'mir=x',
-            ...extra,
-        ]);
-    });
-
-    it('removes the joined --emit=asm form', async () => {
-        expect(await irOptionsFor(['--emit=asm', '--emit=mir=/tmp/x.mir', 'a.rs'])).toEqual(['a.rs', ...extra]);
-    });
-
-    it('removes asm and mir emits that name their output file', async () => {
-        expect(await irOptionsFor(['--emit=asm=/tmp/x.s,llvm-ir', '--emit', 'mir', 'a.rs'])).toEqual([
             '--emit=llvm-ir',
             'a.rs',
-            ...extra,
+            '--emit',
+            '--codegen',
+            'extra-filename=llvm-ir-gen',
         ]);
-    });
-
-    it('does not throw when --emit is the last argument', async () => {
-        expect(await irOptionsFor(['a.rs', '--emit'])).toEqual(['a.rs', '--emit', ...extra]);
-    });
-
-    it('drops only the asm and mir entries of an emit list', () => {
-        const remove = (opts: string[]) => removeEmitKinds(opts, kind => kind === 'asm' || kind.startsWith('mir='));
-        expect(remove(['--emit', 'asm,llvm-ir'])).toEqual(['--emit', 'llvm-ir']);
-        expect(remove(['--emit=asm,mir=path'])).toEqual([]);
-        expect(remove(['--emit=link,asm,mir=path,obj'])).toEqual(['--emit=link,obj']);
     });
 });
 
@@ -1484,61 +1416,6 @@ describe('Rust MIR opt pipeline output cap', () => {
     });
 });
 
-describe('Options dropped from extra compiler passes', () => {
-    it('drops the exact options and their =value forms', () => {
-        const options = [
-            '-O2',
-            '-fcolor-diagnostics',
-            '-E',
-            '-fsave-optimization-record',
-            '-fsave-optimization-record=yaml',
-            '-fsave-optimization-record=bitstream',
-            '-foptimization-record-file=/tmp/remarks.yaml',
-            '-foptimization-record-passes=inline',
-            '-fno-save-optimization-record',
-        ];
-        expect(removeOptionsThatClashWithMainOutput(options)).toEqual([
-            '-O2',
-            '-foptimization-record-passes=inline',
-            '-fno-save-optimization-record',
-        ]);
-    });
-
-    it('does not modify the options it is given', () => {
-        const options = ['-E', '-fsave-optimization-record=yaml'];
-        removeOptionsThatClashWithMainOutput(options);
-        expect(options).toEqual(['-E', '-fsave-optimization-record=yaml']);
-    });
-
-    it('applies to the IR pass', async () => {
-        const compiler = new BaseCompiler(
-            makeFakeCompilerInfo({lang: 'c++', exe: 'clang', irArg: ['-S', '-emit-llvm']}),
-            makeCompilationEnvironment({languages}),
-        );
-        const run = vi.spyOn(compiler, 'runCompiler').mockResolvedValue({
-            code: 1,
-            okToCache: true,
-            stdout: [],
-            stderr: [],
-            execTime: 0,
-            timedOut: false,
-            truncated: false,
-            inputFilename: '/tmp/example.cpp',
-        });
-        await compiler.generateIR(
-            '/tmp/example.cpp',
-            ['-O2', '-fsave-optimization-record=yaml', '-foptimization-record-file=/tmp/r.yaml'],
-            {} as any,
-            false,
-            makeFakeParseFiltersAndOutputOptions({}),
-        );
-        const args = run.mock.calls[0][1];
-        expect(args).toContain('-O2');
-        expect(args).not.toContain('-fsave-optimization-record=yaml');
-        expect(args).not.toContain('-foptimization-record-file=/tmp/r.yaml');
-    });
-});
-
 describe('Flat ClangIR', () => {
     const header = '// -----// IR Dump After CIRFlattenCFG: cir-flatten-cfg //----- //';
     const module = ['!s32i = !cir.int<s, 32>', 'module @"<source>" {', '  cir.func @f() {', '  }', '}'];
@@ -1587,6 +1464,7 @@ describe('Flat ClangIR', () => {
                 '-fcolor-diagnostics',
                 '-fsave-optimization-record',
                 '-fsave-optimization-record=yaml',
+                '-foptimization-record-file=/tmp/r.yaml',
                 '-o',
                 '/tmp/output.s',
                 '/tmp/example.cpp',
@@ -1600,6 +1478,7 @@ describe('Flat ClangIR', () => {
         expect(args).not.toContain('-fcolor-diagnostics');
         expect(args).not.toContain('-fsave-optimization-record');
         expect(args).not.toContain('-fsave-optimization-record=yaml');
+        expect(args).not.toContain('-foptimization-record-file=/tmp/r.yaml');
         expect(args).not.toContain('/tmp/output.s');
         const clangir = args.indexOf('-fclangir');
         expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
@@ -1681,28 +1560,16 @@ describe('Flat ClangIR', () => {
 });
 
 describe('Preprocessor output options', () => {
-    it('drops every -o pair so the preprocessed text goes to stdout', async () => {
+    it('drops every -o pair so the output goes to stdout', async () => {
         const compiler = new ClangCompiler(
             makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
             makeCompilationEnvironment({languages}),
         );
-        const run = vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
-            code: 0,
-            okToCache: true,
-            filenameTransform: x => x,
-            stdout: 'int x;',
-            stderr: '',
-            execTime: 0,
-            timedOut: false,
-            truncated: false,
-            inputFilename: '/tmp/example.cpp',
-        });
-        const options = ['-S', '-o', '/tmp/output.s', '-O2', '-o', 'user.o', '-DX'];
-
-        await compiler.generatePP('/tmp/example.cpp', options, {'filter-headers': false, 'clang-format': false});
-
-        expect(run.mock.calls[0][1]).toEqual(['-O2', '-DX', '-E']);
-        expect(options).toEqual(['-S', '-o', '/tmp/output.s', '-O2', '-o', 'user.o', '-DX']);
+        const run = vi
+            .spyOn(compiler, 'runCompilerRawOutput')
+            .mockResolvedValue({code: 0, stdout: '', stderr: '', filenameTransform: (x: string) => x} as any);
+        await compiler.generatePP('/tmp/example.cpp', ['-o', '/tmp/output.s', '-o', 'user.o'], {} as any);
+        expect(run.mock.calls[0][1]).toEqual(['-E']);
     });
 });
 

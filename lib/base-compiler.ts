@@ -229,7 +229,7 @@ type ProjectBuild = {
 const optionsDroppedForExtraPasses = ['-fcolor-diagnostics', '-E', '-fsave-optimization-record'];
 const optionPrefixesDroppedForExtraPasses = ['-fsave-optimization-record=', '-foptimization-record-file='];
 
-export function removeOptionsThatClashWithMainOutput(options: string[]): string[] {
+function removeOptionsThatClashWithMainOutput(options: string[]): string[] {
     return options.filter(
         option =>
             !optionsDroppedForExtraPasses.includes(option) &&

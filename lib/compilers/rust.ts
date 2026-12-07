@@ -62,7 +62,7 @@ function isAsmOrMirEmitKind(kind: string): boolean {
  * comma-separated list. Other kinds in the same list are kept, and an `--emit` left with no kinds is dropped entirely.
  * Arguments that are not an `--emit` value are never touched, even if they look like an emit kind.
  */
-export function removeEmitKinds(options: string[], shouldRemove: (kind: string) => boolean): string[] {
+function removeEmitKinds(options: string[], shouldRemove: (kind: string) => boolean): string[] {
     const result: string[] = [];
     for (let idx = 0; idx < options.length; idx++) {
         const opt = options[idx];
