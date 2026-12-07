@@ -616,6 +616,10 @@ export class RemoteExecutionTimeoutError extends Error {
 
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
+    private result: Promise<BasicExecutionResult> | undefined;
+    private settled = false;
+    private rejectOnTimeout: ((error: Error) => void) | undefined;
+    private waitTimer: NodeJS.Timeout | undefined;
 
     constructor(props: PropertyGetter) {
         super(props);
@@ -625,6 +629,8 @@ export class EventsWsWaiter extends EventsWsBase {
 
     async subscribe(guid: string): Promise<void> {
         this.connect();
+        // Listen before the job is queued, so a fast worker's result isn't missed.
+        this.listen();
         return new Promise((resolve, reject) => {
             // The socket's own error handler only records the failure, so poll for it. The poll must stop on
             // every way out of this promise, or it ticks (and rejects an already-settled promise) forever.
@@ -653,18 +659,34 @@ export class EventsWsWaiter extends EventsWsBase {
     }
 
     async data(): Promise<BasicExecutionResult> {
-        let runningTime = 0;
-        return new Promise((resolve, reject) => {
-            const t = setInterval(() => {
+        const result = this.listen();
+        // The wait is measured from when the caller starts waiting, which is after the job was queued.
+        if (!this.settled && !this.waitTimer) {
+            let runningTime = 0;
+            this.waitTimer = setInterval(() => {
                 runningTime = runningTime + 1000;
                 if (runningTime > this.timeout) {
-                    clearInterval(t);
-                    reject(new RemoteExecutionTimeoutError());
+                    clearInterval(this.waitTimer);
+                    this.rejectOnTimeout?.(new RemoteExecutionTimeoutError());
                 }
             }, 1000);
+        }
+        return result;
+    }
+
+    override async close(): Promise<void> {
+        clearInterval(this.waitTimer);
+        await super.close();
+    }
+
+    private listen(): Promise<BasicExecutionResult> {
+        if (this.result) return this.result;
+        this.result = new Promise((resolve, reject) => {
+            this.rejectOnTimeout = reject;
 
             this.ws!.on('message', async (message: any) => {
-                clearInterval(t);
+                this.settled = true;
+                clearInterval(this.waitTimer);
                 try {
                     const data = JSON.parse(message.toString());
                     // The frame carries the guid it was relayed under. Returned as part of the
@@ -678,11 +700,15 @@ export class EventsWsWaiter extends EventsWsBase {
             });
 
             this.ws!.on('close', () => {
-                clearInterval(t);
+                clearInterval(this.waitTimer);
                 if (!this.expectClose) {
+                    this.settled = true;
                     reject('Unable to complete remote execution due to unexpected situation');
                 }
             });
         });
+        // It can settle before anyone awaits it, for instance if queueing the job fails.
+        this.result.catch(() => {});
+        return this.result;
     }
 }
