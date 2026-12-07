@@ -696,3 +696,63 @@ describe('Arch detection for clang compilers', () => {
         },
     );
 });
+
+describe('Option spellings used to pick the prebuilt library variant', () => {
+    const ce = makeCompilationEnvironment({languages});
+
+    function makeSetup(options = '') {
+        const compilerInfo = makeFakeCompilerInfo({
+            lang: 'c++',
+            compilerType: 'clang',
+            exe: '/opt/clang/bin/clang++',
+            options,
+            buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+        });
+        return new BuildEnvSetupCeConanDirect(compilerInfo, ce);
+    }
+
+    it.each([
+        {spelling: '-stdlib=', options: ['-stdlib=libc++']},
+        {spelling: '--stdlib=', options: ['--stdlib=libc++']},
+        {spelling: '--stdlib separate', options: ['--stdlib', 'libc++']},
+    ])('finds libc++ from the user option $spelling', ({options}) => {
+        expect(makeSetup().getLibcxx({options} as any)).toEqual('libc++');
+    });
+
+    it('uses the last stdlib among the user options', () => {
+        const key = {options: ['-stdlib=libc++', '--stdlib', 'libstdc++']} as any;
+        expect(makeSetup().getLibcxx(key)).toEqual('libstdc++');
+    });
+
+    it('finds a separate --stdlib in the configured options', () => {
+        expect(makeSetup('-O2 --stdlib libc++').getLibcxx({options: []} as any)).toEqual('libc++');
+    });
+
+    it('falls back to the default stdlib', () => {
+        expect(makeSetup().getLibcxx({options: ['-O2']} as any)).toEqual('libstdc++');
+    });
+
+    it.each([
+        {spelling: '-target=', options: ['-target=i686-linux-gnu']},
+        {spelling: '--target=', options: ['--target=i686-linux-gnu']},
+        {spelling: '-target separate', options: ['-target', 'i686-linux-gnu']},
+        {spelling: '--target separate', options: ['--target', 'i686-linux-gnu']},
+    ])('finds the target from the user option $spelling', ({options}) => {
+        expect(makeSetup().getTarget({options} as any)).toEqual('i686-linux-gnu');
+    });
+
+    it('uses the last target among the user options', () => {
+        const key = {options: ['--target=aarch64-linux-gnu', '-target', 'i686-linux-gnu']} as any;
+        expect(makeSetup().getTarget(key)).toEqual('i686-linux-gnu');
+    });
+
+    it('defaults to x86_64 and leaves the user options untouched', () => {
+        const options = ['-O2', '-target'];
+        expect(makeSetup().getTarget({options} as any)).toEqual('x86_64');
+        expect(options).toEqual(['-O2', '-target']);
+    });
+
+    it('reads a separate --target from the configured options', () => {
+        expect(makeSetup('--target i686-linux-gnu').getCompilerArch()).toEqual('i686-linux-gnu');
+    });
+});
