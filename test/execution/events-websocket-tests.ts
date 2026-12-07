@@ -24,7 +24,7 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {PersistentEventsSender} from '../../lib/execution/events-websocket.js';
+import {EventsWsWaiter, PersistentEventsSender} from '../../lib/execution/events-websocket.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 
 vi.mock('ws', async () => {
@@ -120,5 +120,56 @@ describe('PersistentEventsSender permanent failure', () => {
         failPermanently();
 
         await expect(sent).rejects.toThrow('WebSocket connection failed permanently');
+    });
+});
+
+describe('EventsWsWaiter subscribe', () => {
+    beforeEach(() => {
+        FakeWebSocket.instances = [];
+        vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('subscribes once the socket opens and leaves no timer behind', async () => {
+        const waiter = new EventsWsWaiter(props, 1000);
+        const subscribed = waiter.subscribe('some-guid');
+        latestSocket().emit('open');
+        await subscribed;
+        expect(latestSocket().sent).toEqual(['subscribe: some-guid']);
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
+    it('rejects if sending the subscription throws and stops polling', async () => {
+        const waiter = new EventsWsWaiter(props, 1000);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('send failed');
+        latestSocket().send = () => {
+            throw new Error('send failed');
+        };
+        latestSocket().emit('open');
+        await assertion;
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
+    it('rejects on a socket error and stops polling for it', async () => {
+        const waiter = new EventsWsWaiter(props, 1000);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('websocket error');
+        latestSocket().emit('error', new Error('boom'));
+        vi.advanceTimersByTime(500);
+        await assertion;
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
+    it('rejects if the socket closes before opening and stops polling', async () => {
+        const waiter = new EventsWsWaiter(props, 1000);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('websocket closed');
+        latestSocket().emit('close');
+        await assertion;
+        expect(vi.getTimerCount()).toEqual(0);
     });
 });

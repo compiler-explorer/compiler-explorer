@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -347,6 +348,27 @@ describe('CMake build system', () => {
             expect(step.execParams.env.CXXFLAGS).toContain('-fsome-flag');
         }
         expect(plan.getCompilationOptions()).toContain('-fsome-flag');
+    });
+
+    it.skipIf(process.platform === 'win32')('keeps each user argument as one word in the compiler flags', async () => {
+        const env = makeEnv();
+        const compiler = makeCompiler(env, {options: '-fsome-flag'});
+        const ctx = makeContext(compiler, env, makeParsedRequest());
+        const userOptions = ['-DMSG=a b', "-DQUOTE=it's", '-DHOME=$HOME'];
+        ctx.libsAndOptions = {libraries: [], options: userOptions};
+
+        const plan = await cmakeBuildSystem.getBuildPlan(ctx);
+
+        // Make and Ninja expand `$$` to `$` and then give the line to a POSIX shell, so do the same here.
+        const flags = plan.steps[0].execParams.env.CXXFLAGS.replaceAll('$$', '$');
+        const words = execFileSync('sh', ['-c', 'for a in ' + flags + '; do printf "%s\\n" "$a"; done'], {
+            env: {HOME: '/not/expanded'},
+        })
+            .toString()
+            .split('\n')
+            .slice(0, -1);
+        expect(words).toEqual(['-fsome-flag', ...userOptions]);
+        expect(plan.getCompilationOptions()).toEqual(['-fsome-flag', ...userOptions]);
     });
 
     it('asks for the ninja generator when configured to', async () => {

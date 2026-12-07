@@ -696,3 +696,24 @@ describe('Arch detection for clang compilers', () => {
         },
     );
 });
+
+describe('Option spellings used to pick the prebuilt library variant', () => {
+    const setup = new BuildEnvSetupCeConanDirect(
+        makeFakeCompilerInfo({
+            lang: 'c++',
+            compilerType: 'clang',
+            exe: '/opt/clang/bin/clang++',
+            options: '',
+            buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+        }),
+        makeCompilationEnvironment({languages}),
+    );
+
+    it('takes the last stdlib and target, in their separate spellings too', () => {
+        const key = {
+            options: ['-stdlib=libstdc++', '--stdlib', 'libc++', '--target=aarch64', '-target', 'i686-linux-gnu'],
+        } as any;
+        expect(setup.getLibcxx(key)).toEqual('libc++');
+        expect(setup.getTarget(key)).toEqual('i686-linux-gnu');
+    });
+});
