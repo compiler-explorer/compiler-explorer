@@ -1714,7 +1714,7 @@ describe('Counting benchmark runs', () => {
         expect(run).toHaveBeenCalledOnce();
     });
 
-    it('counts a project build benchmark run remotely', async () => {
+    it('does not count a remote project benchmark before its result is in', async () => {
         const elsewhere = getExecutionTriplesForCurrentHost()[0];
         elsewhere.specialty = 'nonexistent-specialty' as any;
         vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
@@ -1723,7 +1723,7 @@ describe('Counting benchmark runs', () => {
             .spyOn(compiler as any, 'runExecutableRemotely')
             .mockResolvedValue({result: Promise.resolve({code: 0}), cancel: vi.fn()} as any);
         const result: any = {result: {code: 0}};
-        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
         expect(run).toHaveBeenCalledOnce();
     });
 
