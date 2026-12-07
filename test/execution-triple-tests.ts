@@ -22,6 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 import {afterEach, describe, expect, it} from 'vitest';
 
 import {BinaryInfoLinux} from '../lib/binaries/binary-utils.js';
@@ -35,6 +39,7 @@ import {
 } from '../lib/execution/execution-triple.js';
 import {PropertyGetter} from '../lib/properties.interfaces.js';
 import {ExecutableExecutionOptions, RuntimeToolType} from '../types/execution/execution.interfaces.js';
+import {newTempDir} from './utils.js';
 
 function propsWith(values: Record<string, string>): PropertyGetter {
     return ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as PropertyGetter;
@@ -232,5 +237,44 @@ describe('Execution triple utils', () => {
         } finally {
             initHostSpecialties(propsWith({}));
         }
+    });
+});
+
+describe('Fatbin detection', () => {
+    // The start of what nvcc -fatbin writes
+    const fatbinHeader = Buffer.from([0x50, 0xed, 0x55, 0xba, 0x01, 0x00, 0x10, 0x00, 0x80, 0x0c, 0x00, 0x00]);
+
+    async function writeTemp(name: string, contents: Buffer | string) {
+        const filepath = path.join(newTempDir(), name);
+        await fs.writeFile(filepath, contents);
+        return filepath;
+    }
+
+    it('recognizes a fatbin by its magic, and nothing else', () => {
+        expect(BinaryInfoLinux.isFatbin(fatbinHeader)).toBe(true);
+        expect(BinaryInfoLinux.isFatbin(Buffer.from([0xba, 0x55, 0xed, 0x50]))).toBe(false);
+        expect(BinaryInfoLinux.isFatbin(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))).toBe(false);
+        expect(BinaryInfoLinux.isFatbin(fatbinHeader.subarray(0, 3))).toBe(false);
+        expect(BinaryInfoLinux.isFatbin(Buffer.alloc(0))).toBe(false);
+    });
+
+    // `file` calls a fatbin `data`; on Windows `file` isn't used at all
+    it.skipIf(process.platform === 'win32')('gives a fatbin the instruction set nothing runs', async () => {
+        const info = await BinaryInfoLinux.readFile(await writeTemp('output.s', fatbinHeader));
+        expect(info).toEqual({os: 'linux', instructionSet: 'sass'});
+    });
+
+    it.skipIf(process.platform === 'win32')('still knows nothing of other output `file` cannot place', async () => {
+        expect(await BinaryInfoLinux.readFile(await writeTemp('output.s', Buffer.from([1, 2, 3, 4, 5])))).toBe(
+            undefined,
+        );
+        expect(await BinaryInfoLinux.readFile(await writeTemp('output.s', 'echo hello\n'))).toBe(undefined);
+        expect(await BinaryInfoLinux.readFile(path.join(newTempDir(), 'missing'))).toBe(undefined);
+    });
+
+    it.skipIf(process.platform === 'win32')('does not wait for a writer when the output is a FIFO', async () => {
+        const fifo = path.join(newTempDir(), 'output.s');
+        execFileSync('mkfifo', [fifo]);
+        expect(await BinaryInfoLinux.readFile(fifo)).toBe(undefined);
     });
 });
