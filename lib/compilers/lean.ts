@@ -31,8 +31,25 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 
 export class LeanCompiler extends BaseCompiler {
-    // Flags that will be forwarded to `lean` instead of `leanc`.
-    private readonly leanFlags = new Set(['--profile', '--stats']);
+    // Lean frontend options that are forwarded to `lean` instead of `leanc`; everything else is a C compiler flag.
+    // Short options that clang also uses (-c, -o, -l, -s, -p, -MD, ...) are deliberately not listed.
+    private readonly leanFlags = new Set(['--profile', '--stats', '--quiet', '--json', '--exitOnPanic']);
+    // Options whose value is either joined with `=` or is the next argument.
+    private readonly leanFlagsWithValue = new Set([
+        '-D',
+        '-j',
+        '-E',
+        '-M',
+        '--memory',
+        '--threads',
+        '--tstack',
+        '--trust',
+        '--root',
+        '--plugin',
+        '--load-dynlib',
+        '--setup',
+        '--error',
+    ]);
 
     static get key() {
         return 'lean';
@@ -93,6 +110,13 @@ export class LeanCompiler extends BaseCompiler {
         return processedResult;
     }
 
+    private isJoinedLeanFlag(option: string): boolean {
+        if (option.length > 2 && (option.startsWith('-D') || option.startsWith('-j'))) return true;
+        if (option === '--timeout' || option.startsWith('--timeout=')) return true;
+        const [name, ...rest] = option.split('=');
+        return rest.length > 0 && this.leanFlagsWithValue.has(name);
+    }
+
     private partitionOptionsForSteps(
         options: string[],
         inputFilename: string,
@@ -110,8 +134,11 @@ export class LeanCompiler extends BaseCompiler {
                 leanOptions.push(option);
             } else if (option === inputFilename) {
                 leanOptions.push(option);
-            } else if (this.leanFlags.has(option)) {
+            } else if (this.leanFlags.has(option) || this.isJoinedLeanFlag(option)) {
                 leanOptions.push(option);
+            } else if (this.leanFlagsWithValue.has(option)) {
+                leanOptions.push(option);
+                if (i + 1 < options.length) leanOptions.push(options[++i]);
             } else {
                 leancOptions.push(option);
             }
