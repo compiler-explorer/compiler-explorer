@@ -319,6 +319,19 @@ export async function tryOneExecution(
     }
 }
 
+export async function runWorkerLoop(
+    queue: SqsWorkerMode,
+    startDelayMs: number,
+    runOnePass: () => Promise<boolean>,
+): Promise<void> {
+    await sleep(startDelayMs);
+    while (!queue.isDraining()) {
+        const ok = await runOnePass();
+        if (!ok && queue.isDraining()) break;
+        await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
+    }
+}
+
 export function executionWorkerThreads(ceProps: PropertyGetter): number {
     const numThreads = ceProps<number>('execqueue.worker_threads', 2);
     if (!Number.isInteger(numThreads) || numThreads < 1)
@@ -342,15 +355,11 @@ export function startExecutionWorkerThread(
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
     const numThreads = executionWorkerThreads(ceProps);
-    const runThread = async (startDelayMs: number) => {
-        await sleep(startDelayMs);
-        while (!queue.isDraining()) {
-            const ok = await tryOneExecution(queue, compilationEnvironment, persistentSender, executePool);
-            if (!ok && queue.isDraining()) break;
-            await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
-        }
-    };
-    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
+    const threads = Array.from({length: numThreads}, (_, i) =>
+        runWorkerLoop(queue, 1500 + i * 30, () =>
+            tryOneExecution(queue, compilationEnvironment, persistentSender, executePool),
+        ),
+    );
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
     // and running executions finish first. Graceful bounds how long this may take.
