@@ -36,8 +36,10 @@ import {
     messageTimeLeftMs,
     messageWaitMs,
     resultToSend,
+    runWorkerLoop,
     SqsExecuteRequester,
     SqsWorkerMode,
+    tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
 import {fakeProps} from '../lib/properties.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
@@ -124,6 +126,45 @@ describe('An execution worker receiving a message', () => {
         expect(await queue.pop()).toBeUndefined();
         expect(fake.calls.map(call => call.op)).toEqual(['receive', 'changeVisibility']);
         expect(fake.calls[1].params).toMatchObject({ReceiptHandle: 'handle-1', VisibilityTimeout: 0});
+    });
+});
+
+describe('An execution worker thread', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('survives a failed SQS receive and reports the failure', async () => {
+        const fake = makeFakeSqs();
+        fake.sqs.receiveMessage = async () => {
+            throw new Error('SQS is down');
+        };
+        const sender = {isReadyForNewMessages: () => true} as any;
+
+        const ok = await tryOneExecution(makeExecutionWorker(fake), {} as any, sender, {} as any);
+
+        expect(ok).toBe(false);
+    });
+
+    it('tries again after the error backoff, not the usual delay, and stops once draining', async () => {
+        vi.useFakeTimers();
+        const queue = makeExecutionWorker(makeFakeSqs());
+        const results = [false, true];
+        const runOnePass = vi.fn(async () => results.shift() ?? true);
+
+        const loop = runWorkerLoop(queue, 0, runOnePass);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(runOnePass).toHaveBeenCalledTimes(2);
+
+        queue.startDraining();
+        await vi.advanceTimersByTimeAsync(200);
+        await loop;
+        const callsWhenDrained = runOnePass.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(callsWhenDrained);
     });
 });
 
