@@ -421,6 +421,17 @@ describe('Per-request temp directory cleanup', () => {
             expect(dirs).toHaveLength(1);
             await vi.waitFor(async () => expect(await utils.dirExists(dirs[0])).toBe(false));
         });
+
+        it('runs identical concurrent probes once', async () => {
+            (compiler as any).mtime = new Date();
+            const result = {code: 0, okToCache: true, stdout: 'v1'} as any;
+            const execSpy = vi.spyOn(compiler, 'exec').mockResolvedValue(result);
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            expect(await Promise.all([probe(), probe()])).toEqual([result, result]);
+            expect(execSpy).toHaveBeenCalledOnce();
+        });
     });
 });
 

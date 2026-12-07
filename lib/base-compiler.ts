@@ -561,7 +561,20 @@ export class BaseCompiler {
         // Take a (shallow) copy of the options before we add a random customCwd: The fact we have createAndUseTempDir
         // set is enough to make us different from an otherwise identical run without createAndUseTempDir. However, the
         // actual random path is unimportant for caching; and its presence prevents cache hits.
-        const optionsForCache = {...options};
+        const key = this.getCompilerCacheKey(compiler, args, {...options});
+        // Identical probes often run at the same time, for instance when several compilers share one executable. The
+        // later callers share the first caller's result instead of running the compiler again.
+        return this.env.execCompilerOnce(BaseCache.hash(key), () =>
+            this.execCompilerAndCache(key, compiler, args, options),
+        );
+    }
+
+    private async execCompilerAndCache(
+        key: CompilationCacheKey,
+        compiler: string,
+        args: string[],
+        options: ExecutionOptionsWithEnv,
+    ): Promise<UnprocessedExecResult> {
         if (options.createAndUseTempDir) {
             // Held: the exec below runs in a queue slot, but this directory is made before joining the queue and the
             // cache lookup in between is awaited. An idle queue -- which is what compiler probing runs against --
@@ -570,26 +583,14 @@ export class BaseCompiler {
         }
 
         try {
-            const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
-            const hash = BaseCache.hash(key);
-
-            let result = await this.env.compilerCacheGet(key);
-            if (result) {
-                if (exec.hasNsjailPermissionsIssue(result)) {
-                    logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
-                    result = undefined;
-                }
+            const cached = await this.env.compilerCacheGet(key);
+            if (cached) {
+                if (!exec.hasNsjailPermissionsIssue(cached)) return cached;
+                logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
             }
 
-            if (!result && this.env.willBeInCacheSoon(hash)) {
-                result = await this.env.enqueue(async () => {
-                    return await this.env.compilerCacheGet(key);
-                });
-            }
-
-            if (!result) {
-                this.env.setCachingInProgress(hash);
-                result = await this.env.enqueue(async () => {
+            return unwrap(
+                await this.env.enqueue(async () => {
                     const res = await this.exec(compiler, args, options);
                     if (res.okToCache) {
                         try {
@@ -598,12 +599,9 @@ export class BaseCompiler {
                             logger.info('Uncaught exception caching compilation results', e);
                         }
                     }
-                    this.env.clearCachingInProgress(hash);
                     return res;
-                });
-            }
-
-            return result;
+                }),
+            );
         } finally {
             if (options.createAndUseTempDir) {
                 temp.release(options.customCwd!);
