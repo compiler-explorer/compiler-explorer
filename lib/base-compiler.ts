@@ -4054,19 +4054,17 @@ export class BaseCompiler {
                 result.retreivedFromCache = true;
                 if (doExecute) {
                     const queueTime = performance.now();
-                    const started = unwrap(
-                        await this.env.enqueue(
-                            async () => {
-                                const start = performance.now();
-                                executionQueueTimeHistogram.observe((start - queueTime) / 1000);
-                                const res = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
-                                executionTimeHistogram.observe((performance.now() - start) / 1000);
-                                return res;
-                            },
-                            {abandonIfStale: true},
-                        ),
+                    const started = await this.env.enqueue(
+                        async () => {
+                            const start = performance.now();
+                            executionQueueTimeHistogram.observe((start - queueTime) / 1000);
+                            const res = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
+                            executionTimeHistogram.observe((performance.now() - start) / 1000);
+                            return res;
+                        },
+                        {abandonIfStale: true},
                     );
-                    result.execResult = await this.waitForExecution(started, onWaiting);
+                    result.execResult = await this.waitForExecution(unwrap(started), onWaiting);
 
                     if (result.execResult?.buildResult) {
                         await this.doTempfolderCleanup(result.execResult.buildResult);
@@ -4079,104 +4077,102 @@ export class BaseCompiler {
         const queueTime = performance.now();
         // The slot is given up as soon as the compile is done and any remote run has been started; what is left to
         // do runs outside it.
-        const finish = unwrap(
-            await this.env.enqueue(
-                async (): Promise<() => Promise<CompilationResult>> => {
-                    const start = performance.now();
-                    compilationQueueTimeHistogram.observe((start - queueTime) / 1000);
-                    const res = await (async () => {
-                        source = this.preProcess(source, filters);
+        const finish = await this.env.enqueue(
+            async (): Promise<() => Promise<CompilationResult>> => {
+                const start = performance.now();
+                compilationQueueTimeHistogram.observe((start - queueTime) / 1000);
+                const res = await (async () => {
+                    source = this.preProcess(source, filters);
 
-                        if (backendOptions.executorRequest) {
-                            const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
-                            return async () => {
-                                const execResult = await this.waitForExecution(started, onWaiting);
-                                if (execResult?.buildResult) {
-                                    await this.doTempfolderCleanup(execResult.buildResult);
-                                }
-                                // Returning from here skips afterCompilation, so this is the only chance to
-                                // put an oversized one where a reader can fetch it. The compilation cache
-                                // holds the build under this key, not what running it printed, so the
-                                // result needs a copy of its own.
-                                await this.storeOversizedResult(execResult, compilationCacheKey, false);
-                                return execResult;
-                            };
+                    if (backendOptions.executorRequest) {
+                        const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
+                        return async () => {
+                            const execResult = await this.waitForExecution(started, onWaiting);
+                            if (execResult?.buildResult) {
+                                await this.doTempfolderCleanup(execResult.buildResult);
+                            }
+                            // Returning from here skips afterCompilation, so this is the only chance to
+                            // put an oversized one where a reader can fetch it. The compilation cache
+                            // holds the build under this key, not what running it printed, so the
+                            // result needs a copy of its own.
+                            await this.storeOversizedResult(execResult, compilationCacheKey, false);
+                            return execResult;
+                        };
+                    }
+
+                    // Ordinarily gone before this returns, afterCompilation having removed it once everything
+                    // that reads from it was done; withTempDir catches the paths that return or throw before
+                    // that.
+                    return await this.withTempDir(async dirPath => {
+                        let writeSummary;
+                        try {
+                            writeSummary = await this.writeAllFiles(dirPath, source, files);
+                        } catch (e) {
+                            const result = {...this.handleUserError(e, dirPath), dirPath: undefined};
+                            return async () => result;
                         }
+                        const inputFilename = writeSummary.inputFilename;
 
-                        // Ordinarily gone before this returns, afterCompilation having removed it once everything
-                        // that reads from it was done; withTempDir catches the paths that return or throw before
-                        // that.
-                        return await this.withTempDir(async dirPath => {
-                            let writeSummary;
-                            try {
-                                writeSummary = await this.writeAllFiles(dirPath, source, files);
-                            } catch (e) {
+                        let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
+                        try {
+                            compilation = await this.doCompilation(
+                                inputFilename,
+                                dirPath,
+                                adaptedRequest,
+                                options,
+                                filters,
+                                backendOptions,
+                                libraries,
+                                tools,
+                            );
+                        } catch (e) {
+                            if (e instanceof BuildEnvSetupError) {
+                                // Setup has stopped all its downloads before rejecting, so nothing still writes
+                                // here, and withTempDir removes the directory on the way out.
                                 const result = {...this.handleUserError(e, dirPath), dirPath: undefined};
                                 return async () => result;
                             }
-                            const inputFilename = writeSummary.inputFilename;
+                            throw e;
+                        }
+                        const [result, optOutput, stackUsageOutput] = compilation;
 
-                            let compilation: Awaited<ReturnType<typeof this.doCompilation>>;
-                            try {
-                                compilation = await this.doCompilation(
-                                    inputFilename,
-                                    dirPath,
-                                    adaptedRequest,
-                                    options,
-                                    filters,
-                                    backendOptions,
-                                    libraries,
-                                    tools,
-                                );
-                            } catch (e) {
-                                if (e instanceof BuildEnvSetupError) {
-                                    // Setup has stopped all its downloads before rejecting, so nothing still writes
-                                    // here, and withTempDir removes the directory on the way out.
-                                    const result = {...this.handleUserError(e, dirPath), dirPath: undefined};
-                                    return async () => result;
+                        const after = await this.afterCompilation(
+                            result,
+                            doExecute!,
+                            adaptedRequest,
+                            compilationCacheKey,
+                            executeOptions,
+                            tools,
+                            backendOptions,
+                            filters,
+                            options,
+                            optOutput,
+                            stackUsageOutput,
+                            bypassCache,
+                        );
+                        return async () => {
+                            if (after.execution) {
+                                after.result.execResult = await this.waitForExecution(after.execution, onWaiting);
+                                if (after.result.execResult.buildResult) {
+                                    await this.doTempfolderCleanup(after.result.execResult.buildResult);
                                 }
-                                throw e;
                             }
-                            const [result, optOutput, stackUsageOutput] = compilation;
-
-                            const after = await this.afterCompilation(
-                                result,
-                                doExecute!,
-                                adaptedRequest,
+                            // What was cached is this result without the execResult attached since.
+                            await this.storeOversizedResult(
+                                after.result,
                                 compilationCacheKey,
-                                executeOptions,
-                                tools,
-                                backendOptions,
-                                filters,
-                                options,
-                                optOutput,
-                                stackUsageOutput,
-                                bypassCache,
+                                !!after.result.okToCache && !after.result.execResult,
                             );
-                            return async () => {
-                                if (after.execution) {
-                                    after.result.execResult = await this.waitForExecution(after.execution, onWaiting);
-                                    if (after.result.execResult.buildResult) {
-                                        await this.doTempfolderCleanup(after.result.execResult.buildResult);
-                                    }
-                                }
-                                // What was cached is this result without the execResult attached since.
-                                await this.storeOversizedResult(
-                                    after.result,
-                                    compilationCacheKey,
-                                    !!after.result.okToCache && !after.result.execResult,
-                                );
-                                return after.result;
-                            };
-                        });
-                    })();
-                    compilationTimeHistogram.observe((performance.now() - start) / 1000);
-                    return res;
-                },
-                {abandonIfStale: true},
-            ),
+                            return after.result;
+                        };
+                    });
+                })();
+                compilationTimeHistogram.observe((performance.now() - start) / 1000);
+                return res;
+            },
+            {abandonIfStale: true},
         );
-        return await finish();
+        return await unwrap(finish)();
     }
 
     /** Waits for an execution that was started in a slot which has since been given back. */

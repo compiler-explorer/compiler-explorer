@@ -235,21 +235,12 @@ describe('Sending a result too large for the events websocket', () => {
     });
 });
 
-describe('A compilation worker thread given a request that waits on a remote execution', () => {
+describe('A compilation worker given a request that waits on a remote execution', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it('is free for the next request once the wait begins, and the request is tracked until it is sent', async () => {
-        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({
-            source: '',
-            options: [],
-            backendOptions: {},
-            filters: {},
-            bypassCache: 0,
-            tools: [],
-            executeParameters: {},
-            libraries: [],
-        } as any);
-        const queue = {pop: vi.fn().mockResolvedValueOnce({guid: 'one', headers: {}})} as any;
+    it('says so before the result is sent', async () => {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}})} as any;
         let finishRun!: () => void;
         const compiler = {
             lang: {id: 'c++'},
@@ -265,19 +256,14 @@ describe('A compilation worker thread given a request that waits on a remote exe
         };
         const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
         const sent: string[] = [];
-        const sender = {
-            isReadyForNewMessages: () => true,
-            send: async (guid: string) => sent.push(guid),
-        } as any;
-        const inFlight = new Set<Promise<void>>();
+        const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
+        const onWaiting = vi.fn();
 
-        await doOneCompilation(queue, env, sender, 45000, inFlight);
-
+        const done = doOneCompilation(queue, env, sender, 45000, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
         expect(sent).toEqual([]);
-        expect(inFlight.size).toEqual(1);
         finishRun();
-        await Promise.all(inFlight);
+        await done;
         expect(sent).toEqual(['one']);
-        expect(inFlight.size).toEqual(0);
     });
 });

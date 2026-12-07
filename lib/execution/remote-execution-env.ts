@@ -115,6 +115,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             settle(outcome);
         };
         const fail = (e: unknown) => {
+            if (settled) return;
             logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
             finish(this.failureResult(e));
         };

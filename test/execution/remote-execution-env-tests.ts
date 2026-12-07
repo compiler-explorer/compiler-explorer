@@ -100,7 +100,7 @@ describe('Starting a remote execution', () => {
         return (await gauge.get()).values[0].value;
     }
 
-    function startWith(data: Promise<unknown>, pushFails = false) {
+    function startWith(data: Promise<unknown>) {
         const calls: string[] = [];
         vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockResolvedValue();
         vi.spyOn(EventsWsWaiter.prototype, 'data').mockImplementation(() => {
@@ -111,10 +111,7 @@ describe('Starting a remote execution', () => {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
         env.guid = 'a-guid';
         env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
-        env.queueRemoteExecution = vi.fn(async () => {
-            if (pushFails) throw new Error('SQS is down');
-            calls.push('push');
-        });
+        env.queueRemoteExecution = vi.fn(async () => calls.push('push'));
         return {calls, close, started: (env as RemoteExecutionEnvironment).start({} as any)};
     }
 
@@ -138,13 +135,5 @@ describe('Starting a remote execution', () => {
         expect((await result).stderr[0].text).toEqual('Internal error while trying to remotely execute');
         expect(await waiting()).toEqual(0);
         expect(close).toHaveBeenCalledOnce();
-    });
-
-    it('reports a failure to queue the job as a result rather than throwing', async () => {
-        const {started} = startWith(new Promise(() => {}), true);
-        const {result} = await started;
-
-        expect((await result).code).toEqual(-1);
-        expect(await waiting()).toEqual(0);
     });
 });

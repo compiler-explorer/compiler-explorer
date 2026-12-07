@@ -450,12 +450,13 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
+/** `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that. */
 export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
     maxQueueWaitMs: number,
-    inFlight: Set<Promise<void>>,
+    onWaiting: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -493,159 +494,133 @@ export async function doOneCompilation(
                 (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
         );
 
-        // Resolves once this request no longer needs the worker thread: when it is done, or when it is only waiting on
-        // a remote execution. From then on the thread is free to collect another request, and this one is tracked in
-        // inFlight so that draining waits for it.
-        let detach!: () => void;
-        const detached = new Promise<void>(resolve => {
-            detach = resolve;
-        });
-        const job = compileMessage(msg, compilationType, startTime, compilationEnvironment, persistentSender, detach)
-            .catch(error => {
-                logger.error('Error in compilation worker thread:', error);
-                SentryCapture(error, 'compilation worker thread error');
-            })
-            .finally(detach);
-        inFlight.add(job);
-        job.finally(() => inFlight.delete(job));
-        await detached;
-    }
-}
+        try {
+            // Inside the try: an unknown build system is reported to the user like any other failed compilation.
+            const buildSystem = getRequestedBuildSystem(msg);
+            const compiler = compilationEnvironment.findCompiler(msg.lang as any, msg.compilerId);
+            if (!compiler) {
+                throw new Error(`Compiler with ID ${msg.compilerId} not found for language ${msg.lang}`);
+            }
 
-async function compileMessage(
-    msg: RemoteCompilationRequest,
-    compilationType: string,
-    startTime: number,
-    compilationEnvironment: CompilationEnvironment,
-    persistentSender: PersistentEventsSender,
-    onWaiting: () => void,
-) {
-    try {
-        // Inside the try: an unknown build system is reported to the user like any other failed compilation.
-        const buildSystem = getRequestedBuildSystem(msg);
-        const compiler = compilationEnvironment.findCompiler(msg.lang as any, msg.compilerId);
-        if (!compiler) {
-            throw new Error(`Compiler with ID ${msg.compilerId} not found for language ${msg.lang}`);
-        }
+            const isJson = isJsonContentType(msg.headers['content-type']);
+            const query = msg.queryStringParameters;
 
-        const isJson = isJsonContentType(msg.headers['content-type']);
-        const query = msg.queryStringParameters;
-
-        const parsedRequest = CompileHandler.parseRequestReusable(
-            isJson,
-            query,
-            isJson ? msg : msg.source,
-            compiler,
-            buildSystem,
-        );
-
-        let result: CompilationResult;
-        const files = (msg.files || []) as FiledataPair[];
-
-        if (buildSystem) {
-            if (buildSystem.id === 'cmake') sqsCmakeCounter.inc({language: compiler.lang.id});
-            sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
-            compilationEnvironment.statsNoter.noteCompilation(
-                compiler.getInfo().id,
-                withDefaultFilters(parsedRequest, compiler),
-                files,
-                buildSystem.id,
-            );
-
-            result = await compiler.buildProject(
+            const parsedRequest = CompileHandler.parseRequestReusable(
+                isJson,
+                query,
+                isJson ? msg : msg.source,
+                compiler,
                 buildSystem,
-                files,
-                parsedRequest,
-                parsedRequest.bypassCache,
-                onWaiting,
             );
 
-            if (result.didExecute || result.execResult?.didExecute) {
-                if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
-                sqsProjectBuildExecuteCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
+            let result: CompilationResult;
+            const files = (msg.files || []) as FiledataPair[];
+
+            if (buildSystem) {
+                if (buildSystem.id === 'cmake') sqsCmakeCounter.inc({language: compiler.lang.id});
+                sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
+                compilationEnvironment.statsNoter.noteCompilation(
+                    compiler.getInfo().id,
+                    withDefaultFilters(parsedRequest, compiler),
+                    files,
+                    buildSystem.id,
+                );
+
+                result = await compiler.buildProject(
+                    buildSystem,
+                    files,
+                    parsedRequest,
+                    parsedRequest.bypassCache,
+                    onWaiting,
+                );
+
+                if (result.didExecute || result.execResult?.didExecute) {
+                    if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
+                    sqsProjectBuildExecuteCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
+                }
+            } else {
+                sqsCompileCounter.inc({language: compiler.lang.id});
+                compilationEnvironment.statsNoter.noteCompilation(
+                    compiler.getInfo().id,
+                    withDefaultFilters(parsedRequest, compiler),
+                    files,
+                    KnownBuildMethod.Compile,
+                );
+
+                result = await compiler.compile(
+                    parsedRequest.source,
+                    parsedRequest.options,
+                    parsedRequest.backendOptions,
+                    parsedRequest.filters,
+                    parsedRequest.bypassCache,
+                    parsedRequest.tools,
+                    parsedRequest.executeParameters,
+                    parsedRequest.libraries,
+                    files,
+                    onWaiting,
+                );
+
+                if (result.didExecute || result.execResult?.didExecute) {
+                    sqsExecuteCounter.inc({language: compiler.lang.id});
+                }
             }
-        } else {
-            sqsCompileCounter.inc({language: compiler.lang.id});
-            compilationEnvironment.statsNoter.noteCompilation(
-                compiler.getInfo().id,
-                withDefaultFilters(parsedRequest, compiler),
-                files,
-                KnownBuildMethod.Compile,
-            );
 
-            result = await compiler.compile(
-                parsedRequest.source,
-                parsedRequest.options,
-                parsedRequest.backendOptions,
-                parsedRequest.filters,
-                parsedRequest.bypassCache,
-                parsedRequest.tools,
-                parsedRequest.executeParameters,
-                parsedRequest.libraries,
-                files,
-                onWaiting,
-            );
-
-            if (result.didExecute || result.execResult?.didExecute) {
-                sqsExecuteCounter.inc({language: compiler.lang.id});
+            if (msg.queueTimeMs !== undefined) {
+                result.queueTime = msg.queueTimeMs;
             }
+
+            const endTime = Date.now();
+            const duration = endTime - startTime;
+
+            await sendCompilationResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+                msg,
+            );
+
+            logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
+        } catch (e: any) {
+            const endTime = Date.now();
+            const duration = endTime - startTime;
+            logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);
+
+            // Create a more descriptive error message
+            let errorMessage = 'Internal error during compilation';
+            if (e.message) {
+                errorMessage = e.message;
+            } else if (typeof e === 'string') {
+                errorMessage = e;
+            }
+
+            const errorResult: CompilationResult = {
+                code: -1,
+                stderr: [{text: errorMessage}],
+                stdout: [],
+                okToCache: false,
+                timedOut: false,
+                inputFilename: '',
+                asm: [],
+                tools: [],
+            };
+
+            if (msg.queueTimeMs !== undefined) {
+                errorResult.queueTime = msg.queueTimeMs;
+            }
+
+            await sendCompilationResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                errorResult,
+                duration,
+                msg.sentTimestampMs,
+                msg,
+            );
         }
-
-        if (msg.queueTimeMs !== undefined) {
-            result.queueTime = msg.queueTimeMs;
-        }
-
-        const endTime = Date.now();
-        const duration = endTime - startTime;
-
-        await sendCompilationResultViaWebsocket(
-            persistentSender,
-            compilationEnvironment,
-            msg.guid,
-            result,
-            duration,
-            msg.sentTimestampMs,
-            msg,
-        );
-
-        logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
-    } catch (e: any) {
-        const endTime = Date.now();
-        const duration = endTime - startTime;
-        logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);
-
-        // Create a more descriptive error message
-        let errorMessage = 'Internal error during compilation';
-        if (e.message) {
-            errorMessage = e.message;
-        } else if (typeof e === 'string') {
-            errorMessage = e;
-        }
-
-        const errorResult: CompilationResult = {
-            code: -1,
-            stderr: [{text: errorMessage}],
-            stdout: [],
-            okToCache: false,
-            timedOut: false,
-            inputFilename: '',
-            asm: [],
-            tools: [],
-        };
-
-        if (msg.queueTimeMs !== undefined) {
-            errorResult.queueTime = msg.queueTimeMs;
-        }
-
-        await sendCompilationResultViaWebsocket(
-            persistentSender,
-            compilationEnvironment,
-            msg.guid,
-            errorResult,
-            duration,
-            msg.sentTimestampMs,
-            msg,
-        );
     }
 }
 
@@ -680,18 +655,25 @@ export function startCompilationWorkerThread(
 
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
-    // Requests that have left their thread to wait on a remote execution. pop() has already deleted their messages,
-    // so a node that stops before they finish loses them.
     const inFlight = new Set<Promise<void>>();
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            try {
-                await doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, inFlight);
-            } catch (error) {
-                logger.error('Error in compilation worker thread:', error);
-                SentryCapture(error, 'compilation worker thread error');
-            }
+            // The thread is free again as soon as the request starts waiting on a remote execution. pop() has already
+            // deleted its message, so a node that stops before it finishes loses it: draining waits for inFlight.
+            let detach!: () => void;
+            const detached = new Promise<void>(resolve => {
+                detach = resolve;
+            });
+            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, detach)
+                .catch(error => {
+                    logger.error('Error in compilation worker thread:', error);
+                    SentryCapture(error, 'compilation worker thread error');
+                })
+                .finally(detach);
+            inFlight.add(job);
+            job.finally(() => inFlight.delete(job));
+            await detached;
             await sleep(pollIntervalMs);
         }
     };
