@@ -181,6 +181,12 @@ describe('Run limits for remote execution messages', () => {
         expect(messageRunTimeoutMs({...message, timeoutMs: 5_000}, ordinaryHost, sentAt)).toEqual(5_000);
     });
 
+    it('holds every message to the cap, even one that asks for nothing', () => {
+        const lowCap = fakeProps({binaryExecTimeoutMs: 20_000, 'execqueue.max_exec_timeout_ms': 10_000});
+        expect(messageRunTimeoutMs(message, lowCap, sentAt)).toEqual(10_000);
+        expect(messageRunTimeoutMs({...message, timeoutMs: 15_000}, lowCap, sentAt)).toEqual(10_000);
+    });
+
     it('holds a host that sets no cap to its own limit', () => {
         expect(messageRunTimeoutMs({...message, timeoutMs: 30_000}, ordinaryHost, sentAt)).toEqual(20_000);
     });

@@ -231,7 +231,7 @@ async function sendResultViaWebsocket(
 const RESULT_RETURN_MARGIN_MS = 1000;
 
 /**
- * The longest run a message may ask this host for: execqueue.max_exec_timeout_ms, or binaryExecTimeoutMs if that is
+ * The longest run this host gives any message: execqueue.max_exec_timeout_ms, or binaryExecTimeoutMs if that is
  * unset, so that a host has to opt in to running anything for longer than its own limit.
  */
 export function maxExecTimeoutMs(ceProps: PropertyGetter): number {
@@ -263,9 +263,9 @@ export function messageTimeLeftMs(message: RemoteExecutionMessage, ceProps: Prop
  */
 export function messageRunTimeoutMs(message: RemoteExecutionMessage, ceProps: PropertyGetter, nowMs: number): number {
     const askedMs = isPositiveNumber(message.timeoutMs)
-        ? Math.min(message.timeoutMs, maxExecTimeoutMs(ceProps))
+        ? message.timeoutMs
         : ceProps<number>('binaryExecTimeoutMs', 2000);
-    return Math.max(1, Math.min(askedMs, messageTimeLeftMs(message, ceProps, nowMs)));
+    return Math.max(1, Math.min(askedMs, maxExecTimeoutMs(ceProps), messageTimeLeftMs(message, ceProps, nowMs)));
 }
 
 export async function doOneExecution(
