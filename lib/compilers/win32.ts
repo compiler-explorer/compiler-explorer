@@ -260,8 +260,8 @@ export class Win32Compiler extends BaseCompiler {
         [options, overrides] = this.fixIncompatibleOptions(options, userOptions, overrides);
         this.changeOptionsBasedOnOverrides(options, overrides);
 
-        // `/link` and all that follows must come after the filename
-        const linkIndex = userOptions.indexOf('/link');
+        // `/link` (or `-link`) and all that follows must come after the filename
+        const linkIndex = userOptions.findIndex(option => option === '/link' || option === '-link');
         let linkUserOptions: string[] = [];
         let compileUserOptions = userOptions;
         if (linkIndex !== -1) {
