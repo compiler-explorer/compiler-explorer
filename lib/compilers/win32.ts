@@ -288,11 +288,9 @@ export class Win32Compiler extends BaseCompiler {
         userOptions: string[],
         overrides: ConfiguredOverrides,
     ): [string[], ConfiguredOverrides] {
-        // If userOptions contains anything starting with /source-charset or /execution-charset, remove /utf-8 from options
-        if (
-            userOptions.some(option => option.startsWith('/source-charset') || option.startsWith('/execution-charset'))
-        ) {
-            options = options.filter(option => option !== '/utf-8');
+        // cl.exe accepts either '/' or '-' as the option prefix, and rejects /utf-8 alongside an explicit charset
+        if (userOptions.some(option => /^[/-](source|execution)-charset/.test(option))) {
+            options = options.filter(option => option !== '/utf-8' && option !== '-utf-8');
         }
 
         // test for debug/release switches to override with, default is /MDd because libraries use that
