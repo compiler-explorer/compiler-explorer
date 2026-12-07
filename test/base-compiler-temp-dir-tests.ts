@@ -432,6 +432,17 @@ describe('Per-request temp directory cleanup', () => {
             expect(await Promise.all([probe(), probe()])).toEqual([result, result]);
             expect(execSpy).toHaveBeenCalledOnce();
         });
+
+        it('runs a probe again after it failed', async () => {
+            (compiler as any).mtime = new Date();
+            const execSpy = vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            expect(execSpy).toHaveBeenCalledTimes(2);
+        });
     });
 });
 
