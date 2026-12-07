@@ -1141,6 +1141,14 @@ describe('Rust IR emit filtering', () => {
         expect(await irOptionsFor(['--emit=asm', '--emit=mir=/tmp/x.mir', 'a.rs'])).toEqual(['a.rs', ...extra]);
     });
 
+    it('removes asm and mir emits that name their output file', async () => {
+        expect(await irOptionsFor(['--emit=asm=/tmp/x.s,llvm-ir', '--emit', 'mir', 'a.rs'])).toEqual([
+            '--emit=llvm-ir',
+            'a.rs',
+            ...extra,
+        ]);
+    });
+
     it('does not throw when --emit is the last argument', async () => {
         expect(await irOptionsFor(['a.rs', '--emit'])).toEqual(['a.rs', '--emit', ...extra]);
     });

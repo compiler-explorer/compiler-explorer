@@ -44,12 +44,17 @@ import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
 import {RustParser} from './argument-parsers.js';
 
+// An emit kind may name its output file, as in `asm=out.s`.
+function isEmitKind(kind: string, name: string): boolean {
+    return kind === name || kind.startsWith(name + '=');
+}
+
 function isMirEmitKind(kind: string): boolean {
-    return kind.startsWith('mir=');
+    return isEmitKind(kind, 'mir');
 }
 
 function isAsmOrMirEmitKind(kind: string): boolean {
-    return kind === 'asm' || isMirEmitKind(kind);
+    return isEmitKind(kind, 'asm') || isMirEmitKind(kind);
 }
 
 /**
