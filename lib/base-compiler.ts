@@ -543,6 +543,15 @@ export class BaseCompiler {
         return {mtime: this.mtime, compiler, args, options: optionsForKey};
     }
 
+    private async getUsableCachedCompilerResult(key: CompilationCacheKey, compiler: string) {
+        const result = await this.env.compilerCacheGet(key);
+        if (result && exec.hasNsjailPermissionsIssue(result)) {
+            logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
+            return undefined;
+        }
+        return result;
+    }
+
     public async execCompilerCached(
         compiler: string,
         args: string[],
@@ -573,17 +582,11 @@ export class BaseCompiler {
             const key = this.getCompilerCacheKey(compiler, args, optionsForCache);
             const hash = BaseCache.hash(key);
 
-            let result = await this.env.compilerCacheGet(key);
-            if (result) {
-                if (exec.hasNsjailPermissionsIssue(result)) {
-                    logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
-                    result = undefined;
-                }
-            }
+            let result = await this.getUsableCachedCompilerResult(key, compiler);
 
             if (!result && this.env.willBeInCacheSoon(hash)) {
                 result = await this.env.enqueue(async () => {
-                    return await this.env.compilerCacheGet(key);
+                    return await this.getUsableCachedCompilerResult(key, compiler);
                 });
             }
 

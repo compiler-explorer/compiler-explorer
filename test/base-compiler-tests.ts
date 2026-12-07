@@ -1772,3 +1772,22 @@ describe('Timeouts', () => {
         expect(result.result?.timedOut).toBe(true);
     });
 });
+
+describe('execCompilerCached', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('throws out a cached nsjail permissions failure found after waiting for another run', async () => {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(makeFakeCompilerInfo({lang: 'c++', exe: 'fake-compiler'}), env);
+        (compiler as any).mtime = new Date();
+        const faulty = {code: 255, stdout: '', stderr: '', okToCache: true} as any;
+        const fresh = {code: 0, stdout: 'fake-compiler 1.0', stderr: '', okToCache: false} as any;
+        vi.spyOn(env, 'compilerCacheGet').mockResolvedValue(faulty);
+        vi.spyOn(env, 'willBeInCacheSoon').mockReturnValue(true);
+        vi.spyOn(compiler, 'exec').mockResolvedValue(fresh);
+
+        expect(await compiler.execCompilerCached('fake-compiler', ['--version'])).toBe(fresh);
+    });
+});
