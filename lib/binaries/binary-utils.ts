@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import os from 'node:os';
 
 import {InstructionSet} from '../../types/instructionsets.js';
@@ -40,6 +41,8 @@ export type BinaryInfo = {
 };
 
 export class BinaryInfoLinux {
+    private static readonly fatbinMagic = 0xba55ed50;
+
     static getInstructionSetForArchText(value: string): InstructionSet {
         // Some versions of `file` print a comma of their own after an architecture, giving `NVIDIA CUDA architecture,,`
         switch (value.replace(/,+$/, '')) {
@@ -158,7 +161,35 @@ export class BinaryInfoLinux {
             };
         }
         const info = await executeDirect('/usr/bin/file', ['-b', filepath], {});
-        if (info.code === 0) return BinaryInfoLinux.parseFileInfo(info.stdout);
+        if (info.code !== 0) return undefined;
+        const parsed = BinaryInfoLinux.parseFileInfo(info.stdout);
+        if (parsed) return parsed;
+        if (BinaryInfoLinux.isFatbin(await BinaryInfoLinux.readHeader(filepath, 4))) {
+            // A fatbin, as built by nvcc -fatbin, which `file` calls `data`: GPU code alone, like a cubin, so it gets
+            // the cubin's instruction set and nowhere runs it. It may hold PTX as well as SASS, which changes nothing.
+            return {os: OSType.linux, instructionSet: 'sass'};
+        }
         return undefined;
+    }
+
+    static isFatbin(header: Buffer): boolean {
+        return header.length >= 4 && header.readUInt32LE(0) === BinaryInfoLinux.fatbinMagic;
+    }
+
+    // `file` exits 0 for whatever it finds at the path, a FIFO or nothing at all included, so anything but a readable
+    // regular file must land here too, and gives no header. O_NONBLOCK stops opening a FIFO waiting for a writer.
+    private static async readHeader(filepath: string, length: number): Promise<Buffer> {
+        try {
+            const file = await fs.open(filepath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+            try {
+                if (!(await file.stat()).isFile()) return Buffer.alloc(0);
+                const {buffer, bytesRead} = await file.read(Buffer.alloc(length), 0, length, 0);
+                return buffer.subarray(0, bytesRead);
+            } finally {
+                await file.close();
+            }
+        } catch {
+            return Buffer.alloc(0);
+        }
     }
 }
