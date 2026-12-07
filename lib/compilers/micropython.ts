@@ -76,7 +76,7 @@ export class MicroPythonCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         filters.binary = true;
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
