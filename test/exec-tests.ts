@@ -162,6 +162,27 @@ describe('Execution tests', async () => {
         });
     }
 
+    describe('timeout messages', () => {
+        async function timedOutStderr(timeoutSubject: 'compilation' | 'execution') {
+            const result = await exec.execute(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], {
+                timeoutMs: 100,
+                timeoutSubject,
+            });
+            expect(result.timedOut).toBe(true);
+            return result.stderr;
+        }
+
+        it('says that a compilation timed out, and after how long', async () => {
+            await expect(timedOutStderr('compilation')).resolves.toContain('Killed - compilation timed out after 0.1s');
+        });
+
+        it('says that the program was still running when its execution timed out', async () => {
+            await expect(timedOutStderr('execution')).resolves.toContain(
+                'Killed - execution timed out after 0.1s: the program was still running',
+            );
+        });
+    });
+
     describe('nsjail unit tests', () => {
         beforeAll(() => {
             props.initialize(path.resolve('./test/test-properties/execution'), ['test']);

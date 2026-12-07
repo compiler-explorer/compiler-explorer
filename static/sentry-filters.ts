@@ -26,6 +26,16 @@ import * as Sentry from '@sentry/browser';
 
 const WORKER_ERROR_VALUE = 'Event `Event` (type=error) captured as exception';
 const TIMER_MECHANISM = 'auto.browser.browserapierrors.setTimeout';
+// What Chrome, Safari and Firefox say when fetch() gets no response at all. Sentry's fetch instrumentation appends
+// the host, e.g. "Failed to fetch (godbolt.org)".
+const FETCH_NETWORK_ERROR =
+    /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.)( \(.*\))?$/;
+
+// A fetch with no response failed in the user's own network or browser (offline, a flaky connection, a blocking
+// extension). There is nothing for us to act on, and each failing request otherwise opens its own Sentry issue.
+export function isFetchNetworkError(value: unknown): boolean {
+    return value instanceof Error && value.name === 'TypeError' && FETCH_NETWORK_ERROR.test(value.message);
+}
 
 // Scanner browsers (e.g. old Chromium on Windows from cloud data centres) fail to start our web workers. The
 // resulting error carries no message or stack, so there is nothing to act on.

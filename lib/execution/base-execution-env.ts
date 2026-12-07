@@ -216,6 +216,25 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         homeDir: string,
         extraConfiguration?: any,
     ): Promise<BasicExecutionResult> {
+        // Windows has no execute bit to check, and a bare program name is found through PATH.
+        const isExecutable =
+            process.platform === 'win32' ||
+            !path.isAbsolute(executable) ||
+            (await fs.access(executable, fs.constants.X_OK).then(
+                () => true,
+                () => false,
+            ));
+        if (!isExecutable) {
+            return {
+                ...utils.getEmptyExecutionResult(),
+                stderr: [
+                    {
+                        text: 'The compiler output is not an executable file. Options such as -c or -S stop the compiler before it links.',
+                    },
+                ],
+            };
+        }
+
         try {
             const execOptions: ExecutionOptions = {
                 maxOutput: this.maxExecOutputSize,
@@ -273,6 +292,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
+        execOptions.timeoutSubject = 'execution';
 
         if (executeParameters.runtimeTools) {
             LocalExecutionEnvironment.setEnvironmentVariablesFromRuntime(executeParameters.runtimeTools, execOptions);

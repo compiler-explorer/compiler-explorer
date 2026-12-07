@@ -700,7 +700,11 @@ export class Executor extends Pane<ExecutorState> {
                 this.handleOutput(execStderr, this.executionStatusSection, this.normalAnsiToHtml, false);
             }
             if (!result.networkError) {
-                this.executionStatusSection.append($('<div/>').text('Compiler returned: ' + buildResultCode));
+                const status = utils.returnCodeText('Compiler returned', {
+                    code: buildResultCode,
+                    timedOut: result.timedOut,
+                });
+                this.executionStatusSection.append($('<div/>').text(status));
             }
         }
         // reset stream styles
@@ -715,8 +719,8 @@ export class Executor extends Pane<ExecutorState> {
             this.handleOutput(compileStderr, this.compilerOutputSection, this.errorAnsiToHtml, true);
         }
         if (result.didExecute) {
-            const exitCode = result.execResult ? result.execResult.code : result.code;
-            this.executionOutputSection.append($('<div/>').text('Program returned: ' + exitCode));
+            const status = utils.returnCodeText('Program returned', result.execResult ?? result);
+            this.executionOutputSection.append($('<div/>').text(status));
             if (execStdout.length > 0) {
                 this.executionOutputSection.append($('<div/>').text('Program stdout'));
                 const outElem = this.handleOutput(
@@ -1276,6 +1280,7 @@ export class Executor extends Pane<ExecutorState> {
             this.infoByLang[oldLangId] = {
                 compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
                 options: this.options,
+                overrides: this.compilerShared.getOverrides(),
                 execArgs: this.executionArguments,
                 execStdin: this.executionStdin,
             };
@@ -1315,6 +1320,7 @@ export class Executor extends Pane<ExecutorState> {
         this.compilerPicker.update(this.currentLangId, this.compiler?.id ?? '');
         this.options = info?.options || '';
         this.optionsField.val(this.options);
+        this.compilerShared.setOverrides(info?.overrides ?? []);
         this.executionArguments = info?.execArgs || '';
         this.execArgsField.val(this.executionArguments);
         this.executionStdin = info?.execStdin || '';

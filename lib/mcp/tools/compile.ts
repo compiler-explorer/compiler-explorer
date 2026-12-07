@@ -149,7 +149,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                             .enum(libraryBuildTypes)
                             .optional()
                             .describe(
-                                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and falls back to Debug if not built.',
+                                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and the library is reported as unavailable if it has no Release package for the compiler (MSVC uses Debug instead).',
                             ),
                     }),
                 )

@@ -31,6 +31,8 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {SentryCapture} from '../sentry.js';
+import {SlotPool} from '../slot-pool.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
@@ -230,6 +232,7 @@ async function doOneExecution(
     queue: SqsWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -249,9 +252,12 @@ async function doOneExecution(
         const startTime = Date.now();
         let executor: LocalExecutionEnvironment | undefined;
         try {
-            executor = new LocalExecutionEnvironment(compilationEnvironment);
-            await executor.downloadExecutablePackage(msg.hash);
-            const result = await executor.execute(msg.params);
+            const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
+            executor = localExecutor;
+            const result = await executePool.run(async () => {
+                await localExecutor.downloadExecutablePackage(msg.hash);
+                return await localExecutor.execute(msg.params);
+            });
 
             const endTime = Date.now();
             const duration = endTime - startTime;
@@ -293,6 +299,39 @@ async function doOneExecution(
     }
 }
 
+// How long a worker thread backs off after an error, so a persistently failing queue is not hammered.
+const WORKER_ERROR_BACKOFF_MS = 5000;
+
+// Runs one pass of the worker loop and returns false if it threw, so the loop keeps going and can back off.
+export async function tryOneExecution(
+    queue: SqsWorkerMode,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
+): Promise<boolean> {
+    try {
+        await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
+        return true;
+    } catch (error) {
+        logger.error('Error in execution worker thread:', error);
+        SentryCapture(error, 'execution worker thread error');
+        return false;
+    }
+}
+
+export async function runWorkerLoop(
+    queue: SqsWorkerMode,
+    startDelayMs: number,
+    runOnePass: () => Promise<boolean>,
+): Promise<void> {
+    await sleep(startDelayMs);
+    while (!queue.isDraining()) {
+        const ok = await runOnePass();
+        if (!ok && queue.isDraining()) break;
+        await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
+    }
+}
+
 export function executionWorkerThreads(ceProps: PropertyGetter): number {
     const numThreads = ceProps<number>('execqueue.worker_threads', 2);
     if (!Number.isInteger(numThreads) || numThreads < 1)
@@ -304,6 +343,7 @@ export function startExecutionWorkerThread(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     compilationEnvironment: CompilationEnvironment,
+    executePool: SlotPool,
 ): () => boolean {
     const queue = new SqsWorkerMode(ceProps, awsProps);
 
@@ -315,14 +355,11 @@ export function startExecutionWorkerThread(
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
     const numThreads = executionWorkerThreads(ceProps);
-    const runThread = async (startDelayMs: number) => {
-        await sleep(startDelayMs);
-        while (!queue.isDraining()) {
-            await doOneExecution(queue, compilationEnvironment, persistentSender);
-            await sleep(100);
-        }
-    };
-    const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));
+    const threads = Array.from({length: numThreads}, (_, i) =>
+        runWorkerLoop(queue, 1500 + i * 30, () =>
+            tryOneExecution(queue, compilationEnvironment, persistentSender, executePool),
+        ),
+    );
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
     // and running executions finish first. Graceful bounds how long this may take.

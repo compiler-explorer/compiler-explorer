@@ -167,6 +167,46 @@ describe('Compiler pane context menu', () => {
     });
 });
 
+describe('Quick fix popup', () => {
+    beforeEach(visitPage);
+
+    it('is wide enough for its title', () => {
+        waitForEditors();
+        setMonacoEditorContent('int main() {\n    return static_cast<int>(42);\n}\n');
+        cy.window()
+            .then(
+                (win: Cypress.AUTWindow) =>
+                    new Cypress.Promise<{clientWidth: number; scrollWidth: number}>(resolve => {
+                        // The popup closes when the editor loses focus, which can happen before the next Cypress
+                        // command runs, so measure the title as soon as it renders
+                        const observer = new win.MutationObserver(() => {
+                            const title = win.document.querySelector<HTMLElement>(
+                                '.action-widget .monaco-list-row.action .title',
+                            );
+                            if (title?.offsetParent) {
+                                observer.disconnect();
+                                resolve({clientWidth: title.clientWidth, scrollWidth: title.scrollWidth});
+                            }
+                        });
+                        observer.observe(win.document.body, {childList: true, subtree: true, attributes: true});
+                        const editor = win.monaco.editor.getEditors()[0];
+                        win.monaco.languages.registerCodeActionProvider(editor.getModel()!.getLanguageId(), {
+                            provideCodeActions: () => ({
+                                actions: [{title: 'Remove this redundant cast.', kind: 'quickfix', isPreferred: true}],
+                                dispose: () => {},
+                            }),
+                        });
+                        editor.setPosition({lineNumber: 2, column: 12});
+                        editor.focus();
+                        editor.trigger('test', 'editor.action.quickFix', {});
+                    }),
+            )
+            .then(({clientWidth, scrollWidth}) => {
+                expect(scrollWidth, 'width the title needs').to.be.at.most(clientWidth);
+            });
+    });
+});
+
 describe('Editor context menu', () => {
     beforeEach(visitPage);
 

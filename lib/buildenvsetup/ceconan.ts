@@ -40,7 +40,7 @@ import {logger} from '../logger.js';
 import {VersionInfo} from '../options-handler.js';
 import * as utils from '../utils.js';
 import {BuildEnvSetupBase, BuildEnvSetupError} from './base.js';
-import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
+import type {BuildEnvDownloadInfo, BuildEnvSetupResult, UnavailableLibrary} from './buildenv.interfaces.js';
 
 export type ConanBuildProperties = {
     os: string;
@@ -426,12 +426,12 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         });
     }
 
-    // Debug unless the request asked for Release for this library; a Release request falls back to
-    // Debug for libraries that have no Release package. MSVC packages are mostly Release only, and
-    // CE compiles MSVC code against the release runtime, so MSVC always prefers Release.
+    // Exactly the build type the request asked for (Debug unless it named Release). MSVC packages are mostly
+    // Release only, and CE compiles MSVC code against the release runtime, so MSVC always prefers Release and
+    // keeps Debug as a second choice.
     buildTypesToTry(buildType: LibraryBuildType): LibraryBuildType[] {
-        if (this.compilerTypeOrGCC === 'win32-vc' || buildType === 'Release') return ['Release', 'Debug'];
-        return ['Debug'];
+        if (this.compilerTypeOrGCC === 'win32-vc') return ['Release', 'Debug'];
+        return [buildType];
     }
 
     async findBuildHash(
@@ -451,7 +451,7 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         key: CacheKey,
         dirPath: string,
         libraryDetails: Record<string, VersionInfo>,
-    ): Promise<BuildEnvDownloadInfo[]> {
+    ): Promise<BuildEnvSetupResult> {
         const allDownloads: Promise<BuildEnvDownloadInfo>[] = [];
         const allLibraryBuilds: LibVerBuild[] = [];
         const abort = new AbortController();
@@ -501,8 +501,16 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
             }
         });
 
+        let unavailableLibraries: UnavailableLibrary[] = [];
         try {
-            await this.startDownloads(key, dirPath, allLibraryBuilds, context, allDownloads, failed);
+            unavailableLibraries = await this.startDownloads(
+                key,
+                dirPath,
+                allLibraryBuilds,
+                context,
+                allDownloads,
+                failed,
+            );
         } catch (error) {
             failed(error);
         }
@@ -510,7 +518,10 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         // writing into the compilation directory once this returns.
         const results = await Promise.allSettled(allDownloads);
         if (hasFailed) throw firstFailure;
-        return results.map(result => (result as PromiseFulfilledResult<BuildEnvDownloadInfo>).value);
+        return {
+            downloads: results.map(result => (result as PromiseFulfilledResult<BuildEnvDownloadInfo>).value),
+            unavailableLibraries,
+        };
     }
 
     private async startDownloads(
@@ -520,14 +531,15 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         context: LibrarySetupContext,
         allDownloads: Promise<BuildEnvDownloadInfo>[],
         failed: (error: unknown) => void,
-    ) {
+    ): Promise<UnavailableLibrary[]> {
+        const unavailable: UnavailableLibrary[] = [];
         for (const libVerBuilds of allLibraryBuilds) {
             const lookupname = libVerBuilds.lookupname || libVerBuilds.id;
             const lookupversion = libVerBuilds.lookupversion || libVerBuilds.version;
             const libVer = `${lookupname}/${lookupversion}`;
             const search = await libVerBuilds.possibleBuilds;
             // Another library's download has already failed the compilation.
-            if (context.signal?.aborted) return;
+            if (context.signal?.aborted) return unavailable;
             if ('error' in search) {
                 if (!isNotFound(search.error)) {
                     throw search.error;
@@ -554,11 +566,14 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 } else {
                     const buildProperties = await this.getConanBuildProperties(key, libVerBuilds.buildType);
                     logger.warn(`No build found for ${libVer} matching ${JSON.stringify(buildProperties)}`);
+                    unavailable.push({id: libVerBuilds.id, version: libVerBuilds.version});
                 }
             } else {
                 logger.warn(`Library ${libVer} not available`);
+                unavailable.push({id: libVerBuilds.id, version: libVerBuilds.version});
             }
         }
+        return unavailable;
     }
 
     override async setup(
@@ -566,10 +581,8 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         dirPath: string,
         libraryDetails: Record<string, VersionInfo>,
         binary: boolean,
-    ): Promise<BuildEnvDownloadInfo[]> {
-        if (!this.host) return [];
-
-        if (this.onlyonstaticliblink && !binary) return [];
+    ): Promise<BuildEnvSetupResult> {
+        if (!this.host || (this.onlyonstaticliblink && !binary)) return {downloads: [], unavailableLibraries: []};
 
         const librariesToDownload = _.pick(libraryDetails, (details: VersionInfo) => {
             return this.shouldDownloadPackage(details);

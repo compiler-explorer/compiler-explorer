@@ -25,7 +25,7 @@
 import {defaultStackParser, type ErrorEvent, type StackFrame} from '@sentry/browser';
 import {describe, expect, it} from 'vitest';
 
-import {isWorkerErrorNoise, restoreRethrownFrames} from '../static/sentry-filters.js';
+import {isFetchNetworkError, isWorkerErrorNoise, restoreRethrownFrames} from '../static/sentry-filters.js';
 
 function makeEvent(value: string | undefined, mechanismType: string | undefined): ErrorEvent {
     return {
@@ -49,6 +49,38 @@ describe('isWorkerErrorNoise', () => {
     it('keeps other errors and events without exceptions', () => {
         expect(isWorkerErrorNoise(makeEvent('boom', 'auto.browser.browserapierrors.setTimeout'))).toBe(false);
         expect(isWorkerErrorNoise({type: undefined})).toBe(false);
+    });
+});
+
+describe('isFetchNetworkError', () => {
+    const browserMessages = ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'];
+
+    it("matches each browser's fetch network error, with or without the host Sentry appends", () => {
+        for (const message of browserMessages) {
+            expect(isFetchNetworkError(new TypeError(message))).toBe(true);
+            expect(isFetchNetworkError(new TypeError(`${message} (godbolt.org)`))).toBe(true);
+        }
+    });
+
+    it('keeps other TypeErrors, including a failed chunk import', () => {
+        expect(
+            isFetchNetworkError(
+                new TypeError('Failed to fetch dynamically imported module: https://static.ce-cdn.net/chunk.abc.js'),
+            ),
+        ).toBe(false);
+        expect(isFetchNetworkError(new TypeError("Cannot read properties of null (reading 'classList')"))).toBe(false);
+    });
+
+    it('keeps HTTP errors that got a response', () => {
+        expect(
+            isFetchNetworkError(new Error('Failed to fetch /api/compilers/c%2B%2B (status 500, 0 bytes, ...)')),
+        ).toBe(false);
+    });
+
+    it('keeps errors of other types and non-errors', () => {
+        expect(isFetchNetworkError(new Error('Failed to fetch'))).toBe(false);
+        expect(isFetchNetworkError('Failed to fetch')).toBe(false);
+        expect(isFetchNetworkError(undefined)).toBe(false);
     });
 });
 

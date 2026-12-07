@@ -75,8 +75,19 @@ export class Win32MingWGcc extends GCCCompiler {
         userOptions: string[],
         staticLibLinks: string[],
     ) {
-        const newUserOptions = userOptions.filter(opt => !opt.startsWith('-l'));
-        const newLinkOptions = userOptions.filter(opt => opt.startsWith('-l'));
+        const newUserOptions: string[] = [];
+        const newLinkOptions: string[] = [];
+        for (let i = 0; i < userOptions.length; i++) {
+            const opt = userOptions[i];
+            if (!opt.startsWith('-l')) {
+                newUserOptions.push(opt);
+            } else if (opt === '-l' && i + 1 < userOptions.length) {
+                // The separate form "-l name" must stay together when moved after the input file.
+                newLinkOptions.push(opt, userOptions[++i]);
+            } else {
+                newLinkOptions.push(opt);
+            }
+        }
 
         return options.concat(
             newUserOptions,

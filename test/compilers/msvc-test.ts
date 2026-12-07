@@ -145,6 +145,13 @@ describe('msvc tests', () => {
             ]);
         });
 
+        it('should split linker options at -link as well as /link', async () => {
+            const prepared = msvc.prepareArguments(['-link', 'foo.lib'], {}, {}, 'example.cpp', 'output.s', [], []);
+            expect(prepared.slice(prepared.indexOf('example.cpp'))).toEqual(['example.cpp', '/link', 'foo.lib']);
+            const clangCl = new ClangCLCompiler(info as any, makeCompilationEnvironment({languages}));
+            expect((clangCl as any).optionsForIntermediate(['/O2', '-link', 'foo.lib'])).toEqual(['/O2']);
+        });
+
         it('should not ask for a map file from a compiler that does not support one', async () => {
             const compiler = new Win32VcCompiler(info as any, makeCompilationEnvironment({languages}));
             compiler.supportsMapFile = false;

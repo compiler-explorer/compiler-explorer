@@ -91,7 +91,11 @@ import {copyCopperSpicePlugins} from './binaries/copperspice-utils.js';
 import type {BuildContext, BuildPlan, BuildSystemDriver} from './build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystemArgs} from './build-systems/index.js';
 import {BuildEnvSetupError} from './buildenvsetup/base.js';
-import type {BuildEnvDownloadInfo} from './buildenvsetup/buildenv.interfaces.js';
+import type {
+    BuildEnvDownloadInfo,
+    BuildEnvSetupResult,
+    UnavailableLibrary,
+} from './buildenvsetup/buildenv.interfaces.js';
 import {BuildEnvSetupBase, getBuildEnvTypeByKey} from './buildenvsetup/index.js';
 import {BaseCache} from './cache/base.js';
 import * as cfg from './cfg/cfg.js';
@@ -155,10 +159,12 @@ import {
 import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
 
+// Removes every occurrence of the option and its value, so that a user-supplied copy cannot survive CE's own.
 function removeOption(options: string[], option: string): void {
-    const index = options.indexOf(option);
-    if (index !== -1) {
+    let index = options.indexOf(option);
+    while (index !== -1) {
         options.splice(index, 2);
+        index = options.indexOf(option);
     }
 }
 
@@ -216,6 +222,20 @@ type ProjectBuild = {
     outputFilename: string;
     executeOptions: ExecutableExecutionOptions;
 };
+
+// Options that make a second compiler run write files the main run also writes, see bugs #5854 / #6745. Clang's
+// -foptimization-record-file= implies -fsave-optimization-record, so it needs to go too. -foptimization-record-passes=
+// only narrows an existing record and does not enable one, so it is left alone.
+const optionsDroppedForExtraPasses = ['-fcolor-diagnostics', '-E', '-fsave-optimization-record'];
+const optionPrefixesDroppedForExtraPasses = ['-fsave-optimization-record=', '-foptimization-record-file='];
+
+function removeOptionsThatClashWithMainOutput(options: string[]): string[] {
+    return options.filter(
+        option =>
+            !optionsDroppedForExtraPasses.includes(option) &&
+            !optionPrefixesDroppedForExtraPasses.some(prefix => option.startsWith(prefix)),
+    );
+}
 
 const flattenedClangirHeader = '// -----// IR Dump After CIRFlattenCFG';
 
@@ -605,6 +625,7 @@ export class BaseCompiler {
 
         return {
             timeoutMs: this.env.ceProps('compileTimeoutMs', 7500),
+            timeoutSubject: 'compilation',
             maxErrorOutput: this.env.ceProps('max-error-output', 5000),
             env,
             wrapper: this.compilerWrapper,
@@ -1625,7 +1646,7 @@ export class BaseCompiler {
         newOptions.push(
             // `-E` /`-fsave-optimization-record` switches caused simultaneus writes into some output files,
             // see bugs #5854 / #6745
-            ...options.filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option)),
+            ...removeOptionsThatClashWithMainOutput(options),
             // produce IR
             ...unwrap(this.compiler.irArg),
         );
@@ -1729,9 +1750,8 @@ export class BaseCompiler {
     // dumping the module after the cir-flatten-cfg pass. That pass only runs on the -fclangir codegen path, and
     // MLIR writes the dump to stderr.
     async generateFlatClangir(inputFilename: string, options: string[]): Promise<ResultLine[]> {
-        const newOptions = options
-            // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
-            .filter(option => !['-fcolor-diagnostics', '-E', '-fsave-optimization-record'].includes(option))
+        // As in generateIR, these make the two runs write the same files at once (#5854 / #6745)
+        const newOptions = removeOptionsThatClashWithMainOutput(options)
             // -S -emit-llvm stops after lowering to LLVM IR: the pass we want has run by then, and the backend hasn't.
             // In binary mode that leaves any linker flags unused, which -Werror would otherwise turn into an error.
             .concat([
@@ -2442,12 +2462,24 @@ export class BaseCompiler {
         return libraryDetails;
     }
 
-    async setupBuildEnvironment(key: CacheKey, dirPath: string, binary: boolean): Promise<BuildEnvDownloadInfo[]> {
+    async setupBuildEnvironment(key: CacheKey, dirPath: string, binary: boolean): Promise<BuildEnvSetupResult> {
         if (this.buildenvsetup) {
             const libraryDetails = await this.getRequiredLibraryVersions(key.libraries);
             return this.buildenvsetup.setup(key, dirPath, libraryDetails, binary);
         }
-        return [];
+        return {downloads: [], unavailableLibraries: []};
+    }
+
+    // Otherwise the user sees only what the missing package causes, such as a header not found, with no hint that
+    // the library they selected is the reason.
+    protected noteUnavailableLibraries(result: {stderr: ResultLine[]}, libraries: UnavailableLibrary[]) {
+        if (libraries.length === 0) return;
+        result.stderr = [
+            ...libraries.map(lib => ({
+                text: `Library ${lib.id} version ${lib.version} is not available for this compiler and options`,
+            })),
+            ...result.stderr,
+        ];
     }
 
     protected async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
@@ -2493,7 +2525,7 @@ export class BaseCompiler {
 
     async buildExecutableInFolder(key: CacheKey, dirPath: string): Promise<BuildResult> {
         const writeSummary = await this.writeAllFiles(dirPath, key.source, key.files);
-        const downloads = await this.setupBuildEnvironment(key, dirPath, true);
+        const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(key, dirPath, true);
 
         const inputFilename = writeSummary.inputFilename;
 
@@ -2526,6 +2558,7 @@ export class BaseCompiler {
         this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const result = await this.buildExecutable(this.compiler.exe, compilerArguments, inputFilename, execOptions);
+        this.noteUnavailableLibraries(result, unavailableLibraries);
 
         return await this.afterBuild(key, dirPath, {
             ...result,
@@ -2801,7 +2834,7 @@ export class BaseCompiler {
                 buildResult,
                 stderr: [{text: 'Build failed'}],
                 stdout: [],
-                timedOut: false,
+                timedOut: buildResult.timedOut,
             };
         }
 
@@ -3058,7 +3091,11 @@ export class BaseCompiler {
 
         const overrides = this.sanitizeCompilerOverrides(backendOptions.overrides || []);
 
-        const downloads = await this.setupBuildEnvironment(key, dirPath, !!filters.binary || !!filters.binaryObject);
+        const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(
+            key,
+            dirPath,
+            !!filters.binary || !!filters.binaryObject,
+        );
 
         options = _.compact(
             this.prepareArguments(
@@ -3178,6 +3215,7 @@ export class BaseCompiler {
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
         asmResult.downloads = downloads;
+        this.noteUnavailableLibraries(asmResult, unavailableLibraries);
         // Here before the check to ensure dump reports even on failure cases
         if (this.compiler.supportsGccDump && gccDumpResult) {
             asmResult.gccDumpOutput = gccDumpResult;
@@ -3355,7 +3393,7 @@ export class BaseCompiler {
         }
         options.push(...libsAndOptions.options, ...libIncludes);
 
-        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(options.join(' ')));
+        _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(this.joinFlagsForEnvironment(options)));
 
         cmakeExecParams.ldPath = [dirPath];
 
@@ -3410,20 +3448,37 @@ export class BaseCompiler {
         return '';
     }
 
+    /**
+     * The shell quoting is for the POSIX shell Make and Ninja use. On Windows the generated commands are not parsed
+     * that way, and the quoting there is not handled yet, so the arguments are joined as they always were.
+     * RUSTFLAGS is also joined plainly, because cargo splits it on whitespace and never parses quotes.
+     */
+    private usesPlainFlagJoin(): boolean {
+        return process.platform === 'win32' || this.lang.id === 'rust';
+    }
+
+    private joinFlagsForEnvironment(options: string[]): string {
+        return this.usesPlainFlagJoin() ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
+    }
+
+    private splitFlagsFromEnvironment(flags: string | undefined): string[] {
+        return this.usesPlainFlagJoin() ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
+    }
+
     getUsedEnvironmentVariableFlags(makeExecParams: ExecutionOptionsWithEnv) {
         if (this.lang.id === 'c++') {
-            return splitArguments(makeExecParams.env.CXXFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CXXFLAGS);
         }
         if (this.lang.id === 'fortran') {
-            return splitArguments(makeExecParams.env.FFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.FFLAGS);
         }
         if (this.lang.id === 'cuda') {
-            return splitArguments(makeExecParams.env.CUDAFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.CUDAFLAGS);
         }
         if (this.lang.id === 'rust') {
-            return splitArguments(makeExecParams.env.RUSTFLAGS);
+            return this.splitFlagsFromEnvironment(makeExecParams.env.RUSTFLAGS);
         }
-        return splitArguments(makeExecParams.env.CFLAGS);
+        return this.splitFlagsFromEnvironment(makeExecParams.env.CFLAGS);
     }
 
     async cmake(
@@ -3629,8 +3684,11 @@ export class BaseCompiler {
             executableFilename: outputFilename,
         };
 
+        let unavailableLibraries: UnavailableLibrary[];
         try {
-            result.downloads = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+            const buildEnv = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+            result.downloads = buildEnv.downloads;
+            unavailableLibraries = buildEnv.unavailableLibraries;
         } catch (e) {
             if (e instanceof BuildEnvSetupError) {
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
@@ -3639,7 +3697,10 @@ export class BaseCompiler {
             throw e;
         }
 
-        if (!(await this.runBuildPlanSteps(dirPath, result, buildPlan))) {
+        const stepsSucceeded = await this.runBuildPlanSteps(dirPath, result, buildPlan);
+        // The panes show a project build's steps in place of its own output, so the note goes with the first step.
+        this.noteUnavailableLibraries(result.buildsteps?.[0] ?? result, unavailableLibraries);
+        if (!stepsSucceeded) {
             compilationTimeHistogram.observe((performance.now() - start) / 1000);
             return result;
         }
@@ -3722,9 +3783,10 @@ export class BaseCompiler {
                 const explanation = await step.explainFailure?.(
                     [...stepResult.stdout, ...stepResult.stderr].map(line => line.text).join('\n'),
                 );
+                result.timedOut = stepResult.timedOut;
                 result.result = {
                     dirPath,
-                    timedOut: false,
+                    timedOut: stepResult.timedOut,
                     stdout: [],
                     stderr: explanation ? [{text: explanation}] : [],
                     okToCache: false,

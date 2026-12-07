@@ -278,6 +278,15 @@ function setupButtons(options: CompilerExplorerOptions, hub: Hub) {
     });
 }
 
+// Thrown once the page has been replaced with an explanation, so start() stops without reporting it as a crash: the
+// URL is the user's, and the report can't carry it.
+class EmbedDecodeError extends Error {
+    constructor() {
+        super('Embed url decode error');
+        this.name = 'EmbedDecodeError';
+    }
+}
+
 function abortWithEmbedDecodeError(): never {
     document.write(
         '<div style="padding: 10px; background: #fa564e; color: black;">' +
@@ -288,7 +297,7 @@ function abortWithEmbedDecodeError(): never {
             '</a>.' +
             '</div>',
     );
-    throw new Error('Embed url decode error');
+    throw new EmbedDecodeError();
 }
 
 function configFromEmbedded(embeddedUrl: string, defaultLangId: string) {
@@ -641,7 +650,13 @@ async function start() {
         if (hashPart === '#sponsors') hashPart = '#ces';
     }
 
-    const config = findConfig(defaultConfig, options, defaultLangId);
+    let config: GoldenLayoutConfig;
+    try {
+        config = findConfig(defaultConfig, options, defaultLangId);
+    } catch (e) {
+        if (e instanceof EmbedDecodeError) return;
+        throw e;
+    }
 
     const root = $('#root');
 
