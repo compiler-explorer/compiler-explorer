@@ -22,10 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {
+    doOneCompilation,
     getRequestedBuildSystem,
     isJsonContentType,
     isTooLateToCompile,
@@ -231,5 +232,52 @@ describe('Sending a result too large for the events websocket', () => {
         expect(sent[0].stdout).toEqual([]);
         expect(sent[0].s3Key).toBeUndefined();
         expect(stored).toHaveLength(0);
+    });
+});
+
+describe('A compilation worker thread given a request that waits on a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('is free for the next request once the wait begins, and the request is tracked until it is sent', async () => {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({
+            source: '',
+            options: [],
+            backendOptions: {},
+            filters: {},
+            bypassCache: 0,
+            tools: [],
+            executeParameters: {},
+            libraries: [],
+        } as any);
+        const queue = {pop: vi.fn().mockResolvedValueOnce({guid: 'one', headers: {}})} as any;
+        let finishRun!: () => void;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                args.at(-1)();
+                await new Promise<void>(resolve => {
+                    finishRun = resolve;
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const sent: string[] = [];
+        const sender = {
+            isReadyForNewMessages: () => true,
+            send: async (guid: string) => sent.push(guid),
+        } as any;
+        const inFlight = new Set<Promise<void>>();
+
+        await doOneCompilation(queue, env, sender, 45000, inFlight);
+
+        expect(sent).toEqual([]);
+        expect(inFlight.size).toEqual(1);
+        finishRun();
+        await Promise.all(inFlight);
+        expect(sent).toEqual(['one']);
+        expect(inFlight.size).toEqual(0);
     });
 });
