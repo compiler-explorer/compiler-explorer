@@ -609,6 +609,7 @@ export class BaseCompiler {
 
         return {
             timeoutMs: this.env.ceProps('compileTimeoutMs', 7500),
+            timeoutSubject: 'compilation',
             maxErrorOutput: this.env.ceProps('max-error-output', 5000),
             env,
             wrapper: this.compilerWrapper,
@@ -2818,7 +2819,7 @@ export class BaseCompiler {
                 buildResult,
                 stderr: [{text: 'Build failed'}],
                 stdout: [],
-                timedOut: false,
+                timedOut: buildResult.timedOut,
             };
         }
 
@@ -3750,9 +3751,10 @@ export class BaseCompiler {
                 const explanation = await step.explainFailure?.(
                     [...stepResult.stdout, ...stepResult.stderr].map(line => line.text).join('\n'),
                 );
+                result.timedOut = stepResult.timedOut;
                 result.result = {
                     dirPath,
-                    timedOut: false,
+                    timedOut: stepResult.timedOut,
                     stdout: [],
                     stderr: explanation ? [{text: explanation}] : [],
                     okToCache: false,

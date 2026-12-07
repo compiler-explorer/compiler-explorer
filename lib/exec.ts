@@ -73,6 +73,18 @@ function setupOnError(stream: Stream, name: string) {
     });
 }
 
+function timeoutMessage({timeoutMs = 0, timeoutSubject}: ExecutionOptions) {
+    const limit = `${timeoutMs / 1000}s`;
+    switch (timeoutSubject) {
+        case 'compilation':
+            return `Killed - compilation timed out after ${limit}`;
+        case 'execution':
+            return `Killed - execution timed out after ${limit}: the program was still running`;
+        default:
+            return 'Killed - processing time exceeded';
+    }
+}
+
 async function maybeUnbuffer(command: string, args: string[]): Promise<{command: string; args: string[]}> {
     if (!stdbufPath) {
         const unbufferStdoutExe = execProps<string>('unbufferStdoutExe');
@@ -150,7 +162,7 @@ export async function executeDirect(
             okToCache = false;
             timedOut = true;
             kill();
-            streams.stderr.push(Buffer.from('\nKilled - processing time exceeded\n', 'utf8'));
+            streams.stderr.push(Buffer.from(`\n${timeoutMessage(options)}\n`, 'utf8'));
         }, timeoutMs);
 
     function setupStream(stream: Stream, name: 'stdout' | 'stderr') {
