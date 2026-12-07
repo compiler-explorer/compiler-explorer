@@ -30,6 +30,7 @@ import type {
     CacheKey,
     CompilationCacheKey,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -389,7 +390,7 @@ export class MachCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
         const target = this.requestedTarget(options, backendOptions.overrides);
@@ -462,7 +463,7 @@ export class MachCompiler extends BaseCompiler {
         return ['--emit', filters.binaryObject ? 'obj' : 'asm'];
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string) {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string) {
         const options = super.optionsForBackend(backendOptions, outputFilename);
         if (backendOptions.produceMachIr) options.push('--emit', 'ir-opt');
         return options;

@@ -42,7 +42,12 @@ import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult, WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
+import {
+    BypassCache,
+    CompilationResult,
+    CompilerBackendOptions,
+    WEBSOCKET_SIZE_THRESHOLD,
+} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
@@ -1321,7 +1326,7 @@ describe('Execution results', () => {
 });
 
 describe('Dark background colours given to the compiler', () => {
-    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: CompilerBackendOptions) {
         const compiler = new BaseCompiler(
             makeFakeCompilerInfo({exe: '/dev/null', lang: 'c++', options: '', supportsDarkBackgroundColours}),
             makeCompilationEnvironment({languages}),

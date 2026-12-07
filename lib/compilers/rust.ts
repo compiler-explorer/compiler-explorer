@@ -29,7 +29,7 @@ import {SemVer} from 'semver';
 import _ from 'underscore';
 
 import {splitArguments} from '../../shared/common-utils.js';
-import {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import {CompilerBackendOptions, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
@@ -294,7 +294,7 @@ export class RustCompiler extends BaseCompiler {
         return newOptions;
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string) {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string) {
         // The super class handles the GCC dump files that may be needed by
         // rustc-cg-gcc subclass.
         const opts = super.optionsForBackend(backendOptions, outputFilename);

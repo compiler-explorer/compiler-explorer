@@ -29,6 +29,8 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {ParsedRequest} from '../lib/handlers/compile.js';
 import {createStatsNoter, filterCompilerOptions, KnownBuildMethod, makeSafe} from '../lib/stats.js';
 import {getHash} from '../lib/utils.js';
+import {CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType} from '../types/compilation/compiler-overrides.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 
 describe('Stats', () => {
@@ -143,10 +145,10 @@ describe('Stats', () => {
                     source: '',
                     options: ['-O2', '-fsanitize=undefined'],
                     backendOptions: {
-                        overrides: [{name: 'test', value: '123'}],
+                        overrides: [{name: CompilerOverrideType.stdver, value: '123'}],
                         skipAsm: false,
                         SKIPASM: 'hello123',
-                    },
+                    } as CompilerBackendOptions,
                     filters: {
                         binary: false,
                         binaryObject: false,
@@ -198,7 +200,7 @@ describe('Stats', () => {
             sourceHash: getHash('[]'),
             time: '2023-07-12T02:04:06.000Z',
             tools: [],
-            overrides: ['test=123'],
+            overrides: ['stdver=123'],
             backendOptions: ['skipasm=1'],
             runtimeTools: [],
             buildMethod: KnownBuildMethod.Compile,

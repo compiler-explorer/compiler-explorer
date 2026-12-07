@@ -25,7 +25,11 @@
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 
-import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import {
+    BypassCache,
+    type CompilationResult,
+    type CompilerBackendOptions,
+} from '../../../types/compilation/compilation.interfaces.js';
 import type {Remote} from '../../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
@@ -76,7 +80,7 @@ export function effectiveBinaryFilters(
     compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
     filters: Partial<Record<BinaryFilter, boolean>> | undefined,
     options: string[],
-    backendOptions: Record<string, any>,
+    backendOptions: CompilerBackendOptions,
 ): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined; droppedByOptions: boolean} {
     const applyTo = (args: string[]) => {
         const probe: ParseFiltersAndOutputOptions = {...filters};
