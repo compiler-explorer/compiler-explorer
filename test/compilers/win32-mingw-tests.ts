@@ -80,3 +80,37 @@ describe.each([
         expect(copyNeededDlls).not.toHaveBeenCalled();
     });
 });
+
+describe.each([
+    {name: 'MinGW gcc', Compiler: Win32MingWGcc},
+    {name: 'MinGW clang', Compiler: Win32MingWClang},
+])('$name ordering of link options', ({Compiler}) => {
+    function order(userOptions: string[]) {
+        const compiler = new Compiler(
+            makeFakeCompilerInfo({exe: 'g++.exe', lang: 'c++'}),
+            makeCompilationEnvironment({languages: {'c++': {id: 'c++'}}}),
+        );
+        return compiler.orderArguments(['-o', 'out'], 'input.cpp', [], [], [], [], userOptions, []);
+    }
+
+    it('moves the joined form after the input file', () => {
+        expect(order(['-O2', '-lws2_32', '-Wall'])).toEqual(['-o', 'out', '-O2', '-Wall', 'input.cpp', '-lws2_32']);
+    });
+
+    it('keeps a bare -l together with its library when moving it', () => {
+        expect(order(['-O2', '-l', 'ws2_32', '-Wall', '-lm'])).toEqual([
+            '-o',
+            'out',
+            '-O2',
+            '-Wall',
+            'input.cpp',
+            '-l',
+            'ws2_32',
+            '-lm',
+        ]);
+    });
+
+    it('does not swallow anything for a lone trailing -l', () => {
+        expect(order(['-O2', '-l'])).toEqual(['-o', 'out', '-O2', 'input.cpp', '-l']);
+    });
+});
