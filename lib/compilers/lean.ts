@@ -40,6 +40,7 @@ export class LeanCompiler extends BaseCompiler {
         '--profile',
         '--stats',
         '--quiet',
+        '-q',
         '--json',
         '--exitOnPanic',
         '--deps',

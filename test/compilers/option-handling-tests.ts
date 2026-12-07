@@ -74,10 +74,10 @@ describe('Compiler option handling', () => {
         const compiler = makeCompiler(LeanCompiler, 'lean') as any;
         const input = '/tmp/example.lean';
         const {leanOptions, leancOptions} = compiler.partitionOptionsForSteps(
-            ['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '--threads', '2', '-M', '-O3', input],
+            ['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '-q', '-M', '-O3', input],
             input,
         );
-        expect(leanOptions).toEqual(['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '--threads', '2', input]);
+        expect(leanOptions).toEqual(['--c=/tmp/out.c', '-D', 'maxRecDepth=2000', '-q', input]);
         expect(leancOptions).toEqual(['-M', '-O3']);
     });
 });
