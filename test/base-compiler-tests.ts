@@ -1523,6 +1523,32 @@ describe('Flat ClangIR', () => {
     });
 });
 
+describe('Preprocessor output options', () => {
+    it('drops every -o pair so the preprocessed text goes to stdout', async () => {
+        const compiler = new ClangCompiler(
+            makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+        const run = vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: 'int x;',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+        const options = ['-S', '-o', '/tmp/output.s', '-O2', '-o', 'user.o', '-DX'];
+
+        await compiler.generatePP('/tmp/example.cpp', options, {'filter-headers': false, 'clang-format': false});
+
+        expect(run.mock.calls[0][1]).toEqual(['-O2', '-DX', '-E']);
+        expect(options).toEqual(['-S', '-o', '/tmp/output.s', '-O2', '-o', 'user.o', '-DX']);
+    });
+});
+
 describe('Counting benchmark runs', () => {
     let ce: CompilationEnvironment;
     let compiler: BaseCompiler;

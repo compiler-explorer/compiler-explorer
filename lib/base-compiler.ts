@@ -159,10 +159,12 @@ import {
 import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
 
+// Removes every occurrence of the option and its value, so that a user-supplied copy cannot survive CE's own.
 function removeOption(options: string[], option: string): void {
-    const index = options.indexOf(option);
-    if (index !== -1) {
+    let index = options.indexOf(option);
+    while (index !== -1) {
         options.splice(index, 2);
+        index = options.indexOf(option);
     }
 }
 
