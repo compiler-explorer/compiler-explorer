@@ -28,6 +28,7 @@ import path from 'node:path';
 import PromClient from 'prom-client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
+import {unwrap} from '../lib/assert.js';
 import {BaseCompiler, extractFlattenedClangir, removeOptionsThatClashWithMainOutput} from '../lib/base-compiler.js';
 import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
@@ -1089,7 +1090,8 @@ describe('Rust IR emit filtering', () => {
         const compiler = new RustCompiler(compilerInfo, ce);
         const spy = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
         await compiler.generateIR('/tmp/dir/example.rs', options, {} as any, false, {});
-        return spy.mock.calls[0][1];
+        // The spy is shared across calls within one test, so read the call this one made.
+        return unwrap(spy.mock.lastCall)[1];
     }
 
     const extra = ['--codegen', 'extra-filename=llvm-ir-gen'];
@@ -1106,7 +1108,15 @@ describe('Rust IR emit filtering', () => {
             ...extra,
         ]);
         const withMir = [...options, '--emit', 'mir=/tmp/dir/output.mir'];
-        expect(await irOptionsFor(withMir)).not.toContain('--emit');
+        expect(await irOptionsFor(withMir)).toEqual([
+            '-C',
+            'debuginfo=2',
+            '-o',
+            '/tmp/dir/output.ll',
+            '--crate-type',
+            'rlib',
+            ...extra,
+        ]);
     });
 
     it('does not mutate the options it is given', async () => {
