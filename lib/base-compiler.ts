@@ -3649,6 +3649,7 @@ export class BaseCompiler {
                             if (run) {
                                 onWaiting?.();
                                 fullResult.execResult = await run.result;
+                                noteBenchmarkRun(build.executeOptions.runtimeTools, this.lang.id);
                             }
                             const cached = await this.cacheProjectBuild(cacheKey, fullResult);
                             await this.storeOversizedResult(fullResult, cacheKey, cached);
@@ -3904,7 +3905,6 @@ export class BaseCompiler {
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             const run = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
-            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
             // The caller waits for its result once it has given up the slot.
             return run;
         } else {
