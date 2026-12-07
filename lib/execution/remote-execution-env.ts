@@ -114,6 +114,10 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         try {
             await waiter.subscribe(this.guid);
 
+            await this.queueRemoteExecution(params);
+
+            // Asked for after the push: the wait is timed from the moment it is asked for. The result itself was
+            // being listened for since subscribe(), so a fast worker's answer is already there to be had.
             waiter
                 .data()
                 .then(async data => {
@@ -124,8 +128,6 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
                     finish(stored);
                 })
                 .catch(fail);
-
-            await this.queueRemoteExecution(params);
         } catch (e) {
             fail(e);
         }

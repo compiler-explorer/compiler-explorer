@@ -96,11 +96,11 @@ describe('Starting a remote execution', () => {
         return {calls, close, started: (env as RemoteExecutionEnvironment).start({} as any)};
     }
 
-    it('listens before it queues the job, and counts the wait until the result arrives', async () => {
+    it('queues the job, then times the wait, and counts it until the result arrives', async () => {
         const {calls, close, started} = startWith(Promise.resolve({code: 0, execTime: 1, stdout: [], stderr: []}));
         const {result} = await started;
 
-        expect(calls).toEqual(['listen', 'push']);
+        expect(calls).toEqual(['push', 'listen']);
         expect((await result).code).toEqual(0);
         expect(await waiting()).toEqual(0);
         expect(close).toHaveBeenCalledOnce();

@@ -3645,9 +3645,8 @@ export class BaseCompiler {
                                 onWaiting?.();
                                 fullResult.execResult = await run.result;
                             }
-                            await this.cacheProjectBuild(cacheKey, fullResult);
-                            // Never the cached copy, which still names the temporary directories masked here.
-                            await this.storeOversizedResult(fullResult, cacheKey, false);
+                            const cached = await this.cacheProjectBuild(cacheKey, fullResult);
+                            await this.storeOversizedResult(fullResult, cacheKey, cached);
                             return fullResult;
                         };
                     });
@@ -4385,10 +4384,10 @@ export class BaseCompiler {
      * Cache the complete fullResult (including buildsteps) instead of just the inner result, unless the run in it
      * failed in a way that may not happen again, as handleExecution does for a single file.
      */
-    async cacheProjectBuild(key: CacheKey, fullResult: CompilationResult) {
-        if (fullResult.result?.okToCache && fullResult.execResult?.okToCache !== false) {
-            await this.env.cachePut(key, fullResult, undefined);
-        }
+    async cacheProjectBuild(key: CacheKey, fullResult: CompilationResult): Promise<boolean> {
+        if (!fullResult.result?.okToCache || fullResult.execResult?.okToCache === false) return false;
+        await this.env.cachePut(key, fullResult, undefined);
+        return true;
     }
 
     cleanupResult(result: CompilationResult) {
