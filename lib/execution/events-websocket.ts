@@ -626,16 +626,28 @@ export class EventsWsWaiter extends EventsWsBase {
     async subscribe(guid: string): Promise<void> {
         this.connect();
         return new Promise((resolve, reject) => {
+            // The socket's own error handler only records the failure, so poll for it. The poll must stop on
+            // every way out of this promise, or it ticks (and rejects an already-settled promise) forever.
             const errorCheck = setInterval(() => {
                 if (this.got_error) {
-                    reject();
+                    clearInterval(errorCheck);
+                    reject(new Error('Unable to subscribe: websocket error'));
                 }
             }, 500);
 
-            this.ws!.on('open', async () => {
-                this.ws!.send(`subscribe: ${guid}`);
+            this.ws!.on('close', () => {
                 clearInterval(errorCheck);
-                resolve();
+                reject(new Error('Unable to subscribe: websocket closed'));
+            });
+
+            this.ws!.on('open', async () => {
+                clearInterval(errorCheck);
+                try {
+                    this.ws!.send(`subscribe: ${guid}`);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
             });
         });
     }
