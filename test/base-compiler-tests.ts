@@ -1007,7 +1007,7 @@ describe('Clang demangling for Windows MSVC targets', () => {
             BypassCache.None,
         );
         expect(execSpy.mock.calls[0][0]).toBe(path.join(binDir, 'llvm-undname'));
-        expect(result.asm[0].text).toBe('int square(int):');
+        expect((result.asm as any)[0].text).toBe('int square(int):');
     });
 
     it('only uses llvm-undname for zig with an explicit -msvc target', async () => {
