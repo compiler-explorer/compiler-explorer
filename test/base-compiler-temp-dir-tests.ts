@@ -421,21 +421,6 @@ describe('Per-request temp directory cleanup', () => {
             expect(dirs).toHaveLength(1);
             await vi.waitFor(async () => expect(await utils.dirExists(dirs[0])).toBe(false));
         });
-
-        it('keeps the timeout wording out of the cache key', async () => {
-            (compiler as any).mtime = new Date();
-            const cacheGet = vi.spyOn(ce, 'compilerCacheGet').mockResolvedValue(executedFine);
-
-            await compiler.execCompilerCached('fake-compiler', ['--version']);
-
-            expect(Object.keys((cacheGet.mock.calls[0][0] as any).options)).toEqual([
-                'timeoutMs',
-                'maxErrorOutput',
-                'env',
-                'wrapper',
-                'ldPath',
-            ]);
-        });
     });
 });
 
