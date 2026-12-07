@@ -1683,7 +1683,7 @@ describe('Timeouts', () => {
         } as any);
         const execEnv = new LocalExecutionEnvironment(makeCompilationEnvironment({languages}));
 
-        await execEnv.execBinary('/bin/program', {args: [], stdin: '', ldPath: [], env: {}}, '/tmp');
+        await execEnv.execBinary(process.execPath, {args: [], stdin: '', ldPath: [], env: {}}, '/tmp');
 
         expect(sandbox.mock.calls[0][2].timeoutSubject).toEqual('execution');
     });
