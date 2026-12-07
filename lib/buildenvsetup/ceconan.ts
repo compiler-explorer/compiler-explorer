@@ -565,18 +565,10 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                     allDownloads.push(download);
                 } else {
                     const buildProperties = await this.getConanBuildProperties(key, libVerBuilds.buildType);
-                    if (libVerBuilds.buildType === 'Release') {
-                        throw new Error(
-                            `No Release build of ${libVer} matching ${JSON.stringify(buildProperties)}; Release was requested explicitly`,
-                        );
-                    }
                     logger.warn(`No build found for ${libVer} matching ${JSON.stringify(buildProperties)}`);
                     unavailable.push({id: libVerBuilds.id, version: libVerBuilds.version});
                 }
             } else {
-                if (libVerBuilds.buildType === 'Release') {
-                    throw new Error(`Library ${libVer} not available; Release was requested explicitly`);
-                }
                 logger.warn(`Library ${libVer} not available`);
                 unavailable.push({id: libVerBuilds.id, version: libVerBuilds.version});
             }

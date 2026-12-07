@@ -602,22 +602,22 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
     });
 
-    it('fails the download when Release is requested and only Debug is built', async () => {
+    it('reports the library as unavailable when Release is requested and only Debug is built', async () => {
         vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({debughash: await settingsFor('Debug')} as any);
         const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
-        await expect(setup.download(key, '/nonexistent', details)).rejects.toThrow(/No Release build of lib\/1.0/);
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
+        });
     });
 
-    it('fails the download when Release is requested and the library has no packages', async () => {
-        vi.spyOn(setup, 'getAllPossibleBuilds').mockRejectedValue('Not found (lib/1.0)');
-        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
-        await expect(setup.download(key, '/nonexistent', details)).rejects.toThrow(/not available; Release/);
-    });
-
-    it('only warns when Debug is requested and nothing matches', async () => {
+    it('does not use the Release package when Debug is requested', async () => {
         vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({releasehash: await settingsFor('Release')} as any);
         const details = {lib: {version: '1.0', packagedheaders: true}} as any;
-        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual([]);
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
+        });
     });
 
     it('returns undefined when nothing matches', async () => {

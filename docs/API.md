@@ -214,7 +214,7 @@ supplying the library ids and versions in an array. The id's to supply can be fo
 
 Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
 is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package for the compiler, the
-compilation fails (MSVC is the exception, see below). Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+library is not linked and the output says it is not available for the compiler (MSVC is the exception, see below). Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
 compilers always prefer Release packages, whatever is requested, and use the Debug one if there is no Release. For example:
 `{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
