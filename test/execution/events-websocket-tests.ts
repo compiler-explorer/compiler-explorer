@@ -142,6 +142,18 @@ describe('EventsWsWaiter subscribe', () => {
         expect(vi.getTimerCount()).toEqual(0);
     });
 
+    it('rejects if sending the subscription throws and stops polling', async () => {
+        const waiter = new EventsWsWaiter(props);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('send failed');
+        latestSocket().send = () => {
+            throw new Error('send failed');
+        };
+        latestSocket().emit('open');
+        await assertion;
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
     it('rejects on a socket error and stops polling for it', async () => {
         const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
