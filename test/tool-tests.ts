@@ -292,6 +292,63 @@ describe('ClangTidyTool', () => {
 
         expect(tool.getToolExe(compilationInfo)).toBe(configuredToolExe);
     });
+
+    describe('compile_flags.txt', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        async function writtenFlags(toolOptions: string[], compilerOptions: string, userOptions: string[]) {
+            const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clang-tidy-'));
+            try {
+                const source = path.join(dir, 'example.cpp');
+                await fs.writeFile(source, 'int main() {}');
+                vi.spyOn(BaseTool.prototype, 'runTool').mockResolvedValue({stdout: [], stderr: []} as any);
+
+                const tidy = new ClangTidyTool(
+                    {id: 'clangtidytrunk', exe: configuredToolExe, options: toolOptions} as unknown as ToolInfo,
+                    {} as ToolEnv,
+                );
+                const compilationInfo = {
+                    compiler: {exe: '/opt/compiler-explorer/clang-trunk/bin/clang++', options: compilerOptions},
+                    options: [...userOptions, source],
+                    libraries: [],
+                } as unknown as CompilationInfo;
+                await tidy.runTool(compilationInfo, source, ['-checks=modernize-*']);
+
+                return (await fs.readFile(path.join(dir, 'compile_flags.txt'), 'utf8')).split('\n');
+            } finally {
+                await fs.rm(dir, {recursive: true, force: true});
+            }
+        }
+
+        it("Should let the compiler's toolchain override the tool's", async () => {
+            const armToolchain = '--gcc-toolchain=/opt/compiler-explorer/arm64/gcc-15.2.0/aarch64-unknown-linux-gnu';
+            const flags = await writtenFlags(
+                ['--gcc-toolchain=/opt/compiler-explorer/gcc-snapshot'],
+                `-target aarch64-linux-gnu ${armToolchain}`,
+                ['-O2'],
+            );
+
+            expect(flags).toEqual([
+                '--gcc-toolchain=/opt/compiler-explorer/gcc-snapshot',
+                '-target',
+                'aarch64-linux-gnu',
+                armToolchain,
+                '-O2',
+            ]);
+        });
+
+        it("Should let the user's options override the compiler's and the tool's", async () => {
+            const flags = await writtenFlags(
+                ['--gcc-toolchain=/opt/compiler-explorer/gcc-snapshot'],
+                '--gcc-toolchain=/opt/compiler-explorer/gcc-15.2.0',
+                ['--gcc-toolchain=/opt/compiler-explorer/gcc-13.4.0'],
+            );
+
+            expect(flags.at(-1)).toBe('--gcc-toolchain=/opt/compiler-explorer/gcc-13.4.0');
+        });
+    });
 });
 
 describe('BrontoRefactorTool', () => {
