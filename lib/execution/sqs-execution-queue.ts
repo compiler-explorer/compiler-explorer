@@ -31,6 +31,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {SentryCapture} from '../sentry.js';
 import {SlotPool} from '../slot-pool.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
@@ -298,6 +299,26 @@ async function doOneExecution(
     }
 }
 
+// How long a worker thread backs off after an error, so a persistently failing queue is not hammered.
+const WORKER_ERROR_BACKOFF_MS = 5000;
+
+// Runs one pass of the worker loop and returns false if it threw, so the loop keeps going and can back off.
+export async function tryOneExecution(
+    queue: SqsWorkerMode,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
+): Promise<boolean> {
+    try {
+        await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
+        return true;
+    } catch (error) {
+        logger.error('Error in execution worker thread:', error);
+        SentryCapture(error, 'execution worker thread error');
+        return false;
+    }
+}
+
 export function executionWorkerThreads(ceProps: PropertyGetter): number {
     const numThreads = ceProps<number>('execqueue.worker_threads', 2);
     if (!Number.isInteger(numThreads) || numThreads < 1)
@@ -324,8 +345,9 @@ export function startExecutionWorkerThread(
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
-            await sleep(100);
+            const ok = await tryOneExecution(queue, compilationEnvironment, persistentSender, executePool);
+            if (!ok && queue.isDraining()) break;
+            await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
         }
     };
     const threads = Array.from({length: numThreads}, (_, i) => runThread(1500 + i * 30));

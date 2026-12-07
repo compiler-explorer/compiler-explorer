@@ -33,6 +33,7 @@ import {
     resultToSend,
     SqsExecuteRequester,
     SqsWorkerMode,
+    tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
@@ -118,6 +119,20 @@ describe('An execution worker receiving a message', () => {
         expect(await queue.pop()).toBeUndefined();
         expect(fake.calls.map(call => call.op)).toEqual(['receive', 'changeVisibility']);
         expect(fake.calls[1].params).toMatchObject({ReceiptHandle: 'handle-1', VisibilityTimeout: 0});
+    });
+});
+
+describe('An execution worker thread', () => {
+    it('survives a failed SQS receive and reports the failure', async () => {
+        const fake = makeFakeSqs();
+        fake.sqs.receiveMessage = async () => {
+            throw new Error('SQS is down');
+        };
+        const sender = {isReadyForNewMessages: () => true} as any;
+
+        const ok = await tryOneExecution(makeExecutionWorker(fake), {} as any, sender, {} as any);
+
+        expect(ok).toBe(false);
     });
 });
 
