@@ -1214,6 +1214,53 @@ describe('A remote execution being waited for', () => {
     });
 });
 
+describe('A remote project build being waited for', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('frees the compile slot and cancels the run if finishing the build throws', async () => {
+        const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}} as any, concurrency: 1});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        const stub = (name: string, value: unknown) => vi.spyOn(compiler as any, name).mockResolvedValue(value);
+        vi.spyOn(compiler as any, 'createLibsAndOptions').mockReturnValue({libraries: [], options: []});
+        vi.spyOn(compiler as any, 'getDefaultOrOverridenToolchainPath').mockReturnValue(undefined);
+        vi.spyOn(compiler as any, 'getBuildProjectCacheKey').mockReturnValue({});
+        vi.spyOn(compiler as any, 'getExecutablePackageHash').mockReturnValue('hash');
+        stub('fetchExecutablePackage', undefined);
+        stub('prepareProjectBuild', {outputFilename: 'out'});
+        stub('runProjectBuild', {result: {code: 0}});
+        vi.spyOn(env, 'cachePut').mockResolvedValue();
+        let arrive!: () => void;
+        const run = {
+            result: new Promise<any>(resolve => {
+                arrive = () => resolve({code: 0});
+            }),
+            cancel: vi.fn(),
+        };
+        stub('executeProjectArtifact', run);
+        stub('finishProjectBuild', undefined);
+        const onWaiting = vi.fn();
+        const buildSystem = {getUnsupportedReason: async () => undefined, applyRequestDefaults: () => {}} as any;
+        const request = {filters: {execute: true}, backendOptions: {}} as any;
+
+        const built = compiler.buildProject(buildSystem, [], request, BypassCache.None, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
+
+        expect(await env.enqueue(async () => 'second compile')).toEqual('second compile');
+        arrive();
+        expect((await built).execResult?.code).toEqual(0);
+
+        // A failure after the run was started leaves nobody to wait for it.
+        stub('finishProjectBuild', undefined).mockRejectedValue(new Error('post-processing fell over'));
+        await expect(compiler.buildProject(buildSystem, [], request, BypassCache.None)).rejects.toThrow(
+            'post-processing fell over',
+        );
+        expect(run.cancel).toHaveBeenCalledOnce();
+    });
+});
+
 describe('An executor request whose result is too large to send', () => {
     // Executor requests return before afterCompilation, so if this path does not store an oversized
     // result nothing else will, and it goes to the router inline - which at websocket message size
