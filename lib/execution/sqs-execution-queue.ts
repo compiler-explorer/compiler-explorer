@@ -297,10 +297,15 @@ export async function doOneExecution(
         executor = localExecutor;
         const result = await executePool.run(async () => {
             await localExecutor.downloadExecutablePackage(msg.hash);
-            // After the download, which used some of the time the requester has left.
+            // The download used some of the time the requester has left, perhaps all of it.
+            if (messageTimeLeftMs(msg, ceProps, Date.now()) <= 0) return undefined;
             localExecutor.setTimeoutMs(messageRunTimeoutMs(msg, ceProps, Date.now()));
             return await localExecutor.execute(msg.params);
         });
+        if (result === undefined) {
+            logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
+            return;
+        }
 
         const endTime = Date.now();
         const duration = endTime - startTime;

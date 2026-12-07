@@ -253,7 +253,7 @@ describe('An execution worker running a message', () => {
         vi.useRealTimers();
     });
 
-    function setUp(message: Record<string, unknown>) {
+    function setUp(message: Record<string, unknown>, downloadMs = 3_000) {
         const queue = {pop: async () => message} as any;
         const sender = {isReadyForNewMessages: () => true, getPendingAckCount: () => 0, send: vi.fn()} as any;
         const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
@@ -264,7 +264,7 @@ describe('An execution worker running a message', () => {
         const download = vi
             .spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage')
             .mockImplementation(async () => {
-                vi.advanceTimersByTime(3_000);
+                vi.advanceTimersByTime(downloadMs);
             });
         vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
             limits.push(this.timeoutMs);
@@ -290,6 +290,20 @@ describe('An execution worker running a message', () => {
         // 35s wait, 10s queued, 3s downloading and 1s kept back for the reply.
         expect(worker.limits).toEqual([21_000]);
         expect(worker.sender.send).toHaveBeenCalledOnce();
+    });
+
+    it('does not run or answer a message whose requester stopped waiting during the download', async () => {
+        vi.useFakeTimers({now: 1_000_000 + 10_000});
+        const worker = setUp(
+            {guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, waitMs: 35_000, sentTimestampMs: 1_000_000},
+            24_000,
+        );
+
+        await worker.run();
+
+        expect(worker.download).toHaveBeenCalledOnce();
+        expect(worker.limits).toEqual([]);
+        expect(worker.sender.send).not.toHaveBeenCalled();
     });
 
     it('drops a message its requester has stopped waiting for without downloading it', async () => {
