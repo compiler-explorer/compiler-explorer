@@ -3451,13 +3451,18 @@ export class BaseCompiler {
     /**
      * The shell quoting is for the POSIX shell Make and Ninja use. On Windows the generated commands are not parsed
      * that way, and the quoting there is not handled yet, so the arguments are joined as they always were.
+     * RUSTFLAGS is also joined plainly, because cargo splits it on whitespace and never parses quotes.
      */
+    private usesPlainFlagJoin(): boolean {
+        return process.platform === 'win32' || this.lang.id === 'rust';
+    }
+
     private joinFlagsForEnvironment(options: string[]): string {
-        return process.platform === 'win32' ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
+        return this.usesPlainFlagJoin() ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
     }
 
     private splitFlagsFromEnvironment(flags: string | undefined): string[] {
-        return process.platform === 'win32' ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
+        return this.usesPlainFlagJoin() ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
     }
 
     getUsedEnvironmentVariableFlags(makeExecParams: ExecutionOptionsWithEnv) {

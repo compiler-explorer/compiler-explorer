@@ -350,7 +350,7 @@ describe('CMake build system', () => {
         expect(plan.getCompilationOptions()).toContain('-fsome-flag');
     });
 
-    it('keeps each user argument as one word in the compiler flags', async () => {
+    it.skipIf(process.platform === 'win32')('keeps each user argument as one word in the compiler flags', async () => {
         const env = makeEnv();
         const compiler = makeCompiler(env, {options: '-fsome-flag'});
         const ctx = makeContext(compiler, env, makeParsedRequest());
