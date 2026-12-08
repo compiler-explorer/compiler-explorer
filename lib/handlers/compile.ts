@@ -277,7 +277,7 @@ export class CompileHandler implements ICompileHandler {
         this.asyncJobs = new AsyncJobs(
             this.compilerEnv.ceProps('asyncRequests', true),
             this.compilerEnv.ceProps('asyncRequestMaxWaitMs', 25000),
-            this.compilerEnv.ceProps('asyncJobRetentionMs', 5 * 60 * 1000),
+            this.compilerEnv.ceProps('asyncJobRetentionMs', 60 * 1000),
         );
         this.awsProps = awsProps;
         this.appArgs = appArgs;
@@ -861,11 +861,7 @@ export class CompileHandler implements ICompileHandler {
                     delete result.s3Key; // Remove s3Key before sending to user
                     return jsonResponse(result);
                 }
-                return {
-                    status: 200,
-                    contentType: 'text/plain; charset=utf-8',
-                    body: this.textResponse(result, backendOptions.filterAnsi),
-                };
+                return {status: 200, type: 'text', body: this.textResponse(result, backendOptions.filterAnsi)};
             })
             .catch((error): RenderedResponse => {
                 if (typeof error === 'string') {
@@ -880,14 +876,18 @@ export class CompileHandler implements ICompileHandler {
                             error.stdout = utils.parseOutput(error.stdout);
                             error.stderr = utils.parseOutput(error.stderr);
                         }
-                        return {status: 200, body: JSON.stringify(error)};
+                        return {status: 200, type: 'json', body: JSON.stringify(error)};
                     } else {
                         logger.error('Error during compilation 4: ', error);
                     }
 
                     error = `Internal Compiler Explorer error: ${error.stack || error}`;
                 }
-                return {status: 200, body: JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]})};
+                return {
+                    status: 200,
+                    type: 'json',
+                    body: JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]}),
+                };
             });
         this.asyncJobs.respond(req, res, next, work);
     }
@@ -926,17 +926,13 @@ function textify(array: ResultLine[] | null | undefined, filterAnsi: boolean | u
 }
 
 function jsonResponse(body: unknown): RenderedResponse {
-    return {status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(body)};
+    return {status: 200, type: 'json', body: JSON.stringify(body)};
 }
 
 /** What {@link CompileHandler.handleApiError} sends, for errors found once the work is under way. */
 function apiErrorResponse(error: any): RenderedResponse {
     if (!error.message) throw error;
-    return {
-        status: 400,
-        contentType: 'application/json; charset=utf-8',
-        body: JSON.stringify({error: true, message: error.message}),
-    };
+    return {status: 400, type: 'json', body: JSON.stringify({error: true, message: error.message})};
 }
 
 export function SetTestMode() {

@@ -47,7 +47,7 @@ function deferred() {
     return {promise, resolve, reject};
 }
 
-const done: RenderedResponse = {status: 200, contentType: 'application/json; charset=utf-8', body: '{"code":0}'};
+const done: RenderedResponse = {status: 200, type: 'json', body: '{"code":0}'};
 
 describe('Prefer header parsing', () => {
     it('finds respond-async and its wait', () => {
@@ -78,11 +78,14 @@ describe('Async jobs', () => {
         expect(location).toEqual(`/api/job/${accepted.body.jobId}`);
 
         await request(app).get(location).expect(202, {jobId: accepted.body.jobId, state: 'pending'});
-        work.resolve({status: 200, body: 'plain text'});
+        work.resolve({status: 200, type: 'text', body: 'plain text'});
         await work.promise;
         const finished = await request(app).get(location).expect(200);
         expect(finished.text).toEqual('plain text');
+        expect(finished.headers['content-type']).toEqual('text/plain; charset=utf-8');
         expect(finished.headers['cache-control']).toEqual('no-store');
+        // Collected, so gone.
+        await request(app).get(location).expect(404);
     });
 
     it('ignores the header when turned off, and without respond-async', async () => {
@@ -109,7 +112,7 @@ describe('Async jobs', () => {
         await request(app).get(accepted.headers.location).expect(500);
     });
 
-    it('forgets jobs a while after they start, and 404s unknown ones', async () => {
+    it('forgets results nobody collects, and 404s unknown ones', async () => {
         const app = appFor(new AsyncJobs(true, 0, 10), () => new Promise(r => setTimeout(() => r(done), 5)));
         const accepted = await request(app).post('/api/compile').set('Prefer', 'respond-async').expect(202);
         await new Promise(r => setTimeout(r, 50));

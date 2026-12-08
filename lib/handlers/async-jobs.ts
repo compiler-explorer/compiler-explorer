@@ -32,17 +32,16 @@ import {SentryCapture} from '../sentry.js';
 /** A response worked out in full before it is sent, so that a job can hand it out later exactly as it would have been. */
 export type RenderedResponse = {
     status: number;
-    /** Left out for the error bodies that have always gone out without one. */
-    contentType?: string;
+    type: 'json' | 'text';
     body: string;
 };
 
 export function sendRendered(res: express.Response, response: RenderedResponse) {
-    res.status(response.status);
-    if (response.contentType === undefined) {
-        res.end(response.body);
+    // Bodies echo user source, so never leave the type for a browser to guess.
+    if (response.type === 'json') {
+        res.status(response.status).set('Content-Type', 'application/json; charset=utf-8').send(response.body);
     } else {
-        res.set('Content-Type', response.contentType).send(response.body);
+        res.status(response.status).set('Content-Type', 'text/plain; charset=utf-8').send(response.body);
     }
 }
 
@@ -129,15 +128,15 @@ export class AsyncJobs {
             logger.error(`Async job ${jobId} failed: `, e);
             return {
                 status: 500,
-                contentType: 'application/json; charset=utf-8',
+                type: 'json' as const,
                 body: JSON.stringify({error: true, message: 'Internal Compiler Explorer error'}),
             };
         }).then(finished => {
             job.response = finished;
+            // Collecting a result deletes it; this is for results nobody collects. Work that never finishes is
+            // bounded by the compilation queue's own timeout (compilationEnvTimeoutMs).
+            setTimeout(() => this.jobs.delete(jobId), this.retentionMs).unref();
         });
-        // Counted from the start rather than from the result, so that work which never finishes can't keep a job (and
-        // its pollers) alive for ever. Nothing legitimate runs anywhere near as long as the retention.
-        setTimeout(() => this.jobs.delete(jobId), this.retentionMs).unref();
         res.status(202)
             .set({
                 Location: `${req.baseUrl}/job/${jobId}`,
@@ -156,6 +155,7 @@ export class AsyncJobs {
             // Unknown and expired look the same on purpose.
             res.status(404).send({error: true, message: 'No such job: it may have expired'});
         } else if (job.response) {
+            this.jobs.delete(jobId);
             sendRendered(res, job.response);
         } else {
             res.status(202).set('Retry-After', '1').send({jobId, state: 'pending'});
