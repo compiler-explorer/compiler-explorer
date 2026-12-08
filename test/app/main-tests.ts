@@ -56,6 +56,7 @@ vi.mock('../../lib/execution/sqs-execution-queue.js');
 vi.mock('../../lib/compilation/sqs-compilation-queue.js');
 const sharedCache = vi.hoisted(() => ({available: true}));
 vi.mock('../../lib/compilation-env.js', () => ({
+    findMultiarch: async () => null,
     CompilationEnvironment: class {
         setCompilerFinder = vi.fn();
         hasSharedCache = vi.fn(() => sharedCache.available);

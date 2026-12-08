@@ -54,6 +54,7 @@ import * as LibUtils from '../lib-utils.js';
 import * as monacoConfig from '../monaco-config.js';
 import {LanguageLibs} from '../options.interfaces.js';
 import {options} from '../options.js';
+import {getRegisterToolTip, shouldShowRegisterToolTip} from '../register-tooltips.js';
 import {languagesService} from '../services/languages.service.js';
 import {toolsService} from '../services/tools.service.js';
 import {SiteSettings} from '../settings.js';
@@ -3627,6 +3628,33 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     },
                 ];
                 this.updateDecorations();
+            }
+            const isa = this.recentInstructionSet || this.compiler?.instructionSet;
+            if (this.settings.hoverShowAsmDoc && isa) {
+                const model = this.editor.getModel();
+                const lineNumber = e.target.position.lineNumber;
+                const lineContent = model && lineNumber <= model.getLineCount() ? model.getLineContent(lineNumber) : '';
+                const registerToolTip = shouldShowRegisterToolTip(
+                    this.getLineTokens(lineNumber),
+                    currentWord.startColumn,
+                    lineContent,
+                    currentWord.endColumn,
+                    model?.getLanguageId(),
+                )
+                    ? getRegisterToolTip(currentWord.word, isa)
+                    : null;
+                if (registerToolTip) {
+                    this.decorations.registerToolTip = [
+                        {
+                            range: range,
+                            options: {
+                                isWholeLine: false,
+                                hoverMessage: [{value: registerToolTip}],
+                            },
+                        },
+                    ];
+                    this.updateDecorations();
+                }
             }
             const hoverShowAsmDoc = this.settings.hoverShowAsmDoc;
             if (
