@@ -82,9 +82,8 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
         });
     }
 
-    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult) {
+    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult, source: string) {
         if (this.compilerInfo.compilerId !== id || !this.isCompilerSupported) return;
-        const source = unwrap(result.source);
         this.editor.setValue(source);
         if (result.stackUsageOutput) {
             this.showStackUsageResults(result.stackUsageOutput, source);
