@@ -325,7 +325,7 @@ describe('Benchmark results notice', () => {
 
     it('explains a timeout, unreadable results and a non-benchmark program', () => {
         expect(resultsNotice(result({timedOut: true, code: -1}), false, 0)).toMatch(
-            /ran out of time before any benchmark finished.*all of its repetitions/,
+            /ran out of time before any benchmark finished.*all of its repetitions have run/,
         );
         expect(resultsNotice(result({}), true, 0)).toMatch(/could be read/);
         expect(resultsNotice(result({}), false, 0)).toMatch(/BENCHMARK_MAIN/);
@@ -333,7 +333,7 @@ describe('Benchmark results notice', () => {
 
     it('says when results are partial because of a timeout, and nothing when they are complete', () => {
         expect(resultsNotice(result({timedOut: true, code: -1}), true, 5)).toMatch(
-            /only 5 of the benchmarks.*repetitions of the benchmark it was running are lost/,
+            /only 5 of the benchmarks.*all of its repetitions have run/,
         );
         expect(resultsNotice(result({}), true, 5)).toBeUndefined();
         expect(resultsNotice(result({code: 139}), true, 5)).toMatch(/may be incomplete/);
