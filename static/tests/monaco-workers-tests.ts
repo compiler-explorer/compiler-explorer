@@ -57,6 +57,12 @@ class FakeWorker extends EventTarget {
     }
 }
 
+class UncreatableWorker {
+    constructor() {
+        throw new DOMException('blocked', 'SecurityError');
+    }
+}
+
 describe('loadMonacoWorkersWithRetry', () => {
     let environment: monaco.Environment;
     let bootstraps: Blob[];
@@ -138,15 +144,20 @@ describe('loadMonacoWorkersWithRetry', () => {
     });
 
     it("throws when the worker can't be created, so that Monaco runs the worker's code on the page", () => {
-        vi.stubGlobal(
-            'Worker',
-            class {
-                constructor() {
-                    throw new DOMException('blocked', 'SecurityError');
-                }
-            },
-        );
+        vi.stubGlobal('Worker', UncreatableWorker);
         expect(getWorker).toThrow('blocked');
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:bootstrap');
+    });
+
+    it("keeps retrying when the worker can't be created on a retry", async () => {
+        const worker = getWorker();
+        FakeWorker.started[0].failToLoad();
+        vi.stubGlobal('Worker', UncreatableWorker);
+        await vi.advanceTimersByTimeAsync(1000);
+
+        vi.stubGlobal('Worker', FakeWorker);
+        await vi.advanceTimersByTimeAsync(2000);
+        FakeWorker.started[1].becomeReady();
+        await expect(worker).resolves.toBe(FakeWorker.started[1]);
     });
 });

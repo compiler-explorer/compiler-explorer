@@ -70,7 +70,12 @@ async function retryWorker(firstAttempt: Promise<Attempt>, url: string, label: s
     for (const delay of RETRY_DELAYS_MS) {
         if ('worker' in attempt) return attempt.worker;
         await new Promise(resolve => setTimeout(resolve, delay));
-        attempt = await startWorker(url, label);
+        try {
+            attempt = await startWorker(url, label);
+        } catch (e) {
+            // Monaco already has our promise by now, so throwing can no longer make it fall back.
+            attempt = {failure: String(e)};
+        }
     }
     if ('worker' in attempt) return attempt.worker;
     Sentry.captureMessage(`Monaco ${label} worker failed to load`, {
