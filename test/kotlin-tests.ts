@@ -197,6 +197,33 @@ describe('Running a Kotlin program', () => {
     });
 });
 
+describe('Running kotlinc', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('turns colours off, so that kotlinc does not try to load a native library from a noexec /tmp', async () => {
+        const compiler = makeCompiler(makeCompilationEnvironment({languages}), '2.4.21');
+        const exec = vi.spyOn(compiler, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: '',
+            stderr: '',
+            okToCache: true,
+            filenameTransform: (f: string) => f,
+        } as any);
+        const inputFilename = path.join(newTempDir(), 'example.kt');
+
+        await compiler.runCompiler(
+            'kotlinc',
+            ['-Werror', inputFilename],
+            inputFilename,
+            compiler.getDefaultExecOptions(),
+        );
+
+        expect(exec.mock.calls[0][1]).toEqual(['-Dkotlin.colors.enabled=false', '-Werror', inputFilename]);
+    });
+});
+
 describe('Kotlin compile options', () => {
     it('adds none of its own: kotlinc 2.4 warns about -Xjavac-arguments, which never applied to a lone .kt file', () => {
         const compiler = makeCompiler(makeCompilationEnvironment({languages}), '2.4.21');

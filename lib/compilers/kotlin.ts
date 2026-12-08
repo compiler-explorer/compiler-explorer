@@ -158,7 +158,10 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
         const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
-        const kotlinOptions = _.compact([...userOptions, inputFilename]);
+        // kotlinc turns colours on unless told not to, and checking whether stderr is a terminal makes jansi unpack a
+        // native library into /tmp, which the sandbox mounts noexec. The load fails and kotlinc prints the error on every
+        // compile. The kotlinc script passes -D arguments on to the JVM.
+        const kotlinOptions = _.compact(['-Dkotlin.colors.enabled=false', ...userOptions, inputFilename]);
         const result = await this.exec(compiler, kotlinOptions, execOptions);
         return {
             ...this.transformToCompilationResult(result, inputFilename),
