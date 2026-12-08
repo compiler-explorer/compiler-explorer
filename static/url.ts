@@ -31,8 +31,17 @@ import * as Components from './components.js';
 
 const ITEM_TYPES = new Set(['row', 'column', 'stack', 'component']);
 
+// Component state fields CE has only ever written as lists. Hand-written links sometimes give `()`, which is rison for
+// an empty object, where `!()` was meant.
+const LIST_STATE_FIELDS = ['libs', 'overrides', 'runtimeTools'];
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasListsWhereExpected(componentState: unknown): boolean {
+    if (!isPlainObject(componentState)) return true;
+    return LIST_STATE_FIELDS.every(field => componentState[field] == null || Array.isArray(componentState[field]));
 }
 
 // Storage is only ever written by layout.toConfig(), which gives every row, column and stack its content. Links shared
@@ -41,6 +50,7 @@ function isValidItemConfig(item: unknown, layoutItemsNeedContent: boolean): bool
     if (!isPlainObject(item)) return false;
     if (typeof item.type !== 'string' || !ITEM_TYPES.has(item.type)) return false;
     if (item.type === 'component' && typeof item.componentName !== 'string') return false;
+    if (item.type === 'component' && !hasListsWhereExpected(item.componentState)) return false;
     if (item.content === undefined) return item.type === 'component' || !layoutItemsNeedContent;
     return Array.isArray(item.content) && item.content.every(child => isValidItemConfig(child, layoutItemsNeedContent));
 }
