@@ -42,6 +42,11 @@ export const remoteExecutionTimeoutMessage =
     'No execution host returned a result in time. Please try again shortly; if it keeps happening, ' +
     'the program may be taking too long.';
 
+/** What to tell the user when the queue for the benchmark hosts is too long to join. */
+export const remoteExecutionBusyMessage = 'The benchmark hosts are busy. Please try again shortly.';
+
+class RemoteExecutionBusyError extends Error {}
+
 const remoteExecutionsWaiting = new Gauge({
     name: 'ce_remote_executions_waiting',
     help: 'Remote executions this node has started and is still waiting on a result for',
@@ -60,6 +65,8 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private guid: string;
     private environment: CompilationEnvironment;
     private timeoutMs: number;
+    private queueWaitMs = 0;
+    private maxQueued = 0;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -70,6 +77,10 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         this.timeoutMs = isBenchmark
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
+        if (isBenchmark) {
+            this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
+            this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
+        }
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);
@@ -91,6 +102,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             hash: this.packageHash,
             params: params,
             timeoutMs: this.timeoutMs,
+            queueWaitMs: this.queueWaitMs,
         });
     }
 
@@ -101,7 +113,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
      */
     async start(params: ExecutionParams): Promise<RemoteExecution> {
         const startTime = process.hrtime.bigint();
-        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs);
+        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs + this.queueWaitMs);
         let settle!: (result: BasicExecutionResult) => void;
         const result = new Promise<BasicExecutionResult>(resolve => {
             settle = resolve;
@@ -122,6 +134,9 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
 
         remoteExecutionsWaiting.inc();
         try {
+            if (this.maxQueued > 0 && (await this.execQueue.queued(this.triple)) >= this.maxQueued) {
+                throw new RemoteExecutionBusyError();
+            }
             await waiter.subscribe(this.guid);
 
             await this.queueRemoteExecution(params);
@@ -150,10 +165,9 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     }
 
     private failureResult(e: unknown): BasicExecutionResult {
-        const message =
-            e instanceof RemoteExecutionTimeoutError
-                ? remoteExecutionTimeoutMessage
-                : 'Internal error while trying to remotely execute';
+        let message = 'Internal error while trying to remotely execute';
+        if (e instanceof RemoteExecutionTimeoutError) message = remoteExecutionTimeoutMessage;
+        if (e instanceof RemoteExecutionBusyError) message = remoteExecutionBusyMessage;
         return {
             code: -1,
             stdout: [],

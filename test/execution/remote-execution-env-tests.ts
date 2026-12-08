@@ -27,7 +27,11 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from '../../lib/execution/events-websocket.js';
-import {RemoteExecutionEnvironment, remoteExecutionTimeoutMessage} from '../../lib/execution/remote-execution-env.js';
+import {
+    RemoteExecutionEnvironment,
+    remoteExecutionBusyMessage,
+    remoteExecutionTimeoutMessage,
+} from '../../lib/execution/remote-execution-env.js';
 import {fakeProps} from '../../lib/properties.js';
 
 function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
@@ -41,20 +45,21 @@ describe('Remote execution limits', () => {
         const ceProps = fakeProps({
             binaryExecTimeoutMs: 20_000,
             benchmarkExecTimeoutMs: 30_000,
+            benchmarkQueueWaitMs: 60_000,
             'execqueue.benchmark_specialty': 'profile',
             'execqueue.queue_url': 'https://sqs/prod-execqueue',
         });
-        const limitFor = (specialty: ExecutionSpecialty) =>
-            (
-                new RemoteExecutionEnvironment(
-                    {ceProps, awsProps: fakeProps({region: 'us-east-1'})} as any,
-                    tripleFor(specialty),
-                    'h',
-                ) as any
-            ).timeoutMs;
+        const limitsFor = (specialty: ExecutionSpecialty) => {
+            const env = new RemoteExecutionEnvironment(
+                {ceProps, awsProps: fakeProps({region: 'us-east-1'})} as any,
+                tripleFor(specialty),
+                'h',
+            ) as any;
+            return [env.timeoutMs, env.queueWaitMs];
+        };
 
-        expect(limitFor(ExecutionSpecialty.profile)).toEqual(30_000);
-        expect(limitFor(ExecutionSpecialty.cpu)).toEqual(20_000);
+        expect(limitsFor(ExecutionSpecialty.profile)).toEqual([30_000, 60_000]);
+        expect(limitsFor(ExecutionSpecialty.cpu)).toEqual([20_000, 0]);
     });
 });
 
@@ -81,6 +86,17 @@ describe('Remote execution failure reporting', () => {
 
         expect(result.stderr[0].text).toEqual(remoteExecutionTimeoutMessage);
         expect(result.okToCache).toBe(false);
+    });
+
+    it('turns a benchmark away, queueing nothing, while the queue is full', async () => {
+        const env = makeEnv(ExecutionSpecialty.profile) as any;
+        env.maxQueued = 20;
+        env.execQueue = {queued: vi.fn(async () => 20)};
+
+        const result = await (env as RemoteExecutionEnvironment).execute({} as any);
+
+        expect(result.stderr[0].text).toEqual(remoteExecutionBusyMessage);
+        expect(env.queueRemoteExecution).not.toHaveBeenCalled();
     });
 
     it('keeps the internal error text for failures that are not timeouts', async () => {
