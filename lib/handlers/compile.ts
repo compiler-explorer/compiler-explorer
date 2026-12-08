@@ -39,6 +39,7 @@ import {
     ActiveTool,
     BypassCache,
     CompilationRequestOptions,
+    CompilationResult,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -71,6 +72,7 @@ import {startupPhases} from '../startup-phases.js';
 import {KnownBuildMethod} from '../stats.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
+import {AsyncJobs, RenderedResponse} from './async-jobs.js';
 import {
     CompileRequestJsonBody,
     CompileRequestQueryArgs,
@@ -231,6 +233,7 @@ export class CompileHandler implements ICompileHandler {
     private readonly unstattableExeMtime = new Date();
     private readonly textBanner: string;
     private readonly proxy: Server;
+    private readonly asyncJobs: AsyncJobs;
     private readonly awsProps: PropertyGetter;
     private readonly appArgs: AppArguments | undefined;
     private clientOptions: ClientOptionsType | null = null;
@@ -271,6 +274,11 @@ export class CompileHandler implements ICompileHandler {
         this.compilerEnv = compilationEnvironment;
         this.textBanner = this.compilerEnv.ceProps<string>('textBanner');
         this.proxy = Server.createProxyServer({});
+        this.asyncJobs = new AsyncJobs(
+            this.compilerEnv.ceProps('asyncRequests', true),
+            this.compilerEnv.ceProps('asyncRequestMaxWaitMs', 25000),
+            this.compilerEnv.ceProps('asyncJobRetentionMs', 5 * 60 * 1000),
+        );
         this.awsProps = awsProps;
         this.appArgs = appArgs;
         initialise(this.compilerEnv);
@@ -703,6 +711,10 @@ export class CompileHandler implements ICompileHandler {
         next(error);
     }
 
+    handleJob(req: express.Request, res: express.Response) {
+        this.asyncJobs.handleGet(req, res);
+    }
+
     /** The original CMake-only endpoint, kept because it is documented API. */
     handleCmake(req: express.Request, res: express.Response, next: express.NextFunction) {
         this.handleProjectBuildWith(cmakeBuildSystem, req, res, next);
@@ -747,6 +759,8 @@ export class CompileHandler implements ICompileHandler {
                 return;
             }
             req.url = remoteUrl;
+            // A job the remote answers asynchronously would be polled for here, where nobody knows it.
+            delete req.headers.prefer;
             this.proxy.web(req, res, {target: remote.target, changeOrigin: true}, (e: any) => {
                 logger.error('Proxy error: ', e);
                 next(e);
@@ -768,7 +782,7 @@ export class CompileHandler implements ICompileHandler {
                 req.body.files as FiledataPair[],
                 buildSystem.id,
             );
-            compiler
+            const work = compiler
                 // Backwards compatibility: bypassCache used to be a boolean.
                 // Convert a boolean input to an enum's underlying numeric value
                 .buildProject(buildSystem, req.body.files, parsedRequest, req.body.bypassCache * 1)
@@ -781,11 +795,10 @@ export class CompileHandler implements ICompileHandler {
                         });
                     }
                     delete result.s3Key; // Remove s3Key before sending to user
-                    res.send(result);
+                    return jsonResponse(result);
                 })
-                .catch(e => {
-                    return this.handleApiError(e, res, next);
-                });
+                .catch(apiErrorResponse);
+            this.asyncJobs.respond(req, res, next, work);
         } catch (e) {
             this.handleApiError(e, res, next);
             return;
@@ -802,6 +815,8 @@ export class CompileHandler implements ICompileHandler {
         const remote = compiler.getRemote();
         if (remote) {
             req.url = remote.path;
+            // A job the remote answers asynchronously would be polled for here, where nobody knows it.
+            delete req.headers.prefer;
             this.proxy.web(req, res, {target: remote.target, changeOrigin: true}, (e: any) => {
                 logger.error('Proxy error: ', e);
                 next(e);
@@ -829,15 +844,6 @@ export class CompileHandler implements ICompileHandler {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        function textify(array: ResultLine[] | null, filterAnsi: boolean | undefined) {
-            const text = (array || []).map(line => line.text).join('\n');
-            if (filterAnsi) {
-                // https://stackoverflow.com/questions/14693701/how-can-i-remove-the-ansi-escape-sequences-from-a-string-in-python
-                return text.replaceAll(/(\x9B|\x1B\[)[\d:;<=>?]*[ -/]*[@-~]/g, '');
-            }
-            return text;
-        }
-
         this.compileCounter.inc({language: compiler.lang.id});
         this.compilerEnv.statsNoter.noteCompilation(
             compiler.getInfo().id,
@@ -846,47 +852,22 @@ export class CompileHandler implements ICompileHandler {
             KnownBuildMethod.Compile,
         );
 
-        compiler
+        const work = compiler
             .compile(source, options, backendOptions, filters, bypassCache, tools, executeParameters, libraries, files)
-            .then(result => {
+            .then((result): RenderedResponse => {
                 if (result.didExecute || result.execResult?.didExecute)
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user
-                    res.send(result);
-                } else {
-                    res.set('Content-Type', 'text/plain');
-                    try {
-                        if (!_.isEmpty(this.textBanner)) res.write('# ' + this.textBanner + '\n');
-                        res.write(textify(result.asm, backendOptions.filterAnsi));
-                        if (result.code !== 0) res.write('\n# Compiler exited with result code ' + result.code);
-                        if (!_.isEmpty(result.stdout))
-                            res.write('\nStandard out:\n' + textify(result.stdout, backendOptions.filterAnsi));
-                        if (!_.isEmpty(result.stderr))
-                            res.write('\nStandard error:\n' + textify(result.stderr, backendOptions.filterAnsi));
-
-                        if (result.execResult) {
-                            res.write('\n\n# Execution result with exit code ' + result.execResult.code + '\n');
-                            if (!_.isEmpty(result.execResult.stdout)) {
-                                res.write(
-                                    '# Standard out:\n' + textify(result.execResult.stdout, backendOptions.filterAnsi),
-                                );
-                            }
-                            if (!_.isEmpty(result.execResult.stderr)) {
-                                res.write(
-                                    '\n# Standard error:\n' +
-                                        textify(result.execResult.stderr, backendOptions.filterAnsi),
-                                );
-                            }
-                        }
-                    } catch (ex) {
-                        SentryCapture(ex, 'lib/handlers/compile.ts res.write');
-                        res.write(`Error handling request: ${ex}`);
-                    }
-                    res.end('\n');
+                    return jsonResponse(result);
                 }
+                return {
+                    status: 200,
+                    contentType: 'text/plain; charset=utf-8',
+                    body: this.textResponse(result, backendOptions.filterAnsi),
+                };
             })
-            .catch(error => {
+            .catch((error): RenderedResponse => {
                 if (typeof error === 'string') {
                     logger.error('Error during compilation 1: ', {error});
                 } else {
@@ -899,17 +880,63 @@ export class CompileHandler implements ICompileHandler {
                             error.stdout = utils.parseOutput(error.stdout);
                             error.stderr = utils.parseOutput(error.stderr);
                         }
-                        res.end(JSON.stringify(error));
-                        return;
+                        return {status: 200, body: JSON.stringify(error)};
                     } else {
                         logger.error('Error during compilation 4: ', error);
                     }
 
                     error = `Internal Compiler Explorer error: ${error.stack || error}`;
                 }
-                res.end(JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]}));
+                return {status: 200, body: JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]})};
             });
+        this.asyncJobs.respond(req, res, next, work);
     }
+
+    private textResponse(result: CompilationResult, filterAnsi: boolean | undefined): string {
+        let text = '';
+        try {
+            if (!_.isEmpty(this.textBanner)) text += '# ' + this.textBanner + '\n';
+            text += textify(result.asm as ResultLine[], filterAnsi);
+            if (result.code !== 0) text += '\n# Compiler exited with result code ' + result.code;
+            if (!_.isEmpty(result.stdout)) text += '\nStandard out:\n' + textify(result.stdout, filterAnsi);
+            if (!_.isEmpty(result.stderr)) text += '\nStandard error:\n' + textify(result.stderr, filterAnsi);
+
+            if (result.execResult) {
+                text += '\n\n# Execution result with exit code ' + result.execResult.code + '\n';
+                if (!_.isEmpty(result.execResult.stdout))
+                    text += '# Standard out:\n' + textify(result.execResult.stdout, filterAnsi);
+                if (!_.isEmpty(result.execResult.stderr))
+                    text += '\n# Standard error:\n' + textify(result.execResult.stderr, filterAnsi);
+            }
+        } catch (ex) {
+            SentryCapture(ex, 'lib/handlers/compile.ts textResponse');
+            text += `Error handling request: ${ex}`;
+        }
+        return text + '\n';
+    }
+}
+
+function textify(array: ResultLine[] | null | undefined, filterAnsi: boolean | undefined) {
+    const text = (array || []).map(line => line.text).join('\n');
+    if (filterAnsi) {
+        // https://stackoverflow.com/questions/14693701/how-can-i-remove-the-ansi-escape-sequences-from-a-string-in-python
+        return text.replaceAll(/(\x9B|\x1B\[)[\d:;<=>?]*[ -/]*[@-~]/g, '');
+    }
+    return text;
+}
+
+function jsonResponse(body: unknown): RenderedResponse {
+    return {status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(body)};
+}
+
+/** What {@link CompileHandler.handleApiError} sends, for errors found once the work is under way. */
+function apiErrorResponse(error: any): RenderedResponse {
+    if (!error.message) throw error;
+    return {
+        status: 400,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({error: true, message: error.message}),
+    };
 }
 
 export function SetTestMode() {
