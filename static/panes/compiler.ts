@@ -1817,8 +1817,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 this.id,
                 this.compiler,
                 result,
-                languages[this.currentLangId ?? ''],
                 this.source,
+                languages[this.currentLangId ?? ''],
             );
         }
     }
@@ -3366,6 +3366,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.id,
                     this.compiler,
                     this.lastResult,
+                    this.source,
                     this.currentLangId ? languages[this.currentLangId] : undefined,
                 );
             }
