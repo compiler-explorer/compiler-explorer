@@ -1724,7 +1724,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onBuildResponse(request: any, result: any, cached: boolean) {
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1813,13 +1812,18 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (this.compiler) {
             const languages = languagesService.getLanguagesOrFail();
-            this.eventHub.emit('compileResult', this.id, this.compiler, result, languages[this.currentLangId ?? '']);
+            this.eventHub.emit(
+                'compileResult',
+                this.id,
+                this.compiler,
+                result,
+                languages[this.currentLangId ?? ''],
+                this.source,
+            );
         }
     }
 
     onCompileResponse(request: any, result: any, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
