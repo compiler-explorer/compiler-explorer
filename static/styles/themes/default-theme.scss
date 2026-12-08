@@ -1,4 +1,5 @@
 @use 'sass:color';
+@use 'form-check';
 
 html[data-theme='default'] {
 
@@ -53,6 +54,8 @@ body {
 .navbar-nav a.nav-link {
     border: rgb(140, 140, 140) 1px solid;
 }
+
+@include form-check.colours($border: #8c8c8c, $focus: #0d6efd);
 
 .float-link {
     background-color: rgba(128, 128, 128, 0.5);
