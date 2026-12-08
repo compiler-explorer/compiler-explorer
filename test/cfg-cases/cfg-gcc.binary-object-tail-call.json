@@ -1,0 +1,75 @@
+{
+  "asm": [
+    {
+      "text": "f(int):",
+      "source": null
+    },
+    {
+      "text": " test   edi,edi",
+      "address": 0,
+      "source": 3
+    },
+    {
+      "text": " jne    10 <f(int)+0x10>",
+      "address": 2,
+      "source": 3
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 4,
+      "source": 5
+    },
+    {
+      "text": " ret",
+      "address": 6,
+      "source": 5
+    },
+    {
+      "text": " nop    WORD PTR [rax+rax*1+0x0]",
+      "address": 7,
+      "source": 5
+    },
+    {
+      "text": " jmp    15 <f(int)+0x15>",
+      "address": 16,
+      "source": 3
+    },
+    {
+      "text": "    R_X86_64_PLT32 g(int)-0x4",
+      "address": 17,
+      "source": 3
+    }
+  ],
+  "cfg": {
+    "f(int):": {
+      "nodes": [
+        {
+          "id": "f(int):",
+          "label": "f(int):\n test   edi,edi\n jne    10 <f(int)+0x10>"
+        },
+        {
+          "id": "4",
+          "label": "4:\n xor    eax,eax\n ret"
+        },
+        {
+          "id": "10",
+          "label": "10:\n jmp    15 <f(int)+0x15>\n    R_X86_64_PLT32 g(int)-0x4"
+        }
+      ],
+      "edges": [
+        {
+          "from": "f(int):",
+          "to": "10",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "f(int):",
+          "to": "4",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    }
+  }
+}

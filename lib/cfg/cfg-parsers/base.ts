@@ -84,6 +84,8 @@ const binaryAnnotatedAddress = /[\s,](?:0x)?([\da-f]+)\s+<.*>(?:\s*\/\/.*)?\s*$/
 // Alignment the assembler pads with, at a function's end and before branch targets, e.g.
 // `data16 cs nop WORD PTR [rax+rax*1+0x0]`
 const binaryPadding = /^\s*(?:(?:data16|addr32|[c-gs]s|rex\.?\w*)\s+)*(?:c\.)?nop\w*\b|^\s*xchg\s+%?ax,\s*%?ax\s*$/i;
+// In an object file objdump lists each relocation after the instruction it patches, e.g. `R_X86_64_PLT32 g(int)-0x4`
+const binaryRelocation = /^\s*R_[\dA-Z_]+\b/;
 
 export class BaseCFGParser {
     static get key() {
@@ -390,11 +392,20 @@ export class BaseCFGParser {
     // A disassembled binary has no compiler labels to split blocks on, only the function's own symbol, so blocks
     // start wherever a branch's target address lands instead
     protected generateBinaryFunctionCfg(code: AssemblyLine[], fn: Range) {
-        const insts = code.slice(fn.start + 1, fn.end).filter((line): line is BinaryLine => line.address !== undefined);
-        while (insts.length > 1 && binaryPadding.test(insts[insts.length - 1].text)) insts.pop();
+        const lines = code.slice(fn.start + 1, fn.end).filter((line): line is BinaryLine => line.address !== undefined);
+        while (lines.length > 1 && binaryPadding.test(lines[lines.length - 1].text)) lines.pop();
+        // A relocation is shown in its instruction's block, but has no part in control flow; on AArch64 it even
+        // shares its instruction's address
+        const insts = lines.flatMap((line, lineIndex) =>
+            binaryRelocation.test(line.text) ? [] : [{...line, lineIndex}],
+        );
+        const lineIndexOf = (i: number) => insts[i]?.lineIndex ?? lines.length;
         const ops = insts.map(line => ({text: line.text.replace(binarySymbolAnnotation, '')}));
         const indexOfAddress = new Map(insts.map((line, i) => [line.address, i]));
         const getTargetIndex = (i: number) => {
+            // A relocated branch's address is only a placeholder for the linker to fill in, e.g. a tail call to g()
+            // shows as `jmp 9 <f(int)+0x9>`
+            if (lineIndexOf(i + 1) - lineIndexOf(i) > 1) return undefined;
             const match = insts[i].text.match(binaryAnnotatedAddress);
             return match ? indexOfAddress.get(Number.parseInt(match[1], 16)) : undefined;
         };
@@ -452,9 +463,11 @@ export class BaseCFGParser {
                 )
                 .map(bb => bb.nameId),
         );
-        const keptBlocks = blocks.filter(bb => !unreachablePadding.has(bb.nameId));
+        const keptBlocks = blocks
+            .filter(bb => !unreachablePadding.has(bb.nameId))
+            .map(bb => ({...bb, start: lineIndexOf(bb.start), end: lineIndexOf(bb.end)}));
         return {
-            nodes: this.makeNodes(insts, keptBlocks),
+            nodes: this.makeNodes(lines, keptBlocks),
             edges: edges.filter(edge => !unreachablePadding.has(edge.from)),
         };
     }
