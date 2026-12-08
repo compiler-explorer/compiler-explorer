@@ -99,3 +99,28 @@ describe('Tree file rows', () => {
         expect(made.tree.editFile).not.toHaveBeenCalled();
     });
 });
+
+describe('Tree dropped files', () => {
+    it('asks about each existing file in turn, so every confirmed file is added', async () => {
+        const added: string[] = [];
+        const multifileService = {
+            fileExists: () => true,
+            removeFileByFilename: vi.fn(),
+            addNewTextFile: (filename: string) => added.push(filename),
+        };
+        // The overwrite prompt is one shared modal: asking again replaces the pending question's handlers.
+        let pending: {yes: () => void} | undefined;
+        const alertSystem = {ask: vi.fn((title, question, options) => (pending = options))};
+        const tree = Object.create(Tree.prototype) as Tree;
+        Object.assign(tree, {multifileService, alertSystem, refresh: vi.fn(), removeFileByFilename: vi.fn()});
+
+        const dropped = (tree as any).addDroppedFiles([new File(['int a;'], 'a.cpp'), new File(['int b;'], 'b.cpp')]);
+        await vi.waitFor(() => expect(alertSystem.ask).toHaveBeenCalled());
+        pending!.yes();
+        await vi.waitFor(() => expect(alertSystem.ask).toHaveBeenCalledTimes(2));
+        pending!.yes();
+        await dropped;
+
+        await vi.waitFor(() => expect(added).toEqual(['a.cpp', 'b.cpp']));
+    });
+});
