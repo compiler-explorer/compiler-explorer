@@ -119,7 +119,7 @@ import {IExecutionEnvironment} from './execution/execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution/execution-query.js';
 import {matchesCurrentHost} from './execution/execution-triple.js';
 import {getExecutionEnvironmentByKey, LocalExecutionEnvironment} from './execution/index.js';
-import {RemoteExecutionEnvironment} from './execution/remote-execution-env.js';
+import {RemoteExecution, RemoteExecutionEnvironment} from './execution/remote-execution-env.js';
 import {IExternalParser} from './external-parsers/external-parser.interface.js';
 import {getExternalParserByKey} from './external-parsers/index.js';
 import {ParsedRequest} from './handlers/compile.js';
@@ -203,6 +203,23 @@ export const c_default_toolchain_description =
     'This may or may not affect header usage (e.g. libstdc++ version) and linking to GCCs pre-built binaries.';
 
 export const c_value_placeholder = '<value>';
+
+/**
+ * An execution that has been started inside the compile slot and still has to be waited for. A run on another machine
+ * is waited for after the slot is given back; a run here has already finished by the time this exists.
+ */
+export type StartedExecution = {
+    /** Whether the run is on another machine, so that waiting for it uses neither a slot nor a directory. */
+    remote: boolean;
+    /** Waits for the run and does everything that follows it. Needs no slot. */
+    finish: () => Promise<CompilationResult>;
+    /** Gives up on a run that nobody will wait for. */
+    cancel: () => void;
+};
+
+export function completedExecution(result: CompilationResult): StartedExecution {
+    return {remote: false, finish: async () => result, cancel: () => {}};
+}
 
 export interface SimpleOutputFilenameCompiler {
     getOutputFilename(dirPath: string): string;
@@ -2724,9 +2741,9 @@ export class BaseCompiler {
         executablePackageHash: string,
         executeOptions: ExecutableExecutionOptions,
         execTriple: BaseExecutionTriple,
-    ): Promise<BasicExecutionResult> {
+    ): Promise<RemoteExecution> {
         const env = new RemoteExecutionEnvironment(this.env, execTriple, executablePackageHash);
-        return await env.execute(executeOptions);
+        return await env.start(executeOptions);
     }
 
     async runExecutable(
@@ -2790,9 +2807,9 @@ export class BaseCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         if (this.compiler.interpreted) {
-            return this.handleInterpreting(key, executeParameters);
+            return completedExecution(await this.handleInterpreting(key, executeParameters));
         }
 
         const executablePackageHash = this.getExecutablePackageHash(key);
@@ -2806,12 +2823,12 @@ export class BaseCompiler {
      * build directory for the caller to remove once it has finished with it (see doTempfolderCleanup); if `fn`
      * throws instead, this is the last chance to remove it.
      */
-    protected async withBuiltExecutable(
+    protected async withBuiltExecutable<T>(
         key: CacheKey,
         bypassCache: BypassCache,
         executablePackageHash: string,
-        fn: (buildResult: BuildResult) => Promise<CompilationResult>,
-    ): Promise<CompilationResult> {
+        fn: (buildResult: BuildResult) => Promise<T>,
+    ): Promise<T> {
         const buildResult = await this.getOrBuildExecutable(key, bypassCache, executablePackageHash);
         try {
             return await fn(buildResult);
@@ -2826,16 +2843,16 @@ export class BaseCompiler {
         executeParameters: ExecutableExecutionOptions,
         executablePackageHash: string,
         buildResult: BuildResult,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         if (buildResult.code !== 0) {
-            return {
+            return completedExecution({
                 code: -1,
                 didExecute: false,
                 buildResult,
                 stderr: [{text: 'Build failed'}],
                 stdout: [],
                 timedOut: buildResult.timedOut,
-            };
+            });
         }
 
         if (!(await utils.fileExists(buildResult.executableFilename))) {
@@ -2850,7 +2867,7 @@ export class BaseCompiler {
 
             verboseResult.buildResult.stderr.push({text: 'Compiler did not produce an executable'});
 
-            return verboseResult;
+            return completedExecution(verboseResult);
         }
 
         if (buildResult.preparedLdPaths) {
@@ -2876,14 +2893,21 @@ export class BaseCompiler {
         );
         if (!this.compiler.emulated && !matchesCurrentHost(execTriple)) {
             if (await RemoteExecutionQuery.isPossible(execTriple)) {
-                const result = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
-                return moveArtifactsIntoResult(buildResult, {
-                    ...result,
-                    didExecute: true,
-                    buildResult: buildResult,
-                });
+                const run = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
+                // The worker fetches the package from storage, so nothing here reads the directory any more.
+                await this.doTempfolderCleanup(buildResult);
+                return {
+                    remote: true,
+                    cancel: run.cancel,
+                    finish: async () =>
+                        moveArtifactsIntoResult(buildResult, {
+                            ...(await run.result),
+                            didExecute: true,
+                            buildResult: buildResult,
+                        }),
+                };
             }
-            return {
+            return completedExecution({
                 code: -1,
                 didExecute: false,
                 buildResult,
@@ -2893,7 +2917,7 @@ export class BaseCompiler {
                 timedOut: false,
                 // The environment may only be missing for now.
                 okToCache: false,
-            };
+            });
         }
 
         const result = await this.runExecutable(
@@ -2901,18 +2925,20 @@ export class BaseCompiler {
             executeParameters,
             unwrap<string>(buildResult.dirPath),
         );
-        return moveArtifactsIntoResult(buildResult, {
-            ...result,
-            didExecute: true,
-            buildResult: buildResult,
-        });
+        return completedExecution(
+            moveArtifactsIntoResult(buildResult, {
+                ...result,
+                didExecute: true,
+                buildResult: buildResult,
+            }),
+        );
     }
 
     async handleExecution(
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         // stringify now so shallow copying isn't a problem, I think the executeParameters get modified
         // A benchmark sent to dedicated hosts is a different result from one run here, so give it its own key.
         const executionSpecialty = RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters);
@@ -2920,27 +2946,34 @@ export class BaseCompiler {
         if (!bypassExecutionCache(bypassCache)) {
             const cacheResult = await this.env.cacheGet(execKey as any);
             if (cacheResult) {
-                return {...cacheResult, retreivedFromCache: true};
+                return completedExecution({...cacheResult, retreivedFromCache: true});
             }
         }
 
-        const result = await this.doExecution(key, executeParameters, bypassCache);
-        if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
+        const started = await this.doExecution(key, executeParameters, bypassCache);
+        return {
+            remote: started.remote,
+            cancel: started.cancel,
+            finish: async () => {
+                const result = await started.finish();
+                if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
 
-        this.cleanupResult(result);
+                this.cleanupResult(result);
 
-        // Not when the build or the run failed in a way that may not happen again, timeouts included: a busy
-        // host can cause one. Nor when a requested library version did not resolve: the key holds the version
-        // asked for, not the one used.
-        if (
-            !bypassExecutionCache(bypassCache) &&
-            result.buildResult?.okToCache !== false &&
-            result.okToCache !== false &&
-            !this.hasUnresolvedLibraries(key.libraries)
-        ) {
-            await this.env.cachePut(execKey, result, undefined);
-        }
-        return result;
+                // Not when the build or the run failed in a way that may not happen again, timeouts included: a
+                // busy host can cause one. Nor when a requested library version did not resolve: the key holds the
+                // version asked for, not the one used.
+                if (
+                    !bypassExecutionCache(bypassCache) &&
+                    result.buildResult?.okToCache !== false &&
+                    result.okToCache !== false &&
+                    !this.hasUnresolvedLibraries(key.libraries)
+                ) {
+                    await this.env.cachePut(execKey, result, undefined);
+                }
+                return result;
+            },
+        };
     }
 
     getCacheKey(
@@ -3485,8 +3518,9 @@ export class BaseCompiler {
         files: FiledataPair[],
         parsedRequest: ParsedRequest,
         bypassCache: BypassCache,
+        onWaiting?: () => void,
     ): Promise<CompilationResult> {
-        return await this.buildProject(cmakeBuildSystem, files, parsedRequest, bypassCache);
+        return await this.buildProject(cmakeBuildSystem, files, parsedRequest, bypassCache, onWaiting);
     }
 
     /**
@@ -3499,6 +3533,7 @@ export class BaseCompiler {
         files: FiledataPair[],
         parsedRequest: ParsedRequest,
         bypassCache: BypassCache,
+        onWaiting?: () => void,
     ): Promise<CompilationResult> {
         const unsupportedReason = await buildSystem.getUnsupportedReason(this);
         if (unsupportedReason) {
@@ -3544,10 +3579,13 @@ export class BaseCompiler {
         // answered has nothing to be too late for: the client is owed the result it would have got instantly, and
         // deciding that here rather than inside is the point, staleness being judged before the job is entered.
         //
+        // The slot is given up once the build is done and any remote run has been started; what is left to do runs
+        // outside it, and does not touch the directory.
+        //
         // Unwrapped because a server with no compilation queue cannot build anything, and this promises a result.
-        return unwrap(
+        const finish = unwrap(
             await this.env.enqueue(
-                async () => {
+                async (): Promise<() => Promise<CompilationResult>> => {
                     compilationQueueTimeHistogram.observe((performance.now() - queueTime) / 1000);
 
                     // Removed only once everything is done with it: the executable is run from it, and the tools
@@ -3588,20 +3626,36 @@ export class BaseCompiler {
                         // Where the post-processing finds what was built, whichever way it got here: a package
                         // carries the path of the directory it was made in, not the one it was unpacked into.
                         if (fullResult.result) fullResult.result.dirPath = dirPath;
-                        if (doExecute) await this.executeProjectArtifact(build, fullResult);
+                        const run = doExecute ? await this.executeProjectArtifact(build, fullResult) : undefined;
 
-                        return await this.finishProjectBuild(
-                            build,
-                            fullResult,
-                            parsedRequest,
-                            libsAndOptions,
-                            bypassCache,
-                        );
+                        try {
+                            await this.finishProjectBuild(
+                                build,
+                                fullResult,
+                                parsedRequest,
+                                libsAndOptions,
+                                bypassCache,
+                            );
+                        } catch (e) {
+                            run?.cancel();
+                            throw e;
+                        }
+                        return async () => {
+                            if (run) {
+                                onWaiting?.();
+                                fullResult.execResult = await run.result;
+                                noteBenchmarkRun(build.executeOptions.runtimeTools, this.lang.id);
+                            }
+                            const cached = await this.cacheProjectBuild(cacheKey, fullResult);
+                            await this.storeOversizedResult(fullResult, cacheKey, cached);
+                            return fullResult;
+                        };
                     });
                 },
                 {abandonIfStale: !packaged},
             ),
         );
+        return await finish();
     }
 
     /** What a project build is building and how, worked out before any of it starts in the directory given. */
@@ -3804,11 +3858,17 @@ export class BaseCompiler {
         return true;
     }
 
-    /** Run what was built, here or on a machine that can, and say why not when neither is possible. */
-    private async executeProjectArtifact(build: ProjectBuild, fullResult: CompilationResult): Promise<void> {
+    /**
+     * Run what was built, here or on a machine that can, and say why not when neither is possible. A run on another
+     * machine is only started: its result is the caller's to wait for.
+     */
+    private async executeProjectArtifact(
+        build: ProjectBuild,
+        fullResult: CompilationResult,
+    ): Promise<RemoteExecution | undefined> {
         const {buildSystem, buildContext, dirPath, executablePackageHash, outputFilename, executeOptions} = build;
         // Nothing to run from a build that produced nothing.
-        if (!fullResult.result || fullResult.result.code !== 0) return;
+        if (!fullResult.result || fullResult.result.code !== 0) return undefined;
 
         // Asked before anything is checked, because only the build system knows what running its build means: maven
         // runs the classes it compiled, so a missing jar is no reason not to. It answers in a sentence when there is
@@ -3817,7 +3877,7 @@ export class BaseCompiler {
         if ('cannotRun' in plan) {
             fullResult.execResult = this.cannotExecute(plan.cannotRun);
             fullResult.didExecute = false;
-            return;
+            return undefined;
         }
 
         const execTriple = await RemoteExecutionQuery.guessExecutionTripleForBuildresult({
@@ -3838,13 +3898,15 @@ export class BaseCompiler {
             fullResult.didExecute = true;
             noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
-            fullResult.execResult = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
+            const run = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
-            noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
+            // The caller waits for its result once it has given up the slot.
+            return run;
         } else {
             fullResult.execResult = this.cannotExecute(`No execution available for ${execTriple.toString()}`);
             fullResult.didExecute = false;
         }
+        return undefined;
     }
 
     /** An execution that never happened, saying why in the pane the user is watching. */
@@ -3867,7 +3929,7 @@ export class BaseCompiler {
         parsedRequest: ParsedRequest,
         libsAndOptions: LibsAndOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<void> {
         const {buildContext, cacheKey, executeOptions} = build;
 
         const optOutput = undefined;
@@ -3892,11 +3954,6 @@ export class BaseCompiler {
         if (fullResult.result) delete fullResult.result.dirPath;
 
         this.cleanupResult(fullResult);
-        // Never the cached copy: afterCmakeCompilation cached it before the path was stripped above, so
-        // it still names the temporary directories we mask here.
-        await this.storeOversizedResult(fullResult, cacheKey, false);
-
-        return fullResult;
     }
 
     fixFiltersForCompiler(
@@ -3949,6 +4006,7 @@ export class BaseCompiler {
         executeParameters: ExecutionParams,
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
+        onWaiting?: () => void,
     ) {
         const optionsError = this.checkOptions(options);
         if (optionsError) throw optionsError;
@@ -3996,7 +4054,7 @@ export class BaseCompiler {
                 result.retreivedFromCache = true;
                 if (doExecute) {
                     const queueTime = performance.now();
-                    result.execResult = await this.env.enqueue(
+                    const started = await this.env.enqueue(
                         async () => {
                             const start = performance.now();
                             executionQueueTimeHistogram.observe((start - queueTime) / 1000);
@@ -4006,6 +4064,7 @@ export class BaseCompiler {
                         },
                         {abandonIfStale: true},
                     );
+                    result.execResult = await this.waitForExecution(unwrap(started), onWaiting);
 
                     if (result.execResult?.buildResult) {
                         await this.doTempfolderCleanup(result.execResult.buildResult);
@@ -4016,34 +4075,41 @@ export class BaseCompiler {
             }
         }
         const queueTime = performance.now();
-        return this.env.enqueue(
-            async () => {
+        // The slot is given up as soon as the compile is done and any remote run has been started; what is left to
+        // do runs outside it.
+        const finish = await this.env.enqueue(
+            async (): Promise<() => Promise<CompilationResult>> => {
                 const start = performance.now();
                 compilationQueueTimeHistogram.observe((start - queueTime) / 1000);
                 const res = await (async () => {
                     source = this.preProcess(source, filters);
 
                     if (backendOptions.executorRequest) {
-                        const execResult = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
-                        if (execResult?.buildResult) {
-                            await this.doTempfolderCleanup(execResult.buildResult);
-                        }
-                        // Returning from here skips afterCompilation, so this is the only chance to
-                        // put an oversized one where a reader can fetch it. The compilation cache
-                        // holds the build under this key, not what running it printed, so the
-                        // result needs a copy of its own.
-                        await this.storeOversizedResult(execResult, compilationCacheKey, false);
-                        return execResult;
+                        const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
+                        return async () => {
+                            const execResult = await this.waitForExecution(started, onWaiting);
+                            if (execResult?.buildResult) {
+                                await this.doTempfolderCleanup(execResult.buildResult);
+                            }
+                            // Returning from here skips afterCompilation, so this is the only chance to
+                            // put an oversized one where a reader can fetch it. The compilation cache
+                            // holds the build under this key, not what running it printed, so the
+                            // result needs a copy of its own.
+                            await this.storeOversizedResult(execResult, compilationCacheKey, false);
+                            return execResult;
+                        };
                     }
 
-                    // Ordinarily gone before this returns, afterCompilation having removed it once everything that
-                    // reads from it was done; withTempDir catches the paths that return or throw before that.
+                    // Ordinarily gone before this returns, afterCompilation having removed it once everything
+                    // that reads from it was done; withTempDir catches the paths that return or throw before
+                    // that.
                     return await this.withTempDir(async dirPath => {
                         let writeSummary;
                         try {
                             writeSummary = await this.writeAllFiles(dirPath, source, files);
                         } catch (e) {
-                            return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                            const result = {...this.handleUserError(e, dirPath), dirPath: undefined};
+                            return async () => result;
                         }
                         const inputFilename = writeSummary.inputFilename;
 
@@ -4061,15 +4127,16 @@ export class BaseCompiler {
                             );
                         } catch (e) {
                             if (e instanceof BuildEnvSetupError) {
-                                // Setup has stopped all its downloads before rejecting, so nothing still writes here,
-                                // and withTempDir removes the directory on the way out.
-                                return {...this.handleUserError(e, dirPath), dirPath: undefined};
+                                // Setup has stopped all its downloads before rejecting, so nothing still writes
+                                // here, and withTempDir removes the directory on the way out.
+                                const result = {...this.handleUserError(e, dirPath), dirPath: undefined};
+                                return async () => result;
                             }
                             throw e;
                         }
                         const [result, optOutput, stackUsageOutput] = compilation;
 
-                        return await this.afterCompilation(
+                        const after = await this.afterCompilation(
                             result,
                             doExecute!,
                             adaptedRequest,
@@ -4083,6 +4150,21 @@ export class BaseCompiler {
                             stackUsageOutput,
                             bypassCache,
                         );
+                        return async () => {
+                            if (after.execution) {
+                                after.result.execResult = await this.waitForExecution(after.execution, onWaiting);
+                                if (after.result.execResult.buildResult) {
+                                    await this.doTempfolderCleanup(after.result.execResult.buildResult);
+                                }
+                            }
+                            // What was cached is this result without the execResult attached since.
+                            await this.storeOversizedResult(
+                                after.result,
+                                compilationCacheKey,
+                                !!after.result.okToCache && !after.result.execResult,
+                            );
+                            return after.result;
+                        };
                     });
                 })();
                 compilationTimeHistogram.observe((performance.now() - start) / 1000);
@@ -4090,6 +4172,13 @@ export class BaseCompiler {
             },
             {abandonIfStale: true},
         );
+        return await unwrap(finish)();
+    }
+
+    /** Waits for an execution that was started in a slot which has since been given back. */
+    private async waitForExecution(started: StartedExecution, onWaiting?: () => void): Promise<CompilationResult> {
+        if (started.remote) onWaiting?.();
+        return await started.finish();
     }
 
     async afterCompilation(
@@ -4107,7 +4196,7 @@ export class BaseCompiler {
         bypassCache: BypassCache,
         customBuildPath?: string,
         delayCaching?: boolean,
-    ) {
+    ): Promise<{result: CompilationResult; execution?: StartedExecution}> {
         // Start the execution as soon as we can, but only await it at the end. Observed from the start: it can reject
         // while what follows is still awaiting, long before anything awaits it.
         const execPromise =
@@ -4202,31 +4291,26 @@ export class BaseCompiler {
                 await this.env.cachePut(compilationCacheKey, result, undefined);
             }
         } catch (e) {
-            // The execution is still running from its own build directory: wait for it, so the directory can be
-            // removed and the request does not give up its queue slot while it runs.
             if (execPromise) await this.abandonExecution(execPromise);
             throw e;
         }
 
-        if (execPromise) {
-            result.execResult = await execPromise;
-
-            if (result.execResult.buildResult) {
-                await this.doTempfolderCleanup(result.execResult.buildResult);
-            }
-        }
-
-        // The cmake flow finishes the result off itself, so it stores it there rather than here.
-        // What was cached above is this result without the execResult attached since.
-        if (!delayCaching)
-            await this.storeOversizedResult(result, compilationCacheKey, !!result.okToCache && !result.execResult);
-
-        return result;
+        // A run here has finished by now; one on another machine has only been started, and is the caller's to wait
+        // for once it has given the slot back.
+        return {result, execution: execPromise ? await execPromise : undefined};
     }
 
-    private async abandonExecution(execPromise: Promise<CompilationResult>) {
+    /** For a request that failed after its execution was started, and so has nobody to wait for it. */
+    private async abandonExecution(execPromise: Promise<StartedExecution>) {
         try {
-            const execResult = await execPromise;
+            const started = await execPromise;
+            if (started.remote) {
+                started.cancel();
+                return;
+            }
+            // A run here is still using its own build directory: wait for it, so the directory can be removed and
+            // the request does not give up its queue slot while it runs.
+            const execResult = await started.finish();
             if (execResult.buildResult) await this.doTempfolderCleanup(execResult.buildResult);
         } catch {
             // The error the caller is already throwing is the one to report.
@@ -4269,7 +4353,7 @@ export class BaseCompiler {
         customBuildPath?: string,
     ) {
         // Process the inner result using existing afterCompilation logic, but skip caching
-        const processedResult = await this.afterCompilation(
+        const {result: processedResult} = await this.afterCompilation(
             fullResult.result,
             doExecute,
             key,
@@ -4289,13 +4373,17 @@ export class BaseCompiler {
         // Recombine the processed result back into fullResult
         fullResult.result = processedResult;
 
-        // Cache the complete fullResult (including buildsteps) instead of just the inner result, unless the run in it
-        // failed in a way that may not happen again, as handleExecution does for a single file
-        if (fullResult.result?.okToCache && fullResult.execResult?.okToCache !== false) {
-            await this.env.cachePut(key, fullResult, undefined);
-        }
-
         return fullResult;
+    }
+
+    /**
+     * Cache the complete fullResult (including buildsteps) instead of just the inner result, unless the run in it
+     * failed in a way that may not happen again, as handleExecution does for a single file.
+     */
+    async cacheProjectBuild(key: CacheKey, fullResult: CompilationResult): Promise<boolean> {
+        if (!fullResult.result?.okToCache || fullResult.execResult?.okToCache === false) return false;
+        await this.env.cachePut(key, fullResult, undefined);
+        return true;
     }
 
     cleanupResult(result: CompilationResult) {

@@ -22,10 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {
+    doOneCompilation,
     getRequestedBuildSystem,
     isJsonContentType,
     isTooLateToCompile,
@@ -231,5 +232,38 @@ describe('Sending a result too large for the events websocket', () => {
         expect(sent[0].stdout).toEqual([]);
         expect(sent[0].s3Key).toBeUndefined();
         expect(stored).toHaveLength(0);
+    });
+});
+
+describe('A compilation worker given a request that waits on a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says so before the result is sent', async () => {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}})} as any;
+        let finishRun!: () => void;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                args.at(-1)();
+                await new Promise<void>(resolve => {
+                    finishRun = resolve;
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const sent: string[] = [];
+        const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
+        const onWaiting = vi.fn();
+
+        const done = doOneCompilation(queue, env, sender, 45000, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
+        expect(sent).toEqual([]);
+        finishRun();
+        await done;
+        expect(sent).toEqual(['one']);
     });
 });

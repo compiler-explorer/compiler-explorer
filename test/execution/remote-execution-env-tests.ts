@@ -22,7 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it, vi} from 'vitest';
+import * as PromClient from 'prom-client';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from '../../lib/execution/events-websocket.js';
@@ -88,5 +89,51 @@ describe('Remote execution failure reporting', () => {
         const result = await makeEnv(ExecutionSpecialty.profile).execute({} as any);
 
         expect(result.stderr[0].text).toEqual('Internal error while trying to remotely execute');
+    });
+});
+
+describe('Starting a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function waiting() {
+        const gauge = PromClient.register.getSingleMetric('ce_remote_executions_waiting') as PromClient.Gauge;
+        return (await gauge.get()).values[0].value;
+    }
+
+    function startWith(data: Promise<unknown>) {
+        const calls: string[] = [];
+        vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockResolvedValue();
+        vi.spyOn(EventsWsWaiter.prototype, 'data').mockImplementation(() => {
+            calls.push('listen');
+            return data as any;
+        });
+        const close = vi.spyOn(EventsWsWaiter.prototype, 'close').mockResolvedValue();
+        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
+        env.guid = 'a-guid';
+        env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
+        env.queueRemoteExecution = vi.fn(async () => calls.push('push'));
+        return {calls, close, started: (env as RemoteExecutionEnvironment).start({} as any)};
+    }
+
+    it('queues the job, then times the wait, and counts it until the result arrives', async () => {
+        const {calls, close, started} = startWith(Promise.resolve({code: 0, execTime: 1, stdout: [], stderr: []}));
+        const {result} = await started;
+
+        expect(calls).toEqual(['push', 'listen']);
+        expect((await result).code).toEqual(0);
+        expect(await waiting()).toEqual(0);
+        expect(close).toHaveBeenCalledOnce();
+    });
+
+    it('settles a result nobody is going to get when it is cancelled', async () => {
+        const {close, started} = startWith(new Promise(() => {}));
+        const {result, cancel} = await started;
+
+        expect(await waiting()).toEqual(1);
+        cancel();
+
+        expect((await result).stderr[0].text).toEqual('Internal error while trying to remotely execute');
+        expect(await waiting()).toEqual(0);
+        expect(close).toHaveBeenCalledOnce();
     });
 });
