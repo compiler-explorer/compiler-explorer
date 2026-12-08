@@ -297,7 +297,8 @@ above, optionally with `wait=N` to say how many seconds you're prepared to wait 
 
 The server may ignore the header and always answer synchronously. Clients must handle both. A single instance keeps jobs
 in memory; if you run several instances behind a load balancer, set `asyncRequests=false` so that a poll never reaches
-an instance that doesn't know the job.
+an instance that doesn't know the job. A request for a compiler hosted on another instance (a "remote" compiler) carries
+the header on to that instance, and polls for the job it hands out are passed on to it in turn.
 
 ```bash
 curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \

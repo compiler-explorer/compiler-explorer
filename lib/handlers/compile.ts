@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import type {IncomingMessage} from 'node:http';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -141,6 +142,9 @@ function initialise(compilerEnv: CompilationEnvironment) {
     }, tempDirCleanupSecs * 1000);
 }
 
+/** A request being passed on to a remote, with what we need to adopt any job it hands out. */
+type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: string; ceRemoteJobId?: string};
+
 export type ParsedRequest = {
     source: string;
     options: string[];
@@ -233,7 +237,10 @@ export class CompileHandler implements ICompileHandler {
     private readonly unstattableExeMtime = new Date();
     private readonly textBanner: string;
     private readonly proxy: Server;
+    private readonly asyncRequests: boolean;
     private readonly asyncJobs: AsyncJobs;
+    /** Jobs a remote answered asynchronously, by the id we gave them, so that their polls can be passed on. */
+    private readonly remoteJobs = new Map<string, {target: string; path: string}>();
     private readonly awsProps: PropertyGetter;
     private readonly appArgs: AppArguments | undefined;
     private clientOptions: ClientOptionsType | null = null;
@@ -274,8 +281,9 @@ export class CompileHandler implements ICompileHandler {
         this.compilerEnv = compilationEnvironment;
         this.textBanner = this.compilerEnv.ceProps<string>('textBanner');
         this.proxy = Server.createProxyServer({});
+        this.asyncRequests = this.compilerEnv.ceProps('asyncRequests', true);
         this.asyncJobs = new AsyncJobs(
-            this.compilerEnv.ceProps('asyncRequests', true),
+            this.asyncRequests,
             this.compilerEnv.ceProps('asyncRequestMaxWaitMs', 25000),
             this.compilerEnv.ceProps('asyncJobRetentionMs', 60 * 1000),
         );
@@ -283,6 +291,10 @@ export class CompileHandler implements ICompileHandler {
         this.appArgs = appArgs;
         initialise(this.compilerEnv);
 
+        this.proxy.on('proxyRes', (proxyRes, req) => {
+            const proxied = req as ProxiedRequest;
+            if (proxied.ceRemoteTarget !== undefined) this.adoptRemoteJob(proxyRes, proxied, proxied.ceRemoteTarget);
+        });
         // Mostly cribbed from
         // https://github.com/nodejitsu/node-http-proxy/blob/master/examples/middleware/bodyDecoder-middleware.js
         // We just keep the body as-is though: no encoding using queryString.stringify(), as we don't use a form
@@ -711,8 +723,56 @@ export class CompileHandler implements ICompileHandler {
         next(error);
     }
 
-    handleJob(req: express.Request, res: express.Response) {
-        this.asyncJobs.handleGet(req, res);
+    handleJob(req: express.Request, res: express.Response, next: express.NextFunction) {
+        const jobId = req.params.jobId as string;
+        const remote = this.remoteJobs.get(jobId);
+        if (remote) {
+            (req as ProxiedRequest).ceRemoteJobId = jobId;
+            this.proxyToRemote(req, res, next, remote.target, remote.path);
+        } else {
+            this.asyncJobs.handleGet(req, res);
+        }
+    }
+
+    private proxyToRemote(
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction,
+        target: string,
+        url: string,
+    ) {
+        // A remote may answer asynchronously only if we can answer the polls for it, by passing them on.
+        if (!this.asyncRequests) delete req.headers.prefer;
+        (req as ProxiedRequest).ceJobBase = req.baseUrl;
+        (req as ProxiedRequest).ceRemoteTarget = target;
+        req.url = url;
+        // A poll should be answered at once; don't let a stalled remote hold it.
+        const proxyTimeout = (req as ProxiedRequest).ceRemoteJobId === undefined ? undefined : 10_000;
+        this.proxy.web(req, res, {target, changeOrigin: true, proxyTimeout}, (e: any) => {
+            logger.error('Proxy error: ', e);
+            next(e);
+        });
+    }
+
+    /** Remembers where a job the remote handed out lives, and points the caller at us for it. */
+    private adoptRemoteJob(proxyRes: IncomingMessage, req: ProxiedRequest, target: string) {
+        const polledId = req.ceRemoteJobId;
+        if (polledId !== undefined) {
+            const status = proxyRes.statusCode ?? 0;
+            if (status === 202) proxyRes.headers.location = `${req.ceJobBase}/job/${polledId}`;
+            // Only an answer, or the remote not knowing the job, ends it. A gateway error just means poll again.
+            else if ((status >= 200 && status < 300) || status === 404) this.remoteJobs.delete(polledId);
+            return;
+        }
+        const location = proxyRes.headers.location;
+        if (proxyRes.statusCode !== 202 || !location) return;
+        const remote = new URL(location, new URL(req.url, target));
+        // Keep the remote's id, so that it matches the one in the body we pass on. It is already public.
+        const jobId = decodeURIComponent(path.posix.basename(remote.pathname));
+        this.remoteJobs.set(jobId, {target: remote.origin, path: remote.pathname + remote.search});
+        // Only for jobs whose result nobody ever collects; the entry is tiny.
+        setTimeout(() => this.remoteJobs.delete(jobId), 60 * 60 * 1000).unref();
+        proxyRes.headers.location = `${req.ceJobBase}/job/${jobId}`;
     }
 
     /** The original CMake-only endpoint, kept because it is documented API. */
@@ -758,13 +818,7 @@ export class CompileHandler implements ICompileHandler {
                 });
                 return;
             }
-            req.url = remoteUrl;
-            // A job the remote answers asynchronously would be polled for here, where nobody knows it.
-            delete req.headers.prefer;
-            this.proxy.web(req, res, {target: remote.target, changeOrigin: true}, (e: any) => {
-                logger.error('Proxy error: ', e);
-                next(e);
-            });
+            this.proxyToRemote(req, res, next, remote.target, remoteUrl);
             return;
         }
 
@@ -814,13 +868,7 @@ export class CompileHandler implements ICompileHandler {
 
         const remote = compiler.getRemote();
         if (remote) {
-            req.url = remote.path;
-            // A job the remote answers asynchronously would be polled for here, where nobody knows it.
-            delete req.headers.prefer;
-            this.proxy.web(req, res, {target: remote.target, changeOrigin: true}, (e: any) => {
-                logger.error('Proxy error: ', e);
-                next(e);
-            });
+            this.proxyToRemote(req, res, next, remote.target, remote.path);
             return;
         }
 
