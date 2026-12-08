@@ -1,0 +1,209 @@
+{
+  "asm": [
+    {
+      "text": "testFunction(int*, int):",
+      "source": null
+    },
+    {
+      "text": " push   rbp",
+      "address": 4400,
+      "source": 1
+    },
+    {
+      "text": " mov    rbp,rsp",
+      "address": 4401,
+      "source": 1
+    },
+    {
+      "text": " mov    QWORD PTR [rbp-0x8],rdi",
+      "address": 4404,
+      "source": 1
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0xc],esi",
+      "address": 4408,
+      "source": 1
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x10],0x0",
+      "address": 4411,
+      "source": 2
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x14],0x0",
+      "address": 4418,
+      "source": 3
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x14]",
+      "address": 4425,
+      "source": 3
+    },
+    {
+      "text": " cmp    eax,DWORD PTR [rbp-0xc]",
+      "address": 4428,
+      "source": 3
+    },
+    {
+      "text": " jge    116d <testFunction(int*, int)+0x3d>",
+      "address": 4431,
+      "source": 3
+    },
+    {
+      "text": " mov    rax,QWORD PTR [rbp-0x8]",
+      "address": 4433,
+      "source": 4
+    },
+    {
+      "text": " movsxd rcx,DWORD PTR [rbp-0x14]",
+      "address": 4437,
+      "source": 4
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rax+rcx*4]",
+      "address": 4441,
+      "source": 4
+    },
+    {
+      "text": " add    eax,DWORD PTR [rbp-0x10]",
+      "address": 4444,
+      "source": 4
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x10],eax",
+      "address": 4447,
+      "source": 4
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x14]",
+      "address": 4450,
+      "source": 3
+    },
+    {
+      "text": " add    eax,0x1",
+      "address": 4453,
+      "source": 3
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x14],eax",
+      "address": 4456,
+      "source": 3
+    },
+    {
+      "text": " jmp    1149 <testFunction(int*, int)+0x19>",
+      "address": 4459,
+      "source": 3
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x10]",
+      "address": 4461,
+      "source": 6
+    },
+    {
+      "text": " pop    rbp",
+      "address": 4464,
+      "source": 6
+    },
+    {
+      "text": " ret",
+      "address": 4465,
+      "source": 6
+    },
+    {
+      "text": " data16 data16 data16 data16 cs nop WORD PTR [rax+rax*1+0x0]",
+      "address": 4466,
+      "source": 6
+    },
+    {
+      "text": "main:",
+      "source": null
+    },
+    {
+      "text": " push   rbp",
+      "address": 4480,
+      "source": 9
+    },
+    {
+      "text": " mov    rbp,rsp",
+      "address": 4481,
+      "source": 9
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x4],0x0",
+      "address": 4484,
+      "source": 9
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 4491,
+      "source": 9
+    },
+    {
+      "text": " pop    rbp",
+      "address": 4493,
+      "source": 9
+    },
+    {
+      "text": " ret",
+      "address": 4494,
+      "source": 9
+    }
+  ],
+  "cfg": {
+    "testFunction(int*, int):": {
+      "nodes": [
+        {
+          "id": "testFunction(int*, int):",
+          "label": "testFunction(int*, int):\n push   rbp\n mov    rbp,rsp\n mov    QWORD PTR [rbp-0x8],rdi\n mov    DWORD PTR [rbp-0xc],esi\n mov    DWORD PTR [rbp-0x10],0x0\n mov    DWORD PTR [rbp-0x14],0x0"
+        },
+        {
+          "id": "1149",
+          "label": "1149:\n mov    eax,DWORD PTR [rbp-0x14]\n cmp    eax,DWORD PTR [rbp-0xc]\n jge    116d <testFunction(int*, int)+0x3d>"
+        },
+        {
+          "id": "1151",
+          "label": "1151:\n mov    rax,QWORD PTR [rbp-0x8]\n movsxd rcx,DWORD PTR [rbp-0x14]\n mov    eax,DWORD PTR [rax+rcx*4]\n add    eax,DWORD PTR [rbp-0x10]\n mov    DWORD PTR [rbp-0x10],eax\n mov    eax,DWORD PTR [rbp-0x14]\n add    eax,0x1\n mov    DWORD PTR [rbp-0x14],eax\n jmp    1149 <testFunction(int*, int)+0x19>"
+        },
+        {
+          "id": "116d",
+          "label": "116d:\n mov    eax,DWORD PTR [rbp-0x10]\n pop    rbp\n ret"
+        }
+      ],
+      "edges": [
+        {
+          "from": "testFunction(int*, int):",
+          "to": "1149",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "1149",
+          "to": "116d",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "1149",
+          "to": "1151",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "1151",
+          "to": "1149",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main:": {
+      "nodes": [
+        {
+          "id": "main:",
+          "label": "main:\n push   rbp\n mov    rbp,rsp\n mov    DWORD PTR [rbp-0x4],0x0\n xor    eax,eax\n pop    rbp\n ret"
+        }
+      ],
+      "edges": []
+    }
+  }
+}
