@@ -197,6 +197,10 @@ describe('Running a Kotlin program', () => {
 });
 
 describe('Running kotlinc', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('turns colours off, so that kotlinc does not try to load a native library from a noexec /tmp', async () => {
         const compiler = makeCompiler(makeCompilationEnvironment({languages}), '2.4.21');
         const exec = vi.spyOn(compiler, 'exec').mockResolvedValue({
@@ -216,6 +220,5 @@ describe('Running kotlinc', () => {
         );
 
         expect(exec.mock.calls[0][1]).toEqual(['-Dkotlin.colors.enabled=false', '-Werror', inputFilename]);
-        vi.restoreAllMocks();
     });
 });
