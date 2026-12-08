@@ -64,6 +64,7 @@ import {CompilerExplorerOptions} from './global.js';
 import * as History from './history.js';
 import {Hub} from './hub.js';
 import {localStorage, sessionThenLocalStorage} from './local.js';
+import {loadMonacoWorkersWithRetry} from './monaco-workers.js';
 import * as motd from './motd.js';
 import {options} from './options.js';
 import {Presentation} from './presentation.js';
@@ -92,6 +93,8 @@ import './styles/explorer.scss';
 let hasUIBeenReset = false;
 const simpleCooks = new SimpleCook();
 const historyWidget = new HistoryWidget();
+
+loadMonacoWorkersWithRetry();
 
 const policyDocuments = {
     cookies: cookiesDocument,
