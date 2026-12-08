@@ -52,6 +52,7 @@ export class Win32Compiler extends BaseCompiler {
 
     binaryAsmParser: AsmParser;
     supportsMapFile = true;
+    private readonly mapFileReaders = new WeakMap<ParseFiltersAndOutputOptions, MapFileReaderVS>();
 
     constructor(compilerInfo: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(compilerInfo, env);
@@ -111,6 +112,7 @@ export class Win32Compiler extends BaseCompiler {
 
     private useMapFile(filters: ParseFiltersAndOutputOptions, mapFilename: string, programLibraries: string[] = []) {
         const mapFileReader = new MapFileReaderVS(mapFilename);
+        this.mapFileReaders.set(filters, mapFileReader);
 
         filters.preProcessBinaryAsmLines = asmLines => {
             const reconstructor = new PELabelReconstructor(asmLines, false, mapFileReader, true, programLibraries);
@@ -258,8 +260,8 @@ export class Win32Compiler extends BaseCompiler {
         [options, overrides] = this.fixIncompatibleOptions(options, userOptions, overrides);
         this.changeOptionsBasedOnOverrides(options, overrides);
 
-        // `/link` and all that follows must come after the filename
-        const linkIndex = userOptions.indexOf('/link');
+        // `/link` (or `-link`) and all that follows must come after the filename
+        const linkIndex = userOptions.findIndex(option => option === '/link' || option === '-link');
         let linkUserOptions: string[] = [];
         let compileUserOptions = userOptions;
         if (linkIndex !== -1) {
@@ -286,11 +288,9 @@ export class Win32Compiler extends BaseCompiler {
         userOptions: string[],
         overrides: ConfiguredOverrides,
     ): [string[], ConfiguredOverrides] {
-        // If userOptions contains anything starting with /source-charset or /execution-charset, remove /utf-8 from options
-        if (
-            userOptions.some(option => option.startsWith('/source-charset') || option.startsWith('/execution-charset'))
-        ) {
-            options = options.filter(option => option !== '/utf-8');
+        // cl.exe accepts either '/' or '-' as the option prefix, and rejects /utf-8 alongside an explicit charset
+        if (userOptions.some(option => /^[/-](source|execution)-charset/.test(option))) {
+            options = options.filter(option => option !== '/utf-8' && option !== '-utf-8');
         }
 
         // test for debug/release switches to override with, default is /MDd because libraries use that
@@ -330,6 +330,17 @@ export class Win32Compiler extends BaseCompiler {
     override async processAsm(result, filters: ParseFiltersAndOutputOptions) {
         if (filters.binary) {
             filters.dontMaskFilenames = true;
+            const mapFileReader = this.mapFileReaders.get(filters);
+            if (mapFileReader) {
+                this.mapFileReaders.delete(filters);
+                const isErrorDoc =
+                    typeof result.asm === 'string' &&
+                    result.asm.startsWith('<') &&
+                    utils.splitLines(result.asm).length === 1;
+                if (!(this.binaryAsmParser instanceof VcAsmParser) && !isErrorDoc) {
+                    await mapFileReader.run();
+                }
+            }
             return this.binaryAsmParser.process(result.asm, filters);
         }
         return this.asm.process(result.asm, filters);

@@ -42,16 +42,36 @@ vi.mock('../../widgets/compiler-picker-popup.js', () => ({
 vi.mock('tom-select', () => ({
     default: class {
         dropdown_content = document.createElement('div');
+        isOpen = false;
+        handlers: Record<string, () => void> = {};
 
         constructor(node: HTMLSelectElement, options: unknown) {
             tomSelectOptions(node, options);
         }
 
-        on() {}
-        close() {}
+        on(event: string, handler: () => void) {
+            this.handlers[event] = handler;
+        }
+        open() {
+            this.isOpen = true;
+            this.handlers.dropdown_open?.();
+        }
+        close() {
+            if (!this.isOpen) return;
+            this.isOpen = false;
+            this.handlers.dropdown_close?.();
+        }
+        getOption() {
+            return null;
+        }
+        setActiveOption() {}
         destroy() {}
     },
 }));
+
+type FakeTomSelect = {handlers: Record<string, () => void>; open(): void; close(): void};
+
+const compilers = {gcc: {id: 'gcc', name: 'GCC', group: 'gcc'}};
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -102,9 +122,40 @@ describe('CompilerPicker', () => {
         );
     });
 
-    describe('after the compilers failed to load', () => {
-        const compilers = {gcc: {id: 'gcc', name: 'GCC', group: 'gcc'}};
+    describe('the dropdown', () => {
+        async function makeOpenablePicker() {
+            const {domRoot, picker} = makePicker(vi.fn().mockResolvedValue(compilers));
+            await vi.waitFor(() => expect(picker.tomSelect).not.toBeNull());
+            return {domRoot, tomSelect: picker.tomSelect as unknown as FakeTomSelect};
+        }
 
+        const popOut = (domRoot: JQuery) => domRoot.find('.compiler-picker-dropdown-popout-wrapper');
+
+        it('shows the pop out button while open', async () => {
+            const {domRoot, tomSelect} = await makeOpenablePicker();
+
+            tomSelect.open();
+            expect(popOut(domRoot)).toHaveLength(1);
+
+            tomSelect.close();
+            expect(popOut(domRoot)).toHaveLength(0);
+        });
+
+        it('copes with closing before it has finished opening', async () => {
+            const {domRoot, tomSelect} = await makeOpenablePicker();
+            const pickerOnOpen = tomSelect.handlers.dropdown_open;
+            // Stands in for a modal's focus trap taking back the focus TomSelect gives its input while opening
+            tomSelect.handlers.dropdown_open = () => {
+                tomSelect.close();
+                pickerOnOpen();
+            };
+
+            expect(() => tomSelect.open()).not.toThrow();
+            expect(popOut(domRoot)).toHaveLength(0);
+        });
+    });
+
+    describe('after the compilers failed to load', () => {
         it('retries and opens the popup when the popout button is clicked', async () => {
             const getCompilersForLang = vi
                 .fn()

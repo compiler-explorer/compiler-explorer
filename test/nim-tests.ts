@@ -66,6 +66,18 @@ describe('Nim', () => {
         expect(compiler.filterUserOptions(['js'])).toEqual(['js']);
     });
 
+    it('links only when building an executable', () => {
+        const compiler = new NimCompiler(makeFakeCompilerInfo(info), ce);
+        const compileOptions = compiler.optionsForFilter({binary: true, execute: false}, 'output.s');
+        expect(compileOptions).toContain('--nolinking');
+        expect(compileOptions).toContain('-o:output.s');
+
+        const buildOptions = compiler.optionsForFilter({binary: true, execute: true}, 'output.s');
+        expect(buildOptions).not.toContain('--nolinking');
+        expect(buildOptions).toContain('-o:output.s');
+        expect(buildOptions).toContain('--nimcache:output.s.cache');
+    });
+
     it('test getCacheFile from possible user-options', () => {
         const compiler = new NimCompiler(makeFakeCompilerInfo(info), ce);
         const input = 'test.min';

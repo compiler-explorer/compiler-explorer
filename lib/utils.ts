@@ -32,7 +32,7 @@ import {ComponentConfig, ItemConfigType} from 'golden-layout';
 import semverParser from 'semver';
 import _ from 'underscore';
 
-import {maskRootdirKeepingAppPrefix} from '../shared/common-utils.js';
+import {maskRootdirKeepingAppPrefix, splitArguments} from '../shared/common-utils.js';
 import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import type {CacheableValue} from '../types/cache.interfaces.js';
 import {BasicExecutionResult, UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
@@ -45,6 +45,22 @@ import {
 } from '../types/resultline/resultline.interfaces.js';
 
 export {ce_temp_prefix, maskRootdirKeepingAppPrefix} from '../shared/common-utils.js';
+
+/**
+ * Like Promise.all, but waits for every promise to settle before rejecting with the first rejection, for work that
+ * shares something (e.g. a temporary directory) that is cleaned up as soon as this returns or throws.
+ */
+export async function allSettledOrThrow<T extends readonly unknown[]>(
+    promises: [...T],
+): Promise<{-readonly [K in keyof T]: Awaited<T[K]>}> {
+    const results = await Promise.allSettled(promises);
+    for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
+    }
+    return results.map(result => (result as PromiseFulfilledResult<unknown>).value) as {
+        -readonly [K in keyof T]: Awaited<T[K]>;
+    };
+}
 
 const tabsRe = /\t/g;
 const lineRe = /\r?\n/;
@@ -797,4 +813,20 @@ export async function outputTextFile(filepath: string, contents: string): Promis
 export async function ensureFileExists(filepath: string): Promise<void> {
     await fs.mkdir(path.dirname(filepath), {recursive: true});
     await (await fs.open(filepath, 'a')).close();
+}
+
+/**
+ * Joins arguments into one string for an environment variable such as CXXFLAGS. CMake copies that string verbatim
+ * into the generated build commands, which Make or Ninja runs through a POSIX shell, so each argument is
+ * single-quoted to survive as one word. Make and Ninja both expand `$` before the shell sees it, hence `$$`.
+ */
+export function joinArgumentsForShellEnvironment(args: string[]): string {
+    return args
+        .map(arg => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''").replaceAll('$', '$$$$')}'`))
+        .join(' ');
+}
+
+/** The inverse of {@link joinArgumentsForShellEnvironment}. */
+export function splitArgumentsFromShellEnvironment(joined: string | undefined): string[] {
+    return splitArguments(joined?.replaceAll('$$', '$'));
 }

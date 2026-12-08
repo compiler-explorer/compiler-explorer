@@ -21,6 +21,12 @@
     visibility: visible;
 }
 
+// Monaco sizes the code action (quick fix) popup for content-box: under Bootstrap's global border-box its padding and
+// border come out of the width it measured for the longest title, truncating it
+.action-widget {
+    box-sizing: content-box;
+}
+
 .monaco-editor .asm-label-link {
     text-decoration: underline;
     cursor: pointer;
@@ -262,7 +268,9 @@ pre.content.wrap {
     white-space: pre-wrap;
 }
 
-pre.content.wrap * {
+// Monaco lays out its own fixed-height lines (the benchmark pane's annotation sits in here), so it keeps its own wrapping.
+// The benchmark results are laid out as a page, not program output, so they keep theirs too.
+pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .benchmark-results *) {
     word-wrap: break-word;
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
@@ -1754,15 +1762,97 @@ span.lib-info {
     padding: 0.5rem 0.5rem 1rem;
     margin-bottom: 0.5rem;
     border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+    // The toolbar's labels give way to their icons as the pane narrows, as the pane's own top bar does.
+    container: benchmark-results / inline-size;
 
-    .benchmark-controls select {
+    .benchmark-toolbar {
+        min-height: 2rem;
+
+        .btn {
+            white-space: nowrap;
+        }
+
+        .btn .fas + .benchmark-label {
+            margin-left: 0.35em;
+        }
+    }
+
+    // A small basis, so the toolbar shrinks the picker (with an ellipsis) before wrapping it onto a line of its own.
+    .benchmark-perf-function {
         width: auto;
+        min-width: 0;
+        max-width: max-content;
+        flex: 1 1 8rem;
+        text-overflow: ellipsis;
+    }
+
+    .benchmark-chart-menu {
+        font-size: 0.875rem;
+        max-height: 80vh;
+        overflow-y: auto;
+
+        .dropdown-item {
+            padding-top: 0.15rem;
+            padding-bottom: 0.15rem;
+        }
+
+        .dropdown-header {
+            padding-top: 0.25rem;
+            padding-bottom: 0.25rem;
+        }
+
+        .dropdown-item:disabled {
+            opacity: 0.5;
+        }
+
+        .benchmark-menu-check {
+            width: 1.25em;
+            visibility: hidden;
+        }
+
+        [aria-checked='true'] .benchmark-menu-check {
+            visibility: visible;
+        }
+    }
+
+    .benchmark-note {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5em;
+        font-size: 0.875em;
+        line-height: 1.35;
+        padding: 0.1rem 0 0.1rem 0.5rem;
+        margin-bottom: 0.25rem;
+        border-left: 3px solid var(--bs-warning, #c90);
+
+        > .fas {
+            color: var(--bs-warning, #c90);
+            flex: none;
+        }
+    }
+
+    .benchmark-note-info {
+        border-left-color: rgba(128, 128, 128, 0.5);
+
+        > .fas {
+            color: inherit;
+            opacity: 0.7;
+        }
+    }
+
+    .benchmark-footer {
+        margin-top: 0.25rem;
     }
 
     .benchmark-chart-container {
         position: relative;
         height: 280px;
         margin: 0.5rem 0;
+    }
+
+    // Its numbers don't wrap, so a narrow pane scrolls the table rather than clipping it (Wrap lines hides overflow).
+    .benchmark-table-scroll {
+        overflow-x: auto;
     }
 
     .benchmark-table {
@@ -1774,10 +1864,41 @@ span.lib-info {
         td:not(:first-child),
         th:not(:first-child) {
             text-align: right;
+            white-space: nowrap;
         }
     }
 
     .benchmark-warning {
         color: var(--bs-warning, #c90);
     }
+
+    .benchmark-perf-editor {
+        height: 60vh;
+        min-height: 240px;
+        border: 1px solid rgba(128, 128, 128, 0.3);
+    }
+}
+
+@container benchmark-results (max-width: 720px) {
+    .benchmark-results .benchmark-label {
+        display: none;
+    }
+}
+
+// Hot lines in the archived Quick Bench annotation, by share of the function's samples: <1%, <5%, <10%, <20%, more.
+@each $level, $alpha in (1: 0.08, 2: 0.18, 3: 0.3, 4: 0.45, 5: 0.6) {
+    .benchmark-perf-heat-#{$level} {
+        background-color: rgba(230, 120, 30, $alpha);
+    }
+}
+
+.benchmark-perf-sampled {
+    background-color: #4e79a7;
+    width: 4px !important;
+    margin-left: 3px;
+}
+
+.benchmark-perf-percent {
+    opacity: 0.75;
+    font-style: italic;
 }

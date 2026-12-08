@@ -29,14 +29,13 @@ import {Counter, Histogram} from 'prom-client';
 import {
     CompilationResult,
     FiledataPair,
-    TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {PersistentEventsSender} from '../execution/events-websocket.js';
+import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
@@ -86,6 +85,11 @@ const queueWaitHistogram = new Histogram({
     name: 'ce_sqs_compilation_queue_wait_seconds',
     help: 'Time a compilation request spent in SQS before a worker collected it',
     buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40, 60],
+});
+
+const skippedCounter = new Counter({
+    name: 'ce_sqs_compilations_skipped_total',
+    help: 'Number of SQS compilation requests dropped because they waited too long in the queue to finish in time',
 });
 
 const sqsCompileCounter = new Counter({
@@ -150,6 +154,15 @@ export function getRequestedBuildSystem(msg: RemoteCompilationRequest): BuildSys
 export function isJsonContentType(contentType: string | string[] | undefined): boolean {
     const value = Array.isArray(contentType) ? contentType[0] : contentType;
     return value?.split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+/**
+ * Whether a queued request has waited so long that its requester will give up before it could finish. The queue only
+ * keeps messages for as long as the requester waits, so a worker never sees one that is already past the deadline:
+ * this has to give up while some of the requester's time is still left.
+ */
+export function isTooLateToCompile(msg: RemoteCompilationRequest, nowMs: number, maxQueueWaitMs: number): boolean {
+    return msg.sentTimestampMs !== undefined && nowMs - msg.sentTimestampMs > maxQueueWaitMs;
 }
 
 export class SqsCompilationQueueBase {
@@ -355,29 +368,6 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
     }
 }
 
-/**
- * Puts a value where the router, or a person investigating, can fetch it later. The key is derived
- * from keyFor, so callers naming it differently get a different object. Returns the key it went
- * under, or undefined if it could not be stored.
- */
-async function storeInTempCache(
-    compilationEnvironment: CompilationEnvironment,
-    keyFor: string,
-    value: unknown,
-): Promise<string | undefined> {
-    try {
-        return await compilationEnvironment.tempCachePutWithTTL(
-            keyFor,
-            JSON.stringify(value),
-            TEMP_STORAGE_TTL_DAYS,
-            undefined,
-        );
-    } catch (error) {
-        logger.error(`Failed to store ${keyFor} in the temp cache:`, error);
-        return undefined;
-    }
-}
-
 export async function sendCompilationResultViaWebsocket(
     persistentSender: PersistentEventsSender,
     compilationEnvironment: CompilationEnvironment,
@@ -394,7 +384,8 @@ export async function sendCompilationResultViaWebsocket(
             execTime: result.execTime !== undefined ? result.execTime : totalTimeMs,
         };
 
-        const resultSize = JSON.stringify(basicResult).length;
+        const resultJson = JSON.stringify(basicResult);
+        const resultSize = frameBytes(resultJson);
 
         let webResult;
         let sentAs: string;
@@ -410,7 +401,7 @@ export async function sendCompilationResultViaWebsocket(
                 const requestKey = await storeInTempCache(
                     compilationEnvironment,
                     `${guid}_faultyrequest`,
-                    request ?? null,
+                    JSON.stringify(request ?? null),
                 );
                 logger.warn(
                     `Sending ${guid} at ${resultSize} bytes with no s3Key, over the ` +
@@ -418,7 +409,7 @@ export async function sendCompilationResultViaWebsocket(
                         (requestKey ? `, request saved at ${requestKey}` : ''),
                 );
             }
-            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, basicResult));
+            const s3Key = result.s3Key ?? (await storeInTempCache(compilationEnvironment, guid, resultJson));
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,
@@ -459,10 +450,13 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
-async function doOneCompilation(
+/** `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that. */
+export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
+    maxQueueWaitMs: number,
+    onWaiting: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -484,6 +478,16 @@ async function doOneCompilation(
         // nobody collected the message until its requester had already given up.
         const queuedMs = msg.sentTimestampMs === undefined ? undefined : startTime - msg.sentTimestampMs;
         if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
+        // pop() has already deleted the message, so dropping it here is final. A worker that falls behind would
+        // otherwise spend its time on requests nobody can receive while every newer one waits and is abandoned in turn.
+        if (isTooLateToCompile(msg, startTime, maxQueueWaitMs)) {
+            skippedCounter.inc();
+            logger.info(
+                `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
+                    `too long to finish before its requester stops waiting`,
+            );
+            return;
+        }
         logger.info(
             `Picked up ${compilationType} request ${msg.guid}` +
                 (queuedMs === undefined ? '' : ` after ${queuedMs}ms queued`) +
@@ -522,7 +526,13 @@ async function doOneCompilation(
                     buildSystem.id,
                 );
 
-                result = await compiler.buildProject(buildSystem, files, parsedRequest, parsedRequest.bypassCache);
+                result = await compiler.buildProject(
+                    buildSystem,
+                    files,
+                    parsedRequest,
+                    parsedRequest.bypassCache,
+                    onWaiting,
+                );
 
                 if (result.didExecute || result.execResult?.didExecute) {
                     if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
@@ -547,6 +557,7 @@ async function doOneCompilation(
                     parsedRequest.executeParameters,
                     parsedRequest.libraries,
                     files,
+                    onWaiting,
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {
@@ -622,6 +633,7 @@ export function startCompilationWorkerThread(
     const queue = new SqsCompilationWorkerMode(ceProps, awsProps, appArgs);
     const numThreads = ceProps<number>('compilequeue.worker_threads', 2);
     const pollIntervalMs = ceProps<number>('compilequeue.poll_interval_ms', 50);
+    const maxQueueWaitMs = ceProps<number>('compilequeue.max_queue_wait_ms', 45000);
 
     // Create persistent WebSocket sender
     const execqueueEventsUrl = compilationEnvironment.ceProps('execqueue.events_url', '');
@@ -643,15 +655,25 @@ export function startCompilationWorkerThread(
 
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
+    const inFlight = new Set<Promise<void>>();
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            try {
-                await doOneCompilation(queue, compilationEnvironment, persistentSender);
-            } catch (error) {
-                logger.error('Error in compilation worker thread:', error);
-                SentryCapture(error, 'compilation worker thread error');
-            }
+            // The thread is free again as soon as the request starts waiting on a remote execution. pop() has already
+            // deleted its message, so a node that stops before it finishes loses it: draining waits for inFlight.
+            let detach!: () => void;
+            const detached = new Promise<void>(resolve => {
+                detach = resolve;
+            });
+            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, detach)
+                .catch(error => {
+                    logger.error('Error in compilation worker thread:', error);
+                    SentryCapture(error, 'compilation worker thread error');
+                })
+                .finally(detach);
+            inFlight.add(job);
+            job.finally(() => inFlight.delete(job));
+            await detached;
             await sleep(pollIntervalMs);
         }
     };
@@ -664,6 +686,7 @@ export function startCompilationWorkerThread(
         logger.info('Draining compilation worker - finishing open receives and running compilations');
         queue.startDraining();
         await Promise.allSettled(threads);
+        await Promise.allSettled(inFlight);
         logger.info('Compilation worker drained - closing persistent WebSocket connection');
         await persistentSender.close();
     });

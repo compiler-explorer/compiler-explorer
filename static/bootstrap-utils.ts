@@ -358,8 +358,74 @@ export type HtmlPopoverContent = {
 
 const htmlPopoverContents = new WeakMap<HTMLElement, HtmlPopoverContent>();
 
+function htmlPopoverOptions(getContent: () => HtmlPopoverContent | undefined): Partial<Popover.Options> {
+    return {
+        html: true,
+        title: () => getContent()?.title ?? '',
+        content: () => getContent()?.body ?? '',
+        template: HTML_POPOVER_TEMPLATE,
+    };
+}
+
 /**
- * Set the content of an HTML popover, creating it on first use and updating it in place afterwards.
+ * Have Bootstrap render (and sanitize) some popover content, by showing a throwaway popover with it, so we don't need
+ * our own copy of Bootstrap's HTML sanitizer. Bootstrap doesn't export one, nor any way to update a visible popover.
+ *
+ * @param use Called with the rendered header and body, either of which is null if Bootstrap left it out because it is
+ * empty. They are only valid during the call.
+ */
+function withRenderedPopover<T>(
+    content: HtmlPopoverContent,
+    originalTitle: string,
+    use: (header: Element | null, body: Element | null) => T,
+): T {
+    const scratch = document.createElement('span');
+    if (originalTitle) scratch.setAttribute('data-bs-original-title', originalTitle);
+    document.body.append(scratch);
+    const popover = new Popover(scratch, {...htmlPopoverOptions(() => content), animation: false, trigger: 'manual'});
+    try {
+        popover.show();
+        const tipId = scratch.getAttribute('aria-describedby');
+        const tip = tipId ? document.getElementById(tipId) : null;
+        return use(tip?.querySelector('.popover-header') ?? null, tip?.querySelector('.popover-body') ?? null);
+    } finally {
+        popover.dispose();
+        scratch.remove();
+    }
+}
+
+/**
+ * Bootstrap's setContent() on a visible popover removes the popover element and calls show() again, so the popover
+ * visibly fades out and back in. Instead, move the newly rendered title and body into the element that is on screen.
+ *
+ * @returns false if the popover isn't currently shown, or its structure would change (title or body appearing or
+ * disappearing); the caller should then fall back to setContent()
+ */
+function updateShownPopover(element: HTMLElement, content: HtmlPopoverContent, previous?: HtmlPopoverContent): boolean {
+    const tipId = element.getAttribute('aria-describedby');
+    const tip = tipId ? document.getElementById(tipId) : null;
+    if (!tip?.classList.contains('popover') || !tip.classList.contains('show')) return false;
+
+    const header = tip.querySelector('.popover-header');
+    const body = tip.querySelector('.popover-body');
+    // Bootstrap falls back to the element's original title attribute (plain text) when no title is given
+    const originalTitle = element.getAttribute('data-bs-original-title') || '';
+    const updated = withRenderedPopover(content, originalTitle, (newHeader, newBody) => {
+        if (!body || !newBody || !!header !== !!newHeader) return false;
+        header?.replaceChildren(...(newHeader?.childNodes ?? []));
+        body.replaceChildren(...newBody.childNodes);
+        return true;
+    });
+    if (!updated) return false;
+
+    for (const cls of (previous?.className ?? '').split(' ').filter(Boolean)) tip.classList.remove(cls);
+    for (const cls of (content.className ?? '').split(' ').filter(Boolean)) tip.classList.add(cls);
+    return true;
+}
+
+/**
+ * Set the content of an HTML popover, creating it on first use and updating it in place afterwards (including while
+ * it is visible, without flicker).
  *
  * Replacing a popover with dispose() + new Popover() is unsafe: if it is still fading out, Bootstrap's queued
  * transition callback runs against the disposed instance and throws (https://github.com/twbs/bootstrap/issues/37474).
@@ -375,20 +441,28 @@ export function setHtmlPopoverContent(
     const element = getElement(elementOrSelector);
     if (!element) return null;
 
+    const previous = htmlPopoverContents.get(element);
     htmlPopoverContents.set(element, content);
     const existing = Popover.getInstance(element);
     if (existing) {
-        existing.setContent();
+        if (updateShownPopover(element, content, previous)) {
+            existing.update();
+        } else {
+            existing.setContent();
+        }
         return existing;
     }
 
-    return new Popover(element, {
-        html: true,
-        title: () => htmlPopoverContents.get(element)?.title ?? '',
-        content: () => htmlPopoverContents.get(element)?.body ?? '',
-        template: HTML_POPOVER_TEMPLATE,
-        customClass: () => htmlPopoverContents.get(element)?.className ?? '',
+    // Not customClass: Bootstrap resolves that once, and reuses it for every tip it builds afterwards.
+    element.addEventListener('inserted.bs.popover', () => {
+        const classes = htmlPopoverContents.get(element)?.className?.split(' ').filter(Boolean) ?? [];
+        const tipId = element.getAttribute('aria-describedby');
+        if (tipId) document.getElementById(tipId)?.classList.add(...classes);
     });
+    return new Popover(
+        element,
+        htmlPopoverOptions(() => htmlPopoverContents.get(element)),
+    );
 }
 
 const flashTooltipHideTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();

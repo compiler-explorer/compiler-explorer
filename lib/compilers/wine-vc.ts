@@ -32,12 +32,15 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {MapFileReaderVS} from '../mapfiles/map-file-vs.js';
 import {VcAsmParser} from '../parsers/asm-parser-vc.js';
 import {PELabelReconstructor} from '../pe32-support.js';
+import * as utils from '../utils.js';
 import {VCParser} from './argument-parsers.js';
 
 export class WineVcCompiler extends BaseCompiler {
     static get key() {
         return 'wine-vc';
     }
+
+    private readonly mapFileReaders = new WeakMap<ParseFiltersAndOutputOptions, MapFileReaderVS>();
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         info.supportsFiltersInBinary = true;
@@ -87,6 +90,7 @@ export class WineVcCompiler extends BaseCompiler {
         if (filters.binary) {
             const mapFilename = outputFilename + '.map';
             const mapFileReader = new MapFileReaderVS(mapFilename);
+            this.mapFileReaders.set(filters, mapFileReader);
 
             filters.preProcessBinaryAsmLines = (asmLines: string[]) => {
                 const reconstructor = new PELabelReconstructor(asmLines, false, mapFileReader);
@@ -111,5 +115,22 @@ export class WineVcCompiler extends BaseCompiler {
             '/Fa' + this.filename(outputFilename),
             '/Fo' + this.filename(outputFilename + '.obj'),
         ];
+    }
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        if (filters.binary) {
+            const mapFileReader = this.mapFileReaders.get(filters);
+            if (mapFileReader) {
+                this.mapFileReaders.delete(filters);
+                const isErrorDoc =
+                    typeof result.asm === 'string' &&
+                    result.asm.startsWith('<') &&
+                    utils.splitLines(result.asm).length === 1;
+                if (!isErrorDoc) {
+                    await mapFileReader.run();
+                }
+            }
+        }
+        return super.processAsm(result, filters, options);
     }
 }

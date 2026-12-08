@@ -49,6 +49,7 @@ const PANE_DATA_MAP = {
     rusthir: {name: 'HIR', selector: 'view-rusthir'},
     rustmacroexp: {name: 'Macro', selector: 'view-rustmacroexp'},
     haskellCore: {name: 'Core', selector: 'view-haskellCore'},
+    machIr: {name: 'Mach IR', selector: 'view-machIr'},
     haskellStg: {name: 'STG', selector: 'view-haskellStg'},
     haskellCmm: {name: 'Cmm', selector: 'view-haskellCmm'},
     yul: {name: 'Yul', selector: 'view-yul'},
@@ -103,6 +104,7 @@ describe('Individual pane testing', () => {
     addPaneOpenTest(PANE_DATA_MAP.rusthir);
     addPaneOpenTest(PANE_DATA_MAP.rustmacroexp);
     addPaneOpenTest(PANE_DATA_MAP.haskellCore);
+    addPaneOpenTest(PANE_DATA_MAP.machIr);
     addPaneOpenTest(PANE_DATA_MAP.haskellStg);
     addPaneOpenTest(PANE_DATA_MAP.haskellCmm);
     addPaneOpenTest(PANE_DATA_MAP.yul);
@@ -172,6 +174,7 @@ function buildKnownGoodState() {
         rusthir: {compilerName: 'g++ default', editorid: editorId, id: compilerId, treeid: 0},
         rustmacroexp: {compilerName: 'g++ default', editorid: editorId, id: compilerId},
         haskellCore: {compilerName: 'g++ default', editorid: editorId, id: compilerId},
+        machIr: {compilerName: 'g++ default', editorid: editorId, id: compilerId},
         haskellStg: {compilerName: 'g++ default', editorid: editorId, id: compilerId},
         haskellCmm: {compilerName: 'g++ default', editorid: editorId, id: compilerId},
         yul: {compilerName: 'g++ default', editorid: editorId, id: compilerId},

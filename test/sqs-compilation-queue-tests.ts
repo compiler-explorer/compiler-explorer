@@ -22,12 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {
+    doOneCompilation,
     getRequestedBuildSystem,
     isJsonContentType,
+    isTooLateToCompile,
     type RemoteCompilationRequest,
     sendCompilationResultViaWebsocket,
 } from '../lib/compilation/sqs-compilation-queue.js';
@@ -57,6 +59,26 @@ describe('Which build system a queued request asked for', () => {
             /Unknown build system 'gradle'/,
         );
         expect(() => getRequestedBuildSystem(makeMessage({buildSystem: 'toString'}))).toThrow(/Unknown build system/);
+    });
+});
+
+describe('Whether a queued request waited too long to be worth compiling', () => {
+    const sentAt = 1_700_000_000_000;
+    const message = makeMessage({guid: 'abc', sentTimestampMs: sentAt});
+
+    it("compiles one with enough of its requester's time left", () => {
+        expect(isTooLateToCompile(message, sentAt, 45_000)).toBe(false);
+        expect(isTooLateToCompile(message, sentAt + 45_000, 45_000)).toBe(false);
+    });
+
+    it('drops one that has waited past the threshold, though still inside the deadline', () => {
+        // The queue never hands out a message older than the requester's 60s, so this is the case that matters.
+        expect(isTooLateToCompile(message, sentAt + 45_001, 45_000)).toBe(true);
+        expect(isTooLateToCompile(message, sentAt + 59_835, 45_000)).toBe(true);
+    });
+
+    it('compiles one with no SentTimestamp, as it cannot tell how long it waited', () => {
+        expect(isTooLateToCompile(makeMessage({guid: 'abc'}), sentAt + 999_999, 45_000)).toBe(false);
     });
 });
 
@@ -190,6 +212,17 @@ describe('Sending a result too large for the events websocket', () => {
         expect(JSON.stringify(sent[0]).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
     });
 
+    // The frame limit is in bytes: output under the limit in characters can be well over it in UTF-8.
+    it('counts bytes, not characters', async () => {
+        const {sent, sender} = makeSender();
+        const {env} = makeEnv('temp/abc123');
+        const wide = {code: 0, stdout: [{text: 'é'.repeat(WEBSOCKET_SIZE_THRESHOLD * 0.75)}]} as any;
+
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', wide, 5);
+
+        expect(sent[0].s3Key).toEqual('temp/abc123');
+    });
+
     it('leaves a result that fits alone', async () => {
         const {sent, sender} = makeSender();
         const {stored, env} = makeEnv('temp/unused');
@@ -199,5 +232,38 @@ describe('Sending a result too large for the events websocket', () => {
         expect(sent[0].stdout).toEqual([]);
         expect(sent[0].s3Key).toBeUndefined();
         expect(stored).toHaveLength(0);
+    });
+});
+
+describe('A compilation worker given a request that waits on a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says so before the result is sent', async () => {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}})} as any;
+        let finishRun!: () => void;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                args.at(-1)();
+                await new Promise<void>(resolve => {
+                    finishRun = resolve;
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const sent: string[] = [];
+        const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
+        const onWaiting = vi.fn();
+
+        const done = doOneCompilation(queue, env, sender, 45000, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
+        expect(sent).toEqual([]);
+        finishRun();
+        await done;
+        expect(sent).toEqual(['one']);
     });
 });

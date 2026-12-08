@@ -22,11 +22,22 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
+import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
-import {SqsExecuteRequester, SqsWorkerMode} from '../lib/execution/sqs-execution-queue.js';
+import {
+    executionWorkerThreads,
+    isAbandoned,
+    resultToSend,
+    runWorkerLoop,
+    SqsExecuteRequester,
+    SqsWorkerMode,
+    tryOneExecution,
+} from '../lib/execution/sqs-execution-queue.js';
+import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
     return ((key: string, defaultValue?: any) => values[key] ?? defaultValue) as any;
@@ -113,6 +124,80 @@ describe('An execution worker receiving a message', () => {
     });
 });
 
+describe('An execution worker thread', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it('survives a failed SQS receive and reports the failure', async () => {
+        const fake = makeFakeSqs();
+        fake.sqs.receiveMessage = async () => {
+            throw new Error('SQS is down');
+        };
+        const sender = {isReadyForNewMessages: () => true} as any;
+
+        const ok = await tryOneExecution(makeExecutionWorker(fake), {} as any, sender, {} as any);
+
+        expect(ok).toBe(false);
+    });
+
+    it('tries again after the error backoff, not the usual delay, and stops once draining', async () => {
+        vi.useFakeTimers();
+        const queue = makeExecutionWorker(makeFakeSqs());
+        const results = [false, true];
+        const runOnePass = vi.fn(async () => results.shift() ?? true);
+
+        const loop = runWorkerLoop(queue, 0, runOnePass);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(runOnePass).toHaveBeenCalledTimes(2);
+
+        queue.startDraining();
+        await vi.advanceTimersByTimeAsync(200);
+        await loop;
+        const callsWhenDrained = runOnePass.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(callsWhenDrained);
+    });
+
+    it('runs a message for the limit it asks for, cut to what its requester will still wait', async () => {
+        vi.useFakeTimers({now: 1_000_000});
+        const limits: number[] = [];
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockImplementation(async () => {
+            vi.advanceTimersByTime(1_000);
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
+            limits.push(this.timeoutMs);
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        const sender = {isReadyForNewMessages: () => true, send: vi.fn()} as any;
+        const environment = {ceProps: makeProps({binaryExecTimeoutMs: 20_000 as any})} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const run = (sentTimestampMs: number) =>
+            tryOneExecution(
+                {pop: async () => ({guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, sentTimestampMs})} as any,
+                environment,
+                sender,
+                pool,
+            );
+
+        await run(Date.now());
+        // Queued for 10s: 32.5s wait, less 10s queued, 1s downloading and 1s for the reply.
+        await run(Date.now() - 10_000);
+        // Queued so long that the download used up the rest of the wait: not run, and nothing sent.
+        await run(Date.now() - 32_000);
+
+        expect(limits).toEqual([30_000, 20_500]);
+        expect(sender.send).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('Queueing an execution request', () => {
     it('gives each request its own FIFO message group', async () => {
         const fake = makeFakeSqs();
@@ -126,5 +211,96 @@ describe('Queueing an execution request', () => {
         await requester.push(new BaseExecutionTriple(), {guid: 'g2', hash: 'h', params: {}} as any);
 
         expect(fake.calls.map(call => call.params.MessageGroupId)).toEqual(['g1', 'g2']);
+    });
+});
+
+describe('How many executions a worker runs at once', () => {
+    const propsWith = (values: Record<string, unknown>) =>
+        ((key: string, defaultValue?: unknown) => values[key] ?? defaultValue) as any;
+
+    it('defaults to two', () => {
+        expect(executionWorkerThreads(propsWith({}))).toEqual(2);
+    });
+
+    it('takes what the property says', () => {
+        expect(executionWorkerThreads(propsWith({'execqueue.worker_threads': 1}))).toEqual(1);
+    });
+
+    it('refuses a count it cannot run', () => {
+        for (const bad of [0, -1, 1.5, 'two']) {
+            expect(() => executionWorkerThreads(propsWith({'execqueue.worker_threads': bad}))).toThrow(
+                'execqueue.worker_threads must be a positive whole number',
+            );
+        }
+    });
+});
+
+describe('Abandoned remote executions', () => {
+    const sentAt = 1_000_000;
+    const message = {guid: 'g', hash: 'h', params: {} as any, sentTimestampMs: sentAt};
+
+    it('drops a message only once its requester has stopped waiting', () => {
+        expect(isAbandoned(message, sentAt + 22_500, 22_500)).toBe(false);
+        expect(isAbandoned(message, sentAt + 22_501, 22_500)).toBe(true);
+    });
+
+    it('runs a message whose send time is unknown', () => {
+        expect(isAbandoned({...message, sentTimestampMs: undefined}, sentAt + 999_999, 22_500)).toBe(false);
+    });
+});
+
+describe('Remote execution results too large for the websocket', () => {
+    const small = {
+        code: 0,
+        stdout: [{text: 'hello'}],
+        stderr: [],
+        okToCache: true,
+        timedOut: false,
+        filenameTransform: (f: string) => f,
+        execTime: 12,
+    };
+    const large = {...small, stdout: [{text: 'x'.repeat(WEBSOCKET_SIZE_THRESHOLD)}]};
+
+    function envStoring(storedAs: string | undefined) {
+        const puts: {key: unknown; json: string}[] = [];
+        const env = {
+            tempCachePutWithTTL: async (key: unknown, json: string) => {
+                puts.push({key, json});
+                return storedAs;
+            },
+        } as unknown as CompilationEnvironment;
+        return {env, puts};
+    }
+
+    it('sends a small result as it is', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        expect(await resultToSend(env, 'g', small)).toBe(small);
+        expect(puts).toEqual([]);
+    });
+
+    it('stores a large result and sends where to fetch it', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        const sent = await resultToSend(env, 'g', large);
+        expect(sent.s3Key).toEqual('temp/abc');
+        expect(sent.code).toEqual(-1);
+        expect(sent.stderr[0].text).toContain('stored as temp/abc');
+        expect(JSON.stringify(sent).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
+        expect(JSON.parse(puts[0].json).stdout).toEqual(large.stdout);
+    });
+
+    it('counts bytes, not characters', async () => {
+        const {env, puts} = envStoring('temp/abc');
+        const wide = {...small, stdout: [{text: '\u{fffd}'.repeat(WEBSOCKET_SIZE_THRESHOLD / 2)}]};
+        expect((await resultToSend(env, 'g', wide)).s3Key).toEqual('temp/abc');
+        expect(puts.length).toEqual(1);
+    });
+
+    it('reports a large result it could not store, rather than sending it', async () => {
+        const {env} = envStoring(undefined);
+        const sent = await resultToSend(env, 'g', large);
+        expect(sent.s3Key).toBeUndefined();
+        expect(sent.code).toEqual(-1);
+        expect(sent.okToCache).toBe(false);
+        expect(sent.stderr[0].text).toContain('too large to return');
     });
 });

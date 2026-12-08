@@ -29,6 +29,7 @@ import _ from 'underscore';
 
 import type {CacheableValue} from '../types/cache.interfaces.js';
 import {CompilerOverrideOptions} from '../types/compilation/compiler-overrides.interfaces.js';
+import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {unwrap} from './assert.js';
 import {BaseCompiler} from './base-compiler.js';
@@ -79,7 +80,7 @@ export class CompilationEnvironment {
     private logCompilerCacheAccesses: boolean;
     readonly logCompilationCacheAccesses: boolean;
     private readonly loggedCompilerInfoHashes = new Set<string>();
-    private cachingInProgress: Record<string, boolean>;
+    private readonly compilerExecsInFlight = new Map<string, Promise<UnprocessedExecResult>>();
     private findCompilerFunc?: FindCompiler;
 
     constructor(
@@ -111,7 +112,6 @@ export class CompilationEnvironment {
             'compiler',
             doCache === undefined || doCache ? this.ceProps('compilerCacheConfig', '') : '',
         );
-        this.cachingInProgress = {};
         this.reportCacheEvery = this.ceProps('cacheReportEvery', 100);
         this.multiarch = findMultiarch();
         this.baseEnv = {};
@@ -236,6 +236,12 @@ export class CompilationEnvironment {
         return this.cache.putShared(BaseCache.hash(object), Buffer.from(jsonString), ttlDays, creator);
     }
 
+    // Fetches what another process stored with tempCachePutWithTTL, by the key that returned.
+    async tempCacheGet(key: string): Promise<string | undefined> {
+        const result = await this.cache.get(key);
+        return result.hit && result.data ? result.data.toString() : undefined;
+    }
+
     getExecutableHash(object: CacheableValue): string {
         return BaseCache.hash(object) + '_exec';
     }
@@ -252,16 +258,13 @@ export class CompilationEnvironment {
         await this.executableCache.put(key, await fs.readFile(filepath));
     }
 
-    setCachingInProgress(key: string) {
-        this.cachingInProgress[key] = true;
-    }
-
-    clearCachingInProgress(key: string) {
-        delete this.cachingInProgress[key];
-    }
-
-    willBeInCacheSoon(key: string): boolean {
-        return this.cachingInProgress[key] || false;
+    execCompilerOnce(hash: string, run: () => Promise<UnprocessedExecResult>): Promise<UnprocessedExecResult> {
+        let inFlight = this.compilerExecsInFlight.get(hash);
+        if (!inFlight) {
+            inFlight = run().finally(() => this.compilerExecsInFlight.delete(hash));
+            this.compilerExecsInFlight.set(hash, inFlight);
+        }
+        return inFlight;
     }
 
     enqueue<T>(job: Job<T>, options?: EnqueueOptions) {

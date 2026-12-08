@@ -4,6 +4,8 @@ on: [push, pull_request]
 
 jobs:
   test:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
 
     steps:
@@ -37,6 +39,8 @@ jobs:
           verbose: true
 
   build_minimum_support:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -146,7 +150,26 @@ jobs:
 
   post_deploy_check:
     needs: [test, build_dist, deploy]
-    runs-on: [admin]
+    # Not the self-hosted admin runner: it takes one job at a time, and the nightly compiler install holds it for hours.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - name: Checkout infra
+        uses: actions/checkout@v7
+        with:
+          repository: compiler-explorer/infra
+          persist-credentials: false
+      - name: Set up the infra python environment
+        run: make ce
+      # A short-lived, read-only role rather than the deploy keys: this runs infra main and unpinned dependencies.
+      - name: Get read-only AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::052730242331:role/github-actions/ce-post-deploy-check
+          aws-region: us-east-1
       - name: Check hashes for deploy ${{ needs.build_dist.outputs.release_name }} to cdn
-        run: ce --env staging builds check_hashes ${{ needs.build_dist.outputs.release_name }}
+        env:
+          RELEASE_NAME: ${{ needs.build_dist.outputs.release_name }}
+        run: bin/ce --env staging builds check_hashes "${RELEASE_NAME}"

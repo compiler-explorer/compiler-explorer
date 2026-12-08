@@ -29,6 +29,7 @@ import type {CompilationResult} from '../../types/compilation/compilation.interf
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import {allSettledOrThrow} from '../utils.js';
 import {ZksolcParser} from './argument-parsers.js';
 
 export class SolidityZKsyncCompiler extends BaseCompiler {
@@ -84,7 +85,7 @@ export class SolidityZKsyncCompiler extends BaseCompiler {
         const outputFilename = path.join(outputDirectory, 'combined.zasm');
 
         if (orderedArtifacts.length > 0) {
-            const output = await Promise.all(
+            const output = await allSettledOrThrow(
                 orderedArtifacts.map(artifact => this.readOutputText(path.join(outputDirectory, artifact), 'assembly')),
             );
             await fs.writeFile(outputFilename, output.join('\n'));

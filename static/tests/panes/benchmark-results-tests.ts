@@ -29,6 +29,7 @@ import {
     describeArchive,
     describeRatio,
     divisorFor,
+    findNoop,
     formatNs,
     formatNumber,
     linkedDebugLibrary,
@@ -41,6 +42,7 @@ import {
     sourceFingerprint,
     splitFamily,
     suitsLineChart,
+    useLogArgAxis,
 } from '../../panes/benchmark-results.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
@@ -137,17 +139,36 @@ describe('Benchmark result parsing', () => {
         expect(splitFamily('BM_x/64')).toEqual({family: 'BM_x', arg: 64});
         expect(splitFamily('BM_x/8/64')).toEqual({family: 'BM_x/8', arg: 64});
         expect(splitFamily('BM_x/real_time')).toEqual({family: 'BM_x/real_time'});
+        expect(splitFamily('BM_x/1024/real_time')).toEqual({family: 'BM_x/real_time', arg: 1024});
+        expect(splitFamily('BM_x/64/min_time:1.000')).toEqual({family: 'BM_x/min_time:1.000', arg: 64});
+        expect(splitFamily('BM_x/64/threads:4')).toEqual({family: 'BM_x/threads:4', arg: 64});
+        expect(splitFamily('BM_x/8/64/iterations:100/real_time')).toEqual({
+            family: 'BM_x/8/iterations:100/real_time',
+            arg: 64,
+        });
+        expect(splitFamily('BM_x/-5')).toEqual({family: 'BM_x', arg: -5});
+        expect(splitFamily('BM_x/-8/16')).toEqual({family: 'BM_x/-8', arg: 16});
+        expect(splitFamily('BM_x/NaN')).toEqual({family: 'BM_x/NaN'});
+        expect(splitFamily('BM_x/0.5')).toEqual({family: 'BM_x/0.5'});
+        expect(splitFamily('BM_x/n:64')).toEqual({family: 'BM_x', arg: 64});
+        expect(splitFamily('BM_x/threads:4')).toEqual({family: 'BM_x/threads:4'});
+        expect(splitFamily('BM_x<std::vector<int>>/16383/1/min_time:1.000')).toEqual({
+            family: 'BM_x<std::vector<int>>/16383/min_time:1.000',
+            arg: 1,
+        });
         expect(splitFamily('BM_x')).toEqual({family: 'BM_x'});
         expect(splitFamily('/5')).toEqual({family: '/5'});
     });
 
-    it('uses a line chart only when every row can go on it and some family has two members', () => {
+    it('uses a line chart when some family has two members, most rows take an argument and they are positive', () => {
         const rowsOf = (...names: string[]) =>
             parseBenchmarkJson(JSON.stringify({benchmarks: names.map(n => entry(n, 1))}))!.rows;
         expect(suitsLineChart(rowsOf('A/8', 'A/16'))).toBe(true);
         expect(suitsLineChart(rowsOf('A/8', 'B/8'))).toBe(false);
-        expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(false);
-        expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B'))).toBe(true);
+        expect(suitsLineChart(rowsOf('A/8', 'A/16', 'B', 'C', 'D'))).toBe(false);
+        expect(suitsLineChart(rowsOf('A/0', 'A/16'))).toBe(true);
+        expect(suitsLineChart(rowsOf('A/64/real_time', 'A/128/real_time', 'Noop'))).toBe(true);
     });
 });
 
@@ -157,6 +178,7 @@ describe('Quick Bench archive records', () => {
         options: {compiler: 'clang-17.0', optim: '0'},
         result: {context: {num_cpus: 1}, benchmarks: [entry('BM_A', 10), entry('Noop', 1)]},
         ranAt: '2024-12-25T02:26:08Z',
+        hasPerf: true,
     };
 
     it('reads the original results and where they came from', () => {
@@ -166,15 +188,17 @@ describe('Quick Bench archive records', () => {
         expect(archive.compiler).toEqual('clang-17.0');
         expect(archive.date).toEqual('25 Dec 2024');
         expect(archive.year).toEqual('2024');
+        expect(archive.hasPerf).toBe(true);
         expect(describeArchive(archive, '-std=c++20 -O0 ')).toEqual(
-            "Quick Bench's own run of this code, 25 Dec 2024, on its machine: clang-17.0 -std=c++20 -O0.",
+            "Quick Bench's run, 25 Dec 2024: clang-17.0 -std=c++20 -O0.",
         );
     });
 
     it('leaves out what the record lacks', () => {
         const archive = parseArchivedQuickBench({result: record.result, ranAt: '2024-13-01'})!;
         expect(archive.year).toBeUndefined();
-        expect(describeArchive(archive, '')).toEqual("Quick Bench's own run of this code, on its machine.");
+        expect(archive.hasPerf).toBe(false);
+        expect(describeArchive(archive, '')).toEqual("Quick Bench's run.");
     });
 
     it.each([
@@ -219,6 +243,22 @@ describe('Benchmark normalisation', () => {
         expect(divisorFor(noNoop, 'noop', undefined).mode).toEqual('absolute');
     });
 
+    it('treats Noop with arguments as the Noop', () => {
+        const withArgs = parseBenchmarkJson(
+            JSON.stringify({benchmarks: [entry('A', 10), entry('Noop/1024', 0.7), entry('Noop/512', 0.5)]}),
+        )!.rows;
+        expect(findNoop(withArgs)?.name).toEqual('Noop/512');
+        expect(divisorFor(withArgs, 'noop', undefined)).toEqual({mode: 'noop', divisor: 0.5, against: 'Noop/512'});
+        expect(divisorFor(withArgs, 'baseline', undefined)).toMatchObject({against: 'A'});
+        const noopArg = findNoop(withArgs);
+        expect(looksOptimisedAway(withArgs[0], noopArg)).toBe(false);
+        expect(looksOptimisedAway(withArgs[1], noopArg)).toBe(false);
+        const close = parseBenchmarkJson(
+            JSON.stringify({benchmarks: [entry('Gone', 0.6), entry('Noop/512', 0.5)]}),
+        )!.rows;
+        expect(looksOptimisedAway(close[0], findNoop(close))).toBe(true);
+    });
+
     it('divides by the chosen baseline, else the first non-Noop benchmark', () => {
         expect(divisorFor(rows, 'baseline', 'B')).toMatchObject({divisor: 20, against: 'B'});
         expect(divisorFor(rows, 'baseline', 'Missing')).toMatchObject({divisor: 10, against: 'A'});
@@ -257,9 +297,14 @@ describe('Benchmark formatting', () => {
     });
 
     it('describes ratios', () => {
-        expect(describeRatio(10, 20, 'B')).toEqual('2.0x faster than B');
-        expect(describeRatio(30, 10, 'A')).toEqual('3.0x slower than A');
-        expect(describeRatio(10, 10.05, 'A')).toEqual('about the same as A');
+        expect(describeRatio(10, 14, 'B')).toEqual('1.40x faster than B (14 ns)');
+        expect(describeRatio(14, 10, 'A')).toEqual('1.40x slower than A (10 ns)');
+        expect(describeRatio(10, 13.8, 'B')).toEqual('1.38x faster than B (13.8 ns)');
+        expect(describeRatio(10, 10.04, 'A')).toEqual('same time as A (10 ns)');
+        expect(describeRatio(10, 10.06, 'A')).toEqual('1.01x faster than A (10.1 ns)');
+        expect(describeRatio(999.7, 1, 'Noop')).toEqual('1000x slower than Noop (1 ns)');
+        expect(describeRatio(12345.6, 1, 'Noop')).toEqual('12300x slower than Noop (1 ns)');
+        expect(describeRatio(0.3, 3e7, 'A')).toEqual('100000000x faster than A (30 ms)');
         expect(describeRatio(0, 10, 'A')).toEqual('');
     });
 });
@@ -312,5 +357,21 @@ describe('Benchmark library build type', () => {
     it('does not flag a Release build, or results that do not say', () => {
         expect(linkedDebugLibrary({libraryBuildType: 'release'})).toBe(false);
         expect(linkedDebugLibrary({})).toBe(false);
+    });
+});
+
+describe('Argument axis', () => {
+    it('is logarithmic only for a geometric sweep', () => {
+        expect(useLogArgAxis([8, 64, 512, 4096, 8192])).toBe(true);
+        expect(useLogArgAxis([1024, 2048, 4096, 8192, 16384, 32768])).toBe(true);
+        expect(useLogArgAxis([4, 8, 16, 32])).toBe(false);
+        expect(useLogArgAxis([7, 17, 57, 177])).toBe(true);
+        expect(useLogArgAxis([0, 1, 10, 100, 1000])).toBe(false);
+        expect(useLogArgAxis([...Array(100).keys()].map(i => i + 1))).toBe(false);
+        expect(useLogArgAxis([304089172, 424238335, 596516649, 2044897763])).toBe(false);
+        expect(useLogArgAxis([8, 64, 512, 4096, 4200])).toBe(true);
+        expect(useLogArgAxis([8, 64, 512, 4096, 5000])).toBe(true);
+        expect(useLogArgAxis([1, 2, 3, 100, 10000])).toBe(false);
+        expect(useLogArgAxis([8, 8192])).toBe(false);
     });
 });

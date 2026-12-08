@@ -62,6 +62,9 @@ const CORE = {
     ranAt: '2023-01-02T03:04:05Z',
 };
 
+// What the cached middleware gives /z/ pages, with no properties loaded.
+const PAGE_CACHE_CONTROL = 'public, max-age=31536000, must-revalidate';
+
 function findComponent(layout: GoldenLayoutRootStruct, name: string): any {
     return [...layoutComponents(layout.content as any)].find(c => c.componentName === name);
 }
@@ -122,7 +125,8 @@ describe('Quick Bench routes', () => {
         rendered = undefined;
         const response = await request(app).get(`/qb/${idOf(SHA1)}`);
         expect(response.status).toBe(200);
-        expect(response.headers['cache-control']).toBe('public, max-age=86400');
+        // Cached like /z/ pages, whose HTML a day-long copy would keep from the previous deploy.
+        expect(response.headers['cache-control']).toBe(PAGE_CACHE_CONTROL);
         const editor = findComponent(rendered!, 'codeEditor');
         // The stored code is already unwrapped, so it gains exactly one wrapper.
         expect(editor.componentState.source.match(/BENCHMARK_MAIN/g)).toHaveLength(1);
@@ -142,10 +146,13 @@ describe('Quick Bench routes', () => {
     it.each([
         ['missing', idOf(MISSING_SHA1)],
         ['malformed', 'not-a-quick-bench-id'],
-    ])('gives a cached 404 for a %s id', async (_, id) => {
+    ])('gives a 404 for a %s id, cached like a missing /z/ link', async (_, id) => {
         const response = await request(app).get(`/qb/${id}`);
         expect(response.status).toBe(404);
-        expect(response.headers['cache-control']).toBe('public, max-age=86400');
+        expect(response.headers['cache-control']).toBe(PAGE_CACHE_CONTROL);
+        const api = await request(app).get(`/api/qb/${id}`);
+        expect(api.status).toBe(404);
+        expect(api.headers['cache-control']).toBe('public, max-age=86400');
     });
 
     it("doesn't pass an archive failure off as a missing link", async () => {

@@ -182,6 +182,7 @@ export function loadConfiguration(appArgs: AppArguments): AppConfiguration {
     const staticUrl = ceProps<string | undefined>('staticUrl');
     const staticRoot = withSingleTrailingSlash(staticUrl || httpRoot);
     const trustProxy = ceProps<TrustProxySetting>('trustProxy', 'loopback');
+    const httpKeepAliveTimeoutMs = ceProps('httpKeepAliveTimeoutMs', 5000);
 
     return {
         ceProps,
@@ -197,5 +198,6 @@ export function loadConfiguration(appArgs: AppArguments): AppConfiguration {
         staticRoot,
         staticUrl,
         trustProxy,
+        httpKeepAliveTimeoutMs,
     };
 }

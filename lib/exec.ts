@@ -73,6 +73,18 @@ function setupOnError(stream: Stream, name: string) {
     });
 }
 
+function timeoutMessage({timeoutMs = 0, timeoutSubject}: ExecutionOptions) {
+    const limit = `${timeoutMs / 1000}s`;
+    switch (timeoutSubject) {
+        case 'compilation':
+            return `Killed - compilation timed out after ${limit}`;
+        case 'execution':
+            return `Killed - execution timed out after ${limit}: the program was still running`;
+        default:
+            return 'Killed - processing time exceeded';
+    }
+}
+
 async function maybeUnbuffer(command: string, args: string[]): Promise<{command: string; args: string[]}> {
     if (!stdbufPath) {
         const unbufferStdoutExe = execProps<string>('unbufferStdoutExe');
@@ -107,8 +119,7 @@ export async function executeDirect(
     }
 
     if (options.wrapper) {
-        args = args.slice(0); // prevent mutating the caller's arguments
-        args.unshift(command);
+        args = [...(options.wrapperArgs ?? []), command, ...args];
         command = options.wrapper;
 
         if (command.startsWith('./')) command = path.join(process.cwd(), command);
@@ -150,7 +161,7 @@ export async function executeDirect(
             okToCache = false;
             timedOut = true;
             kill();
-            streams.stderr.push(Buffer.from('\nKilled - processing time exceeded\n', 'utf8'));
+            streams.stderr.push(Buffer.from(`\n${timeoutMessage(options)}\n`, 'utf8'));
         }, timeoutMs);
 
     function setupStream(stream: Stream, name: 'stdout' | 'stderr') {
@@ -255,7 +266,13 @@ export function getNsJailOptions(
     options: ExecutionOptions,
 ): NsJailOptions {
     options = {...options};
-    const jailingOptions = ['--config', getNsJailCfgFilePath(configName)];
+    // nsjail applies its flags in order, so these override the config file: an environment can, say, lift the CPU
+    // quota with --cgroup_cpu_ms_per_sec=0 without a config file of its own.
+    const jailingOptions = [
+        '--config',
+        getNsJailCfgFilePath(configName),
+        ...splitArguments(execProps<string>(`nsjail.extraArgs.${configName}`, '')),
+    ];
 
     if (options.timeoutMs) {
         const ExtraWallClockLeewayMs = 1000;

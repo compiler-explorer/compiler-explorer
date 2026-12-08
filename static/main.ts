@@ -64,10 +64,12 @@ import {CompilerExplorerOptions} from './global.js';
 import * as History from './history.js';
 import {Hub} from './hub.js';
 import {localStorage, sessionThenLocalStorage} from './local.js';
+import {loadMonacoWorkersWithRetry} from './monaco-workers.js';
 import * as motd from './motd.js';
 import {options} from './options.js';
 import {Presentation} from './presentation.js';
 import {Printerinator} from './print-view.js';
+import {showQuickBenchWelcome} from './quick-bench-welcome.js';
 import {setupRealDark, takeUsersOutOfRealDark} from './real-dark.js';
 import {languagesService} from './services/languages.service.js';
 import {Settings, SiteSettings} from './settings.js';
@@ -91,6 +93,8 @@ import './styles/explorer.scss';
 let hasUIBeenReset = false;
 const simpleCooks = new SimpleCook();
 const historyWidget = new HistoryWidget();
+
+loadMonacoWorkersWithRetry();
 
 const policyDocuments = {
     cookies: cookiesDocument,
@@ -277,6 +281,15 @@ function setupButtons(options: CompilerExplorerOptions, hub: Hub) {
     });
 }
 
+// Thrown once the page has been replaced with an explanation, so start() stops without reporting it as a crash: the
+// URL is the user's, and the report can't carry it.
+class EmbedDecodeError extends Error {
+    constructor() {
+        super('Embed url decode error');
+        this.name = 'EmbedDecodeError';
+    }
+}
+
 function abortWithEmbedDecodeError(): never {
     document.write(
         '<div style="padding: 10px; background: #fa564e; color: black;">' +
@@ -287,7 +300,7 @@ function abortWithEmbedDecodeError(): never {
             '</a>.' +
             '</div>',
     );
-    throw new Error('Embed url decode error');
+    throw new EmbedDecodeError();
 }
 
 function configFromEmbedded(embeddedUrl: string, defaultLangId: string) {
@@ -640,7 +653,13 @@ async function start() {
         if (hashPart === '#sponsors') hashPart = '#ces';
     }
 
-    const config = findConfig(defaultConfig, options, defaultLangId);
+    let config: GoldenLayoutConfig;
+    try {
+        config = findConfig(defaultConfig, options, defaultLangId);
+    } catch (e) {
+        if (e instanceof EmbedDecodeError) return;
+        throw e;
+    }
 
     const root = $('#root');
 
@@ -745,11 +764,13 @@ async function start() {
         return Components.getTree();
     });
 
-    if (hashPart) {
-        const element = $(hashPart);
-        element.trigger('click');
-    }
-    initPolicies(options);
+    // Both of these can open the shared alert modal, so they wait until the welcome has been closed.
+    const afterWelcome = () => {
+        if (hashPart) $(hashPart).trigger('click');
+        initPolicies(options);
+    };
+    if (options.embedded) afterWelcome();
+    else showQuickBenchWelcome(afterWelcome);
 
     // Skip some steps if using embedded mode
     if (!options.embedded) {

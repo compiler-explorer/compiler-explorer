@@ -1,5 +1,6 @@
 // based on pink-theme.scss
 @use 'sass:color';
+@use 'form-check';
 @use 'custom-golden-layout-themes/one-dark';
 @use 'ansi-dark';
 
@@ -46,10 +47,13 @@ body {
 .form-control,
 .input-group-text,
 .ts-wrapper .ts-control {
-    --bs-border-color: $dark;
+    --bs-border-color: #{$dark};
 }
 
-input {
+// One Dark's comment grey and blue
+@include form-check.colours($border: #7f848e, $focus: #61afef, $background: $lighter);
+
+input:not([type='checkbox']):not([type='radio']) {
     color: #eee !important;
     background-color: $lighter;
     border: 0 !important;
