@@ -382,13 +382,12 @@ export class CompileHandler implements ICompileHandler {
         // attempt to resolve non absolute exe paths
         if (compiler.exe && !path.isAbsolute(compiler.exe)) {
             const exe = await which(compiler.exe).catch(() => null);
-            if (exe) {
-                logger.debug(`Resolved '${compiler.exe}' to path '${exe}'`);
-                compiler.exe = exe;
-            } else {
-                // errors resolving to absolute path are not fatal for backwards compatibility sake
-                logger.error(`Unable to resolve '${compiler.exe}'`);
+            if (!exe) {
+                logger.warn(`Unable to resolve ${compiler.id} compiler binary '${compiler.exe}'`);
+                return null;
             }
+            logger.debug(`Resolved '${compiler.exe}' to path '${exe}'`);
+            compiler.exe = exe;
         }
 
         if (compiler.exe && path.isAbsolute(compiler.exe)) {
