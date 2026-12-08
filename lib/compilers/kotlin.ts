@@ -247,13 +247,13 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
                 }
 
                 executeParameters.args = [
-                    '-Xss136K', // Reduce thread stack size
+                    // Still small, but Java's 136K overflows in the nested class loading that the first use of the
+                    // Kotlin standard library sets off
+                    '-Xss512K',
                     '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
                     '-XX:-UseDynamicNumberOfCompilerThreads',
                     '-XX:-UseDynamicNumberOfGCThreads',
                     '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
-                    '-cp',
-                    compileResult.dirPath,
                     '-jar',
                     'example.jar',
                     // -jar <jar> has to be the last java parameter, otherwise it will use
