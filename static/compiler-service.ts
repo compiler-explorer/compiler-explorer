@@ -228,29 +228,8 @@ export class CompilerService {
                 };
             }
         }
-        return new Promise((resolve, reject) => {
-            const compilerId = encodeURIComponent(request.compiler);
-            $.ajax({
-                type: 'POST',
-                url: `${this.getBaseUrl()}api/compiler/${compilerId}/compile`,
-                dataType: 'json',
-                contentType: 'application/json',
-                data: jsonRequest,
-                success: result => {
-                    if (result?.okToCache && options.doCache) {
-                        this.cache.set(jsonRequest, result);
-                    }
-                    resolve({
-                        request: request,
-                        result: result,
-                        localCacheHit: false,
-                    });
-                },
-                error: (jqXHR, textStatus, errorThrown) => {
-                    CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
-                },
-            });
-        });
+        const compilerId = encodeURIComponent(request.compiler);
+        return this.post(`${this.getBaseUrl()}api/compiler/${compilerId}/compile`, request, jsonRequest);
     }
 
     public submitBuild(buildSystem: BuildSystemId, request: Record<string, any>) {
@@ -266,27 +245,56 @@ export class CompilerService {
                 });
             }
         }
+        const compilerId = encodeURIComponent(request.compiler);
+        return this.post(`${this.getBaseUrl()}api/compiler/${compilerId}/build/${buildSystem}`, request, jsonRequest);
+    }
+
+    /**
+     * Posts a compile or build request. A server that takes longer than our wait answers 202 with the job's
+     * `Location` instead, which we poll until it gives the result.
+     */
+    private post(url: string, request: Record<string, any>, jsonRequest: string) {
         return new Promise((resolve, reject) => {
-            const compilerId = encodeURIComponent(request.compiler);
+            const fail = (jqXHR: jqXHR, textStatus: ErrorTextStatus, errorThrown: string) =>
+                CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
+            const poll = (jobUrl: string, afterSecs: number) =>
+                setTimeout(() => {
+                    $.ajax({
+                        type: 'GET',
+                        url: jobUrl,
+                        dataType: 'json',
+                        success: (result, _textStatus, jqXHR) => done(result, jqXHR, jobUrl),
+                        error: fail,
+                    });
+                }, afterSecs * 1000);
+            const done = (result: any, jqXHR: jqXHR, jobUrl?: string) => {
+                if (jqXHR.status === 202) {
+                    const location = jobUrl ?? jqXHR.getResponseHeader('Location');
+                    if (!location) {
+                        reject(new Error('Request failed: the server accepted it without saying where to collect it'));
+                        return;
+                    }
+                    poll(new URL(location, url).href, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
+                    return;
+                }
+                if (result?.okToCache && options.doCache) {
+                    this.cache.set(jsonRequest, result);
+                }
+                resolve({
+                    request: request,
+                    result: result,
+                    localCacheHit: false,
+                });
+            };
             $.ajax({
                 type: 'POST',
-                url: `${this.getBaseUrl()}api/compiler/${compilerId}/build/${buildSystem}`,
+                url,
                 dataType: 'json',
                 contentType: 'application/json',
+                headers: {Prefer: 'respond-async, wait=20'},
                 data: jsonRequest,
-                success: result => {
-                    if (result?.okToCache && options.doCache) {
-                        this.cache.set(jsonRequest, result);
-                    }
-                    resolve({
-                        request: request,
-                        result: result,
-                        localCacheHit: false,
-                    });
-                },
-                error: (jqXHR, textStatus, errorThrown) => {
-                    CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
-                },
+                success: (result, _textStatus, jqXHR) => done(result, jqXHR),
+                error: fail,
             });
         });
     }

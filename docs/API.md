@@ -285,6 +285,32 @@ currently the only build system, so `POST /api/compiler/<compiler-id>/build/cmak
 The request and response bodies are identical to the CMake endpoint's. Prefer `compilerOptions.buildSystemArgs` over
 `compilerOptions.cmakeArgs` here.
 
+### Asynchronous compiles and builds
+
+A compile or build request may take longer than you want to hold a connection open for, and some proxies cut requests
+off at 60 seconds. Send the standard (RFC 7240) `Prefer: respond-async` header with any of the compile or build `POST`s
+above, optionally with `wait=N` to say how many seconds you're prepared to wait first. The server caps the wait.
+
+- If the work finishes within the wait, the response is exactly what it would have been without the header.
+- If not, the response is a `202 Accepted` with a `Location` header pointing at `/api/job/<job-id>`, a `Retry-After`
+  header, and a JSON body of `{"jobId": "<job-id>", "state": "pending"}`.
+
+The server may ignore the header and always answer synchronously. Clients must handle both. A single instance keeps jobs
+in memory; if you run several instances behind a load balancer, set `asyncRequests=false` so that a poll never reaches
+an instance that doesn't know the job. A request for a compiler hosted on another instance (a "remote" compiler) carries
+the header on to that instance, and polls for the job it hands out are passed on to it in turn.
+
+```bash
+curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \
+  -d '{"source": "int main() {}"}' https://godbolt.org/api/compiler/g151/compile
+```
+
+### `GET /api/job/<job-id>` - collect the result of an asynchronous request
+
+Answers `202` with the same body as above while the work goes on, and then the response the original request would have
+had (formatted for its `Accept` header and options). Results are kept for a while after they finish; an unknown or
+expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
+
 ### `GET /api/formats` - return available code formatters
 
 Returns a list of code formatters. The API returns an array of formatter objects which have the following object
