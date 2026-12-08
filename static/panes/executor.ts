@@ -641,7 +641,6 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onBuildResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -758,8 +757,6 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onCompileResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
