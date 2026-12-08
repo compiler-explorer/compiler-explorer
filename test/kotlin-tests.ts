@@ -31,6 +31,7 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {KotlinCompiler} from '../lib/compilers/index.js';
 import {BuildResult, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../types/execution/execution.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
@@ -193,5 +194,14 @@ describe('Running a Kotlin program', () => {
         expect(args).toContain('-Xss512K');
         expect(args).not.toContain('-cp');
         expect(args.slice(-4)).toEqual(['-jar', 'example.jar', 'first', 'second']);
+    });
+});
+
+describe('Kotlin compile options', () => {
+    it('adds none of its own: kotlinc 2.4 warns about -Xjavac-arguments, which never applied to a lone .kt file', () => {
+        const compiler = makeCompiler(makeCompilationEnvironment({languages}), '2.4.21');
+        const filters = {} as ParseFiltersAndOutputOptions;
+        expect(compiler.optionsForFilter(filters)).toEqual([]);
+        expect(filters.binary).toBe(true);
     });
 });
