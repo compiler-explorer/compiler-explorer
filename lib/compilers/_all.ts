@@ -201,6 +201,7 @@ export {Win32MingWGcc} from './win32-mingw-gcc.js';
 export {Win32VcCompiler} from './win32-vc.js';
 export {Win32Vc6Compiler} from './win32-vc6.js';
 export {WineVcCompiler} from './wine-vc.js';
+export {WlangCompiler} from './wlang.js';
 export {WslVcCompiler} from './wsl-vc.js';
 export {WyrmCompiler} from './wyrm.js';
 export {z88dkCompiler} from './z88dk.js';
