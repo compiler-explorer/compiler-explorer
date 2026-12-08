@@ -23,8 +23,9 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 // Quick Bench recorded each run with `perf record` and kept `perf annotate --stdio` output for every benchmark function,
-// one after another, each under a `----------- <name>` line. This reads that text for the benchmark pane's read-only
-// view of the archived annotation.
+// one after another, each under a `----------- <name>` line. Compiler Explorer's own runs return perf's output as it
+// is, where each function starts at its `Percent |` header and is named by its label. This reads either for the
+// benchmark pane's read-only view of the annotation.
 
 export type PerfLine = {
     text: string;
@@ -46,6 +47,9 @@ const SECTION = /^-{11} (.+)$/;
 const HEADER = /^\s*Percent\s*\|.* for (\S+) \((\d+) samples/;
 const INSTRUCTION = /^\s*(\d+(?:\.\d+)?)\s*:\s*([0-9a-f]+):\s*(.*)$/;
 const OTHER = /^\s*:\s?(.*)$/;
+// The function's label in the disassembly: `0000000000013840 <BM_LocalStatic(benchmark::State&)>:` from objdump, or
+// `0x409370 <StrCat(benchmark::State&)>:` from the disassembler built into newer perfs.
+const LABEL = /^(?:0x)?[0-9a-f]+ <(.+)>:$/;
 // perf prefixes some of its own lines with a short line number, which means nothing to a reader. A label starts with a
 // 16-digit address, which this mustn't take for one.
 const NUMBERED = /^\d{1,6}\s+(?=\S)/;
@@ -59,8 +63,8 @@ function otherLine(text: string): string | undefined {
     return trimmed;
 }
 
-/** Splits Quick Bench's stored annotation into its benchmark functions. Functions with no lines are left out. */
-export function parseQuickBenchPerf(text: string): PerfFunction[] {
+/** Splits a perf annotation into its functions. Functions with no lines are left out. */
+export function parsePerfAnnotation(text: string): PerfFunction[] {
     const functions: PerfFunction[] = [];
     let current: PerfFunction | undefined;
     for (const raw of text.split(/\r?\n/)) {
@@ -70,13 +74,18 @@ export function parseQuickBenchPerf(text: string): PerfFunction[] {
             functions.push(current);
             continue;
         }
-        if (!current) continue;
         const header = HEADER.exec(raw);
         if (header) {
+            // Quick Bench's header follows its own section line; any other header starts a function of its own.
+            if (!current || current.samples !== undefined || current.lines.length > 0) {
+                current = {name: '', lines: []};
+                functions.push(current);
+            }
             current.event = header[1];
             current.samples = Number(header[2]);
             continue;
         }
+        if (!current) continue;
         const instruction = INSTRUCTION.exec(raw);
         if (instruction) {
             const percent = Number(instruction[1]);
@@ -89,7 +98,9 @@ export function parseQuickBenchPerf(text: string): PerfFunction[] {
         const other = OTHER.exec(raw);
         if (other) {
             const kept = otherLine(other[1]);
-            if (kept !== undefined) current.lines.push({text: kept});
+            if (kept === undefined) continue;
+            if (!current.name) current.name = LABEL.exec(kept)?.[1] ?? '';
+            current.lines.push({text: kept});
         }
         // Anything else is the header's rule of dashes, or something perf added that isn't worth showing.
     }
