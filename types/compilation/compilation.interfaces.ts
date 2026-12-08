@@ -285,6 +285,8 @@ export type ExecutionOptions = {
     maxErrorOutput?: number;
     env?: Record<string, string>;
     wrapper?: any;
+    // Arguments for the wrapper, before the command it wraps.
+    wrapperArgs?: string[];
     maxOutput?: number;
     ldPath?: string[];
     appHome?: string;

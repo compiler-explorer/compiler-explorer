@@ -24,7 +24,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {describePerfFunction, formatPercent, heatLevel, parseQuickBenchPerf} from '../../panes/quick-bench-perf.js';
+import {describePerfFunction, formatPercent, heatLevel, parsePerfAnnotation} from '../../panes/quick-bench-perf.js';
 
 // Trimmed from the stored annotation of quick-bench.com/q/_FdZTABI5oHQ4a1sHHVtEd15SPE.
 const MEYERS = `----------- BM_LocalStatic
@@ -52,8 +52,8 @@ const MEYERS = `----------- BM_LocalStatic
    31.74 :\t  139a7:       dec    %r14
 `;
 
-describe('parseQuickBenchPerf', () => {
-    const functions = parseQuickBenchPerf(MEYERS);
+describe('parsePerfAnnotation', () => {
+    const functions = parsePerfAnnotation(MEYERS);
 
     it('splits the text into its benchmark functions', () => {
         expect(functions.map(f => f.name)).toEqual(['BM_LocalStatic', 'BM_ManualLifetime']);
@@ -85,18 +85,18 @@ describe('parseQuickBenchPerf', () => {
     });
 
     it('leaves out functions with no instructions, and finds nothing in an empty annotation', () => {
-        expect(parseQuickBenchPerf('----------- BM_Empty\n---------\n\n----------- BM_Other\n')).toEqual([]);
-        expect(parseQuickBenchPerf('')).toEqual([]);
-        expect(parseQuickBenchPerf('not an annotation at all\n')).toEqual([]);
+        expect(parsePerfAnnotation('----------- BM_Empty\n---------\n\n----------- BM_Other\n')).toEqual([]);
+        expect(parsePerfAnnotation('')).toEqual([]);
+        expect(parsePerfAnnotation('not an annotation at all\n')).toEqual([]);
     });
 
     it('has no hottest line when no instruction has samples', () => {
-        const [fn] = parseQuickBenchPerf('----------- BM_Cold\n    0.00 :   1000:  ret\n');
+        const [fn] = parsePerfAnnotation('----------- BM_Cold\n    0.00 :   1000:  ret\n');
         expect(fn.hottest).toBeUndefined();
     });
 
     it('copes with Windows line endings', () => {
-        const [fn] = parseQuickBenchPerf('----------- BM_A\r\n    1.50 :   1000:  ret\r\n');
+        const [fn] = parsePerfAnnotation('----------- BM_A\r\n    1.50 :   1000:  ret\r\n');
         expect(fn.lines).toEqual([{address: '1000', percent: 1.5, text: 'ret'}]);
     });
 });
@@ -119,5 +119,42 @@ describe('describePerfFunction', () => {
     it('names the function and its samples', () => {
         expect(describePerfFunction({name: 'BM_A', samples: 2521, lines: []})).toBe('BM_A (2,521 samples)');
         expect(describePerfFunction({name: 'BM_A', lines: []})).toBe('BM_A');
+    });
+});
+
+// perf annotate's own output for two functions, as Compiler Explorer's runs return it: no section lines.
+const LIVE = ` Percent |\tSource code & Disassembly of bench for cycles:u (2118 samples, percent: local period)
+----------------------------------------------------------------------------------------------------------
+         :
+         : 3    Disassembly of section .text:
+         :
+         : 5    00000000000017f0 <SumVec(benchmark::State&)>:
+    0.00 :   17f0:   endbr64
+   15.39 :   1880:   paddq  xmm1,xmm0
+    8.78 :   1884:   cmp    rbx,rax
+ Percent |\tSource code & Disassembly of bench for cycles:u (1926 samples, percent: local period)
+----------------------------------------------------------------------------------------------------------
+         :
+         : 5    0000000000001760 <void Tmpl<int>(benchmark::State&)>:
+    3.84 :   17b8:   lea    eax,[rax+rax*2+0x1]
+   96.11 :   17bc:   sub    rdx,0x1
+`;
+
+describe('parsePerfAnnotation on a live run', () => {
+    const functions = parsePerfAnnotation(LIVE);
+
+    it('starts a function at each header and names it by its label', () => {
+        expect(functions.map(f => f.name)).toEqual(['SumVec(benchmark::State&)', 'void Tmpl<int>(benchmark::State&)']);
+        expect(functions.map(f => f.samples)).toEqual([2118, 1926]);
+        expect(functions[0].event).toBe('cycles:u');
+    });
+
+    it('keeps the label and the instructions', () => {
+        expect(functions[1].lines.map(line => line.text)).toEqual([
+            '0000000000001760 <void Tmpl<int>(benchmark::State&)>:',
+            'lea    eax,[rax+rax*2+0x1]',
+            'sub    rdx,0x1',
+        ]);
+        expect(functions[1].hottest).toBe(2);
     });
 });
