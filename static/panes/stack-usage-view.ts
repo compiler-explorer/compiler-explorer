@@ -26,7 +26,6 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
-import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {extendConfig} from '../monaco-config.js';
@@ -82,8 +81,9 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
         });
     }
 
-    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult, source: string) {
+    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== id || !this.isCompilerSupported) return;
+        const source = unwrap(result.source);
         this.editor.setValue(source);
         if (result.stackUsageOutput) {
             this.showStackUsageResults(result.stackUsageOutput, source);
