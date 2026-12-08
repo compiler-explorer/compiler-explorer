@@ -128,10 +128,10 @@ export class Opt extends MonacoPane<monaco.editor.IStandaloneCodeEditor, OptStat
         });
     }
 
-    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult) {
+    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult, source: string) {
         if (this.compilerInfo.compilerId !== id || !this.isCompilerSupported) return;
 
-        this.editor.setValue(unwrap(result.source));
+        this.editor.setValue(source);
         this.optRemarks = result.optOutput ?? [];
         this.showOptRemarks();
 
