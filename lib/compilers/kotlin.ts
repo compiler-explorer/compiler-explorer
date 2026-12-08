@@ -208,7 +208,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         // Forcibly enable javap
         filters.binary = true;
 
-        return ['-Xjavac-arguments="-Xlint:all"'];
+        return [];
     }
 
     /**

@@ -414,10 +414,17 @@ export function resultsNotice(result: CompilationResult, hadArtifact: boolean, r
         }
         return (
             `The program ran out of time, so only ${rowCount} of the benchmarks finished. ` +
-            'Fewer benchmarks or repetitions would fit.'
+            "Google Benchmark shows a benchmark's results only once all of its repetitions have run. " +
+            'Fewer benchmarks, fewer repetitions or a shorter minimum time would fit.'
         );
     }
-    if (result.timedOut) return 'The program ran out of time before any benchmark finished.';
+    if (result.timedOut) {
+        return (
+            'The program ran out of time before any benchmark finished. ' +
+            "Google Benchmark shows a benchmark's results only once all of its repetitions have run. " +
+            'Fewer benchmarks, fewer repetitions or a shorter minimum time would fit.'
+        );
+    }
     // A program that crashed already explains itself in the output below.
     if (result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
