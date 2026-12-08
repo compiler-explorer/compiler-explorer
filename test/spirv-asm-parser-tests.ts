@@ -86,6 +86,17 @@ describe('SPIRVAsmParser', () => {
             expect(labels[2].name).toBe('%case2');
         });
 
+        it('should point the label range at the label, not at a longer id it prefixes', () => {
+            const line = '               OpBranchConditional %105 %10 %11';
+            const labels = parser.getUsedLabelsInLine(line);
+
+            const startCol = line.indexOf('%10 ') + 1;
+            expect(labels.map(l => l.name)).toEqual(['%10', '%11']);
+            expect(labels[0].range).toEqual({startCol, endCol: startCol + 3});
+            const nextCol = line.indexOf('%11') + 1;
+            expect(labels[1].range).toEqual({startCol: nextCol, endCol: nextCol + 3});
+        });
+
         it('should be called during assembly processing', () => {
             const spy = vi.spyOn(parser, 'getUsedLabelsInLine');
 

@@ -71,7 +71,7 @@ export class SPIRVAsmParser extends AsmParser {
         }
 
         for (const label of labels) {
-            const startCol = line.indexOf(label) + 1;
+            const startCol = line.search(new RegExp(`${label}(?!\\w)`)) + 1;
             labelsInLine.push({
                 name: label,
                 range: {
