@@ -200,5 +200,27 @@ describe('SPIRVAsmParser', () => {
                 mainsource: true,
             });
         });
+
+        it('should not cut a glslang mangled name at its semicolon when stripping comments', () => {
+            const spirvCode = [
+                '               OpName %main "main"',
+                '               OpName %foo_i1_ "foo(i1;"',
+                '               OpName %x "x" ; trailing comment',
+                '               OpName %y "y" ; says "hi"',
+            ].join('\n');
+
+            const result = parser.processAsm(spirvCode, {
+                directives: false,
+                labels: false,
+                commentOnly: true,
+            });
+
+            expect(result.asm.map(line => line.text)).toEqual([
+                '               OpName %main "main"',
+                '               OpName %foo_i1_ "foo(i1;"',
+                '               OpName %x "x" ',
+                '               OpName %y "y" ',
+            ]);
+        });
     });
 });

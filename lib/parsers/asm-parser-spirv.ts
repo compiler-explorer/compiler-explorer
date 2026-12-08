@@ -200,7 +200,7 @@ export class SPIRVAsmParser extends AsmParser {
                     continue;
                 }
                 // strip the comment at end of the line
-                const commentIndex = line.indexOf(';');
+                const commentIndex = line.search(/;(?=(?:[^"]|"[^"]*")*$)/);
                 if (commentIndex > 0) {
                     line = line.substring(0, commentIndex);
                 }
