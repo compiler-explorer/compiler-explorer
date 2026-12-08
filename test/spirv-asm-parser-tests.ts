@@ -200,5 +200,24 @@ describe('SPIRVAsmParser', () => {
                 mainsource: true,
             });
         });
+
+        it('ends a source range at DebugNoLine but not at a string that mentions it', () => {
+            const spirvCode = [
+                '%1 = OpString "/app/example.cl"',
+                '%main = OpFunction %void None %3',
+                '%entry = OpLabel',
+                'OpLine %1 4 0',
+                '%5 = OpString "OpExtInst x DebugNoLine"',
+                '%6 = OpIAdd %int %a %b',
+                '%7 = OpExtInst %void %2 DebugNoLine',
+                '%8 = OpIAdd %int %a %b',
+                'OpReturn',
+            ].join('\n');
+
+            const result = parser.processAsm(spirvCode, {directives: false, labels: false, commentOnly: false});
+            const sourceLine = (text: string) => result.asm.find(line => line.text?.includes(text))?.source?.line;
+            expect(sourceLine('%6 = OpIAdd')).toBe(4);
+            expect(sourceLine('%8 = OpIAdd')).toBeUndefined();
+        });
     });
 });
