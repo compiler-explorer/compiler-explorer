@@ -47,8 +47,9 @@ const SECTION = /^-{11} (.+)$/;
 const HEADER = /^\s*Percent\s*\|.* for (\S+) \((\d+) samples/;
 const INSTRUCTION = /^\s*(\d+(?:\.\d+)?)\s*:\s*([0-9a-f]+):\s*(.*)$/;
 const OTHER = /^\s*:\s?(.*)$/;
-// The function's label in objdump's disassembly, e.g. `0000000000013840 <BM_LocalStatic(benchmark::State&)>:`.
-const LABEL = /^[0-9a-f]+ <(.+)>:$/;
+// The function's label in the disassembly: `0000000000013840 <BM_LocalStatic(benchmark::State&)>:` from objdump, or
+// `0x409370 <StrCat(benchmark::State&)>:` from the disassembler built into newer perfs.
+const LABEL = /^(?:0x)?[0-9a-f]+ <(.+)>:$/;
 // perf prefixes some of its own lines with a short line number, which means nothing to a reader. A label starts with a
 // 16-digit address, which this mustn't take for one.
 const NUMBERED = /^\d{1,6}\s+(?=\S)/;

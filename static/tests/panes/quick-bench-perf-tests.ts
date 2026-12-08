@@ -158,3 +158,20 @@ describe('parsePerfAnnotation on a live run', () => {
         expect(functions[1].hottest).toBe(2);
     });
 });
+
+// Newer perfs disassemble with their own (LLVM) disassembler, which prints the label differently.
+const LIVE_LLVM = ` Percent |\tSource code & Disassembly of output.s for cycles:u (2113 samples, percent: local period)
+--------------------------------------------------------------------------------------------------------
+         : 0      0x409370 <StrCat(benchmark::State&)>:
+    0.00 :   409370:        push    r12
+   11.54 :   4093c3:        mov     byte ptr [rbp + 0x4], 0x6f
+`;
+
+describe('parsePerfAnnotation on a newer perf', () => {
+    it('names the function by its label', () => {
+        const functions = parsePerfAnnotation(LIVE_LLVM);
+        expect(functions.map(f => f.name)).toEqual(['StrCat(benchmark::State&)']);
+        expect(functions[0].lines[0].text).toEqual('0x409370 <StrCat(benchmark::State&)>:');
+        expect(functions[0].hottest).toBe(2);
+    });
+});
