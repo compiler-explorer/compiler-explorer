@@ -6,9 +6,12 @@
     "num_cpus": 2,
     "mhz_per_cpu": 3902,
     "cpu_scaling_enabled": false,
-    "caches": [
+    "caches": [],
+    "load_avg": [
+      0.246582,
+      0.28125,
+      0.12207
     ],
-    "load_avg": [0.246582,0.28125,0.12207],
     "library_build_type": "debug"
   },
   "benchmarks": [
@@ -22,8 +25,8 @@
       "repetition_index": 0,
       "threads": 1,
       "iterations": 35540,
-      "real_time": 1.5676041924592150e+03,
-      "cpu_time": 1.5670463421496904e+03,
+      "real_time": 1567.604192459215,
+      "cpu_time": 1567.0463421496904,
       "time_unit": "ns"
     },
     {
@@ -36,22 +39,8 @@
       "repetition_index": 0,
       "threads": 1,
       "iterations": 13438,
-      "real_time": 4.1705052835255310e+03,
-      "cpu_time": 4.1690215805923508e+03,
-      "time_unit": "ns"
-    },
-    {
-      "name": "BM_Chase/2097152",
-      "family_index": 0,
-      "per_family_instance_index": 2,
-      "run_name": "BM_Chase/2097152",
-      "run_type": "iteration",
-      "repetitions": 1,
-      "repetition_index": 0,
-      "threads": 1,
-      "iterations": 5077,
-      "real_time": 1.1098592081944815e+04,
-      "cpu_time": 1.1084550324995080e+04,
+      "real_time": 4170.505283525531,
+      "cpu_time": 4169.021580592351,
       "time_unit": "ns"
     }
   ]

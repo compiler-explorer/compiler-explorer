@@ -22,9 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs';
-import path from 'node:path';
-
 import {describe, expect, it} from 'vitest';
 
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
@@ -386,9 +383,78 @@ describe('Argument axis', () => {
     });
 });
 
-// The same artifacts a local server can be made to show: see benchmark-fixtures/.
+const COUNTERS = [
+    ['instructions', 'Instructions', 'Instructions executed in user space.'],
+    ['l1d', 'L1D misses', 'Cache lines brought into the L1 data cache because the data was not already there.'],
+    ['l2', 'L2 misses', 'Requests that missed the L2 cache and went on to L3 or memory: data, code and prefetches.'],
+    ['dtlb', 'dTLB walks', 'Data loads whose address was in no TLB, so the CPU walked the page tables.'],
+    ['itlb', 'iTLB walks', 'Instruction fetches whose address was in no TLB, so the CPU walked the page tables.'],
+].map(([id, name, description]) => ({id, name, description}));
+
+// A benchmark's CPU time (ns), then its counts in COUNTERS order (all measured over 512 ms) or the reason it has none.
+type Counted = [name: string, cpu: number, counts?: number[] | string, extra?: Record<string, unknown>];
+
+// Google Benchmark's JSON as a server with hardware counters sends it. A null block leaves the block out.
+function benchmarkJson(rows: Counted[], block: Record<string, unknown> | null = {}) {
+    const benchmarks = Object.fromEntries(
+        rows
+            .filter(([, , counts]) => counts)
+            .map(([name, , counts, extra]) => [
+                name,
+                typeof counts === 'string'
+                    ? {unavailable: counts}
+                    : {
+                          cpuNs: 512e6,
+                          activeFraction: 1,
+                          approximate: false,
+                          counts: Object.fromEntries(COUNTERS.map((c, i) => [c.id, counts![i]])),
+                          ...extra,
+                      },
+            ]),
+    );
+    return {
+        context: {num_cpus: 4, ce_cpu_model: 'Intel(R) Xeon(R) Platinum 8488C'},
+        benchmarks: rows.map(([name, cpu]) => entry(name, cpu)),
+        ...(block && {ce_perf_counters: {counters: COUNTERS, benchmarks, ...block}}),
+    };
+}
+
+const CHASE: Counted[] = [
+    ['BM_Chase/16384', 1.21, [2538842975, 507769, 169256, 0, 0]],
+    ['BM_Chase/1048576', 4.84, [634710744, 101553719, 105785, 42314, 31736]],
+    ['BM_Chase/268435456', 71.3, [43085554, 23984292, 19962973, 10340533, 8617]],
+];
+
+const FIXTURES: Record<string, object> = {
+    'all-counters': benchmarkJson(CHASE),
+    'no-block': benchmarkJson(
+        [
+            ['BM_Sort', 18400],
+            ['BM_Copy', 320],
+        ],
+        null,
+    ),
+    mixed: benchmarkJson([
+        ['BM_Sort', 18400, [5899130435, 52869565, 345043, 8626, 56], {activeFraction: 0.74, approximate: true}],
+        ['BM_Tiny', 0.24, 'too-short'],
+        ['BM_Pause', 950, 'timing-unclear'],
+        ['BM_Copy', 320, [2240000000, 40000000, 1280000, 16000, 1600]],
+    ]),
+    'range-family': benchmarkJson([
+        ['BM_Chase/4096', 0.9, [3413333333, 284444, 0, 0, 0]],
+        ['BM_Chase/32768', 1.1, [2792727273, 930909, 93091, 0, 186182]],
+        ['BM_Chase/262144', 2.6, [1181538462, 88615385, 295385, 39385, 78769]],
+        ['BM_Chase/2097152', 4.9, [626938776, 101355102, 52244898, 62694, 52245]],
+        ['BM_Chase/16777216', 38.2, [80418848, 13269110, 24125654, 4691099, 5361]],
+        ['BM_Chase/134217728', 69.5, [44201439, 7366906, 21364029, 9576978, 3683]],
+    ]),
+};
+for (const reason of ['not-counted', 'unmatched', 'interleaved', 'failed']) {
+    FIXTURES[`run-${reason}`] = benchmarkJson([['BM_Sort', 18400]], {unavailable: reason});
+}
+
 function fixture(name: string): string {
-    return fs.readFileSync(path.join(import.meta.dirname, 'benchmark-fixtures', `${name}.json`), 'utf8');
+    return JSON.stringify(FIXTURES[name]);
 }
 
 describe('Hardware counters in benchmark results', () => {

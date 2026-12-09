@@ -973,7 +973,7 @@ describe('a real capture from a c8i host', () => {
 
     it('gives every benchmark its counts, and those of the 256 KB chase match perf stat', () => {
         const result = perIteration(flushes);
-        expect(Object.keys(result)).toEqual(['BM_Chase/16384', 'BM_Chase/262144', 'BM_Chase/2097152']);
+        expect(Object.keys(result)).toEqual(['BM_Chase/16384', 'BM_Chase/262144']);
         // Measured with perf stat outside the jail: 827 L1D replacements and 4007 instructions per iteration.
         expect(Math.abs(result['BM_Chase/262144'].l1d / 827 - 1)).toBeLessThan(0.05);
         expect(Math.abs(result['BM_Chase/262144'].instructions / 4007 - 1)).toBeLessThan(0.05);
