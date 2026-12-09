@@ -64,6 +64,7 @@ const settings: PerfSettings = {
     counters,
     countersPeriodNs: 1000000,
     countersTimeoutMs: 1500,
+    tracefsPath: '',
 };
 
 const ran: UnprocessedExecResult = {
@@ -538,13 +539,30 @@ describe('perf counters in the run', () => {
         expect(args[7]).toEqual(path.join('/tmp/home', 'perf-counters.data'));
         expect(args.slice(8, 12)).toEqual([
             '-e',
-            '{task-clock/period=1000000/u,syscalls:sys_enter_clock_gettime,instructions:u,l1d.replacement:u}:S',
+            '{task-clock/period=1000000/u,syscalls:sys_enter_clock_gettime:u,instructions:u,l1d.replacement:u}:S',
             '--',
             '/var/lib/ce-perf/perf',
         ]);
         // The annotating perf is the rest, as it is without counters.
         expect(args.slice(12, 15)).toEqual(['record', '-q', '-e']);
         expect(args.slice(-3)).toEqual(['-o', path.join('/tmp/home', 'perf.data'), '--']);
+    });
+
+    it('points the counting perf, and only that one, at a copy of tracefs where one is set', () => {
+        const options: ExecutionOptions = {timeoutMs: 30000};
+        recordWithPerf(options, {...settings, tracefsPath: '/var/lib/ce-perf/tracefs'}, '/tmp/home');
+        expect(options.wrapper).toEqual('/usr/bin/env');
+        const plain: ExecutionOptions = {timeoutMs: 30000};
+        recordWithPerf(plain, settings, '/tmp/home');
+        expect(options.wrapperArgs).toEqual([
+            'TRACEFS_PATH=/var/lib/ce-perf/tracefs',
+            '/var/lib/ce-perf/perf',
+            ...plain.wrapperArgs!,
+        ]);
+        // Without counters there is no tracepoint, so nothing to point anywhere.
+        const uncounted: ExecutionOptions = {timeoutMs: 30000};
+        recordWithPerf(uncounted, {...settings, counters: [], tracefsPath: '/var/lib/ce-perf/tracefs'}, '/tmp/home');
+        expect(uncounted.wrapper).toEqual('/var/lib/ce-perf/perf');
     });
 
     it('adds no counting perf without counters', () => {

@@ -84,7 +84,10 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
     if (perf.counters.length === 0) return [];
     const members = [
         `${TIMER_EVENT}/period=${perf.countersPeriodNs}/u`,
-        CLOCK_EVENT,
+        // A system call's tracepoint fires on the program's behalf, so :u still counts it. Without the :u, perf would
+        // also record the kernel's symbols, which an unprivileged user can't read, and warn about it in the program's
+        // stderr.
+        `${CLOCK_EVENT}:u`,
         ...perf.counters.map(counter => `${counter.event}:u`),
     ];
     // The :S makes every sample of the leader carry the value of each member, so the counts are exact, per thread.

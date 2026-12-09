@@ -39,6 +39,7 @@ const settings: PerfSettings = {
     counters: [],
     countersPeriodNs: 1000000,
     countersTimeoutMs: 2000,
+    tracefsPath: '',
 };
 
 const ran: UnprocessedExecResult = {

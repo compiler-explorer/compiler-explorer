@@ -47,6 +47,8 @@ export type PerfSettings = {
     counters: PerfCounter[];
     countersPeriodNs: number;
     countersTimeoutMs: number;
+    // Where the counting perf finds the tracepoint files it reads, instead of tracefs; empty for tracefs itself.
+    tracefsPath: string;
 };
 
 /** How to record benchmarks with perf on this host, or nothing if it doesn't. */
@@ -60,6 +62,7 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         counters: getPerfCounters(ceProps),
         countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
         countersTimeoutMs: ceProps<number>('perfCountersTimeoutMs', 2000),
+        tracefsPath: ceProps<string>('perfTracefsPath', ''),
     };
 }
 
@@ -87,6 +90,11 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         path.join(homeDir, PerfDataFilename),
         '--',
     ];
+    if (perf.tracefsPath && perf.counters.length > 0) {
+        // Only the counting perf, which runs first, opens a tracepoint, and it finds tracefs through TRACEFS_PATH.
+        execOptions.wrapperArgs = [`TRACEFS_PATH=${perf.tracefsPath}`, perf.recordPath, ...execOptions.wrapperArgs];
+        execOptions.wrapper = '/usr/bin/env';
+    }
     const totalMs = execOptions.timeoutMs;
     if (!totalMs) return perf.annotateTimeoutMs;
     const annotateMs = Math.max(1, Math.floor(Math.min(perf.annotateTimeoutMs, totalMs / 2)));
