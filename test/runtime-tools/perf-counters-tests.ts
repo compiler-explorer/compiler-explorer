@@ -259,7 +259,10 @@ describe('perf counter attribution', () => {
         failed: string[] = [],
     ) {
         const runNames = {all: names, failed: new Set(failed)};
-        return attributeSlices(sliceSamples(samplesOf(...slices)), flushes, runNames, counters, finalCpuNs);
+        // Google Benchmark flushes its results file's header before the first benchmark. Tests that don't say when
+        // get it before anything else.
+        const withHeader = flushes.length > 0 && flushes[0] <= flushAfter(0) ? flushes : [START_NS, ...flushes];
+        return attributeSlices(sliceSamples(samplesOf(...slices)), withHeader, runNames, counters, finalCpuNs);
     }
 
     const info = counters.map(({id, name, description}) => ({id, name, description}));
@@ -314,11 +317,43 @@ describe('perf counter attribution', () => {
         expect(block.benchmarks!.BM).toMatchObject({cpuNs: 90000000, approximate: false});
     });
 
-    it('ignores the flush that writes the results file header, which has no benchmark before it', () => {
-        const slices = benchmark(30);
-        const noHeader = attribute([slices], [flushAfter(slices.length)], ['BM']);
-        const withHeader = attribute([slices], [flushAfter(-5), flushAfter(slices.length)], ['BM']);
-        expect(withHeader).toEqual(noHeader);
+    it('leaves out the start-up before the results file header, even when the program reads its CPU clock in it', () => {
+        // The program reads the clock before it writes the header, which would otherwise be a window of its own.
+        const startUp: Slice[] = [{clock: 2}, {}, {}];
+        const slices = [...startUp, ...benchmark(30)];
+        const block = attributeSlices(
+            sliceSamples(samplesOf(slices)),
+            [flushAfter(startUp.length), flushAfter(slices.length)],
+            {all: ['BM'], failed: new Set()},
+            counters,
+            new Map(),
+        );
+        expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+        const alone = benchmark(30);
+        expect(attribute([alone], [flushAfter(alone.length)], ['BM'])).toEqual(block);
+    });
+
+    it('still gives the first benchmark its window if the header flush was missed', () => {
+        const first = benchmark(30);
+        const second = benchmark(40);
+        const block = attributeSlices(
+            sliceSamples(samplesOf([...first, ...second])),
+            [flushAfter(first.length), flushAfter(first.length + second.length)],
+            {all: ['A', 'B'], failed: new Set()},
+            counters,
+            new Map(),
+        );
+        expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
+        expect(block.benchmarks!.B).toMatchObject({cpuNs: 40000000});
+        // With no flush at all, a single benchmark's window is still the only one.
+        const noFlush = attributeSlices(
+            sliceSamples(samplesOf(first)),
+            [],
+            {all: ['A'], failed: new Set()},
+            counters,
+            new Map(),
+        );
+        expect(noFlush.benchmarks!.A).toMatchObject({cpuNs: 30000000});
     });
 
     it('ignores several writes of one flush, and the idle time after the last one', () => {
@@ -364,7 +399,8 @@ describe('perf counter attribution', () => {
         const third = benchmark(40);
         const flushesOf = (...parts: Slice[][]) => {
             let at = 0;
-            return parts.map(part => flushAfter((at += part.length)));
+            // The first flush is the results file's header, before the first benchmark.
+            return [flushAfter(0), ...parts.map(part => flushAfter((at += part.length)))];
         };
 
         it('gives a failed benchmark that had a window its place, and leaves it out of the result', () => {
@@ -487,7 +523,7 @@ describe('perf counter attribution', () => {
         // A thread whose only sample is inside the timing loop.
         const only = attributeSlices(
             [{timeNs: START_NS, startNs: START_NS, kind: 'timed', cpuNs: 30e6, wallNs: undefined, deltas: new Map()}],
-            [],
+            [START_NS - MS],
             {all: ['BM'], failed: new Set()},
             counters,
             new Map(),
@@ -586,7 +622,7 @@ describe('perf counters in the run', () => {
         const flushes = (): FlushWatcher => {
             const watcher = new FlushWatcher(os.tmpdir());
             watcher.close();
-            watcher.flushes.push(flushAfter(33), flushAfter(slices.length));
+            watcher.flushes.push(flushAfter(0), flushAfter(33), flushAfter(slices.length));
             return watcher;
         };
         const newResult = () =>
@@ -853,6 +889,8 @@ describe('flush watcher', () => {
         const watcher = new FlushWatcher(dir);
         try {
             fs.writeFileSync(path.join(dir, 'other.txt'), 'x');
+            // Google Benchmark creates the file well before it writes anything to it.
+            fs.closeSync(fs.openSync(path.join(dir, 'benchmark.json'), 'w'));
             await new Promise(resolve => setTimeout(resolve, 100));
             expect(watcher.flushes).toEqual([]);
             const before = process.hrtime.bigint();

@@ -127,8 +127,9 @@ export class FlushWatcher {
         private readonly maxFlushes = MAX_FLUSHES,
     ) {
         try {
-            this.watcher = fs.watch(homeDir, (_event, filename) => {
-                if (filename === BenchmarkOutputFilename) this.note(process.hrtime.bigint());
+            // Only writes: creating the file raises a 'rename', well before the header is written.
+            this.watcher = fs.watch(homeDir, (event, filename) => {
+                if (event === 'change' && filename === BenchmarkOutputFilename) this.note(process.hrtime.bigint());
             });
             // An error event nobody listens for would be thrown out of the event loop.
             this.watcher.on('error', e => {
@@ -284,8 +285,9 @@ const MAX_CPU_RATIO = 10;
 export type RunNames = {all: string[]; failed: ReadonlySet<string>};
 
 /**
- * Sums each benchmark's timed slices. The program flushes its results file after each benchmark, in the gap between
- * two, so the slices between one flush and the next belong to the benchmark that was flushed by the second. The slices
+ * Sums each benchmark's timed slices. The program flushes its results file before the first benchmark and after each
+ * one, in the gap between two, so the slices between one flush and the next belong to the benchmark that was flushed by
+ * the second. Those before the first flush belong to nobody. The slices
  * after the last flush form a final window of their own: the watcher may be closed before the event for the last
  * flush was delivered, and that window is then the last benchmark's. If that flush was delivered, what follows it is
  * idle, which makes the window empty. Windows with no timed code at all belong to nobody. What is left must be one
@@ -341,7 +343,10 @@ export function attributeSlices(
         }
     }
 
-    const used = windows.filter(window => window.timed + window.boundary > 0);
+    // Google Benchmark flushes the results file once before its first benchmark, so the window before that flush is
+    // the program starting up. The thread's first slice carries every clock call made while it started, which makes it
+    // a boundary, so only timed code makes that window one of the benchmarks'.
+    const used = windows.filter((window, i) => window.timed > 0 || (i > 0 && window.boundary > 0));
     const good = runNames.all.filter(name => !runNames.failed.has(name));
     let named: string[];
     if (used.length === runNames.all.length) named = runNames.all;
