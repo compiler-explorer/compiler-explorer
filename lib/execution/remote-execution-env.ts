@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 
 import {Gauge} from 'prom-client';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
@@ -52,10 +52,14 @@ const remoteExecutionsWaiting = new Gauge({
     help: 'Remote executions this node has started and is still waiting on a result for',
 });
 
+/** Calls `listener` with a remote execution's latest status at once, and again each time it changes. */
+export type WatchStatus = (listener: (status: RequestStatus) => void) => void;
+
 /** A remote execution under way. `result` never rejects; `cancel` settles it with an error result. */
 export type RemoteExecution = {
     result: Promise<BasicExecutionResult>;
     cancel: () => void;
+    watch: WatchStatus;
 };
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
@@ -67,6 +71,8 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private timeoutMs: number;
     private queueWaitMs = 0;
     private maxQueued = 0;
+    /** Benchmarks wait in a queue for their hosts, often long enough that the user wants to know how it is going. */
+    private reportsStatus = false;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -78,6 +84,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
         if (isBenchmark) {
+            this.reportsStatus = true;
             this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
             this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
         }
@@ -103,6 +110,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             params: params,
             timeoutMs: this.timeoutMs,
             queueWaitMs: this.queueWaitMs,
+            ...(this.reportsStatus && {wantsStatus: true}),
         });
     }
 
@@ -119,9 +127,23 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             settle = resolve;
         });
         let settled = false;
+        let status: RequestStatus | undefined;
+        const listeners: ((status: RequestStatus) => void)[] = [];
+        const report = (newStatus: RequestStatus) => {
+            if (settled) return;
+            status = newStatus;
+            for (const listener of listeners) listener(newStatus);
+        };
+        waiter.onStatus = report;
+        const watch: WatchStatus = listener => {
+            if (settled) return;
+            listeners.push(listener);
+            if (status) listener(status);
+        };
         const finish = (outcome: BasicExecutionResult) => {
             if (settled) return;
             settled = true;
+            listeners.length = 0;
             remoteExecutionsWaiting.dec();
             waiter.close().catch(() => {});
             settle(outcome);
@@ -134,12 +156,16 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
 
         remoteExecutionsWaiting.inc();
         try {
-            if (this.maxQueued > 0 && (await this.execQueue.queued(this.triple)) >= this.maxQueued) {
+            // Only counted where it is needed to turn runs away; the status shows it if it is there.
+            const queueDepth = this.maxQueued > 0 ? await this.execQueue.queued(this.triple) : undefined;
+            if (queueDepth !== undefined && queueDepth >= this.maxQueued) {
                 throw new RemoteExecutionBusyError();
             }
             await waiter.subscribe(this.guid);
 
             await this.queueRemoteExecution(params);
+            // A fast host may already have said it is running.
+            if (!status) report({state: 'waiting-for-host', ...(queueDepth !== undefined && {queueDepth})});
 
             // Asked for after the push: the wait is timed from the moment it is asked for. The result itself was
             // being listened for since subscribe(), so a fast worker's answer is already there to be had.
@@ -157,7 +183,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             fail(e);
         }
         // Closing the socket leaves the waiter's own promise pending for good, so cancelling settles ours.
-        return {result, cancel: () => fail(new Error('Remote execution cancelled'))};
+        return {result, cancel: () => fail(new Error('Remote execution cancelled')), watch};
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {

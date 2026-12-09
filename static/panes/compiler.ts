@@ -46,7 +46,7 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilerService} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
@@ -1458,6 +1458,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
+    private requestProgress(): RequestProgress {
+        return {
+            onStatus: status => {
+                const description = describeRequestStatus(status, executionStatusWording);
+                if (description) this.compileInfoLabel.text(` - ${description}`);
+            },
+        };
+    }
+
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest) {
         if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -1471,7 +1480,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submitBuild(buildSystem, request)
+            .submitBuild(buildSystem, request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 this.onBuildResponse(request, x?.result, x?.localCacheHit ?? false);
@@ -1514,7 +1523,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submit(request)
+            .submit(request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);

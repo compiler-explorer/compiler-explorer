@@ -209,6 +209,35 @@ describe('An execution worker thread', () => {
         expect(limits).toEqual([30_000, 20_500, 30_000, 10_500]);
         expect(sender.send).toHaveBeenCalledTimes(4);
     });
+
+    it('says it is running before it runs, only to a requester that asked', async () => {
+        const order: string[] = [];
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockResolvedValue();
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async () => {
+            order.push('execute');
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        const sender = {
+            isReadyForNewMessages: () => true,
+            send: vi.fn(),
+            sendStatus: (guid: string, status: any) => order.push(`${guid} ${status.state}`),
+        } as any;
+        const environment = {ceProps: makeProps({})} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const run = (guid: string, wantsStatus?: boolean) =>
+            tryOneExecution(
+                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, wantsStatus})} as any,
+                environment,
+                sender,
+                pool,
+            );
+
+        await run('asked', true);
+        await run('did-not-ask');
+
+        expect(order).toEqual(['asked running', 'execute', 'execute']);
+    });
 });
 
 describe('Queueing an execution request', () => {

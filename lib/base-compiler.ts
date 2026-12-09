@@ -119,7 +119,7 @@ import {IExecutionEnvironment} from './execution/execution-env.interfaces.js';
 import {RemoteExecutionQuery} from './execution/execution-query.js';
 import {matchesCurrentHost} from './execution/execution-triple.js';
 import {getExecutionEnvironmentByKey, LocalExecutionEnvironment} from './execution/index.js';
-import {RemoteExecution, RemoteExecutionEnvironment} from './execution/remote-execution-env.js';
+import {RemoteExecution, RemoteExecutionEnvironment, WatchStatus} from './execution/remote-execution-env.js';
 import {IExternalParser} from './external-parsers/external-parser.interface.js';
 import {getExternalParserByKey} from './external-parsers/index.js';
 import {ParsedRequest} from './handlers/compile.js';
@@ -215,7 +215,15 @@ export type StartedExecution = {
     finish: () => Promise<CompilationResult>;
     /** Gives up on a run that nobody will wait for. */
     cancel: () => void;
+    /** Follows how a run on another machine is getting on. */
+    watch?: WatchStatus;
 };
+
+/**
+ * Called once a request is only waiting on a run on another machine, and so needs no worker thread for that. `watch`
+ * follows how that run is getting on.
+ */
+export type OnWaiting = (watch?: WatchStatus) => void;
 
 export function completedExecution(result: CompilationResult): StartedExecution {
     return {remote: false, finish: async () => result, cancel: () => {}};
@@ -2899,6 +2907,7 @@ export class BaseCompiler {
                 return {
                     remote: true,
                     cancel: run.cancel,
+                    watch: run.watch,
                     finish: async () =>
                         moveArtifactsIntoResult(buildResult, {
                             ...(await run.result),
@@ -2954,6 +2963,7 @@ export class BaseCompiler {
         return {
             remote: started.remote,
             cancel: started.cancel,
+            watch: started.watch,
             finish: async () => {
                 const result = await started.finish();
                 if (result.didExecute) noteBenchmarkRun(executeParameters.runtimeTools, this.lang.id);
@@ -3518,7 +3528,7 @@ export class BaseCompiler {
         files: FiledataPair[],
         parsedRequest: ParsedRequest,
         bypassCache: BypassCache,
-        onWaiting?: () => void,
+        onWaiting?: OnWaiting,
     ): Promise<CompilationResult> {
         return await this.buildProject(cmakeBuildSystem, files, parsedRequest, bypassCache, onWaiting);
     }
@@ -3533,7 +3543,7 @@ export class BaseCompiler {
         files: FiledataPair[],
         parsedRequest: ParsedRequest,
         bypassCache: BypassCache,
-        onWaiting?: () => void,
+        onWaiting?: OnWaiting,
     ): Promise<CompilationResult> {
         const unsupportedReason = await buildSystem.getUnsupportedReason(this);
         if (unsupportedReason) {
@@ -3642,7 +3652,7 @@ export class BaseCompiler {
                         }
                         return async () => {
                             if (run) {
-                                onWaiting?.();
+                                onWaiting?.(run.watch);
                                 fullResult.execResult = await run.result;
                                 noteBenchmarkRun(build.executeOptions.runtimeTools, this.lang.id);
                             }
@@ -4006,7 +4016,7 @@ export class BaseCompiler {
         executeParameters: ExecutionParams,
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
-        onWaiting?: () => void,
+        onWaiting?: OnWaiting,
     ) {
         const optionsError = this.checkOptions(options);
         if (optionsError) throw optionsError;
@@ -4176,8 +4186,8 @@ export class BaseCompiler {
     }
 
     /** Waits for an execution that was started in a slot which has since been given back. */
-    private async waitForExecution(started: StartedExecution, onWaiting?: () => void): Promise<CompilationResult> {
-        if (started.remote) onWaiting?.();
+    private async waitForExecution(started: StartedExecution, onWaiting?: OnWaiting): Promise<CompilationResult> {
+        if (started.remote) onWaiting?.(started.watch);
         return await started.finish();
     }
 
