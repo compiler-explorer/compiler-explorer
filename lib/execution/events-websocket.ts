@@ -646,6 +646,7 @@ export class EventsWsWaiter extends EventsWsBase {
     private settled = false;
     private rejectOnTimeout: ((error: Error) => void) | undefined;
     private waitTimer: NodeJS.Timeout | undefined;
+    private subscribeTimeoutMs: number;
     /** Called with each status the worker reports before its result. */
     onStatus: ((status: RequestStatus) => void) | undefined;
 
@@ -653,36 +654,61 @@ export class EventsWsWaiter extends EventsWsBase {
         super(props);
 
         this.timeout = remoteExecutionWaitMs(timeoutMs);
+        this.subscribeTimeoutMs = props<number>('execqueue.subscribe_timeout_ms', 5000);
     }
 
+    /**
+     * Subscribe to the guid's result, resolving once the events relay confirms it has stored the subscription. Only
+     * then is it safe to queue the job: a result relayed before that finds nobody to deliver it to.
+     */
     async subscribe(guid: string): Promise<void> {
         this.connect();
         // Listen before the job is queued, so a fast worker's result isn't missed.
         this.listen();
         return new Promise((resolve, reject) => {
-            // The socket's own error handler only records the failure, so poll for it. The poll must stop on
-            // every way out of this promise, or it ticks (and rejects an already-settled promise) forever.
+            const acknowledgement = `subscribed: ${guid}`;
+            const onMessage = (message: any) => {
+                if (message.toString() === acknowledgement) {
+                    stop();
+                    resolve();
+                }
+            };
+            // The socket's own error handler only records the failure, so poll for it. The poll and the deadline
+            // must stop on every way out of this promise, or they tick (and reject an already-settled promise).
             const errorCheck = setInterval(() => {
                 if (this.got_error) {
-                    clearInterval(errorCheck);
+                    stop();
                     reject(new Error('Unable to subscribe: websocket error'));
                 }
             }, 500);
+            const deadline = setTimeout(() => {
+                stop();
+                reject(new Error(`Unable to subscribe: not acknowledged within ${this.subscribeTimeoutMs}ms`));
+            }, this.subscribeTimeoutMs);
+            const onOpen = () => {
+                try {
+                    this.ws!.send(`subscribe-with-ack: ${guid}`);
+                } catch (e) {
+                    stop();
+                    reject(e);
+                }
+            };
+            const stop = () => {
+                clearInterval(errorCheck);
+                clearTimeout(deadline);
+                this.ws?.off('message', onMessage);
+                // A socket that only opens after we have given up must not subscribe for a request that has failed.
+                this.ws?.off('open', onOpen);
+            };
+
+            this.ws!.on('message', onMessage);
 
             this.ws!.on('close', () => {
-                clearInterval(errorCheck);
+                stop();
                 reject(new Error('Unable to subscribe: websocket closed'));
             });
 
-            this.ws!.on('open', async () => {
-                clearInterval(errorCheck);
-                try {
-                    this.ws!.send(`subscribe: ${guid}`);
-                    resolve();
-                } catch (e) {
-                    reject(e);
-                }
-            });
+            this.ws!.on('open', onOpen);
         });
     }
 
@@ -713,6 +739,8 @@ export class EventsWsWaiter extends EventsWsBase {
             this.rejectOnTimeout = reject;
 
             this.ws!.on('message', async (message: any) => {
+                // subscribe() handles the relay's acknowledgement; it is not the result.
+                if (message.toString().startsWith('subscribed: ')) return;
                 let data: any;
                 try {
                     data = JSON.parse(message.toString());
