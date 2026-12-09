@@ -234,6 +234,7 @@ describe('A result that arrives before the caller asks for it', () => {
         const ws = Object.assign(new EventEmitter(), {send: vi.fn(), close: vi.fn()});
         const waiter = Object.create(EventsWsWaiter.prototype) as any;
         waiter.timeout = 10_000;
+        waiter.subscribeTimeoutMs = 5000;
         waiter.connect = () => {};
         waiter.ws = ws;
         return {waiter, ws};
@@ -243,6 +244,7 @@ describe('A result that arrives before the caller asks for it', () => {
         const {waiter, ws} = makeSubscribedWaiter();
         const subscribed = waiter.subscribe('some-guid');
         ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
         await subscribed;
 
         // The worker answers while the job is still being queued, before data() is called.
@@ -258,6 +260,7 @@ describe('A result that arrives before the caller asks for it', () => {
             const {waiter, ws} = makeSubscribedWaiter();
             const subscribed = waiter.subscribe('some-guid');
             ws.emit('open');
+            ws.emit('message', Buffer.from('subscribed: some-guid'));
             await subscribed;
             await waiter.close();
             expect(vi.getTimerCount()).toBe(0);
@@ -270,6 +273,7 @@ describe('A result that arrives before the caller asks for it', () => {
         const {waiter, ws} = makeSubscribedWaiter();
         const subscribed = waiter.subscribe('some-guid');
         ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
         await subscribed;
 
         ws.emit('close');
