@@ -30,6 +30,7 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {countersWrapperArgs, getPerfCounters, PerfCounter} from './perf-counters.js';
 
 // In the program's home directory, so that the annotation, which runs jailed like the program, can read it.
 export const PerfDataFilename = 'perf.data';
@@ -42,6 +43,10 @@ export type PerfSettings = {
     // The perf that annotates. Reading the recording needs no privileges, and this one runs in a jail.
     annotatePath: string;
     annotateTimeoutMs: number;
+    // Hardware events to count per benchmark; none leaves the run as it was.
+    counters: PerfCounter[];
+    countersPeriodNs: number;
+    countersTimeoutMs: number;
 };
 
 /** How to record benchmarks with perf on this host, or nothing if it doesn't. */
@@ -52,6 +57,9 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
+        counters: getPerfCounters(ceProps),
+        countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
+        countersTimeoutMs: ceProps<number>('perfCountersTimeoutMs', 2000),
     };
 }
 
@@ -67,6 +75,8 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
     // outside the jail, so there are no build ids to collect; the annotation finds the binary by the path the program
     // ran it from, which it can see because it runs jailed the same way.
     execOptions.wrapperArgs = [
+        // The perf that counts the hardware events, if any, runs this perf.
+        ...countersWrapperArgs(perf, homeDir),
         'record',
         '-q',
         '-e',

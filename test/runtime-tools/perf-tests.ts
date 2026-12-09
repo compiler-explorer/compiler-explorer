@@ -36,6 +36,9 @@ const settings: PerfSettings = {
     recordPath: '/var/lib/ce-perf/perf',
     annotatePath: '/usr/bin/perf',
     annotateTimeoutMs: 2000,
+    counters: [],
+    countersPeriodNs: 1000000,
+    countersTimeoutMs: 2000,
 };
 
 const ran: UnprocessedExecResult = {

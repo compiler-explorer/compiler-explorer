@@ -1,0 +1,596 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+
+import * as exec from '../../lib/exec.js';
+import {PerfSettings, recordWithPerf} from '../../lib/runtime-tools/perf.js';
+import {
+    addPerfCounters,
+    attributeSlices,
+    CounterSample,
+    countersWrapperArgs,
+    FlushWatcher,
+    getPerfCounters,
+    PerfCounter,
+    parsePerfScript,
+    runNamesOf,
+    sliceSamples,
+} from '../../lib/runtime-tools/perf-counters.js';
+import {CompilationResult, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
+import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import {ArtifactType} from '../../types/tool.interfaces.js';
+
+// The fixtures below are synthetic: the layout of `perf script -F tid,time,period,event` output is taken from the
+// design (one line per member of the group per sample, "tid time: delta event:"), not captured from a PMU. They have to
+// be checked against a real recording on the profile hosts before this can be trusted.
+
+const counters: PerfCounter[] = [
+    {id: 'instructions', event: 'instructions', name: 'Instructions', description: 'Instructions executed.'},
+    {id: 'l1d', event: 'l1d.replacement', name: 'L1D misses', description: 'Lines brought into L1D.'},
+];
+
+const settings: PerfSettings = {
+    recordPath: '/var/lib/ce-perf/perf',
+    annotatePath: '/usr/bin/perf',
+    annotateTimeoutMs: 2000,
+    counters,
+    countersPeriodNs: 1000000,
+    countersTimeoutMs: 1500,
+};
+
+const ran: UnprocessedExecResult = {
+    code: 0,
+    okToCache: true,
+    timedOut: false,
+    filenameTransform: x => x,
+    stdout: '',
+    stderr: '',
+    truncated: false,
+    execTime: 1,
+};
+
+const MS = 1000000n;
+const START_NS = 100000000000n;
+
+// What one thread did in one millisecond slice: the calls its timer made, the CPU time, and the events counted.
+type Slice = {clock?: number; cpuNs?: number; instructions?: number; l1d?: number};
+
+const timed = (n: number, per: Slice = {}): Slice[] =>
+    Array.from({length: n}, () => ({instructions: 3000000, l1d: 1000, ...per}));
+
+// A benchmark's slices: the timer starts, the loop runs, the timer stops, and the program sets up the next benchmark.
+const benchmark = (loopSlices: number, per: Slice = {}): Slice[] => [
+    {clock: 1},
+    ...timed(loopSlices, per),
+    {clock: 1},
+    {},
+];
+
+function secondsText(ns: bigint): string {
+    return `${ns / 1000000000n}.${String(ns % 1000000000n).padStart(9, '0')}`;
+}
+
+// Prints the slices of one thread the way perf script would, one line per member, starting at the given millisecond.
+function scriptLines(tid: number, startMs: number, slices: Slice[]): {timeNs: bigint; lines: string[]}[] {
+    return slices.map((slice, i) => {
+        const timeNs = START_NS + BigInt(startMs + i + 1) * MS;
+        const time = secondsText(timeNs);
+        const line = (delta: number, event: string) => `${String(tid).padStart(7)} ${time}: ${delta} ${event}:`;
+        return {
+            timeNs,
+            lines: [
+                line(slice.cpuNs ?? 1000000, 'task-clock:u'),
+                line(slice.clock ?? 0, 'syscalls:sys_enter_clock_gettime'),
+                line(slice.instructions ?? 0, 'instructions:u'),
+                line(slice.l1d ?? 0, 'l1d.replacement:u'),
+            ],
+        };
+    });
+}
+
+function script(...threads: {timeNs: bigint; lines: string[]}[][]): string {
+    return (
+        threads
+            .flat()
+            .sort((a, b) => (a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0))
+            .flatMap(sample => sample.lines)
+            .join('\n') + '\n'
+    );
+}
+
+// When the program flushed its results file, in the gap after the given millisecond.
+const flushAfter = (ms: number): bigint => START_NS + BigInt(ms) * MS + MS / 2n;
+
+function samplesOf(...slices: Slice[][]): CounterSample[] {
+    return parsePerfScript(script(...slices.map((s, i) => scriptLines(i + 1, 0, s))), counters)!;
+}
+
+describe('perf script parsing', () => {
+    it('reads one sample from the lines of its members', () => {
+        const samples = parsePerfScript(script(scriptLines(4242, 0, [{clock: 2, instructions: 7, l1d: 3}])), counters);
+        expect(samples).toEqual([
+            {
+                tid: '4242',
+                timeNs: START_NS + MS,
+                deltas: new Map([
+                    ['timer', 1000000],
+                    ['clock', 2],
+                    ['instructions', 7],
+                    ['l1d', 3],
+                ]),
+            },
+        ]);
+    });
+
+    it('keeps samples of different threads or times apart', () => {
+        const samples = parsePerfScript(script(scriptLines(1, 0, [{}, {}]), scriptLines(2, 0, [{}])), counters)!;
+        expect(samples.map(s => [s.tid, s.timeNs])).toEqual([
+            ['1', START_NS + MS],
+            ['2', START_NS + MS],
+            ['1', START_NS + 2n * MS],
+        ]);
+    });
+
+    it('recognises events however perf spells the PMU and the modifiers', () => {
+        const text = [
+            '1 5.000000001: 1000000 task-clock/period=1000000/u:',
+            '1 5.000000001: 0 syscalls:sys_enter_clock_gettime:',
+            '1 5.000000001: 12 cpu/instructions/u:',
+            '1 5.000000001: 3 l1d.replacement:u:',
+        ].join('\n');
+        expect(parsePerfScript(text, counters)![0].deltas.get('instructions')).toEqual(12);
+    });
+
+    it('reads nothing as no samples', () => {
+        expect(parsePerfScript('', counters)).toEqual([]);
+        expect(parsePerfScript('\n\n', counters)).toEqual([]);
+    });
+
+    it('refuses output that is not in the expected form', () => {
+        const good = script(scriptLines(1, 0, [{}]));
+        expect(parsePerfScript('1 5.000000001: 7\n', counters)).toBeUndefined();
+        expect(parsePerfScript(good.replace('task-clock', 'cycles'), counters)).toBeUndefined();
+        expect(parsePerfScript(good.replace(' 1000000 ', ' lots '), counters)).toBeUndefined();
+        expect(parsePerfScript(good.replace(/(\d+\.\d+):/g, 'noon:'), counters)).toBeUndefined();
+        expect(parsePerfScript(good.replace('100.001000000:', '100.x:'), counters)).toBeUndefined();
+    });
+
+    it('refuses a sample that lacks a member, since the thread count after it would be wrong', () => {
+        const lines = script(scriptLines(1, 0, [{}, {}, {}]))
+            .trim()
+            .split('\n');
+        const withoutMiddleMember = lines.filter((_, i) => i !== 5).join('\n');
+        expect(parsePerfScript(withoutMiddleMember, counters)).toBeUndefined();
+        expect(parsePerfScript(lines.slice(0, -1).join('\n'), counters)).toBeUndefined();
+    });
+});
+
+describe('perf counter slices', () => {
+    it('counts a slice as timed while its thread has made an odd number of timer calls', () => {
+        const slices = sliceSamples(samplesOf([{}, {clock: 1}, {}, {}, {clock: 1}, {}, {clock: 1}, {}, {clock: 1}]));
+        // Idle, start, timed, timed, stop, idle, start, timed, stop.
+        expect(slices.map(s => s.kind)).toEqual([
+            'idle',
+            'boundary',
+            'timed',
+            'timed',
+            'boundary',
+            'idle',
+            'boundary',
+            'timed',
+            'boundary',
+        ]);
+    });
+
+    it('drops a slice in which the timer started and stopped, even if the count ends up even', () => {
+        expect(sliceSamples(samplesOf([{clock: 2}, {}])).map(s => s.kind)).toEqual(['boundary', 'idle']);
+    });
+
+    it('follows each thread by itself', () => {
+        const first = [{}, {clock: 1}, {}, {}, {clock: 1}];
+        const second = [{}, {}, {clock: 1}, {}, {}];
+        const slices = sliceSamples(samplesOf(first, second));
+        const kinds = (tid: string) =>
+            slices.filter((_, i) => samplesOf(first, second)[i].tid === tid).map(s => s.kind);
+        expect(kinds('1')).toEqual(['idle', 'boundary', 'timed', 'timed', 'boundary']);
+        expect(kinds('2')).toEqual(['idle', 'idle', 'boundary', 'timed', 'timed']);
+    });
+
+    it('measures the wall time since the thread was last sampled', () => {
+        const slices = sliceSamples(samplesOf([{}, {}, {}]));
+        expect(slices.map(s => s.wallNs)).toEqual([0, 1000000, 1000000]);
+    });
+});
+
+describe('perf counter attribution', () => {
+    function attribute(slices: Slice[][], flushes: bigint[], names: string[]) {
+        return attributeSlices(sliceSamples(samplesOf(...slices)), flushes, names, counters);
+    }
+
+    const info = counters.map(({id, name, description}) => ({id, name, description}));
+
+    it('gives each benchmark the timed slices between the flushes before and after it', () => {
+        // Slices 1-34 are the first benchmark (set-up, 30 timed slices, the stop, the gap), then 35-72 the second.
+        const first = benchmark(30);
+        const second = benchmark(36, {instructions: 1000000, l1d: 50});
+        const block = attribute(
+            [[...first, ...second]],
+            [flushAfter(0), flushAfter(first.length), flushAfter(first.length + second.length)],
+            ['BM_A/8', 'BM_B'],
+        );
+        expect(block.counters).toEqual(info);
+        expect(block.unavailable).toBeUndefined();
+        expect(block.benchmarks).toEqual({
+            'BM_A/8': {
+                cpuNs: 30000000,
+                activeFraction: 1,
+                approximate: false,
+                counts: {instructions: 90000000, l1d: 30000},
+            },
+            BM_B: {
+                cpuNs: 36000000,
+                activeFraction: 1,
+                approximate: false,
+                counts: {instructions: 36000000, l1d: 1800},
+            },
+        });
+    });
+
+    it('leaves out the boundary slices, which are partly timed', () => {
+        const slices = benchmark(30);
+        slices[0] = {clock: 1, instructions: 999999999, l1d: 999999999};
+        slices[31] = {clock: 1, instructions: 999999999, l1d: 999999999};
+        const block = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        expect(block.benchmarks!.BM).toMatchObject({counts: {instructions: 90000000, l1d: 30000}});
+    });
+
+    it('adds up the threads of a multi-threaded benchmark', () => {
+        const flush = flushAfter(33);
+        const block = attribute([benchmark(30), benchmark(30)], [flush], ['BM/threads:2']);
+        expect(block.benchmarks!['BM/threads:2']).toMatchObject({
+            cpuNs: 60000000,
+            counts: {instructions: 180000000, l1d: 60000},
+        });
+    });
+
+    it('counts a benchmark and its repetitions together, since they share one flush', () => {
+        const slices = [...benchmark(30), ...benchmark(30), ...benchmark(30)];
+        const block = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        expect(block.benchmarks!.BM).toMatchObject({cpuNs: 90000000, approximate: false});
+    });
+
+    it('ignores the flush that writes the results file header, which has no benchmark before it', () => {
+        const slices = benchmark(30);
+        const noHeader = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        const withHeader = attribute([slices], [flushAfter(-5), flushAfter(slices.length)], ['BM']);
+        expect(withHeader).toEqual(noHeader);
+    });
+
+    it('ignores several writes of one flush, and slices after the last flush', () => {
+        const slices = [...benchmark(30), ...benchmark(30)];
+        const first = benchmark(30).length;
+        const block = attribute(
+            [slices],
+            [flushAfter(first), flushAfter(first) + 1000n, flushAfter(first) + 2000n],
+            ['BM'],
+        );
+        expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+    });
+
+    it('reports nothing for any benchmark if the windows are not the benchmarks in number', () => {
+        const slices = [...benchmark(30), ...benchmark(30)];
+        const flushes = [flushAfter(34), flushAfter(68)];
+        expect(attribute([slices], flushes, ['A'])).toEqual({counters: info, unavailable: 'unmatched'});
+        expect(attribute([slices], flushes, ['A', 'B', 'C'])).toEqual({counters: info, unavailable: 'unmatched'});
+        expect(attribute([slices], [], ['A'])).toEqual({counters: info, unavailable: 'unmatched'});
+    });
+
+    it('reports that nothing was counted when the group never produced a sample', () => {
+        expect(attributeSlices([], [flushAfter(10)], ['A'], counters)).toEqual({
+            counters: info,
+            unavailable: 'not-counted',
+        });
+    });
+
+    it('says why a short benchmark has no counts, and still counts the others', () => {
+        const slices = [...benchmark(10), ...benchmark(30)];
+        const block = attribute([slices], [flushAfter(12), flushAfter(slices.length)], ['Short', 'Long']);
+        expect(block.benchmarks!.Short).toEqual({unavailable: 'too-short'});
+        expect(block.benchmarks!.Long).toMatchObject({cpuNs: 30000000});
+    });
+
+    it('says why a benchmark that pauses and resumes its timer all the time has no counts', () => {
+        const pausing: Slice[] = [];
+        for (let i = 0; i < 40; i++) pausing.push({clock: 2}, {clock: 2}, ...timed(1));
+        const block = attribute([pausing], [flushAfter(pausing.length)], ['BM_Pause']);
+        expect(block.benchmarks!.BM_Pause).toEqual({unavailable: 'timing-unclear'});
+    });
+
+    it('still reports a benchmark whose timer boundaries are a minority of its slices', () => {
+        const slices = [{clock: 1}, ...timed(15), {clock: 2}, ...timed(15), {clock: 1}, {}];
+        const block = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+    });
+
+    it('does not mistake a benchmark that is all boundaries for one that did not run', () => {
+        const slices = [{clock: 2}, {clock: 2}, {clock: 2}];
+        const block = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        expect(block.benchmarks!.BM).toEqual({unavailable: 'timing-unclear'});
+    });
+
+    it('marks counts approximate when the counters were on the CPU for under 90% of the time', () => {
+        const block = attribute(
+            [[...benchmark(60, {cpuNs: 740000}), ...benchmark(30, {cpuNs: 950000})]],
+            [flushAfter(64), flushAfter(128)],
+            ['Multiplexed', 'Steady'],
+        );
+        expect(block.benchmarks!.Multiplexed).toMatchObject({approximate: true, activeFraction: 0.74});
+        expect(block.benchmarks!.Steady).toMatchObject({approximate: false, activeFraction: 0.95});
+    });
+
+    it('keeps a benchmark called __proto__ as an ordinary entry', () => {
+        const slices = benchmark(30);
+        const block = attribute([slices], [flushAfter(slices.length)], ['__proto__']);
+        expect(Object.keys(block.benchmarks!)).toEqual(['__proto__']);
+        expect(JSON.stringify(block)).toContain('"__proto__":{"cpuNs"');
+    });
+});
+
+describe('perf counters in the run', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('reads the counters from properties', () => {
+        const props = {
+            perfCounters: 'instructions:l1d',
+            'perfCounter.instructions.event': 'instructions',
+            'perfCounter.instructions.name': 'Instructions',
+            'perfCounter.instructions.description': 'Instructions executed.',
+            'perfCounter.l1d.event': 'l1d.replacement',
+            'perfCounter.l1d.name': 'L1D misses',
+            'perfCounter.l1d.description': 'Lines brought into L1D.',
+        } as Record<string, string>;
+        expect(getPerfCounters(((key: string, d?: string) => props[key] ?? d) as any)).toEqual(counters);
+        expect(getPerfCounters(((_key: string, d?: string) => d) as any)).toEqual([]);
+    });
+
+    it('wraps the annotating perf in a counting perf, with the same clock as the flush times', () => {
+        const options: ExecutionOptions = {timeoutMs: 30000};
+        recordWithPerf(options, settings, '/tmp/home');
+        expect(options.wrapper).toEqual('/var/lib/ce-perf/perf');
+        const args = options.wrapperArgs!;
+        expect(args.slice(0, 7)).toEqual([
+            'record',
+            '-q',
+            '-k',
+            'CLOCK_MONOTONIC',
+            '--no-buildid',
+            '--no-buildid-cache',
+            '-o',
+        ]);
+        expect(args[7]).toEqual(path.join('/tmp/home', 'perf-counters.data'));
+        expect(args.slice(8, 12)).toEqual([
+            '-e',
+            '{task-clock/period=1000000/u,syscalls:sys_enter_clock_gettime,instructions:u,l1d.replacement:u}:S',
+            '--',
+            '/var/lib/ce-perf/perf',
+        ]);
+        // The annotating perf is the rest, as it is without counters.
+        expect(args.slice(12, 15)).toEqual(['record', '-q', '-e']);
+        expect(args.slice(-3)).toEqual(['-o', path.join('/tmp/home', 'perf.data'), '--']);
+    });
+
+    it('adds no counting perf without counters', () => {
+        expect(countersWrapperArgs({...settings, counters: []}, '/tmp/home')).toEqual([]);
+        const options: ExecutionOptions = {timeoutMs: 30000};
+        recordWithPerf(options, {...settings, counters: []}, '/tmp/home');
+        expect(options.wrapperArgs?.slice(0, 3)).toEqual(['record', '-q', '-e']);
+    });
+
+    describe('read-back', () => {
+        const names = ['BM_A', 'BM_B'];
+        const benchmarkJson = {
+            context: {num_cpus: 2},
+            benchmarks: [
+                {name: 'BM_A', run_name: 'BM_A'},
+                {name: 'BM_B', run_name: 'BM_B'},
+            ],
+        };
+        const slices = [...benchmark(30), ...benchmark(40)];
+        const output = script(scriptLines(7, 0, slices));
+        const flushes = (): FlushWatcher => {
+            const watcher = new FlushWatcher(os.tmpdir());
+            watcher.close();
+            watcher.flushes.push(flushAfter(34), flushAfter(slices.length));
+            return watcher;
+        };
+        const newResult = () =>
+            ({
+                okToCache: true,
+                artifacts: [
+                    {
+                        type: ArtifactType.googlebenchmarkjson,
+                        name: 'benchmark.json',
+                        title: 'Google Benchmark results',
+                        content: Buffer.from(JSON.stringify(benchmarkJson)).toString('base64'),
+                    },
+                ],
+            }) as unknown as CompilationResult;
+        const blockOf = (result: CompilationResult) =>
+            JSON.parse(Buffer.from(result.artifacts![0].content, 'base64').toString('utf8'));
+
+        it('reads the recording jailed, in parallel limits, and puts the counts in the results', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+
+            const [command, args, options] = execute.mock.calls[0];
+            expect(command).toEqual('/usr/bin/perf');
+            expect(args).toEqual([
+                'script',
+                '-i',
+                path.join('/tmp/home', 'perf-counters.data'),
+                '--ns',
+                '-F',
+                'tid,time,period,event',
+            ]);
+            expect(options).toMatchObject({customCwd: '/tmp/home', appHome: '/tmp/home', timeoutMs: 1200});
+            expect(options?.env).toMatchObject({PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'});
+            const out = blockOf(result);
+            expect(out.context).toEqual({num_cpus: 2});
+            expect(out.ce_perf_counters.counters.map((c: any) => c.id)).toEqual(['instructions', 'l1d']);
+            expect(Object.keys(out.ce_perf_counters.benchmarks)).toEqual(names);
+            expect(out.ce_perf_counters.benchmarks.BM_B.counts.instructions).toEqual(120000000);
+            expect(result.okToCache).toBe(true);
+        });
+
+        it('never takes more time than the annotation is given, or than perfCountersTimeoutMs', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            await addPerfCounters(newResult(), '/tmp/home', settings, 5000, flushes());
+            expect(execute.mock.calls[0][2]?.timeoutMs).toEqual(1500);
+        });
+
+        it('has no counts to add if the program wrote no results', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const result = {okToCache: true} as CompilationResult;
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+            expect(execute).not.toHaveBeenCalled();
+            expect(result.artifacts).toBeUndefined();
+        });
+
+        it.each([
+            ['exits with an error', {...ran, code: 1, stderr: 'no such file'}],
+            ['times out', {...ran, code: 0, timedOut: true, stdout: output}],
+            ['prints more than it may', {...ran, truncated: true, stdout: output}],
+            ['prints something else', {...ran, stdout: 'Warning: hello\n'}],
+        ])('says it failed, and keeps the run out of the cache, when perf script %s', async (_what, outcome) => {
+            vi.spyOn(exec, 'execute').mockResolvedValue(outcome);
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
+            expect(blockOf(result).ce_perf_counters.benchmarks).toBeUndefined();
+            expect(result.okToCache).toBe(false);
+        });
+
+        it("says it failed, without an unhandled rejection, when perf script can't start", async () => {
+            vi.spyOn(exec, 'execute').mockRejectedValue(new Error('spawn ENOENT'));
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
+            expect(result.okToCache).toBe(false);
+        });
+
+        it('says it failed, without reading anything, if the flush times could not be recorded', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const watcher = flushes();
+            watcher.failed = true;
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher);
+            expect(execute).not.toHaveBeenCalled();
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
+            expect(result.okToCache).toBe(false);
+        });
+
+        it('says nothing was counted when perf script printed no samples, and still caches', async () => {
+            vi.spyOn(exec, 'execute').mockResolvedValue(ran);
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('not-counted');
+            expect(result.okToCache).toBe(true);
+        });
+
+        it('leaves unreadable results alone but keeps them out of the cache', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const result = newResult();
+            result.artifacts![0].content = Buffer.from('not json').toString('base64');
+            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
+            expect(execute).not.toHaveBeenCalled();
+            expect(result.okToCache).toBe(false);
+        });
+    });
+});
+
+describe('benchmark names', () => {
+    it('lists each run name once, in the order Google Benchmark ran them', () => {
+        expect(
+            runNamesOf({
+                benchmarks: [
+                    {name: 'B/8', run_name: 'B/8'},
+                    {name: 'B/8', run_name: 'B/8'},
+                    {name: 'B/8_median', run_name: 'B/8', run_type: 'aggregate'},
+                    {name: 'A'},
+                    {name: 'C', run_name: 'C', error_occurred: true},
+                    7,
+                    null,
+                ],
+            }),
+        ).toEqual(['B/8', 'A', 'C']);
+        expect(runNamesOf({})).toEqual([]);
+    });
+});
+
+describe('flush watcher', () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-flush-test-'));
+    });
+    afterEach(() => {
+        fs.rmSync(dir, {recursive: true, force: true});
+    });
+
+    async function waitFor(condition: () => boolean) {
+        for (let i = 0; i < 100 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    it.skipIf(process.platform !== 'linux')('notes when the results file changes, and nothing else', async () => {
+        const watcher = new FlushWatcher(dir);
+        try {
+            fs.writeFileSync(path.join(dir, 'other.txt'), 'x');
+            await new Promise(resolve => setTimeout(resolve, 100));
+            expect(watcher.flushes).toEqual([]);
+            const before = process.hrtime.bigint();
+            fs.writeFileSync(path.join(dir, 'benchmark.json'), '{}');
+            await waitFor(() => watcher.flushes.length > 0);
+            expect(watcher.flushes.length).toBeGreaterThan(0);
+            expect(watcher.flushes[0]).toBeGreaterThanOrEqual(before);
+            expect(watcher.failed).toBe(false);
+        } finally {
+            watcher.close();
+        }
+        // Closing twice, or after the directory is gone, is harmless.
+        watcher.close();
+    });
+
+    it('says it failed, instead of throwing, when the directory cannot be watched', () => {
+        const watcher = new FlushWatcher(path.join(dir, 'missing'));
+        expect(watcher.failed).toBe(true);
+        expect(() => watcher.close()).not.toThrow();
+    });
+});
