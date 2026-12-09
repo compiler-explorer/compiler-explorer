@@ -165,6 +165,16 @@ describe('EventsWsWaiter subscribe', () => {
         expect(vi.getTimerCount()).toEqual(0);
     });
 
+    it('does not subscribe if the socket only opens after the deadline', async () => {
+        const waiter = new EventsWsWaiter(props);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('not acknowledged within 5000ms');
+        vi.advanceTimersByTime(5000);
+        await assertion;
+        latestSocket().emit('open');
+        expect(latestSocket().sent).toEqual([]);
+    });
+
     it('does not take the acknowledgement for the result', async () => {
         const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');

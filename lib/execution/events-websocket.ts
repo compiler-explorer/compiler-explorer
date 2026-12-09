@@ -657,10 +657,20 @@ export class EventsWsWaiter extends EventsWsBase {
                 stop();
                 reject(new Error(`Unable to subscribe: not acknowledged within ${this.subscribeTimeoutMs}ms`));
             }, this.subscribeTimeoutMs);
+            const onOpen = () => {
+                try {
+                    this.ws!.send(`subscribe-with-ack: ${guid}`);
+                } catch (e) {
+                    stop();
+                    reject(e);
+                }
+            };
             const stop = () => {
                 clearInterval(errorCheck);
                 clearTimeout(deadline);
                 this.ws?.off('message', onMessage);
+                // A socket that only opens after we have given up must not subscribe for a request that has failed.
+                this.ws?.off('open', onOpen);
             };
 
             this.ws!.on('message', onMessage);
@@ -670,14 +680,7 @@ export class EventsWsWaiter extends EventsWsBase {
                 reject(new Error('Unable to subscribe: websocket closed'));
             });
 
-            this.ws!.on('open', async () => {
-                try {
-                    this.ws!.send(`subscribe-with-ack: ${guid}`);
-                } catch (e) {
-                    stop();
-                    reject(e);
-                }
-            });
+            this.ws!.on('open', onOpen);
         });
     }
 
