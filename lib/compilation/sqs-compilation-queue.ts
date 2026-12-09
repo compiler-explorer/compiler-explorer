@@ -32,6 +32,7 @@ import {
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
 import {awsCredentials} from '../aws.js';
+import type {OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -69,6 +70,8 @@ export type RemoteCompilationRequest = {
     receiveCount?: number;
     headers: Record<string, string | string[]>;
     queryStringParameters: Record<string, string>;
+    /** Whether the requester wants status frames while the request is under way. Older requesters can't take them. */
+    wantsStatus?: boolean;
 };
 
 export type S3OverflowMessage = {
@@ -450,7 +453,10 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
-/** `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that. */
+/**
+ * `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that.
+ * A requester that asked for them is sent that execution's statuses while it waits.
+ */
 export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
@@ -494,6 +500,11 @@ export async function doOneCompilation(
                 (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
         );
 
+        const onRemoteWait: OnWaiting = watch => {
+            onWaiting();
+            if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
+        };
+
         try {
             // Inside the try: an unknown build system is reported to the user like any other failed compilation.
             const buildSystem = getRequestedBuildSystem(msg);
@@ -531,7 +542,7 @@ export async function doOneCompilation(
                     files,
                     parsedRequest,
                     parsedRequest.bypassCache,
-                    onWaiting,
+                    onRemoteWait,
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {
@@ -557,7 +568,7 @@ export async function doOneCompilation(
                     parsedRequest.executeParameters,
                     parsedRequest.libraries,
                     files,
-                    onWaiting,
+                    onRemoteWait,
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {

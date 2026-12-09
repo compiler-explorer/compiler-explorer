@@ -267,3 +267,44 @@ describe('A compilation worker given a request that waits on a remote execution'
         expect(sent).toEqual(['one']);
     });
 });
+
+describe('A compilation worker waiting on a remote execution that reports its status', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function runWith(wantsStatus: boolean | undefined) {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}, wantsStatus})} as any;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                args.at(-1)((listener: (status: any) => void) => {
+                    listener({state: 'waiting-for-host', queueDepth: 3});
+                    listener({state: 'running'});
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const statuses: [string, any][] = [];
+        const sender = {
+            isReadyForNewMessages: () => true,
+            send: async () => {},
+            sendStatus: (guid: string, status: any) => statuses.push([guid, status]),
+        } as any;
+        await doOneCompilation(queue, env, sender, 45000, () => {});
+        return statuses;
+    }
+
+    it('passes each status on to a requester that asked for them', async () => {
+        expect(await runWith(true)).toEqual([
+            ['one', {state: 'waiting-for-host', queueDepth: 3}],
+            ['one', {state: 'running'}],
+        ]);
+    });
+
+    it('sends none to a requester that did not ask, which would take one for the result', async () => {
+        expect(await runWith(undefined)).toEqual([]);
+    });
+});

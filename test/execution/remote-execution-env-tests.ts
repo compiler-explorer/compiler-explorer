@@ -153,3 +153,70 @@ describe('Starting a remote execution', () => {
         expect(close).toHaveBeenCalledOnce();
     });
 });
+
+describe('Following a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    function startBenchmark(reportsStatus: boolean, maxQueued: number) {
+        let deliver!: (frame: any) => void;
+        let finishRun!: (result: any) => void;
+        vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockResolvedValue();
+        vi.spyOn(EventsWsWaiter.prototype, 'data').mockImplementation(function (this: EventsWsWaiter) {
+            deliver = status => this.onStatus?.(status);
+            return new Promise(resolve => {
+                finishRun = resolve;
+            });
+        });
+        vi.spyOn(EventsWsWaiter.prototype, 'close').mockResolvedValue();
+        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
+        env.guid = 'a-guid';
+        env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
+        env.triple = tripleFor(ExecutionSpecialty.profile);
+        env.reportsStatus = reportsStatus;
+        env.maxQueued = maxQueued;
+        env.execQueue = {queued: vi.fn(async () => 3), push: vi.fn(async () => {})};
+        return {
+            env,
+            started: (env as RemoteExecutionEnvironment).start({} as any),
+            deliver: (status: any) => deliver(status),
+            finishRun: (result: any) => finishRun(result),
+        };
+    }
+
+    it('asks a benchmark host for statuses, and reports the queue it joined and then the run', async () => {
+        const {env, started, deliver, finishRun} = startBenchmark(true, 20);
+        const {watch, result} = await started;
+        const statuses: any[] = [];
+        watch(status => statuses.push(status));
+        deliver({state: 'running'});
+        finishRun({code: 0, execTime: 1, stdout: [], stderr: []});
+        await result;
+        deliver({state: 'running'});
+
+        expect(env.execQueue.push.mock.calls[0][1].wantsStatus).toBe(true);
+        expect(statuses).toEqual([{state: 'waiting-for-host', queueDepth: 3}, {state: 'running'}]);
+    });
+
+    it('does not count the queue just to report it', async () => {
+        const {env, started} = startBenchmark(true, 0);
+        const {watch, cancel} = await started;
+        const statuses: any[] = [];
+        watch(status => statuses.push(status));
+        cancel();
+
+        expect(env.execQueue.queued).not.toHaveBeenCalled();
+        expect(statuses).toEqual([{state: 'waiting-for-host'}]);
+    });
+
+    it('asks other hosts for nothing, and reports only that it is waiting', async () => {
+        const {env, started} = startBenchmark(false, 0);
+        const {watch, cancel} = await started;
+        const statuses: any[] = [];
+        watch(status => statuses.push(status));
+        cancel();
+
+        expect(env.execQueue.queued).not.toHaveBeenCalled();
+        expect(env.execQueue.push.mock.calls[0][1].wantsStatus).toBeUndefined();
+        expect(statuses).toEqual([{state: 'waiting-for-host'}]);
+    });
+});

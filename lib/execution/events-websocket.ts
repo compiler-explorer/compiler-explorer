@@ -24,7 +24,11 @@
 
 import {WebSocket} from 'ws';
 
-import {CompilationResult, TEMP_STORAGE_TTL_DAYS} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationResult,
+    RequestStatus,
+    TEMP_STORAGE_TTL_DAYS,
+} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
@@ -75,6 +79,13 @@ export class EventsWsSender extends EventsWsBase {
             });
         });
     }
+}
+
+/** A status sent while a request is under way. Results never have a `type`; frames that are not results always do. */
+export type StatusFrame = RequestStatus & {guid: string; type: 'status'};
+
+function statusOf(frame: StatusFrame): RequestStatus {
+    return {state: frame.state, ...(frame.queueDepth !== undefined && {queueDepth: frame.queueDepth})};
 }
 
 /**
@@ -581,6 +592,21 @@ export class PersistentEventsSender extends EventsWsBase {
         });
     }
 
+    /**
+     * Tells whoever is waiting for `guid` how far it has got. Only for requesters that asked for it: one that didn't
+     * would take the frame for the result. Unlike a result it is not acknowledged, retried or queued; a status that
+     * can't be sent now is out of date by the time it could be.
+     */
+    sendStatus(guid: string, status: RequestStatus): void {
+        if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) return;
+        const frame: StatusFrame = {...status, guid, type: 'status'};
+        try {
+            this.ws.send(JSON.stringify(frame));
+        } catch (error) {
+            logger.warn(`Failed to send a status for ${guid}:`, error);
+        }
+    }
+
     override async close(): Promise<void> {
         this.expectClose = true;
         this.stopHeartbeat();
@@ -621,6 +647,8 @@ export class EventsWsWaiter extends EventsWsBase {
     private rejectOnTimeout: ((error: Error) => void) | undefined;
     private waitTimer: NodeJS.Timeout | undefined;
     private subscribeTimeoutMs: number;
+    /** Called with each status the worker reports before its result. */
+    onStatus: ((status: RequestStatus) => void) | undefined;
 
     constructor(props: PropertyGetter, timeoutMs: number = props<number>('binaryExecTimeoutMs', 10000)) {
         super(props);
@@ -713,10 +741,23 @@ export class EventsWsWaiter extends EventsWsBase {
             this.ws!.on('message', async (message: any) => {
                 // subscribe() handles the relay's acknowledgement; it is not the result.
                 if (message.toString().startsWith('subscribed: ')) return;
+                let data: any;
+                try {
+                    data = JSON.parse(message.toString());
+                } catch (e) {
+                    this.settled = true;
+                    clearInterval(this.waitTimer);
+                    reject(e);
+                    return;
+                }
+                // Anything with a type is not the result, so it must not end the wait.
+                if (data?.type !== undefined) {
+                    if (data.type === 'status' && !this.settled) this.onStatus?.(statusOf(data as StatusFrame));
+                    return;
+                }
                 this.settled = true;
                 clearInterval(this.waitTimer);
                 try {
-                    const data = JSON.parse(message.toString());
                     // The frame carries the guid it was relayed under. Returned as part of the
                     // result it reaches the cache, and every later compile that reuses that entry
                     // sends its own result labelled with this execution's guid.

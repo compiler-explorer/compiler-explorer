@@ -49,6 +49,8 @@ export type RemoteExecutionMessage = {
     timeoutMs?: number;
     /** How long the requester waits for the message to be picked up, on top of the run's own limit. */
     queueWaitMs?: number;
+    /** Whether the requester wants to be told when the run starts. Requesters from before this field can't take it. */
+    wantsStatus?: boolean;
 };
 
 export class SqsExecuteQueueBase {
@@ -277,6 +279,7 @@ async function doOneExecution(
                 const leftMs =
                     msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
                 if (leftMs <= 0) return undefined;
+                if (msg.wantsStatus) persistentSender.sendStatus(msg.guid, {state: 'running'});
                 localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
                 return await localExecutor.execute(msg.params);
             });

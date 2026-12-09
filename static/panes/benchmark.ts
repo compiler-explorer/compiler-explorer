@@ -36,6 +36,7 @@ import {
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
@@ -151,6 +152,9 @@ function logTickLabel(value: number): string {
     const mantissa = Math.round(value / 10 ** Math.floor(Math.log10(value)));
     return [1, 2, 5].includes(mantissa) ? formatNumber(value) : '';
 }
+
+/** How long a benchmark request waits before it is answered with a job, whose polls say how it is getting on. */
+const BENCHMARK_ASYNC_WAIT_SECS = 2;
 
 export class Benchmark extends Executor {
     private chartMode: ChartMode = 'auto';
@@ -327,6 +331,15 @@ export class Benchmark extends Executor {
         for (const lib of request.libraries) {
             if (lib.id === DEFAULT_BENCHMARK_LIB.name) lib.buildType = 'Release';
         }
+    }
+
+    protected override statusWording(): StatusWording {
+        return {host: 'a benchmark host', run: 'benchmark'};
+    }
+
+    // Benchmarks often wait in a queue for their hosts, so ask early to hear how that is going.
+    protected override asyncWaitSecs(): number | undefined {
+        return BENCHMARK_ASYNC_WAIT_SECS;
     }
 
     override handleCompileRequestAndResponse(

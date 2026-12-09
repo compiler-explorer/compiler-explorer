@@ -401,4 +401,14 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
 
+/**
+ * How far a long request has got, reported while it is still under way so that the user can see what it is waiting
+ * for. Only remote executions report one: everything else finishes too quickly for it to matter.
+ */
+export type RequestStatus = {
+    state: 'waiting-for-host' | 'running';
+    /** How many other runs were already waiting for a host when this one joined the queue, where that is known. */
+    queueDepth?: number;
+};
+
 export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;
