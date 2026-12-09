@@ -104,16 +104,28 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
     ];
 }
 
+// One flush of the results file can raise several events, so those this close after the one before are one flush.
+const FLUSH_COLLAPSE_NS = 1_000_000n;
+
+// No real Google Benchmark program has this many benchmarks, but a program that rewrites its results file in a loop can
+// make any number of flushes, and each one costs time to attribute.
+export const MAX_FLUSHES = 10000;
+
 /** Notes when the program flushes its results file, on the same clock that perf stamps its samples with. */
 export class FlushWatcher {
     readonly flushes: bigint[] = [];
     failed = false;
+    // Set when the program flushed more often than a benchmark run can, after which nothing more is recorded.
+    overflowed = false;
     private readonly watcher?: fs.FSWatcher;
 
-    constructor(homeDir: string) {
+    constructor(
+        homeDir: string,
+        private readonly maxFlushes = MAX_FLUSHES,
+    ) {
         try {
             this.watcher = fs.watch(homeDir, (_event, filename) => {
-                if (filename === BenchmarkOutputFilename) this.flushes.push(process.hrtime.bigint());
+                if (filename === BenchmarkOutputFilename) this.note(process.hrtime.bigint());
             });
             // An error event nobody listens for would be thrown out of the event loop.
             this.watcher.on('error', e => {
@@ -124,6 +136,18 @@ export class FlushWatcher {
             logger.error('Could not start watching the benchmark results file:', e);
             this.failed = true;
         }
+    }
+
+    note(timeNs: bigint): void {
+        if (this.overflowed) return;
+        const previous = this.flushes[this.flushes.length - 1];
+        if (previous !== undefined && timeNs - previous <= FLUSH_COLLAPSE_NS) return;
+        if (this.flushes.length >= this.maxFlushes) {
+            this.overflowed = true;
+            this.close();
+            return;
+        }
+        this.flushes.push(timeNs);
     }
 
     close(): void {
@@ -192,12 +216,14 @@ export function parsePerfScript(text: string, counters: PerfCounter[]): CounterS
 
 export type Slice = {
     timeNs: bigint;
+    // When the slice began: the thread's previous sample, or for its first sample, the sample itself.
+    startNs: bigint;
     // Timed: inside a timing loop for all of the slice. Boundary: the timer started or stopped during it, so only part
     // of it was timed and none of it is used. Idle: outside a timing loop.
     kind: 'timed' | 'boundary' | 'idle';
     cpuNs: number;
-    // Time since the thread's previous sample.
-    wallNs: number;
+    // Time since the thread's previous sample, which a thread's first sample does not have.
+    wallNs: number | undefined;
     deltas: Map<string, number>;
 };
 
@@ -217,10 +243,12 @@ export function sliceSamples(samples: CounterSample[]): Slice[] {
         const newCalls = sample.deltas.get(CLOCK_MEMBER) ?? 0;
         thread.calls += newCalls;
         const kind = newCalls > 0 ? 'boundary' : thread.calls % 2 === 1 ? 'timed' : 'idle';
-        const wallNs = thread.lastTimeNs === undefined ? 0 : Number(sample.timeNs - thread.lastTimeNs);
+        const wallNs = thread.lastTimeNs === undefined ? undefined : Number(sample.timeNs - thread.lastTimeNs);
+        const startNs = thread.lastTimeNs ?? sample.timeNs;
         thread.lastTimeNs = sample.timeNs;
         return {
             timeNs: sample.timeNs,
+            startNs,
             kind,
             cpuNs: sample.deltas.get(TIMER_MEMBER) ?? 0,
             wallNs,
@@ -229,7 +257,20 @@ export function sliceSamples(samples: CounterSample[]): Slice[] {
     });
 }
 
-type Window = {timed: number; boundary: number; cpuNs: number; wallNs: number; counts: Record<string, number>};
+type Window = {
+    timed: number;
+    boundary: number;
+    cpuNs: number;
+    // The CPU and wall time of the slices whose wall time is known, which the active fraction is taken over.
+    measuredCpuNs: number;
+    measuredWallNs: number;
+    counts: Record<string, number>;
+};
+
+// The window's CPU time against that of the benchmark's final runs, which the window has too, along with the runs that
+// calibrated how many iterations to make. So it should be at least about as much, and not many times more.
+const MIN_CPU_RATIO = 0.5;
+const MAX_CPU_RATIO = 4;
 
 /**
  * Sums each benchmark's timed slices. The program flushes its results file after each benchmark, in the gap between
@@ -238,21 +279,38 @@ type Window = {timed: number; boundary: number; cpuNs: number; wallNs: number; c
  * flush was delivered, and that window is then the last benchmark's. If that flush was delivered, what follows it is
  * idle, which makes the window empty. Windows with no timed code at all belong to nobody. What is left must be one
  * window for each benchmark in the results, or the two can't be told apart and nothing is reported.
+ *
+ * A slice belongs to the window it started in, not the one it ended in: the slice that holds the last timer stop is
+ * sampled after the last flush, and would make a window of its own. The flushes and the slices, ordered by their start,
+ * are both in time order, so one pass over the two gives every slice its window.
+ *
+ * Each benchmark's CPU time in its final runs, where Google Benchmark's results say, is checked against the window's, to
+ * catch a program that calls the CPU clock itself and so turns the timer's system calls odd where they are even.
  */
 export function attributeSlices(
     slices: Slice[],
     flushesNs: bigint[],
     runNames: string[],
     counters: PerfCounter[],
+    finalCpuNs: ReadonlyMap<string, number>,
 ): PerfCountersBlock {
     const info = counters.map(({id, name, description}) => ({id, name, description}));
     if (slices.length === 0) return {counters: info, unavailable: 'not-counted'};
 
     // One window for each flush, ending at it, and the final one after the last flush.
-    const windows: Window[] = [...flushesNs, 0n].map(() => ({timed: 0, boundary: 0, cpuNs: 0, wallNs: 0, counts: {}}));
-    for (const slice of slices) {
-        const found = flushesNs.findIndex(flush => slice.timeNs <= flush);
-        const window = windows[found < 0 ? flushesNs.length : found];
+    const windows: Window[] = [...flushesNs, 0n].map(() => ({
+        timed: 0,
+        boundary: 0,
+        cpuNs: 0,
+        measuredCpuNs: 0,
+        measuredWallNs: 0,
+        counts: {},
+    }));
+    const byStart = [...slices].sort((a, b) => (a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0));
+    let windowIndex = 0;
+    for (const slice of byStart) {
+        while (windowIndex < flushesNs.length && flushesNs[windowIndex] < slice.startNs) windowIndex++;
+        const window = windows[windowIndex];
         if (slice.kind === 'idle') continue;
         if (slice.kind === 'boundary') {
             window.boundary++;
@@ -260,7 +318,10 @@ export function attributeSlices(
         }
         window.timed++;
         window.cpuNs += slice.cpuNs;
-        window.wallNs += slice.wallNs;
+        if (slice.wallNs !== undefined) {
+            window.measuredCpuNs += slice.cpuNs;
+            window.measuredWallNs += slice.wallNs;
+        }
         for (const counter of counters) {
             window.counts[counter.id] = (window.counts[counter.id] ?? 0) + (slice.deltas.get(counter.id) ?? 0);
         }
@@ -275,10 +336,12 @@ export function attributeSlices(
         const window = used[i];
         if (window.boundary > window.timed) {
             benchmarks[name] = {unavailable: 'timing-unclear'};
-        } else if (window.cpuNs < MIN_TIMED_NS) {
+        } else if (isImplausible(window.cpuNs, finalCpuNs.get(name))) {
+            benchmarks[name] = {unavailable: 'timing-unclear'};
+        } else if (window.cpuNs < MIN_TIMED_NS || window.measuredWallNs === 0) {
             benchmarks[name] = {unavailable: 'too-short'};
         } else {
-            const activeFraction = window.cpuNs / window.wallNs;
+            const activeFraction = window.measuredCpuNs / window.measuredWallNs;
             benchmarks[name] = {
                 cpuNs: window.cpuNs,
                 activeFraction,
@@ -290,15 +353,58 @@ export function attributeSlices(
     return {counters: info, benchmarks};
 }
 
+// A benchmark too short to count says nothing about its timing, and its window is expected to be much like its runs.
+function isImplausible(windowCpuNs: number, finalNs: number | undefined): boolean {
+    if (finalNs === undefined || finalNs < MIN_TIMED_NS) return false;
+    const ratio = windowCpuNs / finalNs;
+    return ratio < MIN_CPU_RATIO || ratio > MAX_CPU_RATIO;
+}
+
+const NS_PER_UNIT: Record<string, number> = {ns: 1, us: 1e3, ms: 1e6, s: 1e9};
+
+// A benchmark that failed has no results of its own, and the client leaves it out.
+function resultEntries(benchmarkJson: {benchmarks?: unknown}): any[] {
+    if (!Array.isArray(benchmarkJson.benchmarks)) return [];
+    return benchmarkJson.benchmarks.filter(entry => entry && entry.error_occurred !== true);
+}
+
 // The benchmarks in the order Google Benchmark ran them: each run_name once, however many repetitions it had.
 export function runNamesOf(benchmarkJson: {benchmarks?: unknown}): string[] {
     const names = new Set<string>();
-    if (!Array.isArray(benchmarkJson.benchmarks)) return [];
-    for (const entry of benchmarkJson.benchmarks) {
-        const name = entry?.run_name ?? entry?.name;
+    for (const entry of resultEntries(benchmarkJson)) {
+        const name = entry.run_name ?? entry.name;
         if (typeof name === 'string') names.add(name);
     }
     return [...names];
+}
+
+/**
+ * The CPU time, in ns, of each benchmark's final runs: iterations times the CPU time of one, summed over its
+ * repetitions. A benchmark with threads is left out, and so is one whose entries lack a figure, because Google
+ * Benchmark's CPU time for several threads is not the time that the timer's slices add up to.
+ */
+export function finalCpuNsOf(benchmarkJson: {benchmarks?: unknown}): Map<string, number> {
+    const totals = new Map<string, number>();
+    const unknown = new Set<string>();
+    for (const entry of resultEntries(benchmarkJson)) {
+        if (entry.run_type === 'aggregate') continue;
+        const name = entry.run_name ?? entry.name;
+        if (typeof name !== 'string') continue;
+        const unit = NS_PER_UNIT[entry.time_unit ?? 'ns'];
+        const threads = entry.threads ?? 1;
+        if (
+            threads !== 1 ||
+            unit === undefined ||
+            !Number.isFinite(entry.iterations) ||
+            !Number.isFinite(entry.cpu_time)
+        ) {
+            unknown.add(name);
+            continue;
+        }
+        totals.set(name, (totals.get(name) ?? 0) + entry.iterations * entry.cpu_time * unit);
+    }
+    for (const name of unknown) totals.delete(name);
+    return totals;
 }
 
 /**
@@ -325,8 +431,8 @@ export async function addPerfCounters(
         result.okToCache = false;
         return;
     }
-    // A rerun might well count, so don't let the cache keep this result without.
-    if (block.unavailable === 'failed') result.okToCache = false;
+    // A rerun might well count, or match, so don't let the cache keep this result without.
+    if (block.unavailable) result.okToCache = false;
 }
 
 async function readBack(
@@ -339,6 +445,8 @@ async function readBack(
     const info = perf.counters.map(({id, name, description}) => ({id, name, description}));
     const failed: PerfCountersBlock = {counters: info, unavailable: 'failed'};
     if (watcher.failed) return failed;
+    // The flushes after the bound were not recorded, so they can't be told from the benchmarks.
+    if (watcher.overflowed) return {counters: info, unavailable: 'unmatched'};
     let script: Awaited<ReturnType<typeof exec.execute>>;
     try {
         script = await exec.execute(
@@ -366,5 +474,11 @@ async function readBack(
         logger.warn('Could not read the output of perf script');
         return failed;
     }
-    return attributeSlices(sliceSamples(samples), watcher.flushes, runNamesOf(benchmarkJson), perf.counters);
+    return attributeSlices(
+        sliceSamples(samples),
+        watcher.flushes,
+        runNamesOf(benchmarkJson),
+        perf.counters,
+        finalCpuNsOf(benchmarkJson),
+    );
 }

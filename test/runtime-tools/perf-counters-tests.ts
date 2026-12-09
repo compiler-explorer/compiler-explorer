@@ -36,7 +36,9 @@ import {
     CounterSample,
     countersWrapperArgs,
     FlushWatcher,
+    finalCpuNsOf,
     getPerfCounters,
+    MAX_FLUSHES,
     PerfCounter,
     parsePerfScript,
     runNamesOf,
@@ -243,13 +245,13 @@ describe('perf counter slices', () => {
 
     it('measures the wall time since the thread was last sampled', () => {
         const slices = sliceSamples(samplesOf([{}, {}, {}]));
-        expect(slices.map(s => s.wallNs)).toEqual([0, 1000000, 1000000]);
+        expect(slices.map(s => s.wallNs)).toEqual([undefined, 1000000, 1000000]);
     });
 });
 
 describe('perf counter attribution', () => {
-    function attribute(slices: Slice[][], flushes: bigint[], names: string[]) {
-        return attributeSlices(sliceSamples(samplesOf(...slices)), flushes, names, counters);
+    function attribute(slices: Slice[][], flushes: bigint[], names: string[], finalCpuNs = new Map<string, number>()) {
+        return attributeSlices(sliceSamples(samplesOf(...slices)), flushes, names, counters, finalCpuNs);
     }
 
     const info = counters.map(({id, name, description}) => ({id, name, description}));
@@ -331,6 +333,15 @@ describe('perf counter attribution', () => {
         expect(block.benchmarks!.B).toMatchObject({cpuNs: 36000000, counts: {instructions: 36000000, l1d: 1800}});
     });
 
+    it('gives a slice to the window it started in, so the stop of the last timer is not a window of its own', () => {
+        // The last slice of the loop and the stop are samples 31 and 32; the flush comes after the stop began, and
+        // before the sample that holds it was taken.
+        const slices = benchmark(30);
+        const block = attribute([slices], [flushAfter(31)], ['BM']);
+        expect(block.unavailable).toBeUndefined();
+        expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+    });
+
     it('reports nothing for any benchmark if the windows are not the benchmarks in number', () => {
         const slices = [...benchmark(30), ...benchmark(30)];
         const flushes = [flushAfter(34), flushAfter(68)];
@@ -340,7 +351,7 @@ describe('perf counter attribution', () => {
     });
 
     it('reports that nothing was counted when the group never produced a sample', () => {
-        expect(attributeSlices([], [flushAfter(10)], ['A'], counters)).toEqual({
+        expect(attributeSlices([], [flushAfter(10)], ['A'], counters, new Map())).toEqual({
             counters: info,
             unavailable: 'not-counted',
         });
@@ -375,11 +386,62 @@ describe('perf counter attribution', () => {
     it('marks counts approximate when the counters were on the CPU for under 90% of the time', () => {
         const block = attribute(
             [[...benchmark(60, {cpuNs: 740000}), ...benchmark(30, {cpuNs: 950000})]],
-            [flushAfter(64), flushAfter(128)],
+            [flushAfter(63), flushAfter(96)],
             ['Multiplexed', 'Steady'],
         );
         expect(block.benchmarks!.Multiplexed).toMatchObject({approximate: true, activeFraction: 0.74});
         expect(block.benchmarks!.Steady).toMatchObject({approximate: false, activeFraction: 0.95});
+    });
+
+    describe('against the CPU time Google Benchmark reports', () => {
+        const slices = benchmark(30);
+        const flushes = [flushAfter(slices.length)];
+
+        it('reports a benchmark whose window is about its final runs, which the window also holds the calibration of', () => {
+            const block = attribute([slices], flushes, ['BM'], new Map([['BM', 20e6]]));
+            expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+        });
+
+        it('says the timing is unclear when the window holds far more CPU time than the final runs', () => {
+            // Untimed code that a program's own clock() call made look timed.
+            const long = benchmark(90);
+            const block = attribute([long], [flushAfter(long.length)], ['BM'], new Map([['BM', 20e6]]));
+            expect(block.benchmarks!.BM).toEqual({unavailable: 'timing-unclear'});
+        });
+
+        it('says the timing is unclear when the window holds far less CPU time than the final runs', () => {
+            const block = attribute([slices], flushes, ['BM'], new Map([['BM', 100e6]]));
+            expect(block.benchmarks!.BM).toEqual({unavailable: 'timing-unclear'});
+        });
+
+        it('gives no verdict on a benchmark that Google Benchmark has no CPU time for', () => {
+            const block = attribute([slices], flushes, ['BM'], new Map([['Other', 1e9]]));
+            expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+        });
+    });
+
+    it('takes the active fraction over the slices with a known wall time only', () => {
+        // The thread's first sample has no time before it, so it can't be part of the wall time.
+        const slices = [{clock: 1}, ...timed(30, {cpuNs: 900000}), {clock: 1}, {}];
+        const block = attribute([slices], [flushAfter(slices.length)], ['BM']);
+        expect(block.benchmarks!.BM).toMatchObject({activeFraction: 0.9});
+        // The second thread's first sample is a timed slice with a CPU time but no wall time.
+        const late = [{}, {clock: 1}, ...timed(30, {cpuNs: 900000}), {clock: 1}, {}];
+        const first = [...Array(20).fill({}), {clock: 1}, ...timed(10), {clock: 1}, {}];
+        const two = attribute([late, first], [flushAfter(40)], ['BM']);
+        expect(two.benchmarks!.BM).toMatchObject({activeFraction: expect.closeTo(0.925, 2)});
+    });
+
+    it('says a benchmark is too short when none of its timed slices has a known wall time', () => {
+        // A thread whose only sample is inside the timing loop.
+        const only = attributeSlices(
+            [{timeNs: START_NS, startNs: START_NS, kind: 'timed', cpuNs: 30e6, wallNs: undefined, deltas: new Map()}],
+            [],
+            ['BM'],
+            counters,
+            new Map(),
+        );
+        expect(only.benchmarks!.BM).toEqual({unavailable: 'too-short'});
     });
 
     it('keeps a benchmark called __proto__ as an ordinary entry', () => {
@@ -456,7 +518,7 @@ describe('perf counters in the run', () => {
         const flushes = (): FlushWatcher => {
             const watcher = new FlushWatcher(os.tmpdir());
             watcher.close();
-            watcher.flushes.push(flushAfter(34), flushAfter(slices.length));
+            watcher.flushes.push(flushAfter(33), flushAfter(slices.length));
             return watcher;
         };
         const newResult = () =>
@@ -546,12 +608,33 @@ describe('perf counters in the run', () => {
             expect(result.okToCache).toBe(false);
         });
 
-        it('says nothing was counted when perf script printed no samples, and still caches', async () => {
+        it('says nothing was counted when perf script printed no samples, and keeps the run out of the cache', async () => {
             vi.spyOn(exec, 'execute').mockResolvedValue(ran);
             const result = newResult();
             await addPerfCounters(result, '/tmp/home', settings, 1200, flushes());
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('not-counted');
-            expect(result.okToCache).toBe(true);
+            expect(result.okToCache).toBe(false);
+        });
+
+        it('says the benchmarks could not be matched, and keeps the run out of the cache', async () => {
+            vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const watcher = flushes();
+            watcher.flushes.length = 0;
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher);
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('unmatched');
+            expect(result.okToCache).toBe(false);
+        });
+
+        it('says the benchmarks could not be matched, without reading anything, if the program flushed too often', async () => {
+            const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
+            const watcher = flushes();
+            watcher.overflowed = true;
+            const result = newResult();
+            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher);
+            expect(execute).not.toHaveBeenCalled();
+            expect(blockOf(result).ce_perf_counters.unavailable).toEqual('unmatched');
+            expect(result.okToCache).toBe(false);
         });
 
         it('leaves unreadable results alone but keeps them out of the cache', async () => {
@@ -579,8 +662,52 @@ describe('benchmark names', () => {
                     null,
                 ],
             }),
-        ).toEqual(['B/8', 'A', 'C']);
+        ).toEqual(['B/8', 'A']);
         expect(runNamesOf({})).toEqual([]);
+    });
+
+    it('leaves out a benchmark that failed, which has no results', () => {
+        expect(
+            runNamesOf({
+                benchmarks: [
+                    {name: 'Good', run_name: 'Good'},
+                    {name: 'Bad', run_name: 'Bad', error_occurred: true, error_message: 'no'},
+                ],
+            }),
+        ).toEqual(['Good']);
+    });
+});
+
+describe('the CPU time of the final runs', () => {
+    it('adds up the iterations of each repetition, in ns whatever the unit', () => {
+        const times = finalCpuNsOf({
+            benchmarks: [
+                {run_name: 'A', iterations: 1000, cpu_time: 2, time_unit: 'us'},
+                {run_name: 'A', iterations: 500, cpu_time: 4, time_unit: 'us'},
+                {run_name: 'A', run_type: 'aggregate', iterations: 2, cpu_time: 1e6, time_unit: 'ns'},
+                {name: 'B', iterations: 10, cpu_time: 3, time_unit: 'ms'},
+                {run_name: 'C', iterations: 10, cpu_time: 7},
+                {run_name: 'Bad', iterations: 10, cpu_time: 7, error_occurred: true},
+            ],
+        });
+        expect([...times]).toEqual([
+            ['A', 4e6],
+            ['B', 3e7],
+            ['C', 70],
+        ]);
+    });
+
+    it('has no figure for a benchmark with threads, or with a unit or number it does not know', () => {
+        const times = finalCpuNsOf({
+            benchmarks: [
+                {run_name: 'Threads', iterations: 10, cpu_time: 3, time_unit: 'ns', threads: 2},
+                {run_name: 'Unit', iterations: 10, cpu_time: 3, time_unit: 'fortnights'},
+                {run_name: 'Number', iterations: 10, cpu_time: null, time_unit: 'ns'},
+                {run_name: 'Fine', iterations: 10, cpu_time: 3, time_unit: 'ns', threads: 1},
+            ],
+        });
+        expect([...times.keys()]).toEqual(['Fine']);
+        expect(finalCpuNsOf({})).toEqual(new Map());
     });
 });
 
@@ -616,6 +743,23 @@ describe('flush watcher', () => {
         watcher.close();
     });
 
+    it('counts the events of one flush as one', () => {
+        const watcher = new FlushWatcher(dir);
+        watcher.close();
+        for (const ms of [0n, 0n, 1n, 5n, 5n, 20n]) watcher.note(100n * MS + ms * MS);
+        // The event 1 ms after the first is part of its flush, and those after the 5 ms one are too.
+        expect(watcher.flushes).toEqual([100n * MS, 105n * MS, 120n * MS]);
+        expect(watcher.overflowed).toBe(false);
+    });
+
+    it('stops recording, and says so, once the program has flushed more often than a benchmark run could', () => {
+        const watcher = new FlushWatcher(dir, 3);
+        for (let i = 0n; i < 10n; i++) watcher.note(100n * MS + i * 10n * MS);
+        expect(watcher.flushes).toHaveLength(3);
+        expect(watcher.overflowed).toBe(true);
+        expect(MAX_FLUSHES).toBeGreaterThan(1000);
+    });
+
     it('says it failed, instead of throwing, when the directory cannot be watched', () => {
         const watcher = new FlushWatcher(path.join(dir, 'missing'));
         expect(watcher.failed).toBe(true);
@@ -644,7 +788,13 @@ describe('a real capture from a c8i host', () => {
     function perIteration(withFlushes: bigint[]) {
         const samples = parsePerfScript(fs.readFileSync(path.join(dir, 'fx.txt'), 'utf8'), captureCounters)!;
         expect(samples).toBeDefined();
-        const block = attributeSlices(sliceSamples(samples), withFlushes, runNamesOf(benchmarkJson), captureCounters);
+        const block = attributeSlices(
+            sliceSamples(samples),
+            withFlushes,
+            runNamesOf(benchmarkJson),
+            captureCounters,
+            finalCpuNsOf(benchmarkJson),
+        );
         expect(block.unavailable).toBeUndefined();
         const result: Record<string, Record<string, number>> = {};
         for (const entry of benchmarkJson.benchmarks) {
