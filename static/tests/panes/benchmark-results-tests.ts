@@ -487,7 +487,8 @@ describe('Hardware counters in benchmark results', () => {
     });
 
     it('describes the group', () => {
-        expect(HARDWARE_GROUP_TITLE).toContain('This machine has no L3 cache counters.');
+        // Which counters exist is up to the host's configuration, so the text can't claim any are missing.
+        expect(HARDWARE_GROUP_TITLE).not.toContain('L3');
     });
 
     it('takes a benchmark called constructor or __proto__ for what it is', () => {

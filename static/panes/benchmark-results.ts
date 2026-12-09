@@ -338,7 +338,7 @@ function parseHardware(block: any, rows: BenchmarkRow[]): RunHardware | undefine
 export const HARDWARE_GROUP_TITLE =
     "Estimated from the CPU's hardware counters, read by perf while each benchmark's timing loop ran: events " +
     'counted, divided by the CPU time they were counted over, times the CPU time of one iteration. Set-up outside ' +
-    'the timing loop is left out. This machine has no L3 cache counters.';
+    'the timing loop is left out.';
 
 const BENCHMARK_REASON_TEXT: Record<BenchmarkUnavailable, string> = {
     'too-short': 'The timed runs were too short to count. A longer --benchmark_min_time would fit.',
