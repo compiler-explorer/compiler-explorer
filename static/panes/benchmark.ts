@@ -643,7 +643,8 @@ export class Benchmark extends Executor {
             }[perf?.state ?? 'loading'];
         } else {
             functions = this.livePerf ?? [];
-            // perf samples task-clock rather than cycles on a machine without hardware counters, so say which it was.
+            // The host chooses the event, and perf samples task-clock rather than cycles on a machine without hardware
+            // counters, so say which it was.
             const event = functions[0]?.event;
             status =
                 'Sample percentages are of the samples taken in each function, from this run' +

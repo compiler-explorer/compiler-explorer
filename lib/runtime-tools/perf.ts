@@ -42,6 +42,8 @@ export type PerfSettings = {
     // The perf that annotates. Reading the recording needs no privileges, and this one runs in a jail.
     annotatePath: string;
     annotateTimeoutMs: number;
+    // The event the samples are taken on, as perf names it: `cycles`, or a timer such as `cpu-clock`.
+    sampledEvent: string;
 };
 
 /** How to record benchmarks with perf on this host, or nothing if it doesn't. */
@@ -52,6 +54,7 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
+        sampledEvent: ceProps<string>('perfSampledEvent', '') || 'cycles',
     };
 }
 
@@ -70,7 +73,7 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         'record',
         '-q',
         '-e',
-        'cycles:u',
+        `${perf.sampledEvent}:u`,
         '--no-buildid',
         '--no-buildid-cache',
         '-o',
@@ -86,8 +89,8 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
 
 /**
  * Adds perf's annotation of the hottest functions in the program's own binary (each with at least 1% of the samples),
- * as `perf annotate --stdio` prints them. Each function's header names the event that was sampled: perf counts
- * task-clock instead of cycles where the machine has no hardware counters, and says so there.
+ * as `perf annotate --stdio` prints them. Each function's header names the event that was sampled: the host can ask
+ * for one other than cycles, and perf counts task-clock instead of cycles where the machine has no hardware counters.
  */
 export async function addPerfAnnotation(
     result: CompilationResult,
