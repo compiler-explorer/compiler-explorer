@@ -22,6 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
@@ -32,6 +35,9 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    HARDWARE_GROUP_TITLE,
+    hardwareCell,
+    hardwareNote,
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
@@ -377,5 +383,148 @@ describe('Argument axis', () => {
         expect(useLogArgAxis([8, 64, 512, 4096, 5000])).toBe(true);
         expect(useLogArgAxis([1, 2, 3, 100, 10000])).toBe(false);
         expect(useLogArgAxis([8, 8192])).toBe(false);
+    });
+});
+
+// The same artifacts a local server can be made to show: see benchmark-fixtures/.
+function fixture(name: string): string {
+    return fs.readFileSync(path.join(import.meta.dirname, 'benchmark-fixtures', `${name}.json`), 'utf8');
+}
+
+describe('Hardware counters in benchmark results', () => {
+    const cellsOf = (name: string, row: string) => {
+        const parsed = parseBenchmarkJson(fixture(name))!;
+        const found = parsed.rows.find(r => r.name === row)!;
+        return parsed.hardware!.counters.map(counter => hardwareCell(found, counter)!);
+    };
+
+    it('shows nothing for results without the block, such as archived ones', () => {
+        const parsed = parseBenchmarkJson(fixture('no-block'))!;
+        expect(parsed.hardware).toBeUndefined();
+        expect(parsed.rows.every(r => r.hardware === undefined)).toBe(true);
+        expect(parsed.rows.every(r => Object.keys(r.counters).length === 0)).toBe(true);
+        expect(hardwareNote(parsed.hardware)).toBeUndefined();
+        const archived = parseArchivedQuickBench({result: JSON.parse(fixture('no-block')), ranAt: '2018-10-14'})!;
+        expect(archived.parsed.hardware).toBeUndefined();
+    });
+
+    it("is not mistaken for the benchmark's own counters", () => {
+        const parsed = parseBenchmarkJson(fixture('all-counters'))!;
+        expect(parsed.rows.every(r => Object.keys(r.counters).length === 0)).toBe(true);
+        expect(parsed.hardware!.counters.map(c => c.name)).toEqual([
+            'Instructions',
+            'L1D misses',
+            'L2 misses',
+            'dTLB walks',
+            'iTLB walks',
+        ]);
+    });
+
+    it('multiplies the counts per CPU time by the CPU time of one iteration', () => {
+        expect(cellsOf('all-counters', 'BM_Chase/16384').map(c => c.text)).toEqual(['6', '0.0012', '<0.001', '0', '0']);
+        expect(cellsOf('all-counters', 'BM_Chase/268435456').map(c => c.text)).toEqual([
+            '6',
+            '3.34',
+            '2.78',
+            '1.44',
+            '0.0012',
+        ]);
+    });
+
+    it('shows a counter that read zero as 0, not as unavailable', () => {
+        const cell = cellsOf('all-counters', 'BM_Chase/16384')[4];
+        expect(cell).toMatchObject({text: '0', unavailable: false});
+    });
+
+    it('explains each cell by its working, relative to the instructions', () => {
+        const [instructions, l1d] = cellsOf('all-counters', 'BM_Chase/1048576');
+        expect(instructions.title).toEqual('Counted 635M over 512 ms of timed runs.');
+        expect(l1d.title).toEqual('160 per 1,000 instructions. Counted 102M over 512 ms of timed runs.');
+    });
+
+    it('puts a ~ before approximate numbers, and says how long the counters were on', () => {
+        const [instructions, l1d] = cellsOf('mixed', 'BM_Sort');
+        expect(instructions.text).toEqual('~212k');
+        expect(l1d.text).toEqual('~1900');
+        expect(l1d.title).toContain('The counters were active for only 74% of that time, so this is approximate.');
+        expect(cellsOf('mixed', 'BM_Copy')[1].text).toEqual('25');
+        expect(cellsOf('mixed', 'BM_Copy')[1].title).not.toContain('approximate');
+    });
+
+    it('gives n/a, with the reason, to a benchmark that has no counts', () => {
+        const short = cellsOf('mixed', 'BM_Tiny');
+        expect(short.map(c => c.text)).toEqual(['n/a', 'n/a', 'n/a', 'n/a', 'n/a']);
+        expect(short.every(c => c.unavailable)).toBe(true);
+        expect(short[0].title).toEqual(
+            'The timed runs were too short to count. A longer --benchmark_min_time would fit.',
+        );
+        expect(cellsOf('mixed', 'BM_Pause')[0].title).toEqual(
+            'This benchmark pauses and resumes timing too often to tell its timed code from the rest.',
+        );
+    });
+
+    it('has a row for each size of an argument family', () => {
+        const parsed = parseBenchmarkJson(fixture('range-family'))!;
+        expect(parsed.rows.map(r => r.arg)).toEqual([4096, 32768, 262144, 2097152, 16777216, 134217728]);
+        const l1d = parsed.hardware!.counters[1];
+        const counted = parsed.rows.map(
+            r => ((r.hardware as any).counts.get(l1d.id) / (r.hardware as any).cpuNs) * r.cpuTime,
+        );
+        expect(counted).toEqual([...counted].sort((a, b) => a - b));
+        expect(hardwareCell(parsed.rows[0], l1d)!.text).toEqual('<0.001');
+        expect(hardwareCell(parsed.rows.at(-1)!, l1d)!.text).toEqual('1');
+    });
+
+    it.each([
+        ['not-counted', "No hardware counters for this run: the CPU's counters were not available."],
+        ['unmatched', "Hardware counters could not be matched to this run's benchmarks."],
+        ['failed', 'Hardware counters could not be read for this run.'],
+    ])('says in one note, with no cells, that a run is %s', (reason, note) => {
+        const parsed = parseBenchmarkJson(fixture(`run-${reason}`))!;
+        expect(parsed.hardware!.unavailable).toEqual(reason);
+        expect(hardwareNote(parsed.hardware)).toEqual(note);
+        expect(parsed.rows[0].hardware).toBeUndefined();
+    });
+
+    it('describes the group', () => {
+        expect(HARDWARE_GROUP_TITLE).toContain('This machine has no L3 cache counters.');
+    });
+
+    it('takes a benchmark called constructor or __proto__ for what it is', () => {
+        const json = JSON.parse(fixture('all-counters'));
+        json.benchmarks = [
+            {run_name: 'constructor', name: 'constructor', cpu_time: 1, real_time: 1, run_type: 'iteration'},
+            {run_name: '__proto__', name: '__proto__', cpu_time: 1, real_time: 1, run_type: 'iteration'},
+        ];
+        json.ce_perf_counters.benchmarks = JSON.parse(
+            '{"__proto__": {"cpuNs": 1e8, "activeFraction": 1, "approximate": false, "counts": {"instructions": 5e8}}}',
+        );
+        const parsed = parseBenchmarkJson(JSON.stringify(json))!;
+        expect(parsed.rows[0].hardware).toBeUndefined();
+        expect(parsed.rows[1].hardware).toMatchObject({kind: 'counts'});
+    });
+
+    it('ignores a block it does not understand, leaving the results as they are', () => {
+        for (const block of [
+            'text',
+            {counters: 'none'},
+            {counters: []},
+            {counters: [{id: 'x'}], benchmarks: {}},
+            {counters: [{id: 'i', name: 'I', description: ''}], unavailable: 'because'},
+            {counters: [{id: 'i', name: 'I', description: ''}]},
+        ]) {
+            const json = JSON.parse(fixture('all-counters'));
+            json.ce_perf_counters = block;
+            const parsed = parseBenchmarkJson(JSON.stringify(json))!;
+            expect(parsed.hardware).toBeUndefined();
+            expect(parsed.rows).toHaveLength(3);
+        }
+        const json = JSON.parse(fixture('all-counters'));
+        json.ce_perf_counters.benchmarks['BM_Chase/16384'] = {unavailable: 'because'};
+        json.ce_perf_counters.benchmarks['BM_Chase/1048576'] = {cpuNs: 0, activeFraction: 1, counts: {}};
+        const rows = parseBenchmarkJson(JSON.stringify(json))!.rows;
+        expect(rows[0].hardware).toBeUndefined();
+        expect(rows[1].hardware).toBeUndefined();
+        expect(rows[2].hardware).toMatchObject({kind: 'counts'});
     });
 });

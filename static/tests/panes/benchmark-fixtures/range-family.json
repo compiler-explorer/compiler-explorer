@@ -1,0 +1,415 @@
+{
+  "context": {
+    "date": "2026-12-09T10:00:00+00:00",
+    "host_name": "ip-10-0-0-1",
+    "executable": "./bench",
+    "num_cpus": 4,
+    "mhz_per_cpu": 2900,
+    "cpu_scaling_enabled": false,
+    "caches": [],
+    "load_avg": [0.1, 0.1, 0.1],
+    "library_version": "v1.9.4",
+    "library_build_type": "release",
+    "json_schema_version": 1,
+    "ce_cpu_model": "Intel(R) Xeon(R) Platinum 8488C"
+  },
+  "benchmarks": [
+    {
+      "run_name": "BM_Chase/4096",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/4096_mean",
+      "aggregate_name": "mean",
+      "real_time": 0.9008999999999999,
+      "cpu_time": 0.9
+    },
+    {
+      "run_name": "BM_Chase/4096",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/4096_median",
+      "aggregate_name": "median",
+      "real_time": 0.9008999999999999,
+      "cpu_time": 0.9
+    },
+    {
+      "run_name": "BM_Chase/4096",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/4096_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.009009,
+      "cpu_time": 0.009000000000000001
+    },
+    {
+      "run_name": "BM_Chase/4096",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/4096_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    },
+    {
+      "run_name": "BM_Chase/32768",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/32768_mean",
+      "aggregate_name": "mean",
+      "real_time": 1.1011,
+      "cpu_time": 1.1
+    },
+    {
+      "run_name": "BM_Chase/32768",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/32768_median",
+      "aggregate_name": "median",
+      "real_time": 1.1011,
+      "cpu_time": 1.1
+    },
+    {
+      "run_name": "BM_Chase/32768",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/32768_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.011011,
+      "cpu_time": 0.011000000000000001
+    },
+    {
+      "run_name": "BM_Chase/32768",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/32768_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    },
+    {
+      "run_name": "BM_Chase/262144",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/262144_mean",
+      "aggregate_name": "mean",
+      "real_time": 2.6026,
+      "cpu_time": 2.6
+    },
+    {
+      "run_name": "BM_Chase/262144",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/262144_median",
+      "aggregate_name": "median",
+      "real_time": 2.6026,
+      "cpu_time": 2.6
+    },
+    {
+      "run_name": "BM_Chase/262144",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/262144_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.026026,
+      "cpu_time": 0.026000000000000002
+    },
+    {
+      "run_name": "BM_Chase/262144",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/262144_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    },
+    {
+      "run_name": "BM_Chase/2097152",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/2097152_mean",
+      "aggregate_name": "mean",
+      "real_time": 4.9049,
+      "cpu_time": 4.9
+    },
+    {
+      "run_name": "BM_Chase/2097152",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/2097152_median",
+      "aggregate_name": "median",
+      "real_time": 4.9049,
+      "cpu_time": 4.9
+    },
+    {
+      "run_name": "BM_Chase/2097152",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/2097152_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.049048999999999995,
+      "cpu_time": 0.049
+    },
+    {
+      "run_name": "BM_Chase/2097152",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/2097152_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    },
+    {
+      "run_name": "BM_Chase/16777216",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/16777216_mean",
+      "aggregate_name": "mean",
+      "real_time": 38.2382,
+      "cpu_time": 38.2
+    },
+    {
+      "run_name": "BM_Chase/16777216",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/16777216_median",
+      "aggregate_name": "median",
+      "real_time": 38.2382,
+      "cpu_time": 38.2
+    },
+    {
+      "run_name": "BM_Chase/16777216",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/16777216_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.382382,
+      "cpu_time": 0.38200000000000006
+    },
+    {
+      "run_name": "BM_Chase/16777216",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/16777216_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    },
+    {
+      "run_name": "BM_Chase/134217728",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/134217728_mean",
+      "aggregate_name": "mean",
+      "real_time": 69.56949999999999,
+      "cpu_time": 69.5
+    },
+    {
+      "run_name": "BM_Chase/134217728",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/134217728_median",
+      "aggregate_name": "median",
+      "real_time": 69.56949999999999,
+      "cpu_time": 69.5
+    },
+    {
+      "run_name": "BM_Chase/134217728",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/134217728_stddev",
+      "aggregate_name": "stddev",
+      "real_time": 0.695695,
+      "cpu_time": 0.6950000000000001
+    },
+    {
+      "run_name": "BM_Chase/134217728",
+      "run_type": "aggregate",
+      "repetitions": 5,
+      "threads": 1,
+      "iterations": 5,
+      "time_unit": "ns",
+      "name": "BM_Chase/134217728_cv",
+      "aggregate_name": "cv",
+      "aggregate_unit": "percentage",
+      "real_time": 0.01,
+      "cpu_time": 0.01
+    }
+  ],
+  "ce_perf_counters": {
+    "counters": [
+      {
+        "id": "instructions",
+        "name": "Instructions",
+        "description": "Instructions executed in user space."
+      },
+      {
+        "id": "l1d",
+        "name": "L1D misses",
+        "description": "Cache lines brought into the L1 data cache because the data was not already there."
+      },
+      {
+        "id": "l2",
+        "name": "L2 misses",
+        "description": "Requests that missed the L2 cache and went on to L3 or memory: data, code and prefetches."
+      },
+      {
+        "id": "dtlb",
+        "name": "dTLB walks",
+        "description": "Data loads whose address was in no TLB, so the CPU walked the page tables."
+      },
+      {
+        "id": "itlb",
+        "name": "iTLB walks",
+        "description": "Instruction fetches whose address was in no TLB, so the CPU walked the page tables."
+      }
+    ],
+    "benchmarks": {
+      "BM_Chase/4096": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 3413333333,
+          "l1d": 284444,
+          "l2": 0,
+          "dtlb": 0,
+          "itlb": 0
+        }
+      },
+      "BM_Chase/32768": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 2792727273,
+          "l1d": 930909,
+          "l2": 93091,
+          "dtlb": 0,
+          "itlb": 186182
+        }
+      },
+      "BM_Chase/262144": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 1181538462,
+          "l1d": 88615385,
+          "l2": 295385,
+          "dtlb": 39385,
+          "itlb": 78769
+        }
+      },
+      "BM_Chase/2097152": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 626938776,
+          "l1d": 101355102,
+          "l2": 52244898,
+          "dtlb": 62694,
+          "itlb": 52245
+        }
+      },
+      "BM_Chase/16777216": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 80418848,
+          "l1d": 13269110,
+          "l2": 24125654,
+          "dtlb": 4691099,
+          "itlb": 5361
+        }
+      },
+      "BM_Chase/134217728": {
+        "cpuNs": 512000000.0,
+        "activeFraction": 1.0,
+        "approximate": false,
+        "counts": {
+          "instructions": 44201439,
+          "l1d": 7366906,
+          "l2": 21364029,
+          "dtlb": 9576978,
+          "itlb": 3683
+        }
+      }
+    }
+  }
+}

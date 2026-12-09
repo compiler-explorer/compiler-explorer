@@ -45,6 +45,11 @@ mixin chartOption(attr, value, text, title)
             button.dropdown-item.benchmark-menu-option.benchmark-show-noop(type="button" role="menuitemcheckbox" aria-checked="false" title="Show the Noop benchmark itself. It measures an empty loop, as a yardstick; it's hidden by default because it isn't interesting on its own.")
               span.fas.fa-check.benchmark-menu-check(aria-hidden="true")
               | Show Noop
+          .benchmark-counter-controls.d-none
+            .dropdown-divider(role="separator")
+            button.dropdown-item.benchmark-menu-option.benchmark-show-counters(type="button" role="menuitemcheckbox" aria-checked="true" title="Show the hardware counters (cache and TLB misses, instructions) that were counted for each benchmark. Turn them off to give the table more room.")
+              span.fas.fa-check.benchmark-menu-check(aria-hidden="true")
+              | Hardware counters
       button.btn.btn-sm.btn-light.benchmark-chart-control.benchmark-download(type="button" title="Download chart as PNG" aria-label="Download chart as PNG")
         span.fas.fa-download(aria-hidden="true")
       select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
@@ -67,6 +72,9 @@ mixin chartOption(attr, value, text, title)
           | the library, such as PauseTiming, are slower.
       .benchmark-note.benchmark-note-info.benchmark-provenance.d-none
         span.fas.fa-clock-rotate-left(aria-hidden="true")
+        span.benchmark-note-text
+      .benchmark-note.benchmark-note-info.benchmark-counters-note.d-none
+        span.fas.fa-circle-info(aria-hidden="true")
         span.benchmark-note-text
       .benchmark-note.benchmark-archive-differs.d-none
         span.fas.fa-triangle-exclamation(aria-hidden="true")
