@@ -179,9 +179,18 @@ describe('An execution worker thread', () => {
         const sender = {isReadyForNewMessages: () => true, send: vi.fn()} as any;
         const environment = {ceProps: makeProps({binaryExecTimeoutMs: 20_000 as any})} as any;
         const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
-        const run = (sentTimestampMs: number) =>
+        const run = (sentTimestampMs: number, queueWaitMs?: number) =>
             tryOneExecution(
-                {pop: async () => ({guid: 'g', hash: 'h', params: {}, timeoutMs: 30_000, sentTimestampMs})} as any,
+                {
+                    pop: async () => ({
+                        guid: 'g',
+                        hash: 'h',
+                        params: {},
+                        timeoutMs: 30_000,
+                        queueWaitMs,
+                        sentTimestampMs,
+                    }),
+                } as any,
                 environment,
                 sender,
                 pool,
@@ -192,9 +201,13 @@ describe('An execution worker thread', () => {
         await run(Date.now() - 10_000);
         // Queued so long that the download used up the rest of the wait: not run, and nothing sent.
         await run(Date.now() - 32_000);
+        // Queued for 10s of a 60s allowance: the whole run is left.
+        await run(Date.now() - 10_000, 60_000);
+        // Queued for 80s of a 60s allowance: 92.5s wait, less 80s queued, 1s downloading and 1s for the reply.
+        await run(Date.now() - 80_000, 60_000);
 
-        expect(limits).toEqual([30_000, 20_500]);
-        expect(sender.send).toHaveBeenCalledTimes(2);
+        expect(limits).toEqual([30_000, 20_500, 30_000, 10_500]);
+        expect(sender.send).toHaveBeenCalledTimes(4);
     });
 });
 
