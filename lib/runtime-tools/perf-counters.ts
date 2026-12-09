@@ -268,9 +268,17 @@ type Window = {
 };
 
 // The window's CPU time against that of the benchmark's final runs, which the window has too, along with the runs that
-// calibrated how many iterations to make. So it should be at least about as much, and not many times more.
+// calibrated how many iterations to make. So it should be at least about as much, and not many times more. The upper
+// bound is generous because Google Benchmark's warm-up (--benchmark_min_warmup_time) is timed and so lands in the window
+// too, but not in the final runs, and a long warm-up would otherwise make a sound benchmark look unclear.
 const MIN_CPU_RATIO = 0.5;
-const MAX_CPU_RATIO = 4;
+const MAX_CPU_RATIO = 10;
+
+/**
+ * The run names of a benchmark results file, in the order Google Benchmark ran them. A benchmark that errored or was
+ * skipped is in `all` and in `failed`: it may or may not have had a timing loop, and so a window, of its own.
+ */
+export type RunNames = {all: string[]; failed: ReadonlySet<string>};
 
 /**
  * Sums each benchmark's timed slices. The program flushes its results file after each benchmark, in the gap between
@@ -278,7 +286,10 @@ const MAX_CPU_RATIO = 4;
  * after the last flush form a final window of their own: the watcher may be closed before the event for the last
  * flush was delivered, and that window is then the last benchmark's. If that flush was delivered, what follows it is
  * idle, which makes the window empty. Windows with no timed code at all belong to nobody. What is left must be one
- * window for each benchmark in the results, or the two can't be told apart and nothing is reported.
+ * window for each benchmark in the results, or the two can't be told apart and nothing is reported. A benchmark that
+ * errored or was skipped in the middle of its loop has a window, but one skipped before its loop usually has none, so
+ * the windows are taken to be those of all the benchmarks if there are as many, and else of those that did not fail.
+ * Either way the failed ones are left out of the result.
  *
  * A slice belongs to the window it started in, not the one it ended in: the slice that holds the last timer stop is
  * sampled after the last flush, and would make a window of its own. The flushes and the slices, ordered by their start,
@@ -290,7 +301,7 @@ const MAX_CPU_RATIO = 4;
 export function attributeSlices(
     slices: Slice[],
     flushesNs: bigint[],
-    runNames: string[],
+    runNames: RunNames,
     counters: PerfCounter[],
     finalCpuNs: ReadonlyMap<string, number>,
 ): PerfCountersBlock {
@@ -328,11 +339,16 @@ export function attributeSlices(
     }
 
     const used = windows.filter(window => window.timed + window.boundary > 0);
-    if (used.length !== runNames.length) return {counters: info, unavailable: 'unmatched'};
+    const good = runNames.all.filter(name => !runNames.failed.has(name));
+    let named: string[];
+    if (used.length === runNames.all.length) named = runNames.all;
+    else if (used.length === good.length) named = good;
+    else return {counters: info, unavailable: 'unmatched'};
 
     // No prototype, so that a benchmark called "__proto__" is just a benchmark.
     const benchmarks: Record<string, BenchmarkCounts | {unavailable: BenchmarkUnavailableReason}> = Object.create(null);
-    runNames.forEach((name, i) => {
+    named.forEach((name, i) => {
+        if (runNames.failed.has(name)) return;
         const window = used[i];
         if (window.boundary > window.timed) {
             benchmarks[name] = {unavailable: 'timing-unclear'};
@@ -362,20 +378,35 @@ function isImplausible(windowCpuNs: number, finalNs: number | undefined): boolea
 
 const NS_PER_UNIT: Record<string, number> = {ns: 1, us: 1e3, ms: 1e6, s: 1e9};
 
-// A benchmark that failed has no results of its own, and the client leaves it out.
+// Google Benchmark's complexity analysis adds BigO and RMS entries, under the name without the arguments. They are
+// not benchmarks that ran, and have no window.
+function isComplexityEntry(entry: any): boolean {
+    return entry.aggregate_name === 'BigO' || entry.aggregate_name === 'RMS' || 'big_o' in entry || 'rms' in entry;
+}
+
+// A benchmark that failed or was skipped has no results of its own, and the client leaves it out.
+function isFailed(entry: any): boolean {
+    return entry.error_occurred === true || entry.skipped === true;
+}
+
 function resultEntries(benchmarkJson: {benchmarks?: unknown}): any[] {
     if (!Array.isArray(benchmarkJson.benchmarks)) return [];
-    return benchmarkJson.benchmarks.filter(entry => entry && entry.error_occurred !== true);
+    return benchmarkJson.benchmarks.filter(
+        entry => typeof entry === 'object' && entry !== null && !isComplexityEntry(entry),
+    );
 }
 
 // The benchmarks in the order Google Benchmark ran them: each run_name once, however many repetitions it had.
-export function runNamesOf(benchmarkJson: {benchmarks?: unknown}): string[] {
-    const names = new Set<string>();
+export function runNamesOf(benchmarkJson: {benchmarks?: unknown}): RunNames {
+    const all = new Set<string>();
+    const failed = new Set<string>();
     for (const entry of resultEntries(benchmarkJson)) {
         const name = entry.run_name ?? entry.name;
-        if (typeof name === 'string') names.add(name);
+        if (typeof name !== 'string') continue;
+        all.add(name);
+        if (isFailed(entry)) failed.add(name);
     }
-    return [...names];
+    return {all: [...all], failed};
 }
 
 /**
@@ -387,7 +418,7 @@ export function finalCpuNsOf(benchmarkJson: {benchmarks?: unknown}): Map<string,
     const totals = new Map<string, number>();
     const unknown = new Set<string>();
     for (const entry of resultEntries(benchmarkJson)) {
-        if (entry.run_type === 'aggregate') continue;
+        if (entry.run_type === 'aggregate' || isFailed(entry)) continue;
         const name = entry.run_name ?? entry.name;
         if (typeof name !== 'string') continue;
         const unit = NS_PER_UNIT[entry.time_unit ?? 'ns'];
@@ -418,22 +449,48 @@ export async function addPerfCounters(
     perf: PerfSettings,
     timeoutMs: number,
     watcher: FlushWatcher,
+    programArgs: string[],
 ): Promise<void> {
     const artifact = result.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
     if (!artifact || perf.counters.length === 0) return;
     let block: PerfCountersBlock;
     try {
         const benchmarkJson = JSON.parse(Buffer.from(artifact.content, 'base64').toString('utf8'));
-        block = await readBack(benchmarkJson, homeDir, perf, timeoutMs, watcher);
+        const read = await readBack(benchmarkJson, homeDir, perf, timeoutMs, watcher, programArgs);
+        block = read.block;
+        // A rerun might well count, so don't let the cache keep a result without when it could change.
+        if (read.rerunMayDiffer) result.okToCache = false;
         artifact.content = Buffer.from(JSON.stringify({...benchmarkJson, ce_perf_counters: block})).toString('base64');
     } catch (e) {
         logger.error('Could not add the perf counters:', e);
         result.okToCache = false;
         return;
     }
-    // A rerun might well count, or match, so don't let the cache keep this result without.
-    if (block.unavailable) result.okToCache = false;
 }
+
+/**
+ * Whether the program's arguments turn on Google Benchmark's random interleaving. The last of the flag's occurrences
+ * wins, as it does for Google Benchmark, and the flag alone means true.
+ */
+export function enablesInterleaving(args: string[]): boolean {
+    const flag = '--benchmark_enable_random_interleaving';
+    let enabled = false;
+    for (const arg of args) {
+        if (arg === flag) {
+            enabled = true;
+        } else if (arg.startsWith(`${flag}=`)) {
+            const value = arg.slice(flag.length + 1).toLowerCase();
+            enabled = !['false', '0', 'no', 'off'].includes(value);
+        }
+    }
+    return enabled;
+}
+
+type ReadBack = {
+    block: PerfCountersBlock;
+    // Whether a rerun might give a different block: true for a timeout or a failure to run, and not for a decided outcome.
+    rerunMayDiffer: boolean;
+};
 
 async function readBack(
     benchmarkJson: {benchmarks?: unknown},
@@ -441,12 +498,19 @@ async function readBack(
     perf: PerfSettings,
     timeoutMs: number,
     watcher: FlushWatcher,
-): Promise<PerfCountersBlock> {
+    programArgs: string[],
+): Promise<ReadBack> {
     const info = perf.counters.map(({id, name, description}) => ({id, name, description}));
-    const failed: PerfCountersBlock = {counters: info, unavailable: 'failed'};
+    const failed: ReadBack = {block: {counters: info, unavailable: 'failed'}, rerunMayDiffer: true};
+    const decided = (unavailable: 'unmatched' | 'interleaved' | 'failed'): ReadBack => ({
+        block: {counters: info, unavailable},
+        rerunMayDiffer: false,
+    });
+    // Repetitions of different benchmarks are mixed, so the windows are not one for each benchmark.
+    if (enablesInterleaving(programArgs)) return decided('interleaved');
     if (watcher.failed) return failed;
     // The flushes after the bound were not recorded, so they can't be told from the benchmarks.
-    if (watcher.overflowed) return {counters: info, unavailable: 'unmatched'};
+    if (watcher.overflowed) return decided('unmatched');
     let script: Awaited<ReturnType<typeof exec.execute>>;
     try {
         script = await exec.execute(
@@ -465,7 +529,16 @@ async function readBack(
         logger.error('Could not run perf script:', e);
         return failed;
     }
-    if (script.code !== 0 || script.timedOut || script.truncated) {
+    if (script.timedOut) {
+        logger.warn('perf script timed out');
+        return failed;
+    }
+    // Too big to read is as big the next time.
+    if (script.truncated) {
+        logger.warn('perf script printed more than it may');
+        return decided('failed');
+    }
+    if (script.code !== 0) {
         logger.warn(`perf script failed with code ${script.code}: ${script.stderr.trim()}`);
         return failed;
     }
@@ -474,11 +547,12 @@ async function readBack(
         logger.warn('Could not read the output of perf script');
         return failed;
     }
-    return attributeSlices(
+    const block = attributeSlices(
         sliceSamples(samples),
         watcher.flushes,
         runNamesOf(benchmarkJson),
         perf.counters,
         finalCpuNsOf(benchmarkJson),
     );
+    return {block, rerunMayDiffer: block.unavailable === 'not-counted'};
 }

@@ -59,7 +59,7 @@ export type RowHardware =
     | {kind: 'unavailable'; reason: BenchmarkUnavailable};
 
 export type BenchmarkUnavailable = 'too-short' | 'timing-unclear';
-export type RunUnavailable = 'not-counted' | 'unmatched' | 'failed';
+export type RunUnavailable = 'not-counted' | 'unmatched' | 'interleaved' | 'failed';
 
 export type RunHardware = {
     counters: HardwareCounter[];
@@ -298,7 +298,7 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
 }
 
 const BENCHMARK_REASONS: BenchmarkUnavailable[] = ['too-short', 'timing-unclear'];
-const RUN_REASONS: RunUnavailable[] = ['not-counted', 'unmatched', 'failed'];
+const RUN_REASONS: RunUnavailable[] = ['not-counted', 'unmatched', 'interleaved', 'failed'];
 
 function isCounter(c: any): c is HardwareCounter {
     return typeof c === 'object' && c !== null && isString(c.id) && isString(c.name) && isString(c.description);
@@ -348,6 +348,7 @@ const BENCHMARK_REASON_TEXT: Record<BenchmarkUnavailable, string> = {
 const RUN_REASON_TEXT: Record<RunUnavailable, string> = {
     'not-counted': "No hardware counters for this run: the CPU's counters were not available.",
     unmatched: "Hardware counters could not be matched to this run's benchmarks.",
+    interleaved: "Hardware counters can't be split between benchmarks when random interleaving is on.",
     failed: 'Hardware counters could not be read for this run.',
 };
 

@@ -478,6 +478,7 @@ describe('Hardware counters in benchmark results', () => {
     it.each([
         ['not-counted', "No hardware counters for this run: the CPU's counters were not available."],
         ['unmatched', "Hardware counters could not be matched to this run's benchmarks."],
+        ['interleaved', "Hardware counters can't be split between benchmarks when random interleaving is on."],
         ['failed', 'Hardware counters could not be read for this run.'],
     ])('says in one note, with no cells, that a run is %s', (reason, note) => {
         const parsed = parseBenchmarkJson(fixture(`run-${reason}`))!;

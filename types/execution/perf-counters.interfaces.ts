@@ -31,7 +31,7 @@ export type PerfCounterInfo = {
 };
 
 // Why a run, or one benchmark in it, has no counts. The client shows these as given, so the names are part of the data.
-export type RunUnavailableReason = 'not-counted' | 'unmatched' | 'failed';
+export type RunUnavailableReason = 'not-counted' | 'unmatched' | 'interleaved' | 'failed';
 export type BenchmarkUnavailableReason = 'too-short' | 'timing-unclear';
 
 export type BenchmarkCounts = {

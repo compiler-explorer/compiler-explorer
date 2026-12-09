@@ -385,7 +385,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         if (perf) {
             await Promise.all([
                 addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                watcher ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs, watcher) : undefined,
+                watcher ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs, watcher, args) : undefined,
             ]);
         }
         return processed;
