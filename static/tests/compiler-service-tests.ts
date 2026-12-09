@@ -22,9 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import $ from 'jquery';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {describeRequestStatus, executionStatusWording} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
 
 describe('Describing how a request is getting on', () => {
     const benchmark = {host: 'a benchmark host', run: 'benchmark'};
@@ -51,5 +52,60 @@ describe('Describing how a request is getting on', () => {
 
     it('says nothing of a state it does not know', () => {
         expect(describeRequestStatus({state: 'something-new'} as any, benchmark)).toBeUndefined();
+    });
+});
+
+describe('A request answered asynchronously', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    function answer(settings: any, status: number, body: any, headers: Record<string, string> = {}) {
+        settings.success(body, 'success', {status, getResponseHeader: (name: string) => headers[name] ?? null});
+    }
+
+    it('asks for the wait it was given, and hands on the status of each pending answer', async () => {
+        vi.useFakeTimers();
+        try {
+            const calls: any[] = [];
+            vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+                calls.push(settings);
+                return undefined as any;
+            }) as any);
+            const statuses: any[] = [];
+            const service = new CompilerService({on: () => {}} as any);
+            const done = service.submit(
+                {compiler: 'g', source: 'x', bypassCache: 1},
+                {onStatus: status => statuses.push(status), waitSecs: 2},
+            );
+
+            expect(calls[0].headers.Prefer).toEqual('respond-async, wait=2');
+            answer(
+                calls[0],
+                202,
+                {jobId: 'j', state: 'pending', status: {state: 'waiting-for-host', queueDepth: 3}},
+                {
+                    Location: '/api/job/j',
+                    'Retry-After': '1',
+                },
+            );
+            await vi.advanceTimersByTimeAsync(1000);
+            answer(calls[1], 202, {jobId: 'j', state: 'pending', status: {state: 'running'}});
+            await vi.advanceTimersByTimeAsync(1000);
+            answer(calls[2], 200, {code: 0});
+
+            expect(((await done) as any).result).toEqual({code: 0});
+            expect(statuses).toEqual([{state: 'waiting-for-host', queueDepth: 3}, {state: 'running'}]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('asks for the usual wait without a caller that follows its status', () => {
+        const calls: any[] = [];
+        vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+            calls.push(settings);
+            return undefined as any;
+        }) as any);
+        new CompilerService({on: () => {}} as any).submit({compiler: 'g', source: 'x', bypassCache: 1});
+        expect(calls[0].headers.Prefer).toEqual('respond-async, wait=20');
     });
 });
