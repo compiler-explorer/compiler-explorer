@@ -156,8 +156,9 @@ function eventMatches(printed: string, event: string): boolean {
 }
 
 /**
- * Reads the output of `perf script -F tid,time,period,event`. Returns undefined if it is not in that form, or if some
- * sample is missing one of the group's members, which would leave the counts of that thread meaningless.
+ * Reads the output of `perf script -F tid,time,period,event`. Perf leaves out the line of a member whose count did not
+ * change since the previous sample, so a member that a sample has no line for counted nothing, and its delta is zero.
+ * Returns undefined if the output is not in that form, or names an event that is not one of the group's.
  */
 export function parsePerfScript(text: string, counters: PerfCounter[]): CounterSample[] | undefined {
     const members = [
@@ -167,7 +168,6 @@ export function parsePerfScript(text: string, counters: PerfCounter[]): CounterS
     ];
     const samples: CounterSample[] = [];
     let current: CounterSample | undefined;
-    const complete = () => !current || current.deltas.size === members.length;
     try {
         for (const line of text.split('\n')) {
             if (!line.trim()) continue;
@@ -178,8 +178,7 @@ export function parsePerfScript(text: string, counters: PerfCounter[]): CounterS
             if (!Number.isFinite(delta) || !member) return undefined;
             const timeNs = parseTimeNs(time.slice(0, -1));
             if (!current || current.tid !== tid || current.timeNs !== timeNs) {
-                if (!complete()) return undefined;
-                current = {tid, timeNs, deltas: new Map()};
+                current = {tid, timeNs, deltas: new Map(members.map(m => [m.key, 0]))};
                 samples.push(current);
             }
             current.deltas.set(member.key, delta);
@@ -188,7 +187,7 @@ export function parsePerfScript(text: string, counters: PerfCounter[]): CounterS
         // BigInt refuses a time that is not a number.
         return undefined;
     }
-    return complete() ? samples : undefined;
+    return samples;
 }
 
 export type Slice = {
@@ -234,9 +233,11 @@ type Window = {timed: number; boundary: number; cpuNs: number; wallNs: number; c
 
 /**
  * Sums each benchmark's timed slices. The program flushes its results file after each benchmark, in the gap between
- * two, so the slices between one flush and the next belong to the benchmark that was flushed by the second. Slices
- * after the last flush, and windows with no timed code at all, belong to nobody. What is left must be one window for
- * each benchmark in the results, or the two can't be told apart and nothing is reported.
+ * two, so the slices between one flush and the next belong to the benchmark that was flushed by the second. The slices
+ * after the last flush form a final window of their own: the watcher may be closed before the event for the last
+ * flush was delivered, and that window is then the last benchmark's. If that flush was delivered, what follows it is
+ * idle, which makes the window empty. Windows with no timed code at all belong to nobody. What is left must be one
+ * window for each benchmark in the results, or the two can't be told apart and nothing is reported.
  */
 export function attributeSlices(
     slices: Slice[],
@@ -247,10 +248,12 @@ export function attributeSlices(
     const info = counters.map(({id, name, description}) => ({id, name, description}));
     if (slices.length === 0) return {counters: info, unavailable: 'not-counted'};
 
-    const windows: Window[] = flushesNs.map(() => ({timed: 0, boundary: 0, cpuNs: 0, wallNs: 0, counts: {}}));
+    // One window for each flush, ending at it, and the final one after the last flush.
+    const windows: Window[] = [...flushesNs, 0n].map(() => ({timed: 0, boundary: 0, cpuNs: 0, wallNs: 0, counts: {}}));
     for (const slice of slices) {
-        const window = windows[flushesNs.findIndex(flush => slice.timeNs <= flush)];
-        if (!window || slice.kind === 'idle') continue;
+        const found = flushesNs.findIndex(flush => slice.timeNs <= flush);
+        const window = windows[found < 0 ? flushesNs.length : found];
+        if (slice.kind === 'idle') continue;
         if (slice.kind === 'boundary') {
             window.boundary++;
             continue;

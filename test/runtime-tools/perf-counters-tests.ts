@@ -46,9 +46,9 @@ import {CompilationResult, ExecutionOptions} from '../../types/compilation/compi
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 
-// The fixtures below are synthetic: the layout of `perf script -F tid,time,period,event` output is taken from the
-// design (one line per member of the group per sample, "tid time: delta event:"), not captured from a PMU. They have to
-// be checked against a real recording on the profile hosts before this can be trusted.
+// Most fixtures below are synthetic, in the layout of `perf script -F tid,time,period,event` output: one line per
+// member of the group that counted something at a sample, "tid time: delta event:". The last describe block runs a
+// real capture from a c8i host.
 
 const counters: PerfCounter[] = [
     {id: 'instructions', event: 'instructions', name: 'Instructions', description: 'Instructions executed.'},
@@ -101,14 +101,19 @@ function scriptLines(tid: number, startMs: number, slices: Slice[]): {timeNs: bi
     return slices.map((slice, i) => {
         const timeNs = START_NS + BigInt(startMs + i + 1) * MS;
         const time = secondsText(timeNs);
-        const line = (delta: number, event: string) => `${String(tid).padStart(7)} ${time}: ${delta} ${event}:`;
+        // Like perf, leave out the members that counted nothing.
+        const line = (delta: number, event: string) => `${String(tid).padStart(7)} ${time}: ${delta} ${event}: `;
         return {
             timeNs,
             lines: [
-                line(slice.cpuNs ?? 1000000, 'task-clock:u'),
-                line(slice.clock ?? 0, 'syscalls:sys_enter_clock_gettime'),
-                line(slice.instructions ?? 0, 'instructions:u'),
-                line(slice.l1d ?? 0, 'l1d.replacement:u'),
+                line(slice.cpuNs ?? 1000000, 'task-clock/period=1000000/u'),
+                ...[
+                    [slice.clock ?? 0, 'syscalls:sys_enter_clock_gettime'],
+                    [slice.instructions ?? 0, 'instructions:u'],
+                    [slice.l1d ?? 0, 'l1d.replacement:u'],
+                ]
+                    .filter(([delta]) => delta !== 0)
+                    .map(([delta, event]) => line(delta as number, event as string)),
             ],
         };
     });
@@ -181,13 +186,27 @@ describe('perf script parsing', () => {
         expect(parsePerfScript(good.replace('100.001000000:', '100.x:'), counters)).toBeUndefined();
     });
 
-    it('refuses a sample that lacks a member, since the thread count after it would be wrong', () => {
-        const lines = script(scriptLines(1, 0, [{}, {}, {}]))
-            .trim()
-            .split('\n');
-        const withoutMiddleMember = lines.filter((_, i) => i !== 5).join('\n');
-        expect(parsePerfScript(withoutMiddleMember, counters)).toBeUndefined();
-        expect(parsePerfScript(lines.slice(0, -1).join('\n'), counters)).toBeUndefined();
+    it('reads a sample that has only the leader line as having counted nothing else', () => {
+        const samples = parsePerfScript(
+            '   1543   877.740441130:   1000486       task-clock/period=1000000/u: \n',
+            counters,
+        );
+        expect(samples).toEqual([
+            {
+                tid: '1543',
+                timeNs: 877740441130n,
+                deltas: new Map([
+                    ['timer', 1000486],
+                    ['clock', 0],
+                    ['instructions', 0],
+                    ['l1d', 0],
+                ]),
+            },
+        ]);
+    });
+
+    it('refuses an event that is not one of the group', () => {
+        expect(parsePerfScript('1 5.000000001: 7 cycles:u:\n', counters)).toBeUndefined();
     });
 });
 
@@ -292,15 +311,24 @@ describe('perf counter attribution', () => {
         expect(withHeader).toEqual(noHeader);
     });
 
-    it('ignores several writes of one flush, and slices after the last flush', () => {
-        const slices = [...benchmark(30), ...benchmark(30)];
-        const first = benchmark(30).length;
+    it('ignores several writes of one flush, and the idle time after the last one', () => {
+        const first = benchmark(30);
+        const slices = [...first, {}, {}, {}];
         const block = attribute(
             [slices],
-            [flushAfter(first), flushAfter(first) + 1000n, flushAfter(first) + 2000n],
+            [flushAfter(first.length), flushAfter(first.length) + 1000n, flushAfter(first.length) + 2000n],
             ['BM'],
         );
         expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
+    });
+
+    it('gives the slices after the last flush to the last benchmark, if the event for its flush never came', () => {
+        const first = benchmark(30);
+        const second = benchmark(36, {instructions: 1000000, l1d: 50});
+        const block = attribute([[...first, ...second]], [flushAfter(0), flushAfter(first.length)], ['A', 'B']);
+        expect(block.unavailable).toBeUndefined();
+        expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000, counts: {instructions: 90000000, l1d: 30000}});
+        expect(block.benchmarks!.B).toMatchObject({cpuNs: 36000000, counts: {instructions: 36000000, l1d: 1800}});
     });
 
     it('reports nothing for any benchmark if the windows are not the benchmarks in number', () => {
@@ -308,7 +336,7 @@ describe('perf counter attribution', () => {
         const flushes = [flushAfter(34), flushAfter(68)];
         expect(attribute([slices], flushes, ['A'])).toEqual({counters: info, unavailable: 'unmatched'});
         expect(attribute([slices], flushes, ['A', 'B', 'C'])).toEqual({counters: info, unavailable: 'unmatched'});
-        expect(attribute([slices], [], ['A'])).toEqual({counters: info, unavailable: 'unmatched'});
+        expect(attribute([slices], [], ['A', 'B'])).toEqual({counters: info, unavailable: 'unmatched'});
     });
 
     it('reports that nothing was counted when the group never produced a sample', () => {
@@ -592,5 +620,53 @@ describe('flush watcher', () => {
         const watcher = new FlushWatcher(path.join(dir, 'missing'));
         expect(watcher.failed).toBe(true);
         expect(() => watcher.close()).not.toThrow();
+    });
+});
+
+describe('a real capture from a c8i host', () => {
+    // A pointer chase over 16 KB, 256 KB and 2 MB, recorded through nsjail with the counters' group: the output of
+    // perf script, the results file, and the CLOCK_MONOTONIC time of each change of the results file.
+    const dir = path.join(__dirname, 'perf-counters-capture');
+    const captureCounters: PerfCounter[] = [
+        {id: 'instructions', event: 'instructions', name: 'Instructions', description: ''},
+        {id: 'l1d', event: 'l1d.replacement', name: 'L1D', description: ''},
+        {id: 'l2', event: 'l2_rqsts.miss', name: 'L2', description: ''},
+        {id: 'dtlb', event: 'dtlb_load_misses.walk_completed', name: 'dTLB', description: ''},
+        {id: 'itlb', event: 'itlb_misses.walk_completed', name: 'iTLB', description: ''},
+    ];
+    const benchmarkJson = JSON.parse(fs.readFileSync(path.join(dir, 'fx.json'), 'utf8'));
+    const flushes = fs
+        .readFileSync(path.join(dir, 'flush.txt'), 'utf8')
+        .split('\n')
+        .filter(line => line.startsWith('FLUSH '))
+        .map(line => BigInt(line.split(' ')[1]));
+
+    function perIteration(withFlushes: bigint[]) {
+        const samples = parsePerfScript(fs.readFileSync(path.join(dir, 'fx.txt'), 'utf8'), captureCounters)!;
+        expect(samples).toBeDefined();
+        const block = attributeSlices(sliceSamples(samples), withFlushes, runNamesOf(benchmarkJson), captureCounters);
+        expect(block.unavailable).toBeUndefined();
+        const result: Record<string, Record<string, number>> = {};
+        for (const entry of benchmarkJson.benchmarks) {
+            const counts = block.benchmarks![entry.run_name];
+            expect(counts, entry.run_name).not.toHaveProperty('unavailable');
+            const {cpuNs, counts: totals} = counts as {cpuNs: number; counts: Record<string, number>};
+            result[entry.run_name] = Object.fromEntries(
+                Object.entries(totals).map(([id, count]) => [id, (count / cpuNs) * entry.cpu_time]),
+            );
+        }
+        return result;
+    }
+
+    it('gives every benchmark its counts, and those of the 256 KB chase match perf stat', () => {
+        const result = perIteration(flushes);
+        expect(Object.keys(result)).toEqual(['BM_Chase/16384', 'BM_Chase/262144', 'BM_Chase/2097152']);
+        // Measured with perf stat outside the jail: 827 L1D replacements and 4007 instructions per iteration.
+        expect(Math.abs(result['BM_Chase/262144'].l1d / 827 - 1)).toBeLessThan(0.05);
+        expect(Math.abs(result['BM_Chase/262144'].instructions / 4007 - 1)).toBeLessThan(0.05);
+    });
+
+    it('still matches if the event for the last flush was never delivered', () => {
+        expect(perIteration(flushes.slice(0, -1))).toEqual(perIteration(flushes));
     });
 });
