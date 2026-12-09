@@ -352,13 +352,6 @@ describe('Compiler resend', () => {
         });
 
         expect(compiler.resendResult()).toBe(true);
-        expect(emit).toHaveBeenCalledWith(
-            'compileResult',
-            7,
-            compilerInfo,
-            lastResult,
-            'int main() {}',
-            language,
-        );
+        expect(emit).toHaveBeenCalledWith('compileResult', 7, compilerInfo, lastResult, 'int main() {}', language);
     });
 });
