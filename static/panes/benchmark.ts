@@ -36,7 +36,7 @@ import {
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
-import type {StatusWording} from '../compiler-service.js';
+import {describeRequestStatus, type RequestProgress} from '../compiler-service.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
@@ -333,13 +333,15 @@ export class Benchmark extends Executor {
         }
     }
 
-    protected override statusWording(): StatusWording {
-        return {host: 'a benchmark host', run: 'benchmark'};
-    }
-
-    // Benchmarks often wait in a queue for their hosts, so ask early to hear how that is going.
-    protected override asyncWaitSecs(): number | undefined {
-        return BENCHMARK_ASYNC_WAIT_SECS;
+    // Benchmarks often wait in a queue for their hosts, so ask for a job early to hear how that is going.
+    protected override requestProgress(): RequestProgress {
+        return {
+            onStatus: status => {
+                const description = describeRequestStatus(status);
+                if (description) this.compileTimeLabel.text(` - ${description}`);
+            },
+            waitSecs: BENCHMARK_ASYNC_WAIT_SECS,
+        };
     }
 
     override handleCompileRequestAndResponse(

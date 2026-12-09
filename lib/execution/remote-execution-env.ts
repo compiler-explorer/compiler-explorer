@@ -52,7 +52,7 @@ const remoteExecutionsWaiting = new Gauge({
     help: 'Remote executions this node has started and is still waiting on a result for',
 });
 
-/** Calls `listener` with a remote execution's latest status at once, and again each time it changes. */
+/** Calls `listener` with a remote execution's latest status at once, and again each time it changes. One listener at a time. */
 export type WatchStatus = (listener: (status: RequestStatus) => void) => void;
 
 /** A remote execution under way. `result` never rejects; `cancel` settles it with an error result. */
@@ -128,22 +128,22 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         });
         let settled = false;
         let status: RequestStatus | undefined;
-        const listeners: ((status: RequestStatus) => void)[] = [];
+        let listener: ((status: RequestStatus) => void) | undefined;
         const report = (newStatus: RequestStatus) => {
             if (settled) return;
             status = newStatus;
-            for (const listener of listeners) listener(newStatus);
+            listener?.(newStatus);
         };
         waiter.onStatus = report;
-        const watch: WatchStatus = listener => {
+        const watch: WatchStatus = newListener => {
             if (settled) return;
-            listeners.push(listener);
+            listener = newListener;
             if (status) listener(status);
         };
         const finish = (outcome: BasicExecutionResult) => {
             if (settled) return;
             settled = true;
-            listeners.length = 0;
+            listener = undefined;
             remoteExecutionsWaiting.dec();
             waiter.close().catch(() => {});
             settle(outcome);

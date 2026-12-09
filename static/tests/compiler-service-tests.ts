@@ -25,33 +25,21 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus} from '../compiler-service.js';
 
-describe('Describing how a request is getting on', () => {
-    const benchmark = {host: 'a benchmark host', run: 'benchmark'};
-
-    it('says how many runs were queued ahead of it', () => {
-        expect(describeRequestStatus({state: 'waiting-for-host', queueDepth: 3}, benchmark)).toEqual(
+describe('Describing how a benchmark is getting on', () => {
+    it('says how many runs were queued ahead of it, then that it is running', () => {
+        expect(describeRequestStatus({state: 'waiting-for-host', queueDepth: 3})).toEqual(
             'Waiting for a benchmark host, 3 queued...',
         );
-    });
-
-    it('leaves out an empty or unknown queue', () => {
-        expect(describeRequestStatus({state: 'waiting-for-host', queueDepth: 0}, benchmark)).toEqual(
+        expect(describeRequestStatus({state: 'waiting-for-host', queueDepth: 0})).toEqual(
             'Waiting for a benchmark host...',
         );
-        expect(describeRequestStatus({state: 'waiting-for-host'}, executionStatusWording)).toEqual(
-            'Waiting for an execution host...',
-        );
-    });
-
-    it('says when the run has started', () => {
-        expect(describeRequestStatus({state: 'running'}, benchmark)).toEqual('Running the benchmark...');
-        expect(describeRequestStatus({state: 'running'}, executionStatusWording)).toEqual('Running the program...');
+        expect(describeRequestStatus({state: 'running'})).toEqual('Running the benchmark...');
     });
 
     it('says nothing of a state it does not know', () => {
-        expect(describeRequestStatus({state: 'something-new'} as any, benchmark)).toBeUndefined();
+        expect(describeRequestStatus({state: 'something-new'} as any)).toBeUndefined();
     });
 });
 

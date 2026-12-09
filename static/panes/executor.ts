@@ -39,7 +39,7 @@ import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
-import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
+import type {RequestProgress} from '../compiler-service.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
@@ -109,7 +109,7 @@ export class Executor extends Pane<ExecutorState> {
     private fullCompilerName: JQuery<HTMLElement>;
     private fullTimingInfo: JQuery<HTMLElement>;
     private libsButton: JQuery<HTMLElement>;
-    private compileTimeLabel: JQuery<HTMLElement>;
+    protected compileTimeLabel: JQuery<HTMLElement>;
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
     private panelCompilation: JQuery<HTMLElement>;
@@ -451,24 +451,9 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
-    /** What the status line calls the host a run waits for, and the run itself. */
-    protected statusWording(): StatusWording {
-        return executionStatusWording;
-    }
-
-    /** How long a request waits before it is answered with a job, whose polls report how the request is going. */
-    protected asyncWaitSecs(): number | undefined {
+    /** For a pane whose runs report how they are getting on while they wait. */
+    protected requestProgress(): RequestProgress | undefined {
         return undefined;
-    }
-
-    private requestProgress(): RequestProgress {
-        return {
-            onStatus: status => {
-                const description = describeRequestStatus(status, this.statusWording());
-                if (description) this.compileTimeLabel.text(` - ${description}`);
-            },
-            waitSecs: this.asyncWaitSecs(),
-        };
     }
 
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest): void {

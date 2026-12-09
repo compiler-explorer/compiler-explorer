@@ -56,19 +56,14 @@ export type RequestProgress = {
     waitSecs?: number;
 };
 
-/** The words a pane uses for the host it waits on and for the run itself, such as "a benchmark host" and "benchmark". */
-export type StatusWording = {host: string; run: string};
-
-export const executionStatusWording: StatusWording = {host: 'an execution host', run: 'program'};
-
-/** A status as a few words for a pane's status line, or undefined for a state from a newer server that we don't know. */
-export function describeRequestStatus(status: RequestStatus, wording: StatusWording): string | undefined {
+/** A benchmark's status for its pane's status line, or undefined for a state from a newer server that we don't know. */
+export function describeRequestStatus(status: RequestStatus): string | undefined {
     switch (status.state) {
         case 'running':
-            return `Running the ${wording.run}...`;
+            return 'Running the benchmark...';
         case 'waiting-for-host': {
             const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
-            return `Waiting for ${wording.host}${queued}...`;
+            return `Waiting for a benchmark host${queued}...`;
         }
         default:
             return undefined;

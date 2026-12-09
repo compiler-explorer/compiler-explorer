@@ -81,13 +81,6 @@ export class EventsWsSender extends EventsWsBase {
     }
 }
 
-/** A status sent while a request is under way. Results never have a `type`; frames that are not results always do. */
-export type StatusFrame = RequestStatus & {guid: string; type: 'status'};
-
-function statusOf(frame: StatusFrame): RequestStatus {
-    return {state: frame.state, ...(frame.queueDepth !== undefined && {queueDepth: frame.queueDepth})};
-}
-
 /**
  * The bytes a payload takes in an events websocket frame. API Gateway's limit (WEBSOCKET_SIZE_THRESHOLD) is in
  * bytes, and output that is not ASCII has more of those than characters.
@@ -599,9 +592,9 @@ export class PersistentEventsSender extends EventsWsBase {
      */
     sendStatus(guid: string, status: RequestStatus): void {
         if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) return;
-        const frame: StatusFrame = {...status, guid, type: 'status'};
         try {
-            this.ws.send(JSON.stringify(frame));
+            // Results never have a `type`; frames that are not results always do.
+            this.ws.send(JSON.stringify({...status, guid, type: 'status'}));
         } catch (error) {
             logger.warn(`Failed to send a status for ${guid}:`, error);
         }
@@ -752,7 +745,8 @@ export class EventsWsWaiter extends EventsWsBase {
                 }
                 // Anything with a type is not the result, so it must not end the wait.
                 if (data?.type !== undefined) {
-                    if (data.type === 'status' && !this.settled) this.onStatus?.(statusOf(data as StatusFrame));
+                    if (data.type === 'status' && !this.settled)
+                        this.onStatus?.({state: data.state, queueDepth: data.queueDepth});
                     return;
                 }
                 this.settled = true;
