@@ -26,11 +26,13 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {
+    describeStepTimes,
     doOneCompilation,
     getRequestedBuildSystem,
     isJsonContentType,
     isTooLateToCompile,
     type RemoteCompilationRequest,
+    resultDeadlineMs,
     sendCompilationResultViaWebsocket,
 } from '../lib/compilation/sqs-compilation-queue.js';
 import {CompileHandler} from '../lib/handlers/compile.js';
@@ -79,6 +81,38 @@ describe('Whether a queued request waited too long to be worth compiling', () =>
 
     it('compiles one with no SentTimestamp, as it cannot tell how long it waited', () => {
         expect(isTooLateToCompile(makeMessage({guid: 'abc'}), sentAt + 999_999, 45_000)).toBe(false);
+    });
+});
+
+describe("When a queued request's requester stops waiting", () => {
+    it('is as long after queueing as the requester said it waits', () => {
+        expect(resultDeadlineMs(makeMessage({sentTimestampMs: 1000, resultWaitMs: 60_000}))).toBe(61_000);
+    });
+
+    it('is unknown when the requester did not say', () => {
+        expect(resultDeadlineMs(makeMessage({sentTimestampMs: 1000}))).toBeUndefined();
+    });
+});
+
+describe('Logging what a compilation spent its time on', () => {
+    it('names each step that ran, including the build and run for an execution', () => {
+        const result = {
+            buildEnvSetupTime: 30_000,
+            execTime: 1200,
+            execResult: {execTime: 900, buildResult: {buildEnvSetupTime: 5, execTime: 2000}},
+        } as any;
+        expect(describeStepTimes(result)).toBe(
+            'libraries 30000ms, compile 1200ms, build libraries 5ms, build 2000ms, run 900ms',
+        );
+    });
+
+    it("leaves out times from the cache, which are not this request's", () => {
+        const fromPackage = {execResult: {execTime: 9, buildResult: {execTime: 2000, packageDownloadAndUnzipTime: 40}}};
+        expect(describeStepTimes(fromPackage as any)).toBe('cached build download 40ms, run 9ms');
+        expect(describeStepTimes({retreivedFromCache: true, execTime: 1200} as any)).toBe('from cache');
+        expect(describeStepTimes({execTime: 1200, execResult: {retreivedFromCache: true, execTime: 9}} as any)).toBe(
+            'compile 1200ms, run from cache',
+        );
     });
 });
 
@@ -221,6 +255,18 @@ describe('Sending a result too large for the events websocket', () => {
         await sendCompilationResultViaWebsocket(sender, env, 'a-guid', wide, 5);
 
         expect(sent[0].s3Key).toEqual('temp/abc123');
+    });
+
+    // A worker takes no new work while a result waits for an acknowledgement nobody will send.
+    it('is not sent once its requester has stopped waiting', async () => {
+        const {sent, sender} = makeSender();
+        const {env} = makeEnv('temp/unused');
+        const result = {code: 0, stdout: []} as any;
+
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', result, 5, Date.now() - 1);
+        expect(sent).toHaveLength(0);
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', result, 5, Date.now() + 60_000);
+        expect(sent).toHaveLength(1);
     });
 
     it('leaves a result that fits alone', async () => {

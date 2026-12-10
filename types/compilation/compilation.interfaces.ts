@@ -259,6 +259,7 @@ export type CompilationResult = {
 
     retreivedFromCache?: boolean;
     retreivedFromCacheTime?: number;
+    buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
     execTime?: number;
