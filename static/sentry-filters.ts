@@ -24,6 +24,8 @@
 
 import * as Sentry from '@sentry/browser';
 
+import {isRateLimited} from './services/fetch-json.js';
+
 const WORKER_ERROR_VALUE = 'Event `Event` (type=error) captured as exception';
 const TIMER_MECHANISM = 'auto.browser.browserapierrors.setTimeout';
 // What Chrome, Safari and Firefox say when fetch() gets no response at all. Sentry's fetch instrumentation appends
@@ -35,6 +37,10 @@ const FETCH_NETWORK_ERROR =
 // extension). There is nothing for us to act on, and each failing request otherwise opens its own Sentry issue.
 export function isFetchNetworkError(value: unknown): boolean {
     return value instanceof Error && value.name === 'TypeError' && FETCH_NETWORK_ERROR.test(value.message);
+}
+
+export function isUnactionableFetchError(value: unknown): boolean {
+    return isFetchNetworkError(value) || isRateLimited(value);
 }
 
 // Scanner browsers (e.g. old Chromium on Windows from cloud data centres) fail to start our web workers. The

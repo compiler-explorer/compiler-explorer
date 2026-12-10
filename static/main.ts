@@ -74,6 +74,7 @@ import {setupRealDark, takeUsersOutOfRealDark} from './real-dark.js';
 import {languagesService} from './services/languages.service.js';
 import {Settings, SiteSettings} from './settings.js';
 import {initialiseSharing} from './sharing.js';
+import {showStartupFailure} from './startup-failure.js';
 import {Themer} from './themes.js';
 import {deserialiseState, parseSavedLayoutState, removeEmptyLayoutItems} from './url.js';
 import {formatISODate, updateAndCalcTopBarHeight} from './utils.js';
@@ -606,7 +607,12 @@ async function start() {
 
     initializeResetLayoutLink();
 
-    await languagesService.getLanguages();
+    try {
+        await languagesService.getLanguages();
+    } catch (e) {
+        showStartupFailure(e);
+        return;
+    }
 
     const hostnameParts = window.location.hostname.split('.');
     let subLangId: LanguageKey | undefined;
