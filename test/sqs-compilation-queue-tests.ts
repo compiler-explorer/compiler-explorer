@@ -210,6 +210,7 @@ describe('Sending a result too large for the events websocket', () => {
                     stored.push({key, json});
                     return storedKey;
                 },
+                sharedCachePrefix: () => 'wincache/',
             } as any,
         };
     }
@@ -221,6 +222,7 @@ describe('Sending a result too large for the events websocket', () => {
         await sendCompilationResultViaWebsocket(sender, env, 'a-guid', oversized, 5);
 
         expect(sent[0].s3Key).toEqual('temp/abc123');
+        expect(sent[0].s3Prefix).toEqual('wincache/');
         expect(sent[0].stdout).toBeUndefined();
         expect(stored.map(entry => entry.key)).toContain('a-guid');
     });
