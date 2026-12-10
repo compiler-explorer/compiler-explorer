@@ -56,6 +56,7 @@ import './hook-mode';
 import './hylo-mode';
 import './ispc-mode';
 import './jakt-mode';
+import './koka-mode';
 import './lean-mode';
 import './llvm-ir-mode';
 import './mach-ir-mode';
