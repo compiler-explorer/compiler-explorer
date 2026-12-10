@@ -179,7 +179,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 }
                 assert(compileResult.dirPath !== undefined);
                 executeParameters.args = [
-                    '-Xss136K', // Reduce thread stack size
+                    `-Xss${this.getExecutionThreadStackSize()}`, // Reduce thread stack size
                     '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
                     '-XX:-UseDynamicNumberOfGCThreads',
                     '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
@@ -202,6 +202,10 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 timedOut: false,
             };
         });
+    }
+
+    getExecutionThreadStackSize(): string {
+        return '136K';
     }
 
     async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
