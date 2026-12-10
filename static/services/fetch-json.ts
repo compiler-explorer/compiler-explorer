@@ -22,6 +22,22 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+export class FetchStatusError extends Error {
+    constructor(
+        message: string,
+        readonly status: number,
+    ) {
+        super(message);
+        this.name = 'FetchStatusError';
+    }
+}
+
+// Our servers never send 429: it comes from the CloudFront rate limiter, which counts every request from the client's
+// IP over a window of minutes, so retrying straight away can't succeed and only adds to the count.
+export function isRateLimited(value: unknown): boolean {
+    return value instanceof FetchStatusError && value.status === 429;
+}
+
 async function fetchJsonOnce<T>(url: string, cache: RequestCache): Promise<T> {
     const response = await fetch(url, {headers: {Accept: 'application/json'}, cache});
     const body = await response.text();
@@ -29,7 +45,7 @@ async function fetchJsonOnce<T>(url: string, cache: RequestCache): Promise<T> {
         `status ${response.status}, ${body.length} bytes, ` +
         `content-type ${response.headers.get('content-type')}, x-cache ${response.headers.get('x-cache')}, ` +
         `starts with ${JSON.stringify(body.slice(0, 40))}`;
-    if (!response.ok) throw new Error(`Failed to fetch ${url} (${describe()})`);
+    if (!response.ok) throw new FetchStatusError(`Failed to fetch ${url} (${describe()})`, response.status);
     try {
         return JSON.parse(body);
     } catch (e) {
@@ -44,7 +60,8 @@ async function fetchJsonOnce<T>(url: string, cache: RequestCache): Promise<T> {
 export async function fetchJson<T>(url: string): Promise<T> {
     try {
         return await fetchJsonOnce<T>(url, 'default');
-    } catch {
+    } catch (e) {
+        if (isRateLimited(e)) throw e;
         return await fetchJsonOnce<T>(url, 'reload');
     }
 }
