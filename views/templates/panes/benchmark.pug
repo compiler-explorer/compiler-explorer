@@ -17,7 +17,7 @@ mixin chartOption(attr, value, text, title)
         button.btn.btn-sm.btn-light(type="button" data-view="chart" title="Chart and table of the results")
           span.fas.fa-chart-column(aria-hidden="true")
           span.benchmark-label Chart
-        button.btn.btn-sm.btn-light(type="button" data-view="perf" title="Where Quick Bench's run spent its time: perf's samples of each benchmark function, against its disassembly")
+        button.btn.btn-sm.btn-light(type="button" data-view="perf" title="Where the run spent its time: perf's samples of its hottest functions, against their disassembly")
           span.fas.fa-fire(aria-hidden="true")
           span.benchmark-label Annotated asm
       .btn-group.btn-group-sm.benchmark-chart-control(role="group")

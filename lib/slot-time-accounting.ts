@@ -35,9 +35,10 @@ export type IntervalTotals = {
  * interval, for a fleet-wide `SUM(busy) / SUM(available)` utilisation figure. CompilationQueue calls start() when a job
  * takes a slot and finish() when the slot is given back.
  *
- * Busy means the slot can't take other work, whatever the job is waiting on. That includes a compilation waiting on a
- * remote execution's result (the aarch64 hosts, or the profile hosts for benchmarks) and on S3 cache gets and puts, so
- * the figure also rises when remote execution backs up, not only when compile capacity is short.
+ * Busy means the slot can't take other work, whatever the job is waiting on, such as the S3 cache gets and puts made
+ * inside it. A compilation waiting on a remote execution's result (the aarch64 hosts, or the profile hosts for
+ * benchmarks) has given its slot back, so a slow remote fleet does not raise the figure. Nor does the tail of any
+ * request after its execution has started: caching the result, storing an oversized one and removing temp directories.
  *
  * Time is measured, not sampled, and lands in the interval it happened in: when an interval is taken, a job still
  * running is credited with its time so far, and the rest goes to the next interval.

@@ -32,6 +32,7 @@ import {
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
 import {awsCredentials} from '../aws.js';
+import type {OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -69,6 +70,8 @@ export type RemoteCompilationRequest = {
     receiveCount?: number;
     headers: Record<string, string | string[]>;
     queryStringParameters: Record<string, string>;
+    /** Whether the requester wants status frames while the request is under way. Older requesters can't take them. */
+    wantsStatus?: boolean;
 };
 
 export type S3OverflowMessage = {
@@ -450,11 +453,16 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
-async function doOneCompilation(
+/**
+ * `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that.
+ * A requester that asked for them is sent that execution's statuses while it waits.
+ */
+export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
     maxQueueWaitMs: number,
+    onWaiting: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -492,6 +500,11 @@ async function doOneCompilation(
                 (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
         );
 
+        const onRemoteWait: OnWaiting = watch => {
+            onWaiting();
+            if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
+        };
+
         try {
             // Inside the try: an unknown build system is reported to the user like any other failed compilation.
             const buildSystem = getRequestedBuildSystem(msg);
@@ -524,7 +537,13 @@ async function doOneCompilation(
                     buildSystem.id,
                 );
 
-                result = await compiler.buildProject(buildSystem, files, parsedRequest, parsedRequest.bypassCache);
+                result = await compiler.buildProject(
+                    buildSystem,
+                    files,
+                    parsedRequest,
+                    parsedRequest.bypassCache,
+                    onRemoteWait,
+                );
 
                 if (result.didExecute || result.execResult?.didExecute) {
                     if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
@@ -549,6 +568,7 @@ async function doOneCompilation(
                     parsedRequest.executeParameters,
                     parsedRequest.libraries,
                     files,
+                    onRemoteWait,
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {
@@ -646,15 +666,25 @@ export function startCompilationWorkerThread(
 
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
+    const inFlight = new Set<Promise<void>>();
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            try {
-                await doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs);
-            } catch (error) {
-                logger.error('Error in compilation worker thread:', error);
-                SentryCapture(error, 'compilation worker thread error');
-            }
+            // The thread is free again as soon as the request starts waiting on a remote execution. pop() has already
+            // deleted its message, so a node that stops before it finishes loses it: draining waits for inFlight.
+            let detach!: () => void;
+            const detached = new Promise<void>(resolve => {
+                detach = resolve;
+            });
+            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, detach)
+                .catch(error => {
+                    logger.error('Error in compilation worker thread:', error);
+                    SentryCapture(error, 'compilation worker thread error');
+                })
+                .finally(detach);
+            inFlight.add(job);
+            job.finally(() => inFlight.delete(job));
+            await detached;
             await sleep(pollIntervalMs);
         }
     };
@@ -667,6 +697,7 @@ export function startCompilationWorkerThread(
         logger.info('Draining compilation worker - finishing open receives and running compilations');
         queue.startDraining();
         await Promise.allSettled(threads);
+        await Promise.allSettled(inFlight);
         logger.info('Compilation worker drained - closing persistent WebSocket connection');
         await persistentSender.close();
     });

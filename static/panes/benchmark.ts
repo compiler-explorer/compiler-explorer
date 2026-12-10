@@ -36,6 +36,7 @@ import {
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
@@ -71,7 +72,7 @@ import {
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
-import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parseQuickBenchPerf} from './quick-bench-perf.js';
+import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parsePerfAnnotation} from './quick-bench-perf.js';
 
 export type ChartMode = 'auto' | 'bar';
 
@@ -152,6 +153,9 @@ function logTickLabel(value: number): string {
     return [1, 2, 5].includes(mantissa) ? formatNumber(value) : '';
 }
 
+/** How long a benchmark request waits before it is answered with a job, whose polls say how it is getting on. */
+const BENCHMARK_ASYNC_WAIT_SECS = 2;
+
 export class Benchmark extends Executor {
     private chartMode: ChartMode = 'auto';
     private normalisation: Normalisation = 'absolute';
@@ -178,6 +182,8 @@ export class Benchmark extends Executor {
     private archiveFingerprint?: string;
     private view: ResultView = 'chart';
     private perf?: ArchivedPerf;
+    // perf's annotation of this pane's latest run, from hosts that record one.
+    private livePerf?: PerfFunction[];
     private perfFunction = 0;
     private perfEditor?: monaco.editor.IStandaloneCodeEditor;
     private perfDecorations?: monaco.editor.IEditorDecorationsCollection;
@@ -253,22 +259,22 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
         this.resultsRoot.find('.benchmark-source button').on('click', e => {
             this.resultSource = $(e.currentTarget).data('source') as ResultSource;
-            // The annotation is only of Quick Bench's run, so leaving that run leaves the annotation too.
-            if (this.resultSource === 'live') this.view = 'chart';
+            this.perfFunction = 0;
+            // Each run has its own annotation, if any, so a run without one shows its chart.
+            if (!this.perfOffered()) this.view = 'chart';
+            this.loadArchivedPerfIfShown();
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-view button').on('click', e => {
             this.view = $(e.currentTarget).data('view') as ResultView;
-            // The annotation is of Quick Bench's run, so asking for it shows that run.
-            if (this.view === 'perf') this.resultSource = 'archive';
-            // A failed fetch is tried again each time the view is asked for, never from a redraw, which a fetch's own
-            // completion triggers.
-            if (
-                this.view === 'perf' &&
-                this.archived &&
-                (this.perf?.id !== this.archived || this.perf.state === 'error')
-            )
-                void this.loadPerf(this.archived);
+            // The source asked for may be one that no longer applies, so start from the one on show.
+            this.resultSource = this.showingArchive() ? 'archive' : 'live';
+            // Asking for an annotation the shown run doesn't have shows the run that has one.
+            if (this.view === 'perf' && !this.perfOffered()) {
+                this.resultSource = this.showingArchive() ? 'live' : 'archive';
+                this.perfFunction = 0;
+            }
+            this.loadArchivedPerfIfShown();
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-perf-function').on('change', e => {
@@ -279,6 +285,18 @@ export class Benchmark extends Executor {
         this.redraw();
     }
 
+    // A failed fetch is tried again each time the annotation is asked for, never from a redraw, which a fetch's own
+    // completion triggers.
+    private loadArchivedPerfIfShown(): void {
+        if (
+            this.view === 'perf' &&
+            this.showingArchive() &&
+            this.archived &&
+            (this.perf?.id !== this.archived || this.perf.state === 'error')
+        )
+            void this.loadPerf(this.archived);
+    }
+
     private async loadPerf(id: string): Promise<void> {
         this.perf = {id, state: 'loading'};
         this.perfFunction = 0;
@@ -286,7 +304,7 @@ export class Benchmark extends Executor {
         try {
             const response = await getQuickBenchPerf(id);
             if (response.ok) {
-                const functions = parseQuickBenchPerf(await response.text());
+                const functions = parsePerfAnnotation(await response.text());
                 perf = functions.length > 0 ? {id, state: 'loaded', functions} : {id, state: 'error'};
             } else {
                 perf = {id, state: 'error'};
@@ -315,6 +333,15 @@ export class Benchmark extends Executor {
         }
     }
 
+    protected override statusWording(): StatusWording {
+        return {host: 'a benchmark host', run: 'benchmark'};
+    }
+
+    // Benchmarks often wait in a queue for their hosts, so ask early to hear how that is going.
+    protected override asyncWaitSecs(): number | undefined {
+        return BENCHMARK_ASYNC_WAIT_SECS;
+    }
+
     override handleCompileRequestAndResponse(
         request: CompilationRequest,
         result: CompilationResult,
@@ -328,6 +355,10 @@ export class Benchmark extends Executor {
         const exec = result.execResult ?? (result.didExecute ? result : undefined);
         const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
+        const perfArtifact = exec?.artifacts?.find(a => a.type === ArtifactType.perfannotation);
+        const livePerf = perfArtifact ? parsePerfAnnotation(Benchmark.decode(perfArtifact)) : [];
+        this.livePerf = livePerf.length > 0 ? livePerf : undefined;
+        if (!this.showingArchive()) this.perfFunction = 0;
         this.cached = cached || !!exec?.retreivedFromCache;
         this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
@@ -336,8 +367,9 @@ export class Benchmark extends Executor {
         // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
         // load; any other run is the user's own, which they'll want to see.
         if (++this.liveRuns > this.automaticRuns()) {
+            if (this.showingArchive()) this.perfFunction = 0;
             this.resultSource = 'live';
-            this.view = 'chart';
+            if (!this.livePerf) this.view = 'chart';
         }
         this.redraw();
     }
@@ -520,9 +552,9 @@ export class Benchmark extends Executor {
         note.find('.benchmark-note-text').text(text);
     }
 
-    // The annotation is of Quick Bench's run, so it's on offer only alongside Quick Bench's results.
+    // Each annotation is of its own run, so it's on offer only alongside that run's results.
     private perfOffered(): boolean {
-        return this.showingArchive() && !!this.archive?.hasPerf;
+        return this.showingArchive() ? !!this.archive?.hasPerf : !!this.livePerf;
     }
 
     private showingPerf(): boolean {
@@ -566,10 +598,10 @@ export class Benchmark extends Executor {
         // The toolbar holds the archive's switch, so it stays while the archive applies even if this run has no results.
         this.resultsRoot.find('.benchmark-toolbar').toggleClass('d-none', rows.length === 0 && !this.archiveApplies());
         const perf = this.showingPerf();
-        // Offered whenever the archive is, whichever results are shown, so the toolbar keeps its shape.
+        // Offered whenever either run has an annotation, whichever results are shown, so the toolbar keeps its shape.
         const view = this.resultsRoot
             .find('.benchmark-view')
-            .toggleClass('d-none', !this.archiveApplies() || !this.archive?.hasPerf);
+            .toggleClass('d-none', !(this.archiveApplies() && this.archive?.hasPerf) && !this.livePerf);
         view.find('button').each((_, button) => {
             const on = $(button).data('view') === (perf ? 'perf' : 'chart');
             $(button).toggleClass('active', on).attr('aria-pressed', String(on));
@@ -612,13 +644,24 @@ export class Benchmark extends Executor {
 
     private renderPerf(): void {
         const root = this.resultsRoot.find('.benchmark-perf');
-        const perf = this.perf?.id === this.archived ? this.perf : undefined;
-        const functions = perf?.state === 'loaded' ? perf.functions : [];
-        const status = {
-            loading: 'Loading the annotation...',
-            error: "Couldn't load Quick Bench's annotation of this run.",
-            loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
-        }[perf?.state ?? 'loading'];
+        let functions: PerfFunction[];
+        let status: string;
+        if (this.showingArchive()) {
+            const perf = this.perf?.id === this.archived ? this.perf : undefined;
+            functions = perf?.state === 'loaded' ? perf.functions : [];
+            status = {
+                loading: 'Loading the annotation...',
+                error: "Couldn't load Quick Bench's annotation of this run.",
+                loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
+            }[perf?.state ?? 'loading'];
+        } else {
+            functions = this.livePerf ?? [];
+            // perf samples task-clock rather than cycles on a machine without hardware counters, so say which it was.
+            const event = functions[0]?.event;
+            status =
+                'Sample percentages are of the samples taken in each function, from this run' +
+                (event ? ` (perf sampled ${event}).` : '.');
+        }
         root.find('.benchmark-perf-status').text(status);
         const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
@@ -642,7 +685,7 @@ export class Benchmark extends Executor {
                     {
                         language: 'asm',
                         readOnly: true,
-                        // Quick Bench numbered each line with its address, as perf does.
+                        // Numbered with each line's address, as perf does.
                         lineNumbers: (line: number) => this.perfShown?.lines[line - 1]?.address ?? '',
                         lineNumbersMinChars: 6,
                         minimap: {enabled: false},
@@ -650,7 +693,7 @@ export class Benchmark extends Executor {
                         glyphMargin: false,
                         scrollBeyondLastLine: false,
                         renderLineHighlight: 'none',
-                        ariaLabel: "Quick Bench's perf annotation",
+                        ariaLabel: 'perf annotation',
                         // The pane's font size control scales pre.content, not this.
                         fontSize: this.fontScale.scale,
                     },

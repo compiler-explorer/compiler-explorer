@@ -26,6 +26,7 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {CompilerShared} from '../../compiler-shared.js';
@@ -387,5 +388,34 @@ describe('Compiler change', () => {
         expect(container.setState).toHaveBeenLastCalledWith(
             expect.objectContaining({compiler: 'r1840', overrides: [{name: 'edition', value: '2021'}]}),
         );
+    });
+});
+
+describe('Compiler resend', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('resends the source that produced the last result, not the edited source', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const language = {id: 'c++'};
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': language,
+        } as LanguageMap);
+        const compilerInfo = {lang: 'c++'} as unknown as CompilerInfo;
+        const lastResult = {code: 0} as unknown as CompilationResult;
+        const emit = vi.fn();
+        Object.assign(compiler, {
+            id: 7,
+            compiler: compilerInfo,
+            currentLangId: 'c++',
+            lastResult,
+            lastSource: 'int main() {}',
+            source: 'int main() { return 0; }',
+            eventHub: {emit},
+        });
+
+        expect(compiler.resendResult()).toBe(true);
+        expect(emit).toHaveBeenCalledWith('compileResult', 7, compilerInfo, lastResult, 'int main() {}', language);
     });
 });

@@ -24,7 +24,9 @@
 
 import crypto from 'node:crypto';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {Gauge} from 'prom-client';
+
+import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
@@ -40,6 +42,26 @@ export const remoteExecutionTimeoutMessage =
     'No execution host returned a result in time. Please try again shortly; if it keeps happening, ' +
     'the program may be taking too long.';
 
+/** What to tell the user when the queue for the benchmark hosts is too long to join. */
+export const remoteExecutionBusyMessage = 'The benchmark hosts are busy. Please try again shortly.';
+
+class RemoteExecutionBusyError extends Error {}
+
+const remoteExecutionsWaiting = new Gauge({
+    name: 'ce_remote_executions_waiting',
+    help: 'Remote executions this node has started and is still waiting on a result for',
+});
+
+/** Calls `listener` with a remote execution's latest status at once, and again each time it changes. */
+export type WatchStatus = (listener: (status: RequestStatus) => void) => void;
+
+/** A remote execution under way. `result` never rejects; `cancel` settles it with an error result. */
+export type RemoteExecution = {
+    result: Promise<BasicExecutionResult>;
+    cancel: () => void;
+    watch: WatchStatus;
+};
+
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private packageHash: string;
     private triple: BaseExecutionTriple;
@@ -47,6 +69,10 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private guid: string;
     private environment: CompilationEnvironment;
     private timeoutMs: number;
+    private queueWaitMs = 0;
+    private maxQueued = 0;
+    /** Benchmarks wait in a queue for their hosts, often long enough that the user wants to know how it is going. */
+    private reportsStatus = false;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -57,6 +83,11 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         this.timeoutMs = isBenchmark
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
+        if (isBenchmark) {
+            this.reportsStatus = true;
+            this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
+            this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
+        }
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);
@@ -78,45 +109,100 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             hash: this.packageHash,
             params: params,
             timeoutMs: this.timeoutMs,
+            queueWaitMs: this.queueWaitMs,
+            ...(this.reportsStatus && {wantsStatus: true}),
         });
     }
 
-    async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
+    /**
+     * Queue the execution and return at once, leaving the wait to the caller. It listens for the result before it
+     * queues the job, so a fast worker's answer is not missed. Whoever started it need not stay: the socket is
+     * closed and the wait counted out when the result settles, whether or not anyone is still awaiting it.
+     */
+    async start(params: ExecutionParams): Promise<RemoteExecution> {
         const startTime = process.hrtime.bigint();
-        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs);
+        const waiter = new EventsWsWaiter(this.environment.ceProps, this.timeoutMs + this.queueWaitMs);
+        let settle!: (result: BasicExecutionResult) => void;
+        const result = new Promise<BasicExecutionResult>(resolve => {
+            settle = resolve;
+        });
+        let settled = false;
+        let status: RequestStatus | undefined;
+        const listeners: ((status: RequestStatus) => void)[] = [];
+        const report = (newStatus: RequestStatus) => {
+            if (settled) return;
+            status = newStatus;
+            for (const listener of listeners) listener(newStatus);
+        };
+        waiter.onStatus = report;
+        const watch: WatchStatus = listener => {
+            if (settled) return;
+            listeners.push(listener);
+            if (status) listener(status);
+        };
+        const finish = (outcome: BasicExecutionResult) => {
+            if (settled) return;
+            settled = true;
+            listeners.length = 0;
+            remoteExecutionsWaiting.dec();
+            waiter.close().catch(() => {});
+            settle(outcome);
+        };
+        const fail = (e: unknown) => {
+            if (settled) return;
+            logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
+            finish(this.failureResult(e));
+        };
+
+        remoteExecutionsWaiting.inc();
         try {
+            // Only counted where it is needed to turn runs away; the status shows it if it is there.
+            const queueDepth = this.maxQueued > 0 ? await this.execQueue.queued(this.triple) : undefined;
+            if (queueDepth !== undefined && queueDepth >= this.maxQueued) {
+                throw new RemoteExecutionBusyError();
+            }
             await waiter.subscribe(this.guid);
 
             await this.queueRemoteExecution(params);
+            // A fast host may already have said it is running.
+            if (!status) report({state: 'waiting-for-host', ...(queueDepth !== undefined && {queueDepth})});
 
-            const result = await this.fetchStoredResult(await waiter.data());
-
-            await waiter.close();
-
-            const endTime = process.hrtime.bigint();
-
-            // change time to include overhead like SQS, WS, network etc
-            result.processExecutionResultTime = utils.deltaTimeNanoToMili(startTime, endTime) - result.execTime;
-
-            return result;
+            // Asked for after the push: the wait is timed from the moment it is asked for. The result itself was
+            // being listened for since subscribe(), so a fast worker's answer is already there to be had.
+            waiter
+                .data()
+                .then(async data => {
+                    const stored = await this.fetchStoredResult(data);
+                    // change time to include overhead like SQS, WS, network etc
+                    const endTime = process.hrtime.bigint();
+                    stored.processExecutionResultTime = utils.deltaTimeNanoToMili(startTime, endTime) - stored.execTime;
+                    finish(stored);
+                })
+                .catch(fail);
         } catch (e) {
-            logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
-            waiter.close();
-
-            const message =
-                e instanceof RemoteExecutionTimeoutError
-                    ? remoteExecutionTimeoutMessage
-                    : 'Internal error while trying to remotely execute';
-            return {
-                code: -1,
-                stdout: [],
-                stderr: [{text: message}],
-                timedOut: false,
-                execTime: 0,
-                okToCache: false,
-                filenameTransform: f => f,
-            };
+            fail(e);
         }
+        // Closing the socket leaves the waiter's own promise pending for good, so cancelling settles ours.
+        return {result, cancel: () => fail(new Error('Remote execution cancelled')), watch};
+    }
+
+    async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
+        return await (await this.start(params)).result;
+    }
+
+    private failureResult(e: unknown): BasicExecutionResult {
+        let message = 'Internal error while trying to remotely execute';
+        if (e instanceof RemoteExecutionTimeoutError) message = remoteExecutionTimeoutMessage;
+        if (e instanceof RemoteExecutionBusyError) message = remoteExecutionBusyMessage;
+        return {
+            code: -1,
+            stdout: [],
+            stderr: [{text: message}],
+            timedOut: false,
+            execTime: 0,
+            okToCache: false,
+            filenameTransform: f => f,
+        };
     }
 
     /** A worker sends the key of a result too large for the websocket rather than the result itself. */

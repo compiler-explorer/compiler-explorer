@@ -83,6 +83,58 @@ describe('Cfg test cases', () => {
         }
     });
 
+    describe('arm', () => {
+        const armCompilerInfo = makeFakeCompilerInfo({
+            instructionSet: 'aarch64',
+            group: 'gccarm',
+            version: 'gcc',
+            compilerType: '',
+        });
+        for (const filename of files.filter(x => x.startsWith('cfg-arm'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, armCompilerInfo);
+            });
+        }
+    });
+
+    describe('disassembled binaries', () => {
+        const compilerInfo = makeFakeCompilerInfo({version: 'g++', compilerType: ''});
+
+        it('finds targets llvm-objdump writes with 0x', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' test   edi,edi', address: 0x0},
+                {text: ' je     0x6 <f()+0x6>', address: 0x2},
+                {text: ' ret', address: 0x4},
+                {text: ' xor    eax,eax', address: 0x6},
+                {text: ' ret', address: 0x8},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '4', '6']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', '6', 'green'],
+                ['f():', '4', 'red'],
+            ]);
+        });
+
+        it('classifies an instruction without the symbol objdump names', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' call   20 <g(int, b)>', address: 0x0},
+                {text: ' jne    b <f()+0xb>', address: 0x5},
+                {text: ' ret', address: 0x7},
+                {text: ' xor    eax,eax', address: 0xb},
+                {text: ' ret', address: 0xd},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '7', 'b']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', 'b', 'green'],
+                ['f():', '7', 'red'],
+            ]);
+        });
+    });
+
     describe('msvc', () => {
         const msvcCompilerInfo = makeFakeCompilerInfo({
             group: 'vc',

@@ -158,7 +158,10 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
         const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
-        const kotlinOptions = _.compact([...userOptions, inputFilename]);
+        // kotlinc turns colours on unless told not to, and checking whether stderr is a terminal makes jansi unpack a
+        // native library into /tmp, which the sandbox mounts noexec. The load fails and kotlinc prints the error on every
+        // compile. The kotlinc script passes -D arguments on to the JVM.
+        const kotlinOptions = _.compact(['-Dkotlin.colors.enabled=false', ...userOptions, inputFilename]);
         const result = await this.exec(compiler, kotlinOptions, execOptions);
         return {
             ...this.transformToCompilationResult(result, inputFilename),
@@ -205,7 +208,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         // Forcibly enable javap
         filters.binary = true;
 
-        return ['-Xjavac-arguments="-Xlint:all"'];
+        return [];
     }
 
     /**
@@ -247,13 +250,13 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
                 }
 
                 executeParameters.args = [
-                    '-Xss136K', // Reduce thread stack size
+                    // Still small, but Java's 136K overflows in the nested class loading that the first use of the
+                    // Kotlin standard library sets off
+                    '-Xss512K',
                     '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
                     '-XX:-UseDynamicNumberOfCompilerThreads',
                     '-XX:-UseDynamicNumberOfGCThreads',
                     '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
-                    '-cp',
-                    compileResult.dirPath,
                     '-jar',
                     'example.jar',
                     // -jar <jar> has to be the last java parameter, otherwise it will use

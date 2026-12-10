@@ -29,10 +29,10 @@ import {
     BypassCache,
     CacheKey,
     CompilationCacheKey,
-    CompilationResult,
 } from '../../types/compilation/compilation.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {StartedExecution} from '../base-compiler.js';
 import {copyNeededDlls} from '../binaries/win-utils.js';
 import * as utils from '../utils.js';
 import {ClangCompiler} from './clang.js';
@@ -127,7 +127,7 @@ export class Win32MingWClang extends ClangCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         const execOptions = this.getDefaultExecOptions();
         return super.handleExecution(key, {...executeParameters, env: execOptions.env}, bypassCache);
     }
