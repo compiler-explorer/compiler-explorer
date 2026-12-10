@@ -40,6 +40,7 @@ const settings: PerfSettings = {
     countersPeriodNs: 1000000,
     countersTimeoutMs: 2000,
     tracefsPath: '',
+    sampledEvent: 'cycles',
 };
 
 const ran: UnprocessedExecResult = {
@@ -89,6 +90,20 @@ describe('perf runtime tool', () => {
         const unlimited: ExecutionOptions = {};
         expect(recordWithPerf(unlimited, settings, '/tmp/home')).toEqual(2000);
         expect(unlimited.timeoutMs).toBeUndefined();
+    });
+
+    it('samples cycles in user space, unless the host names another event', () => {
+        const sampled = (values: Record<string, unknown>) => {
+            const options: ExecutionOptions = {};
+            recordWithPerf(
+                options,
+                getPerfSettings(props({perfPath: '/var/lib/ce-perf/perf', ...values}))!,
+                '/tmp/home',
+            );
+            return options.wrapperArgs?.[options.wrapperArgs.indexOf('-e') + 1];
+        };
+        expect(sampled({})).toEqual('cycles:u');
+        expect(sampled({perfSampledEvent: 'cpu-clock'})).toEqual('cpu-clock:u');
     });
 
     it.skipIf(process.platform === 'win32')('puts the wrapper and its arguments before the command', async () => {

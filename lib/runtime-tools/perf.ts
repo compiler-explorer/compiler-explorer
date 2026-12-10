@@ -49,6 +49,8 @@ export type PerfSettings = {
     countersTimeoutMs: number;
     // Where the counting perf finds the tracepoint files it reads, instead of tracefs; empty for tracefs itself.
     tracefsPath: string;
+    // The event the samples are taken on, as perf names it: `cycles`, or a timer such as `cpu-clock`.
+    sampledEvent: string;
 };
 
 /** How to record benchmarks with perf on this host, or nothing if it doesn't. */
@@ -63,6 +65,7 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
         countersTimeoutMs: ceProps<number>('perfCountersTimeoutMs', 2000),
         tracefsPath: ceProps<string>('perfTracefsPath', ''),
+        sampledEvent: ceProps('perfSampledEvent', 'cycles'),
     };
 }
 
@@ -83,7 +86,7 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         'record',
         '-q',
         '-e',
-        'cycles:u',
+        `${perf.sampledEvent}:u`,
         '--no-buildid',
         '--no-buildid-cache',
         '-o',
@@ -104,8 +107,8 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
 
 /**
  * Adds perf's annotation of the hottest functions in the program's own binary (each with at least 1% of the samples),
- * as `perf annotate --stdio` prints them. Each function's header names the event that was sampled: perf counts
- * task-clock instead of cycles where the machine has no hardware counters, and says so there.
+ * as `perf annotate --stdio` prints them. Each function's header names the event that was sampled: the host can ask
+ * for one other than cycles, and perf counts task-clock instead of cycles where the machine has no hardware counters.
  */
 export async function addPerfAnnotation(
     result: CompilationResult,

@@ -46,7 +46,7 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilerService} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
@@ -167,6 +167,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private source: string;
     private assembly: Assembly[];
     private lastResult: CompilationResult | null;
+    private lastSource = '';
     private lastTimeTaken: number;
     private previousScroll: number | null = null;
     private pendingRequestSentAt: number;
@@ -321,6 +322,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.source = '';
         this.assembly = [];
         this.lastResult = null;
+        this.lastSource = '';
 
         this.lastTimeTaken = 0;
         this.pendingRequestSentAt = 0;
@@ -1458,6 +1460,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
+    private requestProgress(): RequestProgress {
+        return {
+            onStatus: status => {
+                const description = describeRequestStatus(status, executionStatusWording);
+                if (description) this.compileInfoLabel.text(` - ${description}`);
+            },
+        };
+    }
+
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest) {
         if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -1471,7 +1482,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submitBuild(buildSystem, request)
+            .submitBuild(buildSystem, request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 this.onBuildResponse(request, x?.result, x?.localCacheHit ?? false);
@@ -1514,7 +1525,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submit(request)
+            .submit(request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);
@@ -1725,7 +1736,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onBuildResponse(request: any, result: any, cached: boolean) {
-        result.source = this.source;
+        this.lastSource = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1814,13 +1825,19 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (this.compiler) {
             const languages = languagesService.getLanguagesOrFail();
-            this.eventHub.emit('compileResult', this.id, this.compiler, result, languages[this.currentLangId ?? '']);
+            this.eventHub.emit(
+                'compileResult',
+                this.id,
+                this.compiler,
+                result,
+                this.source,
+                languages[this.currentLangId ?? ''],
+            );
         }
     }
 
     onCompileResponse(request: any, result: any, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
+        this.lastSource = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -3216,6 +3233,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.needsCompile = true;
 
         await this.updateLibraries();
+        // Let the overrides catch up with the new compiler before they are saved and compiled with.
+        await this.compilerShared.updateState(this.getCurrentState());
         this.updateState();
         this.updateCompilerUI();
 
@@ -3363,6 +3382,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.id,
                     this.compiler,
                     this.lastResult,
+                    this.lastSource,
                     this.currentLangId ? languages[this.currentLangId] : undefined,
                 );
             }

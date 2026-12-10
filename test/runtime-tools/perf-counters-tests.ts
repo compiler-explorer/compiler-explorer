@@ -65,6 +65,7 @@ const settings: PerfSettings = {
     countersPeriodNs: 1000000,
     countersTimeoutMs: 1500,
     tracefsPath: '',
+    sampledEvent: 'cycles',
 };
 
 const ran: UnprocessedExecResult = {

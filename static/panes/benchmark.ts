@@ -36,6 +36,7 @@ import {
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
@@ -347,6 +348,10 @@ export class Benchmark extends Executor {
         for (const lib of request.libraries) {
             if (lib.id === DEFAULT_BENCHMARK_LIB.name) lib.buildType = 'Release';
         }
+    }
+
+    protected override statusWording(): StatusWording {
+        return {host: 'a benchmark host', run: 'benchmark'};
     }
 
     override handleCompileRequestAndResponse(
@@ -668,7 +673,8 @@ export class Benchmark extends Executor {
             }[perf?.state ?? 'loading'];
         } else {
             functions = this.livePerf ?? [];
-            // perf samples task-clock rather than cycles on a machine without hardware counters, so say which it was.
+            // The host chooses the event, and perf samples task-clock rather than cycles on a machine without hardware
+            // counters, so say which it was.
             const event = functions[0]?.event;
             status =
                 'Sample percentages are of the samples taken in each function, from this run' +

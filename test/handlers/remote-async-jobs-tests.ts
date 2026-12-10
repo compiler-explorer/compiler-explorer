@@ -132,9 +132,9 @@ describe('Compiles handed on to a remote', () => {
         const done = await request(app).get(location).expect(200);
         expect(done.body).toEqual({code: 0, async: true});
 
-        // Collected, so forgotten: the id is no longer one we pass on.
-        await request(app).get(location).expect(404);
-        expect(polls).toEqual(2);
+        // Still passed on, for a poll whose answer was lost on the way.
+        await request(app).get(location).expect(200);
+        expect(polls).toEqual(3);
     });
 
     it('keeps the job when a poll gets a gateway error', async () => {

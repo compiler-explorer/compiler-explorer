@@ -234,6 +234,7 @@ describe('A result that arrives before the caller asks for it', () => {
         const ws = Object.assign(new EventEmitter(), {send: vi.fn(), close: vi.fn()});
         const waiter = Object.create(EventsWsWaiter.prototype) as any;
         waiter.timeout = 10_000;
+        waiter.subscribeTimeoutMs = 5000;
         waiter.connect = () => {};
         waiter.ws = ws;
         return {waiter, ws};
@@ -243,6 +244,7 @@ describe('A result that arrives before the caller asks for it', () => {
         const {waiter, ws} = makeSubscribedWaiter();
         const subscribed = waiter.subscribe('some-guid');
         ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
         await subscribed;
 
         // The worker answers while the job is still being queued, before data() is called.
@@ -258,6 +260,7 @@ describe('A result that arrives before the caller asks for it', () => {
             const {waiter, ws} = makeSubscribedWaiter();
             const subscribed = waiter.subscribe('some-guid');
             ws.emit('open');
+            ws.emit('message', Buffer.from('subscribed: some-guid'));
             await subscribed;
             await waiter.close();
             expect(vi.getTimerCount()).toBe(0);
@@ -270,10 +273,82 @@ describe('A result that arrives before the caller asks for it', () => {
         const {waiter, ws} = makeSubscribedWaiter();
         const subscribed = waiter.subscribe('some-guid');
         ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
         await subscribed;
 
         ws.emit('close');
 
         await expect(waiter.data()).rejects.toMatch(/Unable to complete remote execution/);
+    });
+});
+
+describe('Status frames', () => {
+    it('are sent labelled as statuses and leave nothing waiting for an acknowledgement', () => {
+        const {sender, sent} = makeSender();
+
+        sender.sendStatus('a-guid', {state: 'waiting-for-host', queueDepth: 2});
+
+        expect(JSON.parse(sent[0])).toEqual({state: 'waiting-for-host', queueDepth: 2, guid: 'a-guid', type: 'status'});
+        expect(sender.pendingAcks.size).toBe(0);
+    });
+
+    it('are dropped rather than queued while the socket is down', () => {
+        const {sender, sent} = makeSender();
+        sender.isConnected = false;
+        sender.messageQueue = [];
+
+        sender.sendStatus('a-guid', {state: 'running'});
+
+        expect(sent).toEqual([]);
+        expect(sender.messageQueue).toEqual([]);
+    });
+
+    function makeListeningWaiter() {
+        const ws = Object.assign(new EventEmitter(), {send: vi.fn(), close: vi.fn()});
+        const waiter = Object.create(EventsWsWaiter.prototype) as any;
+        waiter.timeout = 10_000;
+        waiter.ws = ws;
+        const statuses: any[] = [];
+        waiter.onStatus = (status: any) => statuses.push(status);
+        return {waiter, ws, statuses};
+    }
+
+    it('reach a waiter as statuses, and the result after them still ends the wait', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', code: 0})));
+
+        await expect(result).resolves.toEqual({code: 0});
+        expect(statuses).toEqual([{state: 'running'}]);
+        await waiter.close();
+    });
+
+    it('are not taken for the result, nor is any other frame with a type', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+        let settled = false;
+        result.then(() => (settled = true));
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'something-new'})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+        await new Promise(resolve => setImmediate(resolve));
+
+        expect(settled).toBe(false);
+        expect(statuses).toEqual([{state: 'running'}]);
+        await waiter.close();
+    });
+
+    it('that arrive after the result are not passed on', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', code: 0})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+
+        await expect(result).resolves.toEqual({code: 0});
+        expect(statuses).toEqual([]);
+        await waiter.close();
     });
 });

@@ -39,6 +39,7 @@ import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
+import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
@@ -450,6 +451,20 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
+    /** What the status line calls the host a run waits for, and the run itself. */
+    protected statusWording(): StatusWording {
+        return executionStatusWording;
+    }
+
+    private requestProgress(): RequestProgress {
+        return {
+            onStatus: status => {
+                const description = describeRequestStatus(status, this.statusWording());
+                if (description) this.compileTimeLabel.text(` - ${description}`);
+            },
+        };
+    }
+
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest): void {
         const onCompilerResponse = this.onBuildResponse.bind(this);
 
@@ -466,7 +481,7 @@ export class Executor extends Pane<ExecutorState> {
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         this.hub.compilerService
-            .submitBuild(buildSystem, request)
+            .submitBuild(buildSystem, request, this.requestProgress())
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -501,7 +516,7 @@ export class Executor extends Pane<ExecutorState> {
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         this.hub.compilerService
-            .submit(request)
+            .submit(request, this.requestProgress())
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -641,7 +656,6 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onBuildResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -758,8 +772,6 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onCompileResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1116,6 +1128,8 @@ export class Executor extends Pane<ExecutorState> {
     async onCompilerChange(value: string): Promise<void> {
         this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
         this.updateLibraries();
+        // Let the overrides catch up with the new compiler before they are saved and compiled with.
+        await this.compilerShared.updateState(this.getCurrentState());
         this.updateState();
         this.compile();
         this.updateCompilerUI();

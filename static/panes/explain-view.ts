@@ -83,6 +83,7 @@ const statusIconConfigs = {
 
 export class ExplainView extends Pane<ExplainViewState> {
     private lastResult: CompilationResult | null = null;
+    private lastSource = '';
     private compiler: CompilerInfo | null = null;
     private statusIcon: JQuery;
     private consentElement: JQuery;
@@ -113,6 +114,7 @@ export class ExplainView extends Pane<ExplainViewState> {
 
     // Store compilation results that arrive before initialization completes
     private pendingCompilationResult: CompilationResult | null = null;
+    private pendingCompilationSource = '';
 
     override initialize(state: ExplainViewState): void {
         super.initialize(state);
@@ -203,8 +205,9 @@ export class ExplainView extends Pane<ExplainViewState> {
 
             // Process any compilation results that arrived while we were initializing.
             if (this.pendingCompilationResult) {
-                this.handleCompilationResult(this.pendingCompilationResult);
+                this.handleCompilationResult(this.pendingCompilationResult, this.pendingCompilationSource);
                 this.pendingCompilationResult = null;
+                this.pendingCompilationSource = '';
             }
         } catch (error) {
             this.isInitializing = false;
@@ -212,6 +215,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             this.showExplainUnavailable();
             // Even if initialization failed, clear any pending results
             this.pendingCompilationResult = null;
+            this.pendingCompilationSource = '';
         }
     }
 
@@ -344,7 +348,7 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.noAiElement.addClass('d-none');
     }
 
-    private handleCompilationResult(result: CompilationResult): void {
+    private handleCompilationResult(result: CompilationResult, source: string): void {
         // Nothing can be explained, so leave the pane saying so rather than offering a consent button that leads to
         // an error.
         if (!this.explainApiEndpoint) return;
@@ -352,6 +356,7 @@ export class ExplainView extends Pane<ExplainViewState> {
         if (this.isInitializing) {
             // Store for processing after initialization completes
             this.pendingCompilationResult = result;
+            this.pendingCompilationSource = source;
             return;
         }
 
@@ -360,7 +365,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
-        if (result.source && checkForNoAiDirective(result.source)) {
+        if (source && checkForNoAiDirective(source)) {
             this.showNoAiDirective();
             return;
         }
@@ -382,15 +387,16 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.contentElement.text('Claude needs your consent to explain this code.');
     }
 
-    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult): void {
+    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult, source: string): void {
         if (id !== this.compilerInfo.compilerId) return;
 
         this.compiler = compiler;
         this.lastResult = result;
+        this.lastSource = source;
         this.isAwaitingInitialResults = false;
 
         this.hideSpecialUIElements();
-        this.handleCompilationResult(result);
+        this.handleCompilationResult(result, source);
     }
 
     private setStatusIcon(state: StatusIconState): void {
@@ -462,6 +468,7 @@ export class ExplainView extends Pane<ExplainViewState> {
     private getExplainContext(): ExplainContext {
         return {
             lastResult: this.lastResult,
+            source: this.lastSource,
             compiler: this.compiler,
             selectedAudience: this.selectedAudience,
             selectedExplanation: this.selectedExplanation,

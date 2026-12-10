@@ -84,8 +84,8 @@ describe('Async jobs', () => {
         expect(finished.text).toEqual('plain text');
         expect(finished.headers['content-type']).toEqual('text/plain; charset=utf-8');
         expect(finished.headers['cache-control']).toEqual('no-store');
-        // Collected, so gone.
-        await request(app).get(location).expect(404);
+        // Still there, for a poll whose answer was lost on the way.
+        await request(app).get(location).expect(200);
     });
 
     it('ignores the header when turned off, and without respond-async', async () => {

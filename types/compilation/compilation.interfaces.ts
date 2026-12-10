@@ -267,8 +267,6 @@ export type CompilationResult = {
     parsingTime?: number;
     queueTime?: number;
 
-    source?: string; // todo: this is a crazy hack, we should get rid of it
-
     instructionSet?: InstructionSet;
 
     popularArguments?: PossibleArguments;
@@ -400,5 +398,15 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // Set to 1 day to provide sufficient time for retrieval while ensuring
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
+
+/**
+ * How far a long request has got, reported while it is still under way so that the user can see what it is waiting
+ * for: queued for a compiler, compiling, then for a run on another machine, waiting for a host and running.
+ */
+export type RequestStatus = {
+    state: 'queued' | 'compiling' | 'waiting-for-host' | 'running';
+    /** How many others were already waiting when this one joined its queue, where that is known. */
+    queueDepth?: number;
+};
 
 export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;
