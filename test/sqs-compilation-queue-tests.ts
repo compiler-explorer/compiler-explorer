@@ -109,7 +109,9 @@ describe('Logging what a compilation spent its time on', () => {
     it("leaves out times from the cache, which are not this request's", () => {
         const fromPackage = {execResult: {execTime: 9, buildResult: {execTime: 2000, packageDownloadAndUnzipTime: 40}}};
         expect(describeStepTimes(fromPackage as any)).toBe('cached build download 40ms, run 9ms');
-        expect(describeStepTimes({retreivedFromCache: true, execTime: 1200} as any)).toBe('from cache');
+        expect(describeStepTimes({retreivedFromCache: true, execTime: 1200} as any)).toBe('compile from cache');
+        const freshRun = {retreivedFromCache: true, execTime: 1200, execResult: {execTime: 9}};
+        expect(describeStepTimes(freshRun as any)).toBe('compile from cache, run 9ms');
         expect(describeStepTimes({execTime: 1200, execResult: {retreivedFromCache: true, execTime: 9}} as any)).toBe(
             'compile 1200ms, run from cache',
         );

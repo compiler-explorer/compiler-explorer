@@ -483,6 +483,13 @@ export class PersistentEventsSender extends EventsWsBase {
             // before it can fire, so the same result is resent indefinitely and pendingAcks
             // never empties - which also keeps isReadyForNewMessages() false forever.
             pending.retryCount++;
+            if (this.hasExpired(pending.expiresAtMs)) {
+                logger.warn(`Not resending ${guid} after reconnection: its deadline has passed`);
+                clearTimeout(pending.timeout);
+                this.pendingAcks.delete(guid);
+                pending.reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
+                continue;
+            }
             if (pending.retryCount > this.maxRetries) {
                 logger.error(`Max retries (${this.maxRetries}) reached for ${guid} across reconnections, giving up`);
                 clearTimeout(pending.timeout);
@@ -512,6 +519,7 @@ export class PersistentEventsSender extends EventsWsBase {
                                     stillPending.retryCount + 1,
                                     pending.resolve,
                                     pending.reject,
+                                    pending.expiresAtMs,
                                 );
                             } else {
                                 logger.error(

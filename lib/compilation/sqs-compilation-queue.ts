@@ -181,13 +181,15 @@ export function resultDeadlineMs(msg: RemoteCompilationRequest): number | undefi
  * library download and a slow run all read the same. Times from a cached result are not this request's, so are left out.
  */
 export function describeStepTimes(result: CompilationResult): string {
-    if (result.retreivedFromCache) return 'from cache';
-    const steps: [string, number | undefined][] = [
-        ['libraries', result.buildEnvSetupTime],
-        ['compile', result.execTime],
-        ['objdump', result.objdumpTime],
-        ['parse', result.parsingTime],
-    ];
+    // A cached compilation can still run its executable afresh, so the run's times may be this request's.
+    const steps: [string, number | undefined][] = result.retreivedFromCache
+        ? [['compile from cache', undefined]]
+        : [
+              ['libraries', result.buildEnvSetupTime],
+              ['compile', result.execTime],
+              ['objdump', result.objdumpTime],
+              ['parse', result.parsingTime],
+          ];
     const exec = result.execResult;
     const build = exec?.buildResult;
     if (exec?.retreivedFromCache) {
@@ -199,7 +201,7 @@ export function describeStepTimes(result: CompilationResult): string {
         steps.push(['build libraries', build?.buildEnvSetupTime], ['build', build?.execTime], ['run', exec?.execTime]);
     }
     return steps
-        .filter(([step, ms]) => ms !== undefined || step === 'run from cache')
+        .filter(([step, ms]) => ms !== undefined || step.endsWith('from cache'))
         .map(([step, ms]) => (ms === undefined ? step : `${step} ${ms}ms`))
         .join(', ');
 }
@@ -416,12 +418,6 @@ export async function sendCompilationResultViaWebsocket(
     expiresAtMs?: number,
     request?: unknown,
 ) {
-    const now = Date.now();
-    if (expiresAtMs !== undefined && now >= expiresAtMs) {
-        // Sending would only hold up this worker: it takes no new work while a result waits for an acknowledgement.
-        logger.info(`Not sending the result for ${guid}: its requester stopped waiting ${now - expiresAtMs}ms ago`);
-        return;
-    }
     try {
         const basicResult = {
             ...result,
@@ -485,6 +481,13 @@ export async function sendCompilationResultViaWebsocket(
             sentAs = 'inline';
         }
 
+        // Checked here, after any storing above, which can take a while for a large result. Sending would only hold up
+        // this worker: it takes no new work while a result waits for an acknowledgement.
+        const now = Date.now();
+        if (expiresAtMs !== undefined && now >= expiresAtMs) {
+            logger.info(`Not sending the result for ${guid}: its requester stopped waiting ${now - expiresAtMs}ms ago`);
+            return;
+        }
         await persistentSender.send(guid, webResult, expiresAtMs);
         logger.info(
             `Successfully sent compilation result for ${guid} via WebSocket ` +
