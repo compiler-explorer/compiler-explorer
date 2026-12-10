@@ -114,10 +114,12 @@ export class VcAsmParser extends AsmParser {
     }
 
     override processAsm(asm: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
-        if (filters.binary || filters.binaryObject) {
-            return this.processBinaryAsm(asm, filters);
-        }
         const startTime = process.hrtime.bigint();
+        if (filters.binary || filters.binaryObject) {
+            const result = this.processBinaryAsm(asm, filters);
+            result.parsingTime = utils.deltaTimeNanoToMili(startTime, process.hrtime.bigint());
+            return result;
+        }
 
         const getFilenameFromComment = (line: string): string | null => {
             const matches = line.match(this.filenameComment);
