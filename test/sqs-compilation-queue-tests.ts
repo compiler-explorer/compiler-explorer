@@ -68,23 +68,21 @@ describe('Whether a queued request waited too long to be worth compiling', () =>
     const sentAt = 1_700_000_000_000;
     const sync = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 60_000});
 
-    it("compiles one with enough of its requester's time left", () => {
-        expect(isTooLateToCompile(sync, sentAt + 45_000, 15_000)).toBe(false);
+    it("compiles one with any of its requester's time left", () => {
+        expect(isTooLateToCompile(sync, sentAt + 59_999)).toBe(false);
     });
 
-    it('drops one with too little of its time left, though still inside the deadline', () => {
-        expect(isTooLateToCompile(sync, sentAt + 45_001, 15_000)).toBe(true);
+    it('drops one whose requester has stopped waiting', () => {
+        expect(isTooLateToCompile(sync, sentAt + 60_000)).toBe(true);
     });
 
     it('lets an asynchronous request wait in the queue as long as its own wait allows', () => {
         const async = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 360_000});
-        expect(isTooLateToCompile(async, sentAt + 120_000, 15_000)).toBe(false);
+        expect(isTooLateToCompile(async, sentAt + 120_000)).toBe(false);
     });
 
     it('compiles one whose requester did not say how long it waits', () => {
-        expect(isTooLateToCompile(makeMessage({guid: 'abc', sentTimestampMs: sentAt}), sentAt + 999_999, 15_000)).toBe(
-            false,
-        );
+        expect(isTooLateToCompile(makeMessage({guid: 'abc', sentTimestampMs: sentAt}), sentAt + 999_999)).toBe(false);
     });
 });
 
@@ -322,7 +320,7 @@ describe('A compilation worker given a request that waits on a remote execution'
         const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
         const onWaiting = vi.fn();
 
-        const done = doOneCompilation(queue, env, sender, 15000, onWaiting);
+        const done = doOneCompilation(queue, env, sender, onWaiting);
         await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
         expect(sent).toEqual([]);
         finishRun();
@@ -357,7 +355,7 @@ describe('A compilation worker reporting its status', () => {
             send: async () => {},
             sendStatus: (guid: string, status: any) => statuses.push([guid, status]),
         } as any;
-        await doOneCompilation(queue, env, sender, 15000, () => {});
+        await doOneCompilation(queue, env, sender, () => {});
         return statuses;
     }
 
