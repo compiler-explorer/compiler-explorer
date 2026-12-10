@@ -108,6 +108,26 @@ describe('Retrying an acknowledgement across reconnections', () => {
     });
 });
 
+describe('Results queued while the socket was down', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('wait for an acknowledgement like any other, unless their requester has stopped waiting', () => {
+        const {sender, sent} = makeSender();
+        sender.requireAcknowledgments = true;
+        sender.ackTimeoutMs = 3000;
+        const rejected: Error[] = [];
+        sender.messageQueue = [
+            {guid: 'late', result: {code: 0}, resolve: vi.fn(), reject: (e: Error) => rejected.push(e), expiresAtMs: 1},
+            {guid: 'live', result: {code: 0}, resolve: vi.fn(), reject: vi.fn()},
+        ];
+        sender.processQueuedMessages();
+        expect(sent.map(frame => JSON.parse(frame).guid)).toEqual(['live']);
+        expect([...sender.pendingAcks.keys()]).toEqual(['live']);
+        expect(rejected).toHaveLength(1);
+    });
+});
+
 describe('Reconnection budget', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
