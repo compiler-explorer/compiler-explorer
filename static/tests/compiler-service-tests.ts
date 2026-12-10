@@ -139,4 +139,34 @@ describe('A request answered asynchronously', () => {
             vi.useRealTimers();
         }
     });
+
+    it('gives up after five lost polls in a row', async () => {
+        vi.useFakeTimers();
+        try {
+            const calls: any[] = [];
+            vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+                calls.push(settings);
+                return undefined as any;
+            }) as any);
+            const done = new CompilerService({on: () => {}} as any).submit({
+                compiler: 'g',
+                source: 'x',
+                bypassCache: 1,
+            });
+            done.catch(() => {});
+            answer(calls[0], 202, {jobId: 'j', state: 'pending'}, {Location: '/api/job/j', 'Retry-After': '1'});
+            await vi.advanceTimersByTimeAsync(1000);
+            for (const status of [503, 504, 0, 502, 503]) {
+                calls.at(-1).error({status}, 'error', '');
+                await vi.advanceTimersByTimeAsync(8000);
+            }
+            expect(calls).toHaveLength(7);
+            calls[6].error({status: 504, responseText: ''}, 'error', 'Gateway Timeout');
+            await expect(done).rejects.toBeDefined();
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(calls).toHaveLength(7);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
