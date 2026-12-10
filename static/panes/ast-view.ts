@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -32,7 +31,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {AstState} from './ast-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -64,8 +62,8 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
     astCode?: AstCodeEntry[] = undefined;
     linkedFadeTimeoutId?: NodeJS.Timeout = undefined;
 
-    constructor(hub: Hub, container: Container, state: AstState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: AstState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.astOutput) {
             this.showAstResults(state.astOutput);
@@ -80,21 +78,11 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         const mouseMoveThrottledFunction = _.throttle(this.onMouseMove.bind(this), 50);
         this.editor.onMouseMove(e => mouseMoveThrottledFunction(e));
 
-        this.fontScale.on('change', this.updateState.bind(this));
-        this.eventHub.on('renamePane', this.updateState.bind(this));
-
-        this.container.on('destroy', this.close, this);
-
-        this.eventHub.on('compileResult', this.onCompileResult, this);
-        this.eventHub.on('compiler', this.onCompiler, this);
         this.eventHub.on('colours', this.onColours, this);
         this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
-        this.eventHub.on('compilerClose', this.onCompilerClose, this);
-        this.eventHub.on('settingsChange', this.onSettingsChange, this);
         this.eventHub.emit('astViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
 
-        this.container.on('resize', this.resize, this);
         this.container.on('shown', this.resize, this);
 
         const cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);

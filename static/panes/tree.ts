@@ -33,7 +33,6 @@ import type {BuildSystemId, TreeBuildSystem} from '../../shared/build-systems.js
 import {escapeHTML} from '../../shared/common-utils.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {EventHub} from '../event-hub.js';
@@ -433,12 +432,14 @@ export class Tree {
         });
 
         renameButton.on('click', async e => {
+            e.stopPropagation();
             const fileId = $(e.currentTarget).parent('li').data('fileId');
             await this.multifileService.renameFile(fileId);
             this.refresh();
         });
 
         deleteButton.on('click', e => {
+            e.stopPropagation();
             const fileId = $(e.currentTarget).parent('li').data('fileId');
             const file = this.multifileService.getFileByFileId(fileId);
             if (file) {
@@ -459,10 +460,12 @@ export class Tree {
         });
 
         stageButton.on('click', async e => {
+            e.stopPropagation();
             const fileId = $(e.currentTarget).parent('li').data('fileId');
             await this.moveToInclude(fileId);
         });
         unstageButton.on('click', async e => {
+            e.stopPropagation();
             const fileId = $(e.currentTarget).parent('li').data('fileId');
             await this.moveToExclude(fileId);
         });
@@ -511,16 +514,7 @@ export class Tree {
     }
 
     private bindClickToOpenPane(dragSource, dragConfig) {
-        createDragSource(this.container.layoutManager, dragSource, () => dragConfig.bind(this)()).on(
-            'dragStart',
-            () => {
-                const dropdown = this.domRoot.find('.add-pane');
-                const dropdownInstance = BootstrapUtils.getDropdownInstance(dropdown);
-                if (dropdownInstance) {
-                    dropdownInstance.toggle();
-                }
-            },
-        );
+        createDragSource(this.container.layoutManager, dragSource, () => dragConfig.bind(this)());
 
         dragSource.on('click', () => {
             this.hub.addInEditorStackIfPossible(dragConfig.bind(this));
@@ -619,27 +613,21 @@ export class Tree {
             drophere.hide();
 
             const dataTransfer = ev.originalEvent.dataTransfer;
-            if (dataTransfer.items) {
-                [...dataTransfer.items].forEach(async (item, i) => {
-                    if (item.kind === 'file') {
-                        const file = item.getAsFile();
-                        if (file.name.endsWith('.zip')) {
-                            this.openZipFile(file);
-                        } else {
-                            await this.addSingleFile(file);
-                        }
-                    }
-                });
-            } else {
-                [...dataTransfer.files].forEach(async (file, i) => {
-                    if (file.name.endsWith('.zip')) {
-                        this.openZipFile(file);
-                    } else {
-                        await this.addSingleFile(file);
-                    }
-                });
-            }
+            const files: File[] = dataTransfer.items
+                ? [...dataTransfer.items].filter(item => item.kind === 'file').map(item => item.getAsFile())
+                : [...dataTransfer.files];
+            await this.addDroppedFiles(files);
         });
+    }
+
+    private async addDroppedFiles(files: File[]) {
+        for (const file of files) {
+            if (file.name.endsWith('.zip')) {
+                this.openZipFile(file);
+            } else {
+                await this.addSingleFile(file);
+            }
+        }
     }
 
     private async openZipFile(htmlfile) {

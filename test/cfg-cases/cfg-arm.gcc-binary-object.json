@@ -1,0 +1,132 @@
+{
+  "asm": [
+    {
+      "text": "testFunction(int*, int):",
+      "source": null
+    },
+    {
+      "text": " cmp\tw1, #0x0",
+      "address": 0,
+      "source": 3
+    },
+    {
+      "text": " b.le\t28 <testFunction(int*, int)+0x28>",
+      "address": 4,
+      "source": 3
+    },
+    {
+      "text": " mov\tx2, x0",
+      "address": 8,
+      "source": 3
+    },
+    {
+      "text": " add\tx3, x0, w1, sxtw #2",
+      "address": 12,
+      "source": 3
+    },
+    {
+      "text": " mov\tw0, #0x0                   \t// #0",
+      "address": 16,
+      "source": 2
+    },
+    {
+      "text": " ldr\tw1, [x2], #4",
+      "address": 20,
+      "source": 4
+    },
+    {
+      "text": " add\tw0, w0, w1",
+      "address": 24,
+      "source": 4
+    },
+    {
+      "text": " cmp\tx2, x3",
+      "address": 28,
+      "source": 3
+    },
+    {
+      "text": " b.ne\t14 <testFunction(int*, int)+0x14>  // b.any",
+      "address": 32,
+      "source": 3
+    },
+    {
+      "text": " ret",
+      "address": 36,
+      "source": 7
+    },
+    {
+      "text": " mov\tw0, #0x0                   \t// #0",
+      "address": 40,
+      "source": 2
+    },
+    {
+      "text": " b\t24 <testFunction(int*, int)+0x24>",
+      "address": 44,
+      "source": 6
+    }
+  ],
+  "cfg": {
+    "testFunction(int*, int):": {
+      "nodes": [
+        {
+          "id": "testFunction(int*, int):",
+          "label": "testFunction(int*, int):\n cmp\tw1, #0x0\n b.le\t28 <testFunction(int*, int)+0x28>"
+        },
+        {
+          "id": "8",
+          "label": "8:\n mov\tx2, x0\n add\tx3, x0, w1, sxtw #2\n mov\tw0, #0x0                   \t// #0"
+        },
+        {
+          "id": "14",
+          "label": "14:\n ldr\tw1, [x2], #4\n add\tw0, w0, w1\n cmp\tx2, x3\n b.ne\t14 <testFunction(int*, int)+0x14>  // b.any"
+        },
+        {
+          "id": "24",
+          "label": "24:\n ret"
+        },
+        {
+          "id": "28",
+          "label": "28:\n mov\tw0, #0x0                   \t// #0\n b\t24 <testFunction(int*, int)+0x24>"
+        }
+      ],
+      "edges": [
+        {
+          "from": "testFunction(int*, int):",
+          "to": "28",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "testFunction(int*, int):",
+          "to": "8",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "8",
+          "to": "14",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "14",
+          "to": "14",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "14",
+          "to": "24",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "28",
+          "to": "24",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    }
+  }
+}

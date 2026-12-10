@@ -41,7 +41,7 @@ describe('llvm-ir parseMetaNode', () => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
 
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
 
     it('should parse DILocation node', () => {
@@ -107,6 +107,22 @@ describe('llvm-ir parseMetaNode', () => {
             metaId: '!123',
         });
     });
+
+    it('should parse a DISubprogram whose name contains parentheses', () => {
+        expect(
+            llvmIrParser.parseMetaNode(
+                '!30 = distinct !DISubprogram(name: "operator()", scope: !31, file: !32, line: 187, unit: !0)',
+            ),
+        ).toEqual({
+            metaType: 'Subprogram',
+            metaId: '!30',
+            name: 'operator()',
+            scope: '!31',
+            file: '!32',
+            line: '187',
+            unit: '!0',
+        });
+    });
 });
 
 describe('llvm-ir getSourceLineNumber', () => {
@@ -117,7 +133,7 @@ describe('llvm-ir getSourceLineNumber', () => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
 
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
 
     const debugInfo = {
@@ -158,7 +174,7 @@ describe('llvm-ir getSourceColumn', () => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
 
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
 
     const debugInfo = {
@@ -200,7 +216,7 @@ describe('llvm-ir getFileName', () => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
 
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
     const debugInfo = {
         '!10': {filename: '/test.cpp', metaId: ''},
@@ -248,7 +264,7 @@ describe('llvm-ir processIr filters', () => {
     beforeAll(() => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
 
     const irWithDeclarations = [
@@ -259,6 +275,26 @@ describe('llvm-ir processIr filters', () => {
         'declare i32 @external_func(i32)',
         'declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)',
     ].join('\n');
+
+    describe('debug info source attribution', () => {
+        it('should attribute lines of an operator() subprogram to its own file', async () => {
+            const ir = [
+                'define linkonce_odr i32 @_ZNKSt4plusIiEclERKiS2_(ptr %0, ptr %1, ptr %2) !dbg !30 {',
+                '  %4 = add nsw i32 %0, %1, !dbg !35',
+                '  ret i32 %4, !dbg !35',
+                '}',
+                '!30 = distinct !DISubprogram(name: "operator()", linkageName: "_ZNKSt4plusIiEclERKiS2_", scope: !31, file: !32, line: 187, unit: !0)',
+                '!32 = !DIFile(filename: "/usr/include/c++/14/bits/stl_function.h", directory: "")',
+                '!35 = !DILocation(line: 188, column: 16, scope: !30)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({
+                file: '/usr/include/c++/14/bits/stl_function.h',
+                line: 188,
+                column: 16,
+            });
+        });
+    });
 
     describe('filterDeclarations', () => {
         it('should keep declare lines when filter is off', async () => {
@@ -346,7 +382,7 @@ describe('llvm-ir isLlvmIr', () => {
     beforeAll(() => {
         const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
         const compilerProps = (fakeProps.get as any).bind(fakeProps, 'c++');
-        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as LLVMIRDemangler);
+        llvmIrParser = new LlvmIrParser(compilerProps, undefined as unknown as () => LLVMIRDemangler);
     });
 
     it('should detect IR with debug info', () => {

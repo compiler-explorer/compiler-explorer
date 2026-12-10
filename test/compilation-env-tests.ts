@@ -24,11 +24,13 @@
 
 import './utils.js';
 
+import child_process from 'node:child_process';
+
 import {PutObjectCommand, S3} from '@aws-sdk/client-s3';
 import {mockClient} from 'aws-sdk-client-mock';
-import {beforeAll, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {CompilationEnvironment, findMultiarch} from '../lib/compilation-env.js';
 import {CompilationQueue} from '../lib/compilation-queue.js';
 import {FormattingService} from '../lib/formatting-service.js';
 import {CompilerProps, fakeProps} from '../lib/properties.js';
@@ -122,5 +124,74 @@ describe('Temporary result storage', () => {
         const s3Key = await ce.tempCachePutWithTTL('some-key', '{"big": "result"}', 1, undefined);
         expect(s3Key).toMatch(/^temp\//);
         expect(writtenKeys).toEqual([`cache/${s3Key}`]);
+    });
+});
+
+describe('Compilation environment multiarch', () => {
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+    function setPlatform(platform: NodeJS.Platform) {
+        Object.defineProperty(process, 'platform', {value: platform, configurable: true});
+    }
+
+    function mockGcc(error: Error | null, stdout: string) {
+        return vi.spyOn(child_process, 'execFile').mockImplementation(((...args: any[]) => {
+            args.at(-1)(error, stdout, '');
+        }) as any);
+    }
+
+    function makeEnv(multiarch?: string | null) {
+        return new CompilationEnvironment(
+            new CompilerProps({}, fakeProps({})),
+            fakeProps({}),
+            new CompilationQueue(1, 1000, 1000),
+            new FormattingService(),
+            false,
+            multiarch,
+        );
+    }
+
+    afterEach(() => {
+        Object.defineProperty(process, 'platform', realPlatform);
+        vi.restoreAllMocks();
+    });
+
+    it('asks gcc for the multiarch tuple, with a timeout', async () => {
+        setPlatform('linux');
+        const execFile = mockGcc(null, 'x86_64-linux-gnu\n');
+        await expect(findMultiarch()).resolves.toEqual('x86_64-linux-gnu');
+        expect(execFile).toHaveBeenCalledWith(
+            'gcc',
+            ['-print-multiarch'],
+            {timeout: 10_000, killSignal: 'SIGKILL'},
+            expect.any(Function),
+        );
+    });
+
+    it('carries on without multiarch when gcc fails or times out', async () => {
+        setPlatform('linux');
+        mockGcc(new Error('gcc: not found'), '');
+        await expect(findMultiarch()).resolves.toBeNull();
+    });
+
+    it('does not start gcc on Windows, which has no multiarch to find', async () => {
+        setPlatform('win32');
+        const execFile = mockGcc(null, '');
+        await expect(findMultiarch()).resolves.toBeNull();
+        expect(execFile).not.toHaveBeenCalled();
+    });
+
+    it('does not start gcc when an environment is built', () => {
+        const execFile = mockGcc(null, '');
+        const execSync = vi.spyOn(child_process, 'execSync');
+        makeEnv();
+        expect(execFile).not.toHaveBeenCalled();
+        expect(execSync).not.toHaveBeenCalled();
+    });
+
+    it('uses the tuple it is given for compilers that need it', () => {
+        const ce = makeEnv('x86_64-linux-gnu');
+        expect(ce.getEnv(true).LIBRARY_PATH).toEqual('/usr/lib/x86_64-linux-gnu');
+        expect(ce.getEnv(false).LIBRARY_PATH).toBeUndefined();
     });
 });

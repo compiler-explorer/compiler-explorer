@@ -85,6 +85,7 @@ describe('API handling', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler, // TODO(mrg) ideally fake this out or make it a higher-level interface
@@ -144,6 +145,23 @@ describe('API handling', () => {
                 }),
             );
     });
+    it('should accept fields given as repeated query parameters', async () => {
+        await request(app)
+            .get('/api/compilers?fields=id&fields=name')
+            .set('Accept', 'application/json')
+            .expect('Content-Type', /json/)
+            .expect(
+                200,
+                compilers.map(c => ({id: c.id, name: c.name})),
+            );
+    });
+    it('should fall back to the default fields when fields is empty', async () => {
+        await request(app)
+            .get('/api/compilers?fields=')
+            .set('Accept', 'application/json')
+            .expect('Content-Type', /json/)
+            .expect(200, compilers);
+    });
     it('should respond to JSON compilers requests with c++ filter', async () => {
         await request(app)
             .get('/api/compilers/c++')
@@ -183,6 +201,13 @@ describe('API handling', () => {
                 {id: 'pascal', defaultOptions: '-O3'},
             ]);
     });
+    it('should respond with JSON when fields are requested even if Accept does not ask for it', async () => {
+        await request(app)
+            .get('/api/languages?fields=id')
+            .set('Accept', '*/*')
+            .expect('Content-Type', /json/)
+            .expect(200, [{id: 'c++'}, {id: 'pascal'}]);
+    });
     it('should mark list responses as varying on Accept', async () => {
         const res = await request(app).get('/api/languages').set('Accept', 'application/json').expect(200);
         expect(res.headers.vary).toMatch(/\bAccept\b/);
@@ -199,6 +224,7 @@ describe('API tools endpoint', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -282,6 +308,7 @@ describe('API compilers tools slimming', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -348,6 +375,7 @@ describe('API libraries field filtering', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -408,9 +436,30 @@ describe('API libraries field filtering', () => {
         });
     });
 
+    it('treats an empty fields param like an omitted one', async () => {
+        const omitted = await request(app).get('/api/libraries/c++').set('Accept', 'application/json').expect(200);
+        const empty = await request(app)
+            .get('/api/libraries/c++?fields=')
+            .set('Accept', 'application/json')
+            .expect('Content-Type', /json/)
+            .expect(200);
+
+        expect(empty.body).toEqual(omitted.body);
+    });
+
     it('filters top-level fields when fields is provided', async () => {
         const res = await request(app)
             .get('/api/libraries/c++?fields=id,name')
+            .set('Accept', 'application/json')
+            .expect('Content-Type', /json/)
+            .expect(200);
+
+        expect(res.body).toEqual([{id: 'boost', name: 'Boost'}]);
+    });
+
+    it('filters on fields given as repeated query parameters', async () => {
+        const res = await request(app)
+            .get('/api/libraries/c++?fields=id&fields=name')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
             .expect(200);

@@ -26,6 +26,7 @@ import zlib from 'node:zlib';
 
 import {assert} from './assert.js';
 import {
+    benchmarkSettingsFrom,
     ClientState,
     ClientStateCompiler,
     ClientStateConformanceView,
@@ -73,6 +74,7 @@ export class ClientStateNormalizer {
     }
 
     setFilterSettingsFromComponentState(compiler: ClientStateCompiler, componentState) {
+        if (!componentState.filters) return;
         compiler.filters.binary = componentState.filters.binary;
         compiler.filters.binaryObject = componentState.filters.binaryObject;
         compiler.filters.execute = componentState.filters.execute;
@@ -169,7 +171,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    addExecutorFromComponentState(componentState) {
+    addExecutorFromComponentState(componentState, isBenchmark = false) {
         const executor = new ClientStateExecutor();
         executor.compiler.id = componentState.compiler;
         executor.compiler.options = componentState.options;
@@ -187,6 +189,7 @@ export class ClientStateNormalizer {
             executor.runtimeTools = componentState.runtimeTools;
         }
         if (componentState.wrap) executor.wrap = true;
+        if (isBenchmark) executor.benchmark = benchmarkSettingsFrom(componentState);
 
         if (componentState.source) {
             const session = this.normalized.findOrCreateSession(componentState.source);
@@ -212,8 +215,8 @@ export class ClientStateNormalizer {
                 return;
             }
         } else {
-            // Ofek: do we ever get here?
-
+            // Layouts saved by CE's UI always give compiler panes an id, but hand-written ones POSTed straight to
+            // /api/shortener may not, and can omit other state too (filters, options, libs).
             compiler = new ClientStateCompiler();
             if (componentState.source) {
                 const session = this.normalized.findOrCreateSession(componentState.source);
@@ -260,6 +263,10 @@ export class ClientStateNormalizer {
                 }
                 case 'executor': {
                     this.addExecutorFromComponentState(component.componentState);
+                    break;
+                }
+                case 'benchmark': {
+                    this.addExecutorFromComponentState(component.componentState, true);
                     break;
                 }
                 case 'ast': {
@@ -614,10 +621,17 @@ class GoldenLayoutComponents {
         };
     }
 
+    // Executor overrides can be stored on the executor itself or on its compiler (which is where
+    // normalizing a layout puts them), so accept both when building the layout back.
+    getExecutorOverrides(executor: ClientStateExecutor) {
+        if (executor.overrides.length > 0) return executor.overrides;
+        return executor.compiler.overrides;
+    }
+
     createExecutorComponent(session: ClientStateSession, executor: ClientStateExecutor, customSessionId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: customSessionId || session.id,
@@ -631,8 +645,9 @@ class GoldenLayoutComponents {
                 argsPanelShown: executor.argumentsVisible,
                 stdinPanelShown: executor.stdinVisible,
                 wrap: executor.wrap,
-                overrides: executor.overrides,
+                overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,
@@ -642,7 +657,7 @@ class GoldenLayoutComponents {
     createExecutorComponentForTree(tree: ClientStateTree, executor: ClientStateExecutor, customTreeId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: undefined,
@@ -657,8 +672,9 @@ class GoldenLayoutComponents {
                 argsPanelShown: executor.argumentsVisible,
                 stdinPanelShown: executor.stdinVisible,
                 wrap: executor.wrap,
-                overrides: executor.overrides,
+                overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,

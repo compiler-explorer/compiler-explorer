@@ -22,14 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Modal, Tooltip} from 'bootstrap';
+import {Modal} from 'bootstrap';
 import ClipboardJS from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
 import {unwrap} from '../shared/assert.js';
-import {serialiseState} from '../shared/url-serialization.js';
+import {StateTooLargeError, serialiseState} from '../shared/url-serialization.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
 import {sessionThenLocalStorage} from './local.js';
 import {options} from './options.js';
@@ -40,7 +40,7 @@ import ClickEvent = JQuery.ClickEvent;
 
 import cloneDeep from 'lodash.clonedeep';
 
-enum LinkType {
+export enum LinkType {
     Short = 0,
     Full = 1,
     Embed = 2,
@@ -145,7 +145,12 @@ export class SharingBase {
         // Update embedded links if present (works in both modes)
         if (options.embedded) {
             const strippedToLast = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-            $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            try {
+                $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            } catch (e) {
+                // No link can hold this state, so the link keeps the last one that fitted.
+                if (!(e instanceof StateTooLargeError)) throw e;
+            }
         }
     }
 
@@ -412,29 +417,10 @@ export class Sharing extends SharingBase {
 
     // TODO we can consider using bootstrap's "Toast" support in future.
     private displayTooltip(where: JQuery, message: string): void {
-        // First dispose any existing tooltip
-        const tooltipEl = where[0];
-        if (!tooltipEl) return;
-
-        const existingTooltip = Tooltip.getInstance(tooltipEl);
-        if (existingTooltip) {
-            existingTooltip.dispose();
-        }
-
-        // Create and show new tooltip
         try {
-            const tooltip = new Tooltip(tooltipEl, {
-                placement: 'bottom',
-                trigger: 'manual',
-                title: message,
-            });
-
-            tooltip.show();
-
-            // Manual triggering of tooltips does not hide them automatically. This timeout ensures they do
-            setTimeout(() => tooltip.hide(), 1500);
+            BootstrapUtils.flashTooltip(where, message);
         } catch (e) {
-            // If element doesn't exist, just silently fail
+            // Bootstrap refuses to show a tooltip on a hidden element
             console.warn('Could not show tooltip:', e);
         }
     }
@@ -466,24 +452,29 @@ export class Sharing extends SharingBase {
 
     public static getLinks(config: any, currentBind: LinkType, done: CallableFunction): void {
         const root = window.httpRoot;
-        switch (currentBind) {
-            case LinkType.Short:
-                Sharing.getShortLink(config, root, done);
-                return;
-            case LinkType.Full:
-                done(null, window.location.origin + root + '#' + serialiseState(config), false);
-                return;
-            case LinkType.Embed: {
-                const options: Record<string, boolean> = {};
-                $('#sharelinkdialog input:checked').each((i, element) => {
-                    options[$(element).data('option')] = true;
-                });
-                done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
-                return;
+        try {
+            switch (currentBind) {
+                case LinkType.Short:
+                    Sharing.getShortLink(config, root, done);
+                    return;
+                case LinkType.Full:
+                    done(null, window.location.origin + root + '#' + serialiseState(config), false);
+                    return;
+                case LinkType.Embed: {
+                    const options: Record<string, boolean> = {};
+                    $('#sharelinkdialog input:checked').each((i, element) => {
+                        options[$(element).data('option')] = true;
+                    });
+                    done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
+                    return;
+                }
+                default:
+                    // Hmmm
+                    done('Unknown link type', null);
             }
-            default:
-                // Hmmm
-                done('Unknown link type', null);
+        } catch (e) {
+            if (!(e instanceof StateTooLargeError)) throw e;
+            done(e.message, null);
         }
     }
 

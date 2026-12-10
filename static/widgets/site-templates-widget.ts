@@ -115,7 +115,7 @@ class SiteTemplatesWidget {
             for (const [id, {title, data}] of Object.entries(userTemplates)) {
                 const li = $('<li></li>');
                 $(`<div class="title">${escapeHTML(title)}</div>`)
-                    .attr('data-data', data)
+                    .attr('data-href', '#' + data)
                     .appendTo(li);
                 $(`<div class="delete" data-id="${id}"><i class="fa-solid fa-trash"></i></div>`).appendTo(li);
                 li.appendTo(userTemplatesList);
@@ -124,7 +124,7 @@ class SiteTemplatesWidget {
                 const userTemplates: Record<string, UserSiteTemplate> = JSON.parse(
                     localStorage.get('userSiteTemplates', '{}'),
                 );
-                delete userTemplates[unwrap($(e.target).parent('.delete').attr('data-id'))];
+                delete userTemplates[unwrap($(e.currentTarget).attr('data-id'))];
                 localStorage.set('userSiteTemplates', JSON.stringify(userTemplates));
                 this.populate();
             });
@@ -134,11 +134,11 @@ class SiteTemplatesWidget {
         const templatesConfig = await this.getTemplates();
         const siteTemplatesList = $('#site-templates-list');
         siteTemplatesList.empty();
-        for (const {name, id, reference} of templatesConfig.templates) {
+        for (const {name, id} of templatesConfig.templates) {
             // Note: Trusting the server-provided data attribute
             siteTemplatesList.append(
                 '<li>' +
-                    `<div class="title" data-id="${id}" data-data="${reference}" data-name="${name}">${escapeHTML(name)}</div>` +
+                    `<div class="title" data-id="${id}" data-href="template/${encodeURIComponent(id)}" data-name="${name}">${escapeHTML(name)}</div>` +
                     '</li>',
             );
         }
@@ -156,7 +156,7 @@ class SiteTemplatesWidget {
                 'click',
                 () => {
                     window.location.href =
-                        window.location.origin + window.httpRoot + '#' + titleDivCopy.getAttribute('data-data');
+                        window.location.origin + window.httpRoot + titleDivCopy.getAttribute('data-href');
                 },
                 false,
             );

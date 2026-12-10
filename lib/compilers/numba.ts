@@ -106,7 +106,7 @@ export class NumbaCompiler extends BaseCompiler {
         const pipelineOptions = options.slice();
         const outputFlag = pipelineOptions.indexOf('--outputfile');
         if (outputFlag !== -1) {
-            pipelineOptions[outputFlag + 1] = path.join(await this.newTempDir(), 'pipeline.s');
+            pipelineOptions[outputFlag + 1] = path.join(path.dirname(inputFilename), 'pipeline.s');
         }
 
         const execOptions = this.getDefaultExecOptions();
@@ -132,7 +132,7 @@ export class NumbaCompiler extends BaseCompiler {
         }
         if (output.code !== 0) {
             return {
-                error: `Invocation failed: ${resultLinesToText(output.stderr)}`,
+                error: `Invocation failed.\n\n${resultLinesToText(output.stderr)}`,
                 results: {},
                 compileTime,
                 ...result,

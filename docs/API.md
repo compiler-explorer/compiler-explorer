@@ -27,9 +27,10 @@ its language ID. In JSON, all the information is returned as an array of compile
 identifier of each compiler.
 
 Due to the amount of compilers and information available through this api call, by default you will only get these
-fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco']`
+fields per compiler: `['id', 'name', 'lang', 'compilerType', 'semver', 'extensions', 'monaco', 'instructionSet']`
 
-If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query.
+If you require different fields, you can specify them by adding `?fields=field1,field2,field3` to your query. Repeating
+the parameter (`?fields=field1&fields=field2`) works too.
 
 To see all the available fields, you can use `?fields=all`. It is not recommended using this by default.
 
@@ -167,9 +168,25 @@ Execution Only request example:
 }
 ```
 
+A `googlebenchmark` runtime tool (no options) runs a program built with Google Benchmark, which the request has to link
+(for example `{"id": "benchmark", "version": "162"}` in `libraries`). The server appends `--benchmark_out=benchmark.json
+--benchmark_out_format=json` to the program's arguments, after any given in `args`. The result's `artifacts` (for an
+execution-only request) or `execResult.artifacts` (otherwise) then holds an entry with `type` `googlebenchmarkjson` and
+the Google Benchmark JSON, base64 encoded, in `content`. Its `context` has an extra `ce_cpu_model` field naming the CPU
+it ran on. There is no artifact if the program wrote no valid results.
+
 The filters are a JSON object with `true`/`false` values. If not supplied, defaults are used. If supplied, the provided
 filters override their default values. The `compilerOptions` is used to pass extra arguments to the back end, and is
 probably not useful for most REST users.
+
+`compilerOptions` must be an object, or `null` for none. Keys the back end does not recognise are ignored, and a
+recognised key with a value of the wrong type (for example `"skipAsm": "true"` rather than `true`) fails the request. That
+is a 400 response, or, where the request is handled through a compilation queue, a result with `code` -1 and the reason
+in `stderr`.
+
+Set `compilerOptions.darkBackgroundColours` to `true` when the output will be shown on a dark background. A compiler
+whose `supportsDarkBackgroundColours` is set then colours its output to suit one, and colours it for a light background
+otherwise. Other compilers ignore it.
 
 To force a cache bypass, `bypassCache` can be set. This accepts an enum value according to:
 
@@ -194,6 +211,12 @@ arguments for this tool.
 Libraries can be marked to have their directories available when including their header files. The can be listed by
 supplying the library ids and versions in an array. The id's to supply can be found with the
 `/api/libraries/<language-id>`
+
+Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
+is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package for the compiler, the
+library is not linked and the output says it is not available for the compiler (MSVC is the exception, see below). Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+compilers always prefer Release packages, whatever is requested, and use the Debug one if there is no Release. For example:
+`{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
 The `files` array allows you to provide additional source files for multi-file compilation. Each file is an object with:
 - `filename`: The name of the file (e.g., "myheader.h", "utils.cpp")
@@ -262,6 +285,36 @@ currently the only build system, so `POST /api/compiler/<compiler-id>/build/cmak
 The request and response bodies are identical to the CMake endpoint's. Prefer `compilerOptions.buildSystemArgs` over
 `compilerOptions.cmakeArgs` here.
 
+### Asynchronous compiles and builds
+
+A compile or build request may take longer than you want to hold a connection open for, and some proxies cut requests
+off at 60 seconds. Send the standard (RFC 7240) `Prefer: respond-async` header with any of the compile or build `POST`s
+above, optionally with `wait=N` to say how many seconds you're prepared to wait first. The server caps the wait.
+
+- If the work finishes within the wait, the response is exactly what it would have been without the header.
+- If not, the response is a `202 Accepted` with a `Location` header pointing at `/api/job/<job-id>`, a `Retry-After`
+  header, and a JSON body of `{"jobId": "<job-id>", "state": "pending"}`.
+
+The server may ignore the header and always answer synchronously. Clients must handle both. A single instance keeps jobs
+in memory; if you run several instances behind a load balancer, set `asyncRequests=false` so that a poll never reaches
+an instance that doesn't know the job. A request for a compiler hosted on another instance (a "remote" compiler) carries
+the header on to that instance, and polls for the job it hands out are passed on to it in turn.
+
+```bash
+curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \
+  -d '{"source": "int main() {}"}' https://godbolt.org/api/compiler/g151/compile
+```
+
+### `GET /api/job/<job-id>` - collect the result of an asynchronous request
+
+Answers `202` with the same body as above while the work goes on, and then the response the original request would have
+had (formatted for its `Accept` header and options). The `202` body may also say how the request is going, in a
+`status` field: `{"state": "queued", "queueDepth": 3}` while it waits for a compiler, then `{"state": "compiling"}`,
+and for a run on another machine `{"state": "waiting-for-host", "queueDepth": 1}` then `{"state": "running"}`.
+`queueDepth`, where present, is how many others were already waiting when the request joined that queue.
+Ignore states you don't recognise. Results are kept for a while after they finish; an unknown or
+expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
+
 ### `GET /api/formats` - return available code formatters
 
 Returns a list of code formatters. The API returns an array of formatter objects which have the following object
@@ -276,6 +329,9 @@ structure:
     "type": "rustfmt"
 }
 ```
+
+Formatters with styles backed by a style file on the server also have a `styleFiles` object, mapping each such style
+name to its file path.
 
 The name property corresponds to the `<formatter>` when requesting `POST /api/format/<formatter>`. The `type` key in the
 JSON request corresponds to one of the `formatters.<key>.type` found in the compiler-explorer configuration properties
@@ -482,6 +538,12 @@ An example of one the easiest forms of a clientstate:
 }
 ```
 
+`compilers` and `executors` are optional; a session without either opens as just an editor.
+
+An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
+optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark
+name), `showNoop` and `timeMetric` (`cpu`, the default, or `real`). `{}` gives the defaults.
+
 **Usage Examples:**
 
 ```bash
@@ -522,6 +584,12 @@ This call returns plain/text for the code that was previously saved using the bu
 
 If there were multiple editors during the saved session, you can retrieve them by setting `<sourceid>` to 1, 2, 3,
 etcetera, otherwise `<sourceid>` can be set to 1.
+
+### `GET /template/<id>` - Opens the website from a site template
+
+This call opens the website in the state of the site template with the given `id` in
+[`etc/config/site-templates.yaml`](../etc/config/site-templates.yaml), e.g. `/template/Google-Benchmark`. The link
+always reflects the template's current state. An unknown id returns a 404.
 
 ### `GET /clientstate/<base64>` - Opens the website in a given state
 

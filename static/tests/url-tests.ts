@@ -24,7 +24,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {deserialiseState, parseSavedLayoutState} from '../url.js';
+import {deserialiseState, parseSavedLayoutState, removeEmptyLayoutItems} from '../url.js';
 
 describe('Historical URL Backward Compatibility', () => {
     describe('Version 4 (modern minified format)', () => {
@@ -221,6 +221,45 @@ describe('Historical URL Backward Compatibility', () => {
                 deserialiseState('(z:invalid_base64_data)');
             }).toThrow();
         });
+
+        // g is content, h componentName, l type; a type of '2' is row and '5' component
+        it.each([
+            ['an item without a type', 'g:!((h:codeEditor)),version:4'],
+            ['an item whose type is an unknown minified value', "g:!((h:codeEditor,l:'x')),version:4"],
+            ['an unknown item type', 'g:!((h:codeEditor,l:banana)),version:4'],
+            ['a non-object item', 'g:!(42),version:4'],
+            ['a component without a name', "g:!((l:'5')),version:4"],
+            ['non-array content', 'g:(h:codeEditor),version:4'],
+            ['an invalid nested item', "g:!((g:!((h:codeEditor)),l:'2')),version:4"],
+            ['overrides given as an object', "g:!((h:compiler,i:(compiler:g152,overrides:()),l:'5')),version:4"],
+            ['libs given as an object', "g:!((h:compiler,i:(compiler:g152,libs:()),l:'5')),version:4"],
+            ['runtimeTools given as an object', "g:!((h:executor,i:(compiler:g152,runtimeTools:()),l:'5')),version:4"],
+            [
+                'a list field given as an object in a nested item',
+                "g:!((g:!((h:compiler,i:(libs:()),l:'5')),l:'2')),version:4",
+            ],
+        ])('should reject a layout with %s', (_description, urlHash) => {
+            expect(() => deserialiseState(urlHash)).toThrow('URL state is not a valid layout');
+        });
+
+        it('should accept list fields given as lists or null', () => {
+            const state = deserialiseState(
+                "g:!((h:compiler,i:(libs:!((name:fmt,ver:trunk)),overrides:!(),runtimeTools:!n),l:'5')),version:4",
+            );
+            expect(state.content[0].componentState).toEqual({
+                libs: [{name: 'fmt', ver: 'trunk'}],
+                overrides: [],
+                runtimeTools: null,
+            });
+        });
+
+        it('should accept a layout item with no content, as links from before golden-layout#22 have', () => {
+            const state = deserialiseState("g:!((g:!((h:codeEditor,l:'5')),l:'2'),(l:'4')),version:4");
+            expect(state.content).toEqual([
+                {type: 'row', content: [{type: 'component', componentName: 'codeEditor'}]},
+                {type: 'stack'},
+            ]);
+        });
     });
 });
 
@@ -262,7 +301,115 @@ describe('parseSavedLayoutState', () => {
         ['a component without a name', '{"content":[{"type":"component"}]}'],
         ['a layout item without content', '{"content":[{"type":"row"}]}'],
         ['an invalid nested item', '{"content":[{"type":"row","content":[{"type":"stack","content":[null]}]}]}'],
+        [
+            'a list field given as an object',
+            '{"content":[{"type":"component","componentName":"compiler","componentState":{"overrides":{}}}]}',
+        ],
     ])('should reject %s', (_description, savedState) => {
         expect(parseSavedLayoutState(savedState)).toBeNull();
+    });
+});
+
+describe('removeEmptyLayoutItems', () => {
+    const component = (componentName: string, width?: number): any => ({
+        type: 'component',
+        componentName,
+        componentState: {},
+        ...(width === undefined ? {} : {width}),
+    });
+    const stack = (componentName: string, width?: number): any => ({
+        type: 'stack',
+        content: [component(componentName)],
+        ...(width === undefined ? {} : {width}),
+    });
+
+    it('should remove a row with no content from its parent row', () => {
+        const config: any = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        stack('codeEditor', 35.4),
+                        stack('executor', 25.9),
+                        {type: 'row', width: 13.6, height: 100},
+                        stack('compiler', 25),
+                    ],
+                },
+            ],
+        };
+        removeEmptyLayoutItems(config);
+        expect(config.content).toEqual([
+            {type: 'row', content: [stack('codeEditor', 35.4), stack('executor', 25.9), stack('compiler', 25)]},
+        ]);
+    });
+
+    it('should remove a stack with no content from its parent row', () => {
+        const config: any = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        stack('tree', 20),
+                        {type: 'stack', width: 12.26},
+                        {type: 'column', content: [stack('compiler'), stack('executor')], width: 67.74},
+                    ],
+                },
+            ],
+        };
+        removeEmptyLayoutItems(config);
+        expect(config.content).toEqual([
+            {
+                type: 'row',
+                content: [
+                    stack('tree', 20),
+                    {type: 'column', content: [stack('compiler'), stack('executor')], width: 67.74},
+                ],
+            },
+        ]);
+    });
+
+    it('should remove a layout item with an empty content array', () => {
+        const config: any = {content: [{type: 'row', content: [stack('codeEditor'), {type: 'stack', content: []}]}]};
+        removeEmptyLayoutItems(config);
+        expect(config.content).toEqual([{type: 'row', content: [stack('codeEditor')]}]);
+    });
+
+    it('should remove layout items left empty by removing their children', () => {
+        const config: any = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        stack('codeEditor'),
+                        {type: 'column', content: [{type: 'stack'}, {type: 'row', content: [{type: 'stack'}]}]},
+                    ],
+                },
+            ],
+        };
+        removeEmptyLayoutItems(config);
+        expect(config.content).toEqual([{type: 'row', content: [stack('codeEditor')]}]);
+    });
+
+    it('should leave a layout without empty items unchanged', () => {
+        const layout = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        stack('codeEditor'),
+                        {type: 'column', content: [stack('compiler'), {type: 'stack', content: [component('output')]}]},
+                    ],
+                },
+            ],
+        };
+        const config: any = structuredClone(layout);
+        removeEmptyLayoutItems(config);
+        expect(config).toEqual(layout);
+    });
+
+    it('should accept a config with no content', () => {
+        const config: any = {settings: {}};
+        removeEmptyLayoutItems(config);
+        expect(config).toEqual({settings: {}});
     });
 });

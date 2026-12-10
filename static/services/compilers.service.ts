@@ -59,6 +59,7 @@ export class CompilersService {
         'license',
         'remote',
         'optPipeline',
+        'rustMirOptPipeline',
         'irArg',
         'minIrArgs',
         'hidden',
@@ -89,9 +90,11 @@ export class CompilersService {
         'supportsRustHirView',
         'supportsClangirView',
         'supportsHaskellCoreView',
+        'supportsMachIrView',
         'supportsHaskellStgView',
         'supportsHaskellCmmView',
         'supportsLeanCView',
+        'supportsJvmBytecodeView',
         'supportsClojureMacroExpView',
         'supportsYulView',
         'supportsCfg',
@@ -102,6 +105,7 @@ export class CompilersService {
         'supportsDemangle',
         'supportsVerboseDemangling',
         'supportsFiltersInBinary',
+        'supportsDarkBackgroundColours',
     ];
 
     private async fetchCompilersForLang(langId: string): Promise<Record<string, CompilerInfo>> {

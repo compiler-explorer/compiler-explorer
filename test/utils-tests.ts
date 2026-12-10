@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -429,6 +430,55 @@ describe('Rust compiler output', () => {
                 },
             },
         ]);
+
+        expect(
+            utils.parseRustOutput(
+                'error\n --> <source>:12:2\n12 | }\n   |  ^ consider adding a `main` function to `<source>`',
+            ),
+        ).toEqual([
+            {
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: 'error',
+                    severity: 3,
+                },
+                text: 'error',
+            },
+            {
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: '',
+                    severity: 3,
+                },
+                text: ' --> <source>:12:2',
+            },
+            {text: '12 | }'},
+            {
+                text: '   |  ^ consider adding a `main` function to `<source>`',
+                tag: {
+                    line: 12,
+                    column: 2,
+                    text: 'error',
+                    severity: 3,
+                    fixes: [
+                        {
+                            title: 'Add a `main` function',
+                            edits: [
+                                {
+                                    line: 12,
+                                    column: 2,
+                                    endline: 12,
+                                    endcolumn: 2,
+                                    text: '\n\npub fn main() {}',
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        ]);
     });
 
     it('attaches filenames to errors from multiple files', () => {
@@ -658,6 +708,10 @@ describe('Anonymizes all kind of IPs', () => {
         expect(utils.anonymizeIp('bad:c0de::')).toEqual('bad:0:0:0');
         expect(utils.anonymizeIp(':1d7e::c0fe')).toEqual(':0:0:0');
     });
+    it('Removes last octet from IPv4-mapped IPv6 addresses', () => {
+        expect(utils.anonymizeIp('::ffff:203.0.113.42')).toEqual('::ffff:203.0.113.0');
+        expect(utils.anonymizeIp('::FFFF:10.1.2.3')).toEqual('::FFFF:10.1.2.0');
+    });
 });
 
 describe('Logger functionality', () => {
@@ -815,6 +869,35 @@ describe('fileExists', () => {
     });
 });
 
+describe('isRegularFile', () => {
+    it('returns true for a regular file', async () => {
+        const file = path.join(newTempDir(), 'out.s');
+        await fs.writeFile(file, 'mov eax, 1');
+        await expect(utils.isRegularFile(file)).resolves.toBe(true);
+    });
+    it('returns false for a missing file', async () => {
+        await expect(utils.isRegularFile(path.join(newTempDir(), 'missing.s'))).resolves.toBe(false);
+    });
+    it('returns false for a directory', async () => {
+        const dir = path.join(newTempDir(), 'out.s');
+        await fs.mkdir(dir);
+        await expect(utils.isRegularFile(dir)).resolves.toBe(false);
+    });
+    it.skipIf(process.platform === 'win32')('returns false for a FIFO', async () => {
+        const fifo = path.join(newTempDir(), 'out.s');
+        execFileSync('mkfifo', [fifo]);
+        await expect(utils.isRegularFile(fifo)).resolves.toBe(false);
+    });
+    it.skipIf(process.platform === 'win32')('does not follow a symlink to a regular file', async () => {
+        const dir = newTempDir();
+        const target = path.join(dir, 'target.s');
+        await fs.writeFile(target, 'mov eax, 1');
+        const link = path.join(dir, 'out.s');
+        await fs.symlink(target, link);
+        await expect(utils.isRegularFile(link)).resolves.toBe(false);
+    });
+});
+
 describe('safe semver', () => {
     it('should understand most kinds of semvers', () => {
         expect(utils.asSafeVer('0')).toEqual('0.0.0');
@@ -877,6 +960,32 @@ describe('output files', async () => {
     });
 });
 
+describe('readOutputFile', () => {
+    it('reads a file up to the limit', async () => {
+        const filepath = path.join(newTempDir(), 'small.txt');
+        await fs.writeFile(filepath, 'hello');
+        expect(await utils.readOutputFile(filepath, 5, 'utf8')).toEqual('hello');
+        expect(await utils.readOutputFile(filepath, 5)).toEqual(Buffer.from('hello'));
+    });
+    it('reads an empty file', async () => {
+        const filepath = path.join(newTempDir(), 'empty.txt');
+        await fs.writeFile(filepath, '');
+        expect(await utils.readOutputFile(filepath, 0, 'utf8')).toEqual('');
+    });
+    it('refuses a file over the limit', async () => {
+        const filepath = path.join(newTempDir(), 'big.txt');
+        await fs.writeFile(filepath, 'hello!');
+        const error = await utils.readOutputFile(filepath, 5).catch(e => e);
+        expect(error).toBeInstanceOf(utils.OutputFileTooLargeError);
+        expect(error).toMatchObject({size: 6, maxBytes: 5});
+    });
+    it('passes other errors through', async () => {
+        await expect(utils.readOutputFile(path.join(newTempDir(), 'missing'), 5)).rejects.toMatchObject({
+            code: 'ENOENT',
+        });
+    });
+});
+
 describe('maskRootdirKeepingAppPrefix', () => {
     it('keeps the /app/ prefix, which is the path the compiler is given', () => {
         expect(utils.maskRootdirKeepingAppPrefix('/tmp/compiler-explorer-compiler123-4-abc/example.cpp')).toEqual(
@@ -888,6 +997,23 @@ describe('maskRootdirKeepingAppPrefix', () => {
         expect(utils.maskRootdirKeepingAppPrefix('-I/tmp/compiler-explorer-compiler123-4-abc/include')).toEqual(
             '-I/app/include',
         );
+    });
+
+    it.each([
+        ['-o:/tmp/compiler-explorer-compiler123-4-abc/output.s', '-o:/app/output.s'],
+        ['--nimcache:/tmp/compiler-explorer-compiler123-4-abc/output.s.cache', '--nimcache:/app/output.s.cache'],
+    ])('keeps the letter before a colon-separated option value in %s', (input, expected) => {
+        expect(utils.maskRootdirKeepingAppPrefix(input)).toEqual(expected);
+    });
+
+    it.each([
+        ['C:/Users/ce/AppData/Local/Temp/compiler-explorer-compilerXYZ/example.cpp', '/app/example.cpp'],
+        ['-o:C:/Temp/compiler-explorer-compilerXYZ/output.s', '-o:/app/output.s'],
+        ['--out=C:/Temp/compiler-explorer-compilerXYZ/output.s', '--out=/app/output.s'],
+        ['In file included from C:/Temp/compiler-explorer-compilerXYZ/a.h', 'In file included from /app/a.h'],
+        ['-IC:/Temp/compiler-explorer-compilerXYZ/include', '-IC:/app/include'],
+    ])('drops a Windows drive letter only where it starts a token: %s', (input, expected) => {
+        expect(utils.maskRootdirKeepingAppPrefix(input)).toEqual(expected);
     });
 
     it('leaves non-temp paths untouched', () => {
@@ -1057,5 +1183,26 @@ describe('checkCustomOutputFilename', () => {
         for (const filename of [0, 5, false, true, {}, ['out.s']]) {
             expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
         }
+    });
+});
+
+describe('allSettledOrThrow', () => {
+    it('resolves to the values in order', async () => {
+        expect(await utils.allSettledOrThrow([Promise.resolve(1), 'two', Promise.resolve(3)])).toEqual([1, 'two', 3]);
+    });
+
+    it('waits for every promise to settle before rejecting with the first rejection', async () => {
+        let slowFinished = false;
+        const slow = new Promise<void>(resolve =>
+            setTimeout(() => {
+                slowFinished = true;
+                resolve();
+            }, 20),
+        );
+
+        await expect(
+            utils.allSettledOrThrow([Promise.reject(new Error('first')), slow, Promise.reject(new Error('second'))]),
+        ).rejects.toThrow('first');
+        expect(slowFinished).toBe(true);
     });
 });

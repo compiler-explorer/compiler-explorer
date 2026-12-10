@@ -22,13 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {cargoBuildSystem, cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {
+    describeStepTimes,
+    doOneCompilation,
     getRequestedBuildSystem,
     isJsonContentType,
+    isTooLateToCompile,
     type RemoteCompilationRequest,
+    resultDeadlineMs,
     sendCompilationResultViaWebsocket,
 } from '../lib/compilation/sqs-compilation-queue.js';
 import {CompileHandler} from '../lib/handlers/compile.js';
@@ -57,6 +61,73 @@ describe('Which build system a queued request asked for', () => {
             /Unknown build system 'gradle'/,
         );
         expect(() => getRequestedBuildSystem(makeMessage({buildSystem: 'toString'}))).toThrow(/Unknown build system/);
+    });
+});
+
+describe('Whether a queued request waited too long to be worth compiling', () => {
+    const sentAt = 1_700_000_000_000;
+    const sync = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 60_000});
+
+    it("compiles one with any of its requester's time left", () => {
+        expect(isTooLateToCompile(sync, sentAt + 59_999)).toBe(false);
+    });
+
+    it('drops one whose requester has stopped waiting', () => {
+        expect(isTooLateToCompile(sync, sentAt + 60_000)).toBe(true);
+    });
+
+    it('lets an asynchronous request wait in the queue as long as its own wait allows', () => {
+        const async = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 360_000});
+        expect(isTooLateToCompile(async, sentAt + 120_000)).toBe(false);
+    });
+
+    it('compiles one whose requester did not say how long it waits', () => {
+        expect(isTooLateToCompile(makeMessage({guid: 'abc', sentTimestampMs: sentAt}), sentAt + 999_999)).toBe(false);
+    });
+});
+
+describe("When a queued request's requester stops waiting", () => {
+    it('is as long after queueing as the requester said it waits', () => {
+        expect(resultDeadlineMs(makeMessage({sentTimestampMs: 1000, resultWaitMs: 60_000}))).toBe(61_000);
+    });
+
+    it('is unknown when the requester did not say', () => {
+        expect(resultDeadlineMs(makeMessage({sentTimestampMs: 1000}))).toBeUndefined();
+    });
+});
+
+describe('Logging what a compilation spent its time on', () => {
+    it('names each step that ran, including the build and run for an execution', () => {
+        const result = {
+            buildEnvSetupTime: 30_000,
+            execTime: 1200,
+            execResult: {execTime: 900, buildResult: {buildEnvSetupTime: 5, execTime: 2000}},
+        } as any;
+        expect(describeStepTimes(result)).toBe(
+            'libraries 30000ms, compile 1200ms, build libraries 5ms, build 2000ms, run 900ms',
+        );
+    });
+
+    it('names the steps of a project build', () => {
+        const result = {
+            buildEnvSetupTime: 7,
+            buildsteps: [
+                {step: 'cmake', execTime: 300},
+                {step: 'build', execTime: 900},
+            ],
+        };
+        expect(describeStepTimes(result as any)).toBe('libraries 7ms, cmake 300ms, build 900ms');
+    });
+
+    it("leaves out times from the cache, which are not this request's", () => {
+        const fromPackage = {execResult: {execTime: 9, buildResult: {execTime: 2000, packageDownloadAndUnzipTime: 40}}};
+        expect(describeStepTimes(fromPackage as any)).toBe('cached build download 40ms, run 9ms');
+        expect(describeStepTimes({retreivedFromCache: true, execTime: 1200} as any)).toBe('compile from cache');
+        const freshRun = {retreivedFromCache: true, execTime: 1200, execResult: {execTime: 9}};
+        expect(describeStepTimes(freshRun as any)).toBe('compile from cache, run 9ms');
+        expect(describeStepTimes({execTime: 1200, execResult: {retreivedFromCache: true, execTime: 9}} as any)).toBe(
+            'compile 1200ms, run from cache',
+        );
     });
 });
 
@@ -190,6 +261,29 @@ describe('Sending a result too large for the events websocket', () => {
         expect(JSON.stringify(sent[0]).length).toBeLessThan(WEBSOCKET_SIZE_THRESHOLD);
     });
 
+    // The frame limit is in bytes: output under the limit in characters can be well over it in UTF-8.
+    it('counts bytes, not characters', async () => {
+        const {sent, sender} = makeSender();
+        const {env} = makeEnv('temp/abc123');
+        const wide = {code: 0, stdout: [{text: 'é'.repeat(WEBSOCKET_SIZE_THRESHOLD * 0.75)}]} as any;
+
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', wide, 5);
+
+        expect(sent[0].s3Key).toEqual('temp/abc123');
+    });
+
+    // A worker takes no new work while a result waits for an acknowledgement nobody will send.
+    it('is not sent once its requester has stopped waiting', async () => {
+        const {sent, sender} = makeSender();
+        const {env} = makeEnv('temp/unused');
+        const result = {code: 0, stdout: []} as any;
+
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', result, 5, Date.now() - 1);
+        expect(sent).toHaveLength(0);
+        await sendCompilationResultViaWebsocket(sender, env, 'a-guid', result, 5, Date.now() + 60_000);
+        expect(sent).toHaveLength(1);
+    });
+
     it('leaves a result that fits alone', async () => {
         const {sent, sender} = makeSender();
         const {stored, env} = makeEnv('temp/unused');
@@ -199,5 +293,97 @@ describe('Sending a result too large for the events websocket', () => {
         expect(sent[0].stdout).toEqual([]);
         expect(sent[0].s3Key).toBeUndefined();
         expect(stored).toHaveLength(0);
+    });
+});
+
+describe('A compilation worker given a request that waits on a remote execution', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says so before the result is sent', async () => {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}})} as any;
+        let finishRun!: () => void;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                args.at(-1)();
+                await new Promise<void>(resolve => {
+                    finishRun = resolve;
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const sent: string[] = [];
+        const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
+        const onWaiting = vi.fn();
+
+        const done = doOneCompilation(queue, env, sender, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
+        expect(sent).toEqual([]);
+        finishRun();
+        await done;
+        expect(sent).toEqual(['one']);
+    });
+});
+
+describe('A compilation worker reporting its status', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function runWith(wantsStatus: boolean | undefined, compileMs = 0) {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        const queue = {pop: async () => ({guid: 'one', headers: {}, wantsStatus})} as any;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async (...args: any[]) => {
+                if (compileMs) await vi.advanceTimersByTimeAsync(compileMs);
+                args.at(-1)((listener: (status: any) => void) => {
+                    listener({state: 'waiting-for-host', queueDepth: 3});
+                    listener({state: 'running'});
+                });
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const statuses: [string, any][] = [];
+        const sender = {
+            isReadyForNewMessages: () => true,
+            send: async () => {},
+            sendStatus: (guid: string, status: any) => statuses.push([guid, status]),
+        } as any;
+        await doOneCompilation(queue, env, sender, () => {});
+        return statuses;
+    }
+
+    it('passes each status on to a requester that asked for them', async () => {
+        expect(await runWith(true)).toEqual([
+            ['one', {state: 'waiting-for-host', queueDepth: 3}],
+            ['one', {state: 'running'}],
+        ]);
+    });
+
+    it('says it is compiling only once a compile has taken a while', async () => {
+        vi.useFakeTimers();
+        try {
+            expect(await runWith(true, 999)).toEqual([
+                ['one', {state: 'waiting-for-host', queueDepth: 3}],
+                ['one', {state: 'running'}],
+            ]);
+            expect(await runWith(true, 1000)).toEqual([
+                ['one', {state: 'compiling'}],
+                ['one', {state: 'waiting-for-host', queueDepth: 3}],
+                ['one', {state: 'running'}],
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('sends none to a requester that did not ask, which would take one for the result', async () => {
+        expect(await runWith(undefined)).toEqual([]);
     });
 });

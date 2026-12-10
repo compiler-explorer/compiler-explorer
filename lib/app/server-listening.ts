@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {Server} from 'node:http';
 import process from 'node:process';
 
 import express from 'express';
@@ -30,20 +31,21 @@ import systemdSocket from 'systemd-socket';
 
 import type {AppArguments} from '../app.interfaces.js';
 import {logger} from '../logger.js';
+import {startupPhases} from '../startup-phases.js';
 
 /**
  * Starts the web server listening for connections
  * @param webServer - Express web server
  * @param appArgs - Application arguments
+ * @param keepAliveTimeoutMs - How long to keep an idle connection open
  */
-export function startListening(webServer: express.Express, appArgs: AppArguments): void {
+export function startListening(webServer: express.Express, appArgs: AppArguments, keepAliveTimeoutMs: number): void {
     const ss: {fd: number} | null = systemdSocket();
-    if (ss) {
-        setupSystemdSocketListening(webServer, ss);
-    } else {
-        setupStandardHttpListening(webServer, appArgs);
-    }
+    const server = ss ? setupSystemdSocketListening(webServer, ss) : setupStandardHttpListening(webServer, appArgs);
+    server.keepAliveTimeout = keepAliveTimeoutMs;
+    logger.info(`  HTTP keep-alive timeout: ${keepAliveTimeoutMs}ms`);
 
+    startupPhases.mark('listen');
     setupStartupMetrics();
 }
 
@@ -52,7 +54,7 @@ export function startListening(webServer: express.Express, appArgs: AppArguments
  * @param webServer - Express web server
  * @param ss - Systemd socket
  */
-function setupSystemdSocketListening(webServer: express.Express, ss: {fd: number}): void {
+function setupSystemdSocketListening(webServer: express.Express, ss: {fd: number}): Server {
     // ms (5 min default)
     const idleTimeout = process.env.IDLE_TIMEOUT;
     const timeout = (idleTimeout === undefined ? 300 : Number.parseInt(idleTimeout, 10)) * 1000;
@@ -61,7 +63,7 @@ function setupSystemdSocketListening(webServer: express.Express, ss: {fd: number
         logger.info(`  IDLE_TIMEOUT: ${idleTimeout}`);
     }
     logger.info(`  Listening on systemd socket: ${JSON.stringify(ss)}`);
-    webServer.listen(ss);
+    return webServer.listen(ss);
 }
 
 /**
@@ -87,25 +89,31 @@ function setupIdleTimeout(webServer: express.Express, timeout: number): void {
  * @param webServer - Express web server
  * @param appArgs - Application arguments
  */
-function setupStandardHttpListening(webServer: express.Express, appArgs: AppArguments): void {
+function setupStandardHttpListening(webServer: express.Express, appArgs: AppArguments): Server {
     logger.info(`  Listening on http://${appArgs.hostname || 'localhost'}:${appArgs.port}/`);
     if (appArgs.hostname) {
-        webServer.listen(appArgs.port, appArgs.hostname);
-    } else {
-        webServer.listen(appArgs.port);
+        return webServer.listen(appArgs.port, appArgs.hostname);
     }
+    return webServer.listen(appArgs.port);
 }
 
 /**
  * Set up startup metrics
  */
 function setupStartupMetrics(): void {
+    const phases = startupPhases.finish();
     try {
         const startupGauge = new PromClient.Gauge({
             name: 'ce_startup_seconds',
             help: 'Time taken from process start to serving requests',
         });
         startupGauge.set(process.uptime());
+        const phaseGauge = new PromClient.Gauge({
+            name: 'ce_startup_phase_seconds',
+            help: 'Time taken by each phase of startup',
+            labelNames: ['phase'],
+        });
+        for (const [phase, ms] of phases) phaseGauge.set({phase}, ms / 1000);
     } catch (err: unknown) {
         const error = err as Error;
         logger.warn(`Error setting up startup metric: ${error.message}`);

@@ -22,6 +22,9 @@ tools.rewritecpp.args=--b
 The `name` and `exe` are what they say they are, this is the display name for within CE and the tool executable that
 will be used.
 
+A tool is only offered if its `exe` exists on this host. If the tool only exists where your execution backend runs it
+(say, a remote sandbox), set `skipExeCheck=true` to offer it anyway.
+
 The `type` of the tool represents the stage in which the tool will run:
 
 - independent - when running a tool on sourcecode
@@ -46,7 +49,9 @@ has complex input spanning multiple lines and it's more friendly to indent it.
 The `languageId` can be used to highlight the output of the tool according to a language known within CE. For example
 `cppp` will highlight c++ output. Leaving `languageId` empty will use the terminal-like output.
 
-The `options` field is useful for tools that derive `base-tool` and want to add non-user configurable options to it
+The `options` field is useful for tools that derive `base-tool` and want to add non-user configurable options to it.
+`clang-tidy-tool` passes them as compiler flags placed before the compiler's own options and the user's, so they are
+only defaults: a `--gcc-toolchain` there applies only to compilers whose configuration doesn't name one
 
 The `args` field is shown and editable by the user in the UI, and passed automatically to the tool
 

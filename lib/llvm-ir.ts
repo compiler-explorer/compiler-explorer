@@ -64,7 +64,7 @@ export class LlvmIrParser {
 
     constructor(
         compilerProps: PropertyGetter,
-        private readonly irDemangler: LLVMIRDemangler,
+        private readonly createIrDemangler: () => LLVMIRDemangler,
     ) {
         this.maxIrLines = 5000;
         if (compilerProps) {
@@ -72,7 +72,7 @@ export class LlvmIrParser {
         }
 
         this.debugReference = /!dbg (!\d+)/;
-        this.metaNodeRe = /^(!\d+) = (?:distinct )?!DI([A-Za-z]+)\(([^)]*?)\)/;
+        this.metaNodeRe = /^(!\d+) = (?:distinct )?!DI([A-Za-z]+)\((.*)\)/;
         // Anchored to a line start so IR embedded as a string in assembly (e.g. clang's
         // -fsycl/-foffload `.llvm.offloading` section) isn't mistaken for IR output.
         this.debugMetaNodeLine = /^!\d+ = (?:distinct )?!DI/m;
@@ -280,8 +280,9 @@ export class LlvmIrParser {
             };
         }
 
-        if (options.demangle && this.irDemangler.canDemangle()) {
-            const demangled = await this.irDemangler.process({asm: result});
+        const irDemangler = options.demangle ? this.createIrDemangler() : undefined;
+        if (irDemangler?.canDemangle()) {
+            const demangled = await irDemangler.process({asm: result});
             return {
                 asm: demangled.asm,
                 languageId: 'llvm-ir',

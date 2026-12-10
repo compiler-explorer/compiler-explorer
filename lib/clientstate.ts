@@ -130,6 +130,8 @@ export class ClientStateExecutor {
     wrap?: boolean;
     runtimeTools: any[] = [];
     overrides: any[] = [];
+    // Present when the executor is a benchmark pane, holding that pane's display settings.
+    benchmark?: ClientStateBenchmarkSettings;
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -163,8 +165,47 @@ export class ClientStateExecutor {
             this.runtimeTools = jsondata.runtimeTools;
         }
 
+        if (jsondata.overrides === undefined) {
+            this.overrides = [];
+        } else {
+            this.overrides = jsondata.overrides;
+        }
+
+        if (typeof jsondata.benchmark === 'object' && jsondata.benchmark !== null) {
+            this.benchmark = benchmarkSettingsFrom(jsondata.benchmark);
+        }
+
         this.compiler = new ClientStateCompiler(jsondata.compiler);
     }
+}
+
+export type ClientStateBenchmarkSettings = {
+    chartMode?: string;
+    normalisation?: string;
+    baseline?: string;
+    showNoop?: boolean;
+    timeMetric?: string;
+    // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
+    archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    archivedCode?: string;
+};
+
+export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
+    return {
+        chartMode,
+        normalisation,
+        baseline,
+        showNoop,
+        timeMetric,
+        archived,
+        archivedCompiler,
+        archivedOptions,
+        archivedCode,
+    };
 }
 
 export class ClientStateConformanceView {
@@ -320,7 +361,7 @@ export class ClientStateSession {
             }
         }
 
-        for (const compilerdata of jsondata.compilers) {
+        for (const compilerdata of jsondata.compilers ?? []) {
             const compiler = new ClientStateCompiler(compilerdata);
             if (compiler.id) {
                 this.compilers.push(compiler);

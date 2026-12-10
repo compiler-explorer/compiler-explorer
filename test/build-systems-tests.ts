@@ -22,12 +22,13 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {CargoBuildSystem} from '../lib/build-systems/cargo.js';
@@ -44,6 +45,9 @@ import {MakeBuildSystem} from '../lib/build-systems/make.js';
 import {MavenBuildSystem} from '../lib/build-systems/maven.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
+import {Win32MingWClang} from '../lib/compilers/win32-mingw-clang.js';
+import {Win32MingWGcc} from '../lib/compilers/win32-mingw-gcc.js';
+import {Win32VcCompiler} from '../lib/compilers/win32-vc.js';
 import {ParsedRequest} from '../lib/handlers/compile.js';
 import {
     BuildSystems,
@@ -346,6 +350,27 @@ describe('CMake build system', () => {
         expect(plan.getCompilationOptions()).toContain('-fsome-flag');
     });
 
+    it.skipIf(process.platform === 'win32')('keeps each user argument as one word in the compiler flags', async () => {
+        const env = makeEnv();
+        const compiler = makeCompiler(env, {options: '-fsome-flag'});
+        const ctx = makeContext(compiler, env, makeParsedRequest());
+        const userOptions = ['-DMSG=a b', "-DQUOTE=it's", '-DHOME=$HOME'];
+        ctx.libsAndOptions = {libraries: [], options: userOptions};
+
+        const plan = await cmakeBuildSystem.getBuildPlan(ctx);
+
+        // Make and Ninja expand `$$` to `$` and then give the line to a POSIX shell, so do the same here.
+        const flags = plan.steps[0].execParams.env.CXXFLAGS.replaceAll('$$', '$');
+        const words = execFileSync('sh', ['-c', 'for a in ' + flags + '; do printf "%s\\n" "$a"; done'], {
+            env: {HOME: '/not/expanded'},
+        })
+            .toString()
+            .split('\n')
+            .slice(0, -1);
+        expect(words).toEqual(['-fsome-flag', ...userOptions]);
+        expect(plan.getCompilationOptions()).toEqual(['-fsome-flag', ...userOptions]);
+    });
+
     it('asks for the ninja generator when configured to', async () => {
         const env = makeEnv({useninja: true});
         const compiler = makeCompiler(env);
@@ -482,8 +507,6 @@ describe('Cargo build system', () => {
         const compiler = makeRustCompiler(env, {libPath: ['/opt/rust/lib']});
         const request = makeParsedRequest();
         const cacheKey = compiler.getBuildProjectCacheKey(cargoBuildSystem, request, []);
-        vi.spyOn(compiler, 'newTempDir').mockResolvedValue('/tmp/ce-cargo-execution');
-
         const build = await (compiler as any).prepareProjectBuild(
             cargoBuildSystem,
             request,
@@ -492,6 +515,7 @@ describe('Cargo build system', () => {
             undefined,
             cacheKey,
             'unused-package-hash',
+            '/tmp/ce-cargo-execution',
         );
 
         expect(build.executeOptions.ldPath).toContain('/opt/rust/lib');
@@ -1183,6 +1207,100 @@ describe('Make build system', () => {
         expect(fsSync.existsSync(dirPath)).toBe(false);
     });
 
+    it('lets the compiler prepare a successful build for running before it is packaged', async () => {
+        const env = makeMakeEnv();
+        const compiler = makeCppCompiler(env);
+        const prepare = vi.spyOn(compiler, 'prepareArtifactExecution');
+        const store = vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+
+        class Builds extends MakeBuildSystem {
+            override async getBuildPlan(): Promise<BuildPlan> {
+                return {getCompilationOptions: () => [], steps: []};
+            }
+
+            override async finaliseArtifact(): Promise<string | undefined> {
+                return undefined;
+            }
+        }
+
+        await compiler.buildProject(
+            new Builds(),
+            [],
+            makeParsedRequest({skipAsm: true, customOutputFilename: 'demo'}),
+            BypassCache.Compilation,
+        );
+
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(path.basename(prepare.mock.calls[0][0])).toEqual('demo');
+        expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(store.mock.invocationCallOrder[0]);
+        vi.restoreAllMocks();
+    });
+
+    describe('a selected library with no package', () => {
+        const unavailable = {downloads: [], unavailableLibraries: [{id: 'date', version: 'trunk'}]};
+        const note = {text: 'Library date version trunk is not available for this compiler and options'};
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('is noted in the first build step, as the panes show the steps', async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            const makeError = {text: 'date/date.h: No such file or directory'};
+            vi.spyOn(compiler, 'doBuildstep').mockImplementation(async () => ({
+                code: 2,
+                timedOut: false,
+                okToCache: true,
+                stdout: [],
+                stderr: [makeError],
+                execTime: 1,
+                filenameTransform: (name: string) => name,
+            }));
+
+            class OneStep extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {
+                        getCompilationOptions: () => [],
+                        steps: [{name: 'make', exe: 'make', args: [], execParams: {env: {}}, failureMessage: '<x>'}],
+                    };
+                }
+            }
+
+            const result = await compiler.buildProject(new OneStep(), [], makeParsedRequest(), BypassCache.Compilation);
+
+            expect(result.buildsteps?.[0].stderr).toEqual([note, makeError]);
+            expect(result.stderr).toEqual([]);
+        });
+
+        it("is noted in the build's own output when there is no step to put it in", async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+
+            class NoSteps extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {getCompilationOptions: () => [], steps: []};
+                }
+
+                override async finaliseArtifact(): Promise<string | undefined> {
+                    return undefined;
+                }
+            }
+
+            const result = await compiler.buildProject(
+                new NoSteps(),
+                [],
+                makeParsedRequest({skipAsm: true}),
+                BypassCache.Compilation,
+            );
+
+            expect(result.stderr).toEqual([note]);
+        });
+    });
+
     it('reports a missing launcher, which is thrown while working out what to run', async () => {
         // maven defaults to empty and asserts, so this has to arrive as a compilation result rather than a bare 400.
         const env = makeMakeEnv();
@@ -1221,6 +1339,41 @@ describe('Make build system', () => {
             const ctx = makeMakeContext(compiler, env, makeParsedRequest({customOutputFilename: outside}));
             expect(() => makeBuildSystem.getArtifactFilename(ctx)).toThrow(Error);
         }
+    });
+});
+
+describe('Project build cache key', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    class StopsAfterKeying extends MakeBuildSystem {
+        override async writeProjectFiles(): Promise<{inputFilename: string}> {
+            throw new Error('far enough');
+        }
+    }
+
+    async function executableHash(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+        const env = makeCompilationEnvironment({languages, props: {make: '/usr/bin/make'}});
+        const compiler = makeCompiler(env, {supportsDarkBackgroundColours});
+        const getExecutableHash = vi.spyOn(env, 'getExecutableHash');
+
+        await compiler.buildProject(
+            new StopsAfterKeying(),
+            [],
+            makeParsedRequest(backendOptions),
+            BypassCache.Compilation,
+        );
+        return getExecutableHash.mock.results[0].value;
+    }
+
+    it('shares one entry between light and dark themes for a compiler that ignores the background', async () => {
+        const unspecified = await executableHash(false, {});
+        expect(await executableHash(false, {darkBackgroundColours: true})).toEqual(unspecified);
+    });
+
+    it('keeps an entry per background for a compiler that colours for it, defaulting to light', async () => {
+        const unspecified = await executableHash(true, {});
+        expect(await executableHash(true, {darkBackgroundColours: false})).toEqual(unspecified);
+        expect(await executableHash(true, {darkBackgroundColours: true})).not.toEqual(unspecified);
     });
 });
 
@@ -1267,5 +1420,77 @@ describe('Project build output path', () => {
                 for (const dir of dirs) await fs.rm(dir, {recursive: true, force: true});
             }
         });
+    }
+});
+
+describe('Project build disassembly', () => {
+    function makeMsvc(env: CompilationEnvironment) {
+        return new Win32VcCompiler(
+            makeFakeCompilerInfo({exe: 'cl.exe', lang: 'c++', ldPath: [], libPath: [], supportsBinary: true}),
+            env,
+        );
+    }
+
+    // With no objdumper to run, reaching that message means the artifact was found where it was looked for.
+    for (const [customOutputFilename, artifact] of [
+        ['the_executable', 'the_executable.exe'],
+        ['tool.exe', 'tool.exe.exe'],
+    ]) {
+        it(`disassembles the ${artifact} the build produced, not a name derived from it`, async () => {
+            const env = makeEnv();
+            const compiler = makeMsvc(env);
+            vi.spyOn(compiler, 'supportsObjdump').mockReturnValue(true);
+            vi.spyOn(compiler as any, 'getObjdumperForResult').mockReturnValue(null);
+            const dirPath = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-project-objdump-'));
+            try {
+                const parsedRequest = makeParsedRequest({customOutputFilename});
+                cmakeBuildSystem.applyRequestDefaults(compiler, parsedRequest);
+                const ctx = {
+                    ...makeContext(compiler, env, parsedRequest),
+                    dirPath,
+                    buildPath: path.join(dirPath, 'build'),
+                };
+                const artifactFilename = cmakeBuildSystem.getArtifactFilename(ctx);
+                expect(path.basename(artifactFilename)).toEqual(artifact);
+                await fs.mkdir(ctx.buildPath);
+                await fs.writeFile(artifactFilename, 'MZ');
+
+                const prepare = vi.spyOn(compiler, 'prepareArtifactDisassembly');
+                const result = await cmakeBuildSystem.postProcessArtifact(
+                    ctx,
+                    {code: 0, timedOut: false, stdout: [], stderr: []},
+                    artifactFilename,
+                );
+
+                expect(prepare).toHaveBeenCalledWith(artifactFilename, parsedRequest.filters);
+                expect(result.asm).toEqual('<No objdumper configured>');
+                expect(result.objdumpInputFilename).toBeUndefined();
+            } finally {
+                vi.restoreAllMocks();
+                await fs.rm(dirPath, {recursive: true, force: true});
+            }
+        });
+    }
+
+    // CMake names an executable on Windows <target>.exe, so that is what there is to disassemble and run
+    for (const Compiler of [Win32MingWGcc, Win32MingWClang]) {
+        for (const [customOutputFilename, artifact] of [
+            ['the_executable', 'the_executable.exe'],
+            ['tool.exe', 'tool.exe.exe'],
+        ]) {
+            it(`expects ${Compiler.key} to have built ${artifact}`, () => {
+                const env = makeEnv();
+                const compiler = new Compiler(
+                    makeFakeCompilerInfo({exe: 'g++.exe', lang: 'c++', ldPath: [], libPath: [], supportsBinary: true}),
+                    env,
+                );
+                const parsedRequest = makeParsedRequest({customOutputFilename});
+                const ctx = {
+                    ...makeContext(compiler, env, parsedRequest),
+                    buildPath: path.join('/tmp/project', 'build'),
+                };
+                expect(path.basename(cmakeBuildSystem.getArtifactFilename(ctx))).toEqual(artifact);
+            });
+        }
     }
 });

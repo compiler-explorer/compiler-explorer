@@ -22,23 +22,38 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
 import path from 'node:path';
 
-import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
+import PromClient from 'prom-client';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution, extractFlattenedClangir} from '../lib/base-compiler.js';
+import {BuildEnvSetupError} from '../lib/buildenvsetup/base.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/index.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32Compiler} from '../lib/compilers/win32.js';
+import {ZigCXX} from '../lib/compilers/zigcxx.js';
+import * as exec from '../lib/exec.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
+import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {BypassCache, CompilationResult, WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo, makeFakeParseFiltersAndOutputOptions} from './utils.js';
+import {
+    makeCompilationEnvironment,
+    makeFakeCompilerInfo,
+    makeFakeParseFiltersAndOutputOptions,
+    newTempDir,
+} from './utils.js';
 
 const languages = {
     'c++': {id: 'c++'},
@@ -64,6 +79,19 @@ describe('Basic compiler invariants', () => {
     beforeAll(() => {
         ce = makeCompilationEnvironment({languages});
         compiler = new BaseCompiler(info as CompilerInfo, ce);
+    });
+
+    it('drops binaryObject for a compiler that does not support it, without needing -E', () => {
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true, intel: true};
+        compiler.fixFiltersForCompiler(filters, ['-O2'], [], {});
+        expect(filters).toEqual({intel: true});
+    });
+
+    it('keeps binaryObject for a compiler that supports it', () => {
+        const supporting = new BaseCompiler({...info, supportsBinaryObject: true} as CompilerInfo, ce);
+        const filters: ParseFiltersAndOutputOptions = {binaryObject: true};
+        supporting.fixFiltersForCompiler(filters, ['-O2'], [], {});
+        expect(filters).toEqual({binaryObject: true});
     });
 
     it('should recognize when optOutput has been request', () => {
@@ -241,6 +269,64 @@ describe('Compiler execution', () => {
     //         return Promise.resolve(result);
     //     });
     // }
+
+    describe('a selected library with no package', () => {
+        beforeEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        const unavailable = {downloads: [], unavailableLibraries: [{id: 'date', version: 'trunk'}]};
+        const note = 'Library date version trunk is not available for this compiler and options';
+        const compilerError = {text: "'date/date.h': No such file"};
+        const failedBuild = () => ({code: 2, timedOut: false, stdout: [], stderr: [compilerError]});
+
+        it('is noted ahead of the compiler output', async () => {
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async () => failedBuild());
+            const [result] = await compiler.doCompilation(
+                '/tmp/ce-dir/example.cpp',
+                '/tmp/ce-dir',
+                {backendOptions: {}} as any,
+                [],
+                makeFakeParseFiltersAndOutputOptions({}),
+                {},
+                [],
+                [],
+            );
+            expect(result.stderr).toEqual([{text: note}, compilerError]);
+        });
+
+        it('is noted ahead of the build output for execution', async () => {
+            vi.spyOn(compiler as any, 'writeAllFiles').mockResolvedValue({inputFilename: '/tmp/ce-dir/example.cpp'});
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler, 'buildExecutable').mockImplementation(async () => failedBuild());
+            const result = await compiler.buildExecutableInFolder(
+                {source: '', files: [], options: [], filters: {}, backendOptions: {}, libraries: []} as any,
+                '/tmp/ce-dir',
+            );
+            expect(result.stderr).toEqual([{text: note}, compilerError]);
+        });
+
+        it('leaves the output alone when every library was found', async () => {
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue({downloads: [], unavailableLibraries: []});
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async () => failedBuild());
+            const [result] = await compiler.doCompilation(
+                '/tmp/ce-dir/example.cpp',
+                '/tmp/ce-dir',
+                {backendOptions: {}} as any,
+                [],
+                makeFakeParseFiltersAndOutputOptions({}),
+                {},
+                [],
+                [],
+            );
+            expect(result.stderr).toEqual([compilerError]);
+        });
+    });
 
     it('basecompiler should handle spaces in options correctly', () => {
         const userOptions: string[] = [];
@@ -826,6 +912,139 @@ describe('Configured -march versus user-selected CPU', () => {
     });
 });
 
+describe('Clang demangling for Windows MSVC targets', () => {
+    let ce: CompilationEnvironment;
+    let compiler: ClangCompiler;
+    let binDir: string;
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        binDir = newTempDir();
+        for (const tool of ['clang++', 'llvm-cxxfilt', 'llvm-undname']) fs.writeFileSync(path.join(binDir, tool), '');
+        compiler = new ClangCompiler(
+            makeFakeCompilerInfo({
+                exe: path.join(binDir, 'clang++'),
+                lang: 'c++',
+                ldPath: [],
+                // What ClangParser detects from clang --help: -target is a hidden alias
+                supportsTargetIs: true,
+                demanglerType: 'cpp',
+                demanglerArgs: [],
+            }),
+            ce,
+        );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function mockDemanglerExec(c: ClangCompiler = compiler) {
+        return vi.spyOn(c, 'exec').mockImplementation(async (exe, _args, options) => ({
+            code: 0,
+            okToCache: true,
+            filenameTransform: f => f,
+            // Like llvm-undname: echo each name, then its demangling, then an empty line
+            stdout: exe.endsWith('llvm-undname') ? `${options.input?.trim()}\nint square(int)\n\n` : '',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+        }));
+    }
+
+    function demangle(options: string[], c: ClangCompiler = compiler) {
+        return c.postProcessAsm(
+            {okToCache: true, asm: [{text: '"?square@@YAHH@Z":'}, {text: '        imul    ecx, ecx'}]},
+            makeFakeParseFiltersAndOutputOptions({demangle: true}),
+            options,
+        );
+    }
+
+    it.each([
+        ['--target=x86_64-pc-windows-msvc'],
+        ['--target=aarch64-pc-windows-msvc19.40.0'],
+        ['-target', 'x86_64-pc-win32'],
+        ['--target', 'x86_64-pc-windows-msvc'],
+        ['--target=x86_64-pc-linux-gnu', '-target', 'x86_64-pc-windows-msvc'],
+    ])('uses llvm-undname for %s', async (...target) => {
+        const execSpy = mockDemanglerExec();
+        const result = await demangle(['-O2', ...target, 'example.cpp']);
+        expect(execSpy.mock.calls[0][0]).toBe(path.join(binDir, 'llvm-undname'));
+        expect(result.asm[0].text).toBe('int square(int):');
+    });
+
+    it.each([
+        [[]],
+        [['--target=x86_64-pc-windows-gnu']],
+        [['-target', 'x86_64-pc-windows-msvc', '--target=x86_64-pc-linux-gnu']],
+    ])('does not use llvm-undname for %j', async options => {
+        const execSpy = mockDemanglerExec();
+        const result = await demangle(options);
+        expect(execSpy.mock.calls.map(([exe]) => exe)).not.toContain(path.join(binDir, 'llvm-undname'));
+        expect(result.asm[0].text).toBe('"?square@@YAHH@Z":');
+    });
+
+    it('uses the target from the actual compilation arguments in afterCompilation', async () => {
+        const execSpy = mockDemanglerExec();
+        vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        const key = {
+            compiler: {id: 'clang'},
+            source: '',
+            options: ['-O2'],
+            backendOptions: {},
+            tools: [],
+            libraries: [],
+            files: [],
+        };
+        const {result} = await compiler.afterCompilation(
+            {
+                code: 0,
+                timedOut: false,
+                stdout: [],
+                stderr: [],
+                okToCache: true,
+                externalParserUsed: true,
+                asm: [{text: '"?square@@YAHH@Z":'}],
+                // As if --target came from the compiler's configured options rather than the user
+                compilationOptions: ['-O2', '--target=x86_64-pc-windows-msvc', 'example.cpp'],
+            } as CompilationResult,
+            false,
+            key,
+            key,
+            {} as any,
+            [],
+            {skipPopArgs: true},
+            makeFakeParseFiltersAndOutputOptions({demangle: true}),
+            ['-O2'],
+            undefined,
+            undefined,
+            BypassCache.None,
+        );
+        expect(execSpy.mock.calls[0][0]).toBe(path.join(binDir, 'llvm-undname'));
+        expect((result.asm as any)[0].text).toBe('int square(int):');
+    });
+
+    it('only uses llvm-undname for zig with an explicit -msvc target', async () => {
+        const zig = new ZigCXX(
+            makeFakeCompilerInfo({
+                exe: path.join(binDir, 'zig'),
+                lang: 'c++',
+                ldPath: [],
+                semver: '0.14.0',
+                supportsHyphenTarget: true,
+                demanglerType: 'cpp',
+                demanglerArgs: [],
+            }),
+            ce,
+        );
+        const execSpy = mockDemanglerExec(zig);
+        expect((await demangle(['-target', 'x86_64-windows'], zig)).asm[0].text).toBe('"?square@@YAHH@Z":');
+        expect((await demangle(['-target', 'x86_64-windows-msvc'], zig)).asm[0].text).toBe('int square(int):');
+        expect(execSpy.mock.calls.map(([exe]) => exe)).toEqual([path.join(binDir, 'llvm-undname')]);
+    });
+});
+
 describe('Rust options', () => {
     let ce: CompilationEnvironment;
     const executingCompilerInfo = makeFakeCompilerInfo({
@@ -861,6 +1080,31 @@ describe('Rust options', () => {
         expect(options).not.toContain('--crate-type');
         const optionsTwoArgs = compiler.optionsForFilter({}, 'output.o', ['--crate-type', 'bin']);
         expect(optionsTwoArgs).not.toContain('--crate-type');
+    });
+});
+
+describe('Rust IR emit filtering', () => {
+    beforeAll(() => props.initialize(path.resolve('./test/test-properties/rust'), ['local']));
+    afterAll(() => props.reset());
+    afterEach(() => vi.restoreAllMocks());
+
+    it('removes only asm and mir emits, in any spelling', async () => {
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({semver: 'nightly', lang: 'rust', options: ''}),
+            makeCompilationEnvironment({languages}),
+        );
+        const superIR = vi.spyOn(BaseCompiler.prototype, 'generateIR').mockResolvedValue({asm: [], code: 0});
+        const options = ['--crate-name', 'asm', '--emit=asm=/tmp/x.s,llvm-ir', '--emit', 'mir', 'a.rs', '--emit'];
+        await compiler.generateIR('/tmp/dir/example.rs', options, {} as any, false, {});
+        expect(superIR.mock.calls[0][1]).toEqual([
+            '--crate-name',
+            'asm',
+            '--emit=llvm-ir',
+            'a.rs',
+            '--emit',
+            '--codegen',
+            'extra-filename=llvm-ir-gen',
+        ]);
     });
 });
 
@@ -928,6 +1172,75 @@ describe('Rust overrides', () => {
     });
 });
 
+describe('A remote execution being waited for', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const info = {remote: undefined, lang: 'c++', exe: '/dev/null', options: '', supportsExecute: true} as const;
+    const languages = {'c++': {id: 'c++', supportsExecute: true}} as any;
+
+    // The slot is given back once the run is started, which each way into the compiler has to do.
+    it.each([
+        ['compile() answered from the cache', {code: 0, stdout: [], stderr: [], asm: []}],
+        ['an executor request', null],
+    ])('frees the compile slot for %s', async (_name, cached) => {
+        const env = makeCompilationEnvironment({languages, concurrency: 1});
+        const compiler = new BaseCompiler(makeFakeCompilerInfo(info), env);
+        vi.spyOn(env, 'cacheGet').mockResolvedValue(cached);
+        const finish = vi.fn(() => new Promise<CompilationResult>(() => {}));
+        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue({remote: true, finish, cancel: vi.fn()});
+        const onWaiting = vi.fn();
+
+        compiler.compile(
+            'int main() {}',
+            [],
+            {executorRequest: !cached},
+            makeFakeParseFiltersAndOutputOptions({execute: true}),
+            BypassCache.None,
+            [],
+            {args: [], stdin: ''} as any,
+            [],
+            [],
+            onWaiting,
+        );
+        await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+
+        expect(onWaiting).toHaveBeenCalledOnce();
+        expect(await env.enqueue(async () => 'second compile')).toEqual('second compile');
+    });
+
+    it('frees the compile slot for buildProject(), and cancels the run if finishing the build throws', async () => {
+        const env = makeCompilationEnvironment({languages, concurrency: 1});
+        const compiler = new BaseCompiler(makeFakeCompilerInfo(info), env);
+        const stubs: Record<string, unknown> = {
+            createLibsAndOptions: {libraries: [], options: []},
+            getBuildProjectCacheKey: {},
+            getExecutablePackageHash: 'hash',
+            prepareProjectBuild: {outputFilename: 'out'},
+            runProjectBuild: {result: {code: 0}},
+        };
+        for (const [name, value] of Object.entries(stubs)) vi.spyOn(compiler as any, name).mockReturnValue(value);
+        for (const name of ['fetchExecutablePackage', 'finishProjectBuild']) {
+            vi.spyOn(compiler as any, name).mockResolvedValue(undefined);
+        }
+        vi.spyOn(env, 'cachePut').mockResolvedValue();
+        const run = {result: new Promise<any>(() => {}), cancel: vi.fn()};
+        vi.spyOn(compiler as any, 'executeProjectArtifact').mockResolvedValue(run);
+        const onWaiting = vi.fn();
+        const buildSystem = {getUnsupportedReason: async () => undefined, applyRequestDefaults: () => {}} as any;
+        const request = {filters: {execute: true}, backendOptions: {}} as any;
+
+        compiler.buildProject(buildSystem, [], request, BypassCache.None, onWaiting);
+        await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
+        expect(await env.enqueue(async () => 'second compile')).toEqual('second compile');
+
+        vi.spyOn(compiler as any, 'finishProjectBuild').mockRejectedValue(new Error('post-processing fell over'));
+        await expect(compiler.buildProject(buildSystem, [], request, BypassCache.None)).rejects.toThrow(
+            'post-processing fell over',
+        );
+        expect(run.cancel).toHaveBeenCalledOnce();
+    });
+});
+
 describe('An executor request whose result is too large to send', () => {
     // Executor requests return before afterCompilation, so if this path does not store an oversized
     // result nothing else will, and it goes to the router inline - which at websocket message size
@@ -949,7 +1262,7 @@ describe('An executor request whose result is too large to send', () => {
         );
 
         const execResult = {code: 0, stdout: [], stderr: [], okToCache: true} as unknown as CompilationResult;
-        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue(execResult);
+        vi.spyOn(compiler as any, 'handleExecution').mockResolvedValue(completedExecution(execResult));
         const stored = vi.spyOn(compiler as any, 'storeOversizedResult').mockResolvedValue(undefined);
 
         const result = await compiler.compile(
@@ -967,5 +1280,576 @@ describe('An executor request whose result is too large to send', () => {
         expect(result).toBe(execResult);
         expect(stored).toHaveBeenCalledOnce();
         expect(stored.mock.calls[0][0]).toBe(execResult);
+    });
+});
+
+describe('Deciding a compilation result is too large to send', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    // The frame limit is in bytes: output under the limit in characters can be well over it in UTF-8.
+    it('counts bytes, not characters', async () => {
+        const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}} as any});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        (compiler as any).isCompilationWorker = true;
+        vi.spyOn(env, 'tempCachePutWithTTL').mockResolvedValue('temp/abc123');
+        const result = {
+            code: 0,
+            stdout: [{text: '\u00e9'.repeat(WEBSOCKET_SIZE_THRESHOLD * 0.75)}],
+        } as unknown as CompilationResult;
+
+        await (compiler as any).storeOversizedResult(result, {some: 'key'}, false);
+
+        expect(result.s3Key).toEqual('temp/abc123');
+    });
+});
+
+describe('Execution results', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function cachedFor(result: Partial<CompilationResult>) {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
+        vi.spyOn(env, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(
+            completedExecution({
+                code: 0,
+                stdout: [],
+                stderr: [],
+                timedOut: false,
+                ...result,
+            } as CompilationResult),
+        );
+        await (await compiler.handleExecution({} as any, {} as any, BypassCache.None)).finish();
+        return cachePut.mock.calls.length > 0;
+    }
+
+    it('are cached when nothing says otherwise', async () => {
+        expect(await cachedFor({buildResult: {code: 0, stdout: [], stderr: []} as any})).toBe(true);
+        expect(await cachedFor({okToCache: true, buildResult: {code: 0, okToCache: true} as any})).toBe(true);
+    });
+
+    it('are not cached when the build was not cacheable', async () => {
+        expect(await cachedFor({code: -1, buildResult: {code: -1, okToCache: false} as any})).toBe(false);
+    });
+
+    it('are not cached when the execution was not cacheable', async () => {
+        expect(await cachedFor({okToCache: false, buildResult: {code: 0, okToCache: true} as any})).toBe(false);
+    });
+
+    it('are not cached when the program ran out of time', async () => {
+        expect(
+            await cachedFor({okToCache: false, timedOut: true, buildResult: {code: 0, okToCache: true} as any}),
+        ).toBe(false);
+    });
+
+    it('is reported as the compilation result, uncached, and its directory removed', async () => {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        let dirPath = '';
+        vi.spyOn(compiler, 'doCompilation').mockImplementation(async (_input, dir) => {
+            dirPath = dir;
+            throw new BuildEnvSetupError(new Error('conan unreachable'));
+        });
+
+        const result = await compiler.compile(
+            'int main() {}',
+            [],
+            {},
+            makeFakeParseFiltersAndOutputOptions({}),
+            BypassCache.None,
+            [],
+            {args: [], stdin: ''} as any,
+            [],
+            [],
+        );
+
+        expect(result.okToCache).toBe(false);
+        expect(result.stderr).toEqual([{text: '<Library setup failed: conan unreachable>'}]);
+        expect(dirPath).not.toEqual('');
+        expect(fs.existsSync(dirPath)).toBe(false);
+    });
+
+    it('that is anything else still propagates', async () => {
+        const env = makeCompilationEnvironment({languages});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        vi.spyOn(compiler, 'doCompilation').mockRejectedValue(new Error('something internal'));
+        await expect(
+            compiler.compile(
+                'int main() {}',
+                [],
+                {},
+                makeFakeParseFiltersAndOutputOptions({}),
+                BypassCache.None,
+                [],
+                {args: [], stdin: ''} as any,
+                [],
+                [],
+            ),
+        ).rejects.toThrow('something internal');
+    });
+});
+
+describe('Dark background colours given to the compiler', () => {
+    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({exe: '/dev/null', lang: 'c++', options: '', supportsDarkBackgroundColours}),
+            makeCompilationEnvironment({languages}),
+        );
+        compiler.fixBackendOptionsForCompiler(backendOptions);
+        return backendOptions;
+    }
+
+    it("aren't passed on to a compiler that ignores the background", () => {
+        expect(adapted(false, {darkBackgroundColours: true})).toEqual({});
+        expect(adapted(false, {})).toEqual({});
+    });
+
+    it('are passed on to a compiler that colours for it, defaulting to light', () => {
+        expect(adapted(true, {darkBackgroundColours: true})).toEqual({darkBackgroundColours: true});
+        expect(adapted(true, {darkBackgroundColours: false})).toEqual({darkBackgroundColours: false});
+        expect(adapted(true, {})).toEqual({darkBackgroundColours: false});
+    });
+});
+
+describe('LLVM IR demangling', () => {
+    it('keeps overlapping compilations apart', async () => {
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({lang: 'c++', exe: 'clang', options: '', demangler: 'c++filt'}),
+            makeCompilationEnvironment({languages}),
+        );
+        const demangled: Record<string, string> = {_Z7secretAi: 'secretA(int)', _Z7secretBi: 'secretB(int)'};
+        const pendingDemangles: (() => void)[] = [];
+        const execSpy = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, _args, options) => {
+            await new Promise<void>(resolve => pendingDemangles.push(resolve));
+            return {
+                code: 0,
+                okToCache: true,
+                filenameTransform: (f: string) => f,
+                stdout: (options.input ?? '')
+                    .split('\n')
+                    .map(symbol => demangled[symbol])
+                    .join('\n'),
+                stderr: '',
+                execTime: 0,
+                timedOut: false,
+                truncated: false,
+            };
+        });
+        const filters = makeFakeParseFiltersAndOutputOptions({demangle: true});
+        const irFor = (symbol: string) => `define i32 @${symbol}(i32 %x) {\n  ret i32 %x\n}`;
+
+        const compilationA = compiler.processAsm({asm: irFor('_Z7secretAi')}, filters, ['-emit-llvm']);
+        const compilationB = compiler.processAsm({asm: irFor('_Z7secretBi')}, filters, ['-emit-llvm']);
+        await vi.waitFor(() => expect(pendingDemangles).toHaveLength(2));
+        for (const release of pendingDemangles) release();
+        const [resultA, resultB] = await Promise.all([compilationA, compilationB]);
+
+        expect(resultA.asm.map(line => line.text)).toEqual(['define i32 @secretA(int)(i32 %x) {', '  ret i32 %x', '}']);
+        expect(resultB.asm.map(line => line.text)).toEqual(['define i32 @secretB(int)(i32 %x) {', '  ret i32 %x', '}']);
+        expect(execSpy.mock.calls.map(([, , options]) => options.input)).toEqual(['_Z7secretAi', '_Z7secretBi']);
+    });
+});
+
+describe('Rust MIR opt pipeline output cap', () => {
+    it('returns Exceeded max output limit when dump directory exceeds max-asm-size and removes temp dir', async () => {
+        const tmpDir = newTempDir();
+        const inputFilename = path.join(tmpDir, 'example.rs');
+        fs.writeFileSync(inputFilename, 'pub fn f() {}');
+
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({lang: 'rust', exe: 'rustc', options: '', semver: 'nightly'}),
+            makeCompilationEnvironment({languages, props: {'max-asm-size': 32}}),
+        );
+
+        let capturedDumpDir = '';
+        vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+            const dirArg = args.find(arg => arg.startsWith('-Zdump-mir-dir='));
+            expect(dirArg).toBeDefined();
+            capturedDumpDir = dirArg!.slice('-Zdump-mir-dir='.length);
+            const mirBody = '// oversized mir pass content\n'.repeat(4);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.before.mir'), mirBody);
+            fs.writeFileSync(path.join(capturedDumpDir, 'f.0001.SimplifyCfg.after.mir'), mirBody);
+            return {
+                code: 0,
+                timedOut: false,
+                stdout: [],
+                stderr: [],
+            };
+        });
+
+        const output = await compiler.generateRustMirOptPipeline(inputFilename, []);
+
+        expect(output.error).toBe('Exceeded max output limit');
+        expect(output.results).toEqual({});
+        expect(fs.existsSync(capturedDumpDir)).toBe(false);
+    });
+});
+
+describe('Flat ClangIR', () => {
+    const header = '// -----// IR Dump After CIRFlattenCFG: cir-flatten-cfg //----- //';
+    const module = ['!s32i = !cir.int<s, 32>', 'module @"<source>" {', '  cir.func @f() {', '  }', '}'];
+    const stderr = [
+        "<source>:1:18: warning: unused variable 'y' [-Wunused-variable]",
+        `\x1b[0m${header}`,
+        ...module,
+        '',
+        '',
+        '1 warning generated.',
+    ].join('\n');
+
+    it('pulls the flattened module out of the diagnostics', () => {
+        expect(extractFlattenedClangir(stderr)).toEqual(module);
+    });
+
+    it('returns null when there is no dump', () => {
+        expect(extractFlattenedClangir('error: unknown argument')).toBeNull();
+    });
+
+    function makeClangCompiler() {
+        return new ClangCompiler(
+            makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+    }
+
+    it('dumps after cir-flatten-cfg instead of using -emit-cir-flat', async () => {
+        const compiler = makeClangCompiler();
+        const run = vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr,
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir(
+            '/tmp/example.cpp',
+            [
+                '-S',
+                '-fcolor-diagnostics',
+                '-fsave-optimization-record',
+                '-fsave-optimization-record=yaml',
+                '-foptimization-record-file=/tmp/r.yaml',
+                '-o',
+                '/tmp/output.s',
+                '/tmp/example.cpp',
+            ],
+            {flatCFG: true},
+        );
+
+        expect(result.map(line => line.text)).toEqual(module);
+        const args = run.mock.calls[0][1];
+        expect(args).not.toContain('-emit-cir-flat');
+        expect(args).not.toContain('-fcolor-diagnostics');
+        expect(args).not.toContain('-fsave-optimization-record');
+        expect(args).not.toContain('-fsave-optimization-record=yaml');
+        expect(args).not.toContain('-foptimization-record-file=/tmp/r.yaml');
+        expect(args).not.toContain('/tmp/output.s');
+        const clangir = args.indexOf('-fclangir');
+        expect(args.slice(clangir - 1, clangir + 1)).toEqual(['-Xclang', '-fclangir']);
+        const printAfter = args.indexOf('--mlir-print-ir-after=cir-flatten-cfg');
+        expect(args.slice(printAfter - 1, printAfter + 1)).toEqual(['-mmlir', '--mlir-print-ir-after=cir-flatten-cfg']);
+        const emitLlvm = args.indexOf('-emit-llvm');
+        expect(args.slice(emitLlvm - 1, emitLlvm + 2)).toEqual([
+            '-S',
+            '-emit-llvm',
+            '-Wno-unused-command-line-argument',
+        ]);
+        expect(args.slice(-2)).toEqual(['-o', '/tmp/example.cir']);
+    });
+
+    it('still shows the dump when a later stage fails', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: `${stderr}\nerror: lowering failed`,
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result.map(line => line.text)).toEqual(module);
+    });
+
+    it('reports a failure when the compiler fails without a dump', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: 'error: unknown argument',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result).toEqual([
+            {text: 'Failed to run compiler to get ClangIR code'},
+            {text: 'error: unknown argument'},
+        ]);
+    });
+
+    it('treats a dump with no end as missing', () => {
+        expect(extractFlattenedClangir(`${header}\n${module.slice(0, 3).join('\n')}\nKilled`)).toBeNull();
+    });
+
+    it('copes with CRLF line endings', () => {
+        expect(extractFlattenedClangir(stderr.replaceAll('\n', '\r\n'))).toEqual(module);
+    });
+
+    it('reports truncated output', async () => {
+        const compiler = makeClangCompiler();
+        vi.spyOn(compiler, 'runCompilerRawOutput').mockResolvedValue({
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: true,
+            inputFilename: '/tmp/example.cpp',
+        });
+
+        const result = await compiler.generateClangir('/tmp/example.cpp', ['-o', '/tmp/output.s'], {flatCFG: true});
+        expect(result).toEqual([{text: 'Exceeded max output limit'}]);
+    });
+});
+
+describe('Preprocessor output options', () => {
+    it('drops every -o pair so the output goes to stdout', async () => {
+        const compiler = new ClangCompiler(
+            makeFakeCompilerInfo({exe: 'clang', lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+        const run = vi
+            .spyOn(compiler, 'runCompilerRawOutput')
+            .mockResolvedValue({code: 0, stdout: '', stderr: '', filenameTransform: (x: string) => x} as any);
+        await compiler.generatePP('/tmp/example.cpp', ['-o', '/tmp/output.s', '-o', 'user.o'], {} as any);
+        expect(run.mock.calls[0][1]).toEqual(['-E']);
+    });
+});
+
+describe('Counting benchmark runs', () => {
+    let ce: CompilationEnvironment;
+    let compiler: BaseCompiler;
+    const benchmark = {args: [], stdin: '', runtimeTools: [{name: RuntimeToolType.googlebenchmark, options: []}]};
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new BaseCompiler(makeFakeCompilerInfo({exe: '', lang: 'c++'}), ce);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function runs(): Promise<number> {
+        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const metric = await counter.get();
+        return metric.values.find(v => v.labels.language === 'c++')?.value ?? 0;
+    }
+
+    async function runsAfter(execute: () => Promise<unknown>): Promise<number> {
+        const before = await runs();
+        await execute();
+        return (await runs()) - before;
+    }
+
+    it('counts a benchmark that ran', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({didExecute: true} as any));
+        expect(
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
+        ).toEqual(1);
+    });
+
+    it('does not count one whose build failed', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({didExecute: false} as any));
+        expect(
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
+        ).toEqual(0);
+    });
+
+    function projectBuild() {
+        const buildSystem = {prepareExecution: async () => ({executable: 'output.s'})};
+        return {
+            buildSystem,
+            buildContext: {},
+            dirPath: '/tmp',
+            executablePackageHash: 'hash',
+            outputFilename: 'output.s',
+            executeOptions: {...benchmark},
+        };
+    }
+
+    it('counts a project build benchmark run here', async () => {
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(
+            getExecutionTriplesForCurrentHost()[0],
+        );
+        const run = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(1);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a remote project benchmark before its result is in', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi
+            .spyOn(compiler as any, 'runExecutableRemotely')
+            .mockResolvedValue({result: Promise.resolve({code: 0}), cancel: vi.fn()} as any);
+        const result: any = {result: {code: 0}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a project build that failed', async () => {
+        const result: any = {result: {code: 1}};
+        expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
+    });
+
+    it('does not count one answered from the cache', async () => {
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue({didExecute: true} as any);
+        const execute = vi.spyOn(compiler, 'doExecution');
+        expect(
+            await runsAfter(async () =>
+                (await compiler.handleExecution({} as any, {...benchmark} as any, BypassCache.None)).finish(),
+            ),
+        ).toEqual(0);
+        expect(execute).not.toHaveBeenCalled();
+    });
+});
+
+describe('Caching a project build', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function cachedProjectBuild(execResult: Partial<CompilationResult> | undefined) {
+        const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}} as any});
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            env,
+        );
+        const cachePut = vi.spyOn(env, 'cachePut').mockResolvedValue(undefined);
+        const inner = {code: 0, okToCache: true} as CompilationResult;
+        const fullResult = {result: inner, execResult} as unknown as CompilationResult;
+
+        await compiler.cacheProjectBuild({} as any, fullResult);
+        return cachePut;
+    }
+
+    it('caches a build whose run went normally', async () => {
+        expect(await cachedProjectBuild({code: 0, okToCache: true})).toHaveBeenCalledOnce();
+    });
+
+    // "No execution available", a timeout or a remote failure may not happen next time.
+    it('does not cache a build whose run may go differently next time', async () => {
+        expect(await cachedProjectBuild({code: -1, okToCache: false})).not.toHaveBeenCalled();
+    });
+});
+
+describe('Timeouts', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function makeCompiler() {
+        return new BaseCompiler(
+            makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
+            makeCompilationEnvironment({languages}),
+        );
+    }
+
+    const timedOutStep = {code: 143, timedOut: true, stdout: [], stderr: []};
+
+    it('labels the compiler as compiling', () => {
+        expect(makeCompiler().getDefaultExecOptions().timeoutSubject).toEqual('compilation');
+    });
+
+    it('keeps the label out of the compiler cache key', () => {
+        const compiler = makeCompiler() as any;
+        const options = compiler.getDefaultExecOptions();
+        const {timeoutSubject, ...unlabelled} = options;
+        const key = (opts: object) => JSON.stringify(compiler.getCompilerCacheKey('/dev/null', ['--version'], opts));
+        expect(key(options)).toEqual(key(unlabelled));
+    });
+
+    it('labels a user program as executing', async () => {
+        const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue({
+            ...timedOutStep,
+            stdout: '',
+            stderr: '',
+        } as any);
+        const execEnv = new LocalExecutionEnvironment(makeCompilationEnvironment({languages}));
+
+        await execEnv.execBinary(process.execPath, {args: [], stdin: '', ldPath: [], env: {}}, '/tmp');
+
+        expect(sandbox.mock.calls[0][2].timeoutSubject).toEqual('execution');
+    });
+
+    it('reports an execution whose build timed out as timed out', async () => {
+        const compiler = makeCompiler();
+        vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue(timedOutStep as any);
+        vi.spyOn(compiler as any, 'getExecutablePackageHash').mockReturnValue('hash');
+
+        const result = await (await compiler.doExecution({} as any, {} as any, BypassCache.None)).finish();
+
+        expect(result.didExecute).toBe(false);
+        expect(result.timedOut).toBe(true);
+    });
+
+    it('reports a project build with a step that timed out as timed out', async () => {
+        const compiler = makeCompiler();
+        vi.spyOn(compiler, 'doBuildstep').mockResolvedValue(timedOutStep as any);
+        const result = {code: 0, timedOut: false, buildsteps: []} as unknown as CompilationResult;
+        const plan = {
+            steps: [{name: 'build', exe: 'cmake', args: [], execParams: {}, failureMessage: '<Build failed>'}],
+            getCompilationOptions: () => [],
+        };
+
+        await (compiler as any).runBuildPlanSteps('/tmp', result, plan);
+
+        expect(result.timedOut).toBe(true);
+        expect(result.result?.timedOut).toBe(true);
     });
 });

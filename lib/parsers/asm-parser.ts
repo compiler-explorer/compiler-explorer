@@ -44,6 +44,10 @@ function maybeAddBlank(asm: ParsedAsmResultLine[]) {
     if (!lastBlank) asm.push({text: '', source: null, labels: []});
 }
 
+export function truncatedLine(): ParsedAsmResultLine {
+    return {text: '[truncated; too many lines]', source: null, labels: []};
+}
+
 export type ParsingContext = {
     files: Record<number, string>;
     source: AsmResultSource | undefined | null;
@@ -58,6 +62,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected parsingState: ParsingState;
 
     protected maxAsmLines: number;
+    // Filtered text asm output stops at this many lines; the whole input is still read, so label usage and the file
+    // table are unaffected
+    protected maxTextAsmLines: number;
 
     protected labelFindNonMips: RegExp;
     protected labelFindMips: RegExp;
@@ -74,8 +81,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected definesWeak: RegExp;
     protected definesAlias: RegExp;
     protected indentedLabelDef: RegExp;
+    protected indentedLocalLabelDef: RegExp;
     protected assignmentDef: RegExp;
-    protected setDef: RegExp;
+    protected setDefs: RegExp[];
     protected directive: RegExp;
     protected startAppBlock: RegExp;
     protected endAppBlock: RegExp;
@@ -159,7 +167,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 this.directive.test(line) &&
                 !this.instOpcodeRe.test(line) &&
                 !this.definesAlias.test(line) &&
-                !this.setDef.test(line)
+                !this.isSetDef(line)
             ) {
                 return true;
             }
@@ -178,12 +186,12 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         asmLength: number,
     ): {match: RegExpMatchArray | null; skipLine: boolean} {
         let match = line.match(this.labelDef);
-        if (!match) match = line.match(this.assignmentDef);
         let isSetDef = false;
         if (!match) {
-            match = line.match(this.setDef);
+            match = this.matchSetDef(line);
             isSetDef = !!match;
         }
+        if (!match) match = line.match(this.assignmentDef);
         if (!match) {
             match = line.match(this.cudaBeginDef);
             if (match) {
@@ -252,6 +260,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             if (this.parsingState.isInCustomAssembly()) line = this.fixLabelIndentation(line);
+            else line = this.fixLocalLabelIndentation(line);
 
             const labelResult = this.processLabelDefinition(
                 line,
@@ -276,6 +285,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             const labelsInLine = match ? [] : this.getUsedLabelsInLine(text);
 
+            if (asm.length >= this.maxTextAsmLines) {
+                asm.push(truncatedLine());
+                break;
+            }
             asm.push({
                 text: text,
                 source: this.hasOpcode(line, this.parsingState.inNvccCode, this.parsingState.inVLIWpacket)
@@ -369,14 +382,20 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         this.identifierFindRe = /((?!\$\.)[$.@A-Z_a-z"][\w$.]*"?)(?:@\w+)*/g;
         this.hasNvccOpcodeRe = /^\s*[@A-Za-z|]/;
         this.definesFunction = /^\s*\.(type.*,\s*[#%@]function|proc\s+[.A-Z_a-z][\w$.]*:.*)$/;
-        this.definesGlobal = /^\s*\.(?:globa?l|GLB|export)\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")/;
-        this.definesWeak = /^\s*\.(?:weakext|weak)\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")/;
+        this.definesGlobal = /^\s*\.(?:globa?l|GLB|export)\s*([.@A-Z_a-z][\w$.@]*|"[.@A-Z_a-z][\w$.@]*")/;
+        this.definesWeak = /^\s*\.(?:weakext|weak)\s*([.@A-Z_a-z][\w$.@]*|"[.@A-Z_a-z][\w$.@]*")/;
         this.definesAlias = /^\s*\.set\s*((?:[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*),\s*\.\s*(\+\s*0)?$/;
         this.indentedLabelDef = /^\s*([$.A-Z_a-z][\w$.]*|"[$.A-Z_a-z][\w$.]*"):/;
+        // Outside #APP only `.`-prefixed local labels are de-indented: some output still carries source text
+        // (V8 echoes the JS source, for example) where an indented `key: value` is not a label definition.
+        this.indentedLocalLabelDef = /^\s+\.[\w$.]+:/;
         this.assignmentDef = /^\s*([$.A-Z_a-z][\w$.]*)\s*=\s*(.*)/;
-        // ".set label, label" where "label" is `this.labelFindNonMips`
-        this.setDef =
-            /^\s*\.set\s+([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*"),\s*(?:[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/;
+        this.setDefs = [
+            // ".set label, label" where "label" is `this.labelFindNonMips`
+            /^\s*\.set\s+([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*"),\s*(?:[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/,
+            // "label = label" where "label" is `this.labelFindNonMips`
+            /^\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*=\s*([.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*")\s*$/,
+        ];
         this.directive = /^\s*\..*$/;
         // These four regexes when phrased as /\s*#APP.*/ etc exhibit costly polynomial backtracking. Instead use ^$ and
         // test with regex.test(line.trim()), more robust anyway
@@ -393,6 +412,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         this.binaryHideFuncRe = null;
         this.maxAsmLines = 5000;
+        this.maxTextAsmLines = 200000;
         if (compilerProps) {
             const binaryHideFuncReValue = compilerProps('binaryHideFuncRe');
             if (binaryHideFuncReValue) {
@@ -401,14 +421,16 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             this.maxAsmLines = compilerProps('maxLinesOfAsm', this.maxAsmLines);
+            this.maxTextAsmLines = compilerProps('maxLinesOfTextAsm', this.maxTextAsmLines);
         }
 
         this.asmOpcodeRe = /^\s*(?<address>[\da-f]+):\s*(?<opcodes>([\da-f]{2} ?)+)\s*(?<disasm>.*)/;
         this.relocationRe = /^\s*(?<address>[\da-f]+):\s*(?<relocname>(R_[\dA-Z_]+))\s*(?<relocdata>.*)/;
         this.relocDataSymNameRe = /^(?<symname>[^\d-+][\w.]*)?\s*(?<addend_or_value>.*)$/;
-        // The path is whatever objdump printed, not the host: `/file:N`, `C:/file:N`, or `C:\file:N`.
+        // The path is whatever objdump printed, not the host: `/file:N`, `C:/file:N`, or `C:\file:N`, or
+        // `./file:N` from a build with trimmed paths (`go build -trimpath`).
         // llvm-objdump prefixes that same record with `; `.
-        this.lineRe = /^(?:; )?(?<file>(?:[A-Z]:[\\/]|\/)[^:]+):(?<line>\d+).*/;
+        this.lineRe = /^(?:; )?(?<file>(?:[A-Z]:[\\/]|\.?\/)[^:]+):(?<line>\d+).*/;
 
         // labelRe is made very greedy as it's also used with demangled objdump output (eg. it can have c++ template with <>).
         this.labelRe = /^([\da-f]+)\s+<(.+)>:$/;
@@ -449,11 +471,26 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         if (this.instOpcodeRe.test(line)) return true;
         // Detect assignment, that's not an opcode...
         if (this.assignmentDef.test(line)) return false;
-        if (this.setDef.test(line)) return false;
+        if (this.isSetDef(line)) return false;
         if (inNvccCode) {
             return this.hasNvccOpcodeRe.test(line);
         }
         return this.hasOpcodeRe.test(line);
+    }
+
+    private matchSetDef(line: string) {
+        for (const setDef of this.setDefs) {
+            const match = line.match(setDef);
+            if (match) return match;
+        }
+        return null;
+    }
+
+    private isSetDef(line: string): boolean {
+        for (const setDef of this.setDefs) {
+            if (setDef.test(line)) return true;
+        }
+        return false;
     }
 
     private createLabelContext(): LabelContext {
@@ -481,6 +518,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             startBlock: this.startBlock,
             endBlock: this.endBlock,
             fixLabelIndentation: this.fixLabelIndentation.bind(this),
+            fixLocalLabelIndentation: this.fixLocalLabelIndentation.bind(this),
         };
     }
 
@@ -620,10 +658,20 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return match ? line.replace(/^\s+/, '') : line;
     }
 
+    fixLocalLabelIndentation(line: string) {
+        return this.indentedLocalLabelDef.test(line) ? line.replace(/^\s+/, '') : line;
+    }
+
     isUserFunction(func: string) {
         if (this.binaryHideFuncRe === null) return true;
 
         return !this.binaryHideFuncRe.test(func);
+    }
+
+    // The temp dir matcher only knows forward slashes, but a Windows build records e.g. C:\Temp\<tempdir>\src\helper.cpp
+    private isProgramFile(file: string) {
+        const normalised = file.replaceAll('\\', '/');
+        return utils.maskRootdir(normalised) !== normalised;
     }
 
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
@@ -636,7 +684,35 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | undefined | null = null;
         let func: string | null = null;
-        let mayRemovePreviousLabel = true;
+        // A function is the user's if any of its code comes from a file of the program, i.e. from the directory it was
+        // built in. Anything else is library code, including a statically linked runtime that keeps the paths it was
+        // built from, e.g. clang's asan runtime refers to /root/llvm-project/compiler-rt/lib/asan/asan_allocator.cpp
+        let functionStart = 0;
+        let functionLabels: string[] = [];
+        let functionHasUserCode = false;
+        let truncated = false;
+        const mayRemoveFunction = () => filters.libraryCode && !functionHasUserCode;
+        const removeFunctionIfLibrary = () => {
+            if (!mayRemoveFunction()) return;
+            asm.splice(functionStart);
+            for (const label of functionLabels) delete labelDefinitions[label];
+        };
+        const markTruncated = () => {
+            if (truncated) return;
+            asm.push(truncatedLine());
+            truncated = true;
+        };
+        // A function kept for its user code may have run past the limit while it could still be removed
+        const keepFunction = () => {
+            functionHasUserCode = true;
+            if (asm.length > this.maxAsmLines) {
+                asm.splice(this.maxAsmLines);
+                for (const label of functionLabels) {
+                    if (labelDefinitions[label] > this.maxAsmLines) delete labelDefinitions[label];
+                }
+                markTruncated();
+            }
+        };
 
         // Handle "error" documents.
         if (asmLines.length === 1 && asmLines[0][0] === '<') {
@@ -650,14 +726,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         for (const line of asmLines) {
             const labelsInLine: AsmResultLabel[] = [];
 
-            if (asm.length >= this.maxAsmLines) {
-                if (asm.length === this.maxAsmLines) {
-                    asm.push({
-                        text: '[truncated; too many lines]',
-                        source: null,
-                        labels: labelsInLine,
-                    });
-                }
+            // A function that may still be removed doesn't use up the limit, otherwise a large statically linked
+            // runtime would hide the user's functions behind it
+            if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
+                markTruncated();
                 continue;
             }
             let match = line.match(this.lineRe);
@@ -672,6 +744,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     line: Number.parseInt(match.groups.line, 10),
                     mainsource,
                 };
+                if (!functionHasUserCode && (mainsource || this.isProgramFile(file))) keepFunction();
                 continue;
             }
 
@@ -681,7 +754,13 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 // Don't let a function with no line records (e.g. CRT code without debug info) inherit the previous
                 // function's line; objdump prints a function's first record after its label. `.L` labels are local
                 // labels inside a function (RISC-V keeps `.Lpcrel_hi*` in the symbol table), not new functions.
-                if (!func.startsWith('.L')) source = null;
+                if (!func.startsWith('.L')) {
+                    source = null;
+                    removeFunctionIfLibrary();
+                    functionStart = asm.length;
+                    functionLabels = [];
+                    functionHasUserCode = false;
+                }
                 if (func && this.isUserFunction(func)) {
                     asm.push({
                         text: func + ':',
@@ -689,8 +768,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                         labels: labelsInLine,
                     });
                     labelDefinitions[func] = asm.length;
-                    // each function's label may be dropped again, not only the first after user code
-                    mayRemovePreviousLabel = true;
+                    functionLabels.push(func);
                 }
                 continue;
             }
@@ -699,19 +777,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             if (!func || !this.isUserFunction(func)) continue;
 
-            // library code is code without line information: code inlined from another file of the program
-            // is still the user's, even though it doesn't belong to the main source
-            if (filters.libraryCode && !source) {
-                if (mayRemovePreviousLabel && asm.length > 0) {
-                    const lastLine = asm[asm.length - 1];
-                    if (lastLine.text && this.labelDef.test(lastLine.text)) {
-                        asm.pop();
-                    }
-                    mayRemovePreviousLabel = false;
-                }
-                continue;
-            }
-            mayRemovePreviousLabel = true;
+            // Within the user's functions, library code is code without line information: code inlined from another
+            // file is still the user's, even though it doesn't belong to the main source
+            if (filters.libraryCode && !source) continue;
 
             match = line.match(this.asmOpcodeRe);
             if (match) {
@@ -754,6 +822,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 });
             }
         }
+        removeFunctionIfLibrary();
 
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 
@@ -768,6 +837,17 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     process(asm: string, filters: ParseFiltersAndOutputOptions) {
-        return this.processAsm(asm, filters);
+        const result = this.processAsm(asm, filters);
+        // The binary path has its own limit. This catches parsers whose own processAsm doesn't stop at maxTextAsmLines.
+        if (!filters.binary && !filters.binaryObject && result.asm.length > this.maxTextAsmLines + 1) {
+            result.asm.splice(this.maxTextAsmLines);
+            result.asm.push(truncatedLine());
+            if (result.labelDefinitions) {
+                for (const [label, line] of Object.entries(result.labelDefinitions)) {
+                    if (line > this.maxTextAsmLines) delete result.labelDefinitions[label];
+                }
+            }
+        }
+        return result;
     }
 }

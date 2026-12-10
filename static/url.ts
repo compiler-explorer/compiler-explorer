@@ -26,21 +26,39 @@ import lzstring from 'lz-string';
 import _ from 'underscore';
 
 import * as urlSerialization from '../shared/url-serialization.js';
-import {GoldenLayoutConfig} from './components.interfaces.js';
+import {GoldenLayoutConfig, ItemConfig, isLayoutItem} from './components.interfaces.js';
 import * as Components from './components.js';
 
 const ITEM_TYPES = new Set(['row', 'column', 'stack', 'component']);
+
+// Component state fields CE has only ever written as lists. Hand-written links sometimes give `()`, which is rison for
+// an empty object, where `!()` was meant.
+const LIST_STATE_FIELDS = ['libs', 'overrides', 'runtimeTools'];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidItemConfig(item: unknown): boolean {
+function hasListsWhereExpected(componentState: unknown): boolean {
+    if (!isPlainObject(componentState)) return true;
+    return LIST_STATE_FIELDS.every(field => componentState[field] == null || Array.isArray(componentState[field]));
+}
+
+// Storage is only ever written by layout.toConfig(), which gives every row, column and stack its content. Links shared
+// before compiler-explorer/golden-layout#22 can lack it, and removeEmptyLayoutItems drops those items before loading.
+function isValidItemConfig(item: unknown, layoutItemsNeedContent: boolean): boolean {
     if (!isPlainObject(item)) return false;
     if (typeof item.type !== 'string' || !ITEM_TYPES.has(item.type)) return false;
     if (item.type === 'component' && typeof item.componentName !== 'string') return false;
-    if (item.content === undefined) return item.type === 'component';
-    return Array.isArray(item.content) && item.content.every(isValidItemConfig);
+    if (item.type === 'component' && !hasListsWhereExpected(item.componentState)) return false;
+    if (item.content === undefined) return item.type === 'component' || !layoutItemsNeedContent;
+    return Array.isArray(item.content) && item.content.every(child => isValidItemConfig(child, layoutItemsNeedContent));
+}
+
+function isValidUrlLayout(config: unknown): boolean {
+    if (!isPlainObject(config)) return false;
+    if (config.content === undefined) return true;
+    return Array.isArray(config.content) && config.content.every(item => isValidItemConfig(item, false));
 }
 
 /**
@@ -56,8 +74,23 @@ export function parseSavedLayoutState(savedState: string): GoldenLayoutConfig | 
         return null;
     }
     if (!isPlainObject(parsed) || !Array.isArray(parsed.content)) return null;
-    if (!parsed.content.every(isValidItemConfig)) return null;
+    if (!parsed.content.every(item => isValidItemConfig(item, true))) return null;
     return parsed as GoldenLayoutConfig;
+}
+
+/**
+ * Links shared before compiler-explorer/golden-layout#22 could contain empty panes, this workaround lets them load.
+ * Such old layouts could contain a row, column or stack with nothing in it (#6980). Such an item leaves a blank slice
+ * of the screen, and if its `content` is missing altogether, dragging a splitter next to it throws.
+ * This utility removes those items, and any left empty by their removal; golden-layout scales their siblings up to
+ * fill the space.
+ */
+export function removeEmptyLayoutItems(config: {content?: ItemConfig[]}): void {
+    if (!config.content) return;
+    for (const item of config.content) {
+        if (isLayoutItem(item)) removeEmptyLayoutItems(item);
+    }
+    config.content = config.content.filter(item => !isLayoutItem(item) || !_.isEmpty(item.content));
 }
 
 export function convertOldState(state: any): any {
@@ -107,6 +140,10 @@ export function loadState(state: any): any {
     return state;
 }
 
+/**
+ * Throws if the URL can't be decoded, or decodes to something GoldenLayout couldn't build a layout from: callers treat
+ * both as a bad link.
+ */
 export function deserialiseState(stateText: string): any {
     let state;
     let exception;
@@ -134,5 +171,7 @@ export function deserialiseState(stateText: string): any {
         }
     }
     if (exception) throw exception;
-    return loadState(state);
+    const config = loadState(state);
+    if (config && !isValidUrlLayout(config)) throw new Error('URL state is not a valid layout');
+    return config;
 }

@@ -36,6 +36,7 @@ export type ToolInfo = {
     includeKey?: string;
     options: string[];
     args?: string;
+    argChoices?: string[];
     languageId?: LanguageKey;
     stdinHint?: string;
     monacoStdin?: boolean;
@@ -60,6 +61,8 @@ export enum ArtifactType {
     c64prg = 'c64prg',
     heaptracktxt = 'heaptracktxt',
     gbrom = 'gbrom',
+    googlebenchmarkjson = 'googlebenchmarkjson',
+    perfannotation = 'perfannotation',
 }
 
 export type Artifact = {

@@ -31,6 +31,7 @@ import {mockClient} from 'aws-sdk-client-mock';
 import {beforeEach, describe, expect, it} from 'vitest';
 
 import * as properties from '../../lib/properties.js';
+import {ShortLinkNotFoundError} from '../../lib/storage/base.js';
 import {StorageS3} from '../../lib/storage/index.js';
 
 describe('Find unique subhash tests', () => {
@@ -210,6 +211,20 @@ describe('Retrieves from s3', () => {
         const storage = new StorageS3(httpRootDir, compilerProps, awsProps);
         mockDynamoDb.on(GetItemCommand).resolves({});
         await expect(storage.expandId('ABCDEF')).rejects.toThrow('ID ABCDEF not present in links table');
+        await expect(storage.expandId('ABCDEF')).rejects.toBeInstanceOf(ShortLinkNotFoundError);
+    });
+    it('treats an ID too long for a DynamoDB range key as not found', async () => {
+        const storage = new StorageS3(httpRootDir, compilerProps, awsProps);
+        mockDynamoDb
+            .on(GetItemCommand)
+            .rejects(
+                new Error(
+                    'One or more parameter values were invalid: ' +
+                        'Aggregated size of all range keys has exceeded the size limit of 1024 bytes',
+                ),
+            );
+        await expect(storage.expandId('A'.repeat(1025))).rejects.toBeInstanceOf(ShortLinkNotFoundError);
+        expect(mockDynamoDb.commandCalls(GetItemCommand)).toHaveLength(0);
     });
 });
 

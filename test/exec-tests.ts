@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import * as exec from '../lib/exec.js';
 import * as props from '../lib/properties.js';
@@ -162,6 +162,27 @@ describe('Execution tests', async () => {
         });
     }
 
+    describe('timeout messages', () => {
+        async function timedOutStderr(timeoutSubject: 'compilation' | 'execution') {
+            const result = await exec.execute(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], {
+                timeoutMs: 100,
+                timeoutSubject,
+            });
+            expect(result.timedOut).toBe(true);
+            return result.stderr;
+        }
+
+        it('says that a compilation timed out, and after how long', async () => {
+            await expect(timedOutStderr('compilation')).resolves.toContain('Killed - compilation timed out after 0.1s');
+        });
+
+        it('says that the program was still running when its execution timed out', async () => {
+            await expect(timedOutStderr('execution')).resolves.toContain(
+                'Killed - execution timed out after 0.1s: the program was still running',
+            );
+        });
+    });
+
     describe('nsjail unit tests', () => {
         beforeAll(() => {
             props.initialize(path.resolve('./test/test-properties/execution'), ['test']);
@@ -189,6 +210,15 @@ describe('Execution tests', async () => {
             ]);
             expect(options).toEqual({});
             expect(filenameTransform).to.be.undefined;
+        });
+        it('should put extra arguments for a config straight after it, so they override it', () => {
+            const {args} = exec.getNsJailOptions('overridden', '/path/to/compiler', [], {});
+            expect(args.slice(0, 4)).toEqual([
+                '--config',
+                exec.getNsJailCfgFilePath('overridden'),
+                '--cgroup_cpu_ms_per_sec=0',
+                '--rlimit_cpu=soft',
+            ]);
         });
         it('should pass through options', () => {
             const options = exec.getNsJailOptions('sandbox', '/path/to/compiler', [], {
@@ -481,6 +511,43 @@ describe('Execution tests', async () => {
                     '/app/build/example.o',
                 ]);
             }
+        });
+    });
+
+    describe('registered execution backends', () => {
+        const result: UnprocessedExecResult = {
+            code: 0,
+            okToCache: true,
+            filenameTransform: x => x,
+            stdout: 'from the backend',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+        };
+        const backend = {execute: vi.fn().mockResolvedValue(result), sandbox: vi.fn().mockResolvedValue(result)};
+
+        beforeAll(() => {
+            props.initialize(path.resolve('./test/test-properties/execution-backend'), ['test']);
+            exec.registerExecutionBackend('test-backend', backend);
+        });
+        afterAll(() => {
+            props.reset();
+        });
+
+        it('should run executions through the backend named by executionType', async () => {
+            await expect(exec.execute('/bin/thing', ['arg'], {})).resolves.toBe(result);
+            expect(backend.execute).toHaveBeenCalledWith('/bin/thing', ['arg'], {});
+        });
+
+        it('should run sandboxed executions through the backend named by sandboxType', async () => {
+            await expect(exec.sandbox('/bin/thing', ['arg'], {})).resolves.toBe(result);
+            expect(backend.sandbox).toHaveBeenCalledWith('/bin/thing', ['arg'], {});
+        });
+
+        it('should refuse to replace an existing backend', () => {
+            expect(() => exec.registerExecutionBackend('test-backend', backend)).toThrow(/already registered/);
+            expect(() => exec.registerExecutionBackend('nsjail', backend)).toThrow(/already registered/);
         });
     });
 });

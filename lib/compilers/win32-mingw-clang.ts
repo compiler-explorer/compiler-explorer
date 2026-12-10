@@ -24,10 +24,17 @@
 
 import path from 'node:path';
 
-import {BuildResult, BypassCache, CacheKey, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {
+    BuildResult,
+    BypassCache,
+    CacheKey,
+    CompilationCacheKey,
+} from '../../types/compilation/compilation.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {StartedExecution} from '../base-compiler.js';
 import {copyNeededDlls} from '../binaries/win-utils.js';
+import * as utils from '../utils.js';
 import {ClangCompiler} from './clang.js';
 
 export class Win32MingWClang extends ClangCompiler {
@@ -39,6 +46,11 @@ export class Win32MingWClang extends ClangCompiler {
         const paths: string[] = super.getExtraPaths();
 
         return [...paths, path.normalize(path.dirname(this.compiler.exe))];
+    }
+
+    // As CMake names an executable on Windows, whatever its target name already ends with
+    override getExecutableFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey) {
+        return this.getOutputFilename(dirPath, outputFilebase, key) + '.exe';
     }
 
     override optionsForFilter(
@@ -63,8 +75,19 @@ export class Win32MingWClang extends ClangCompiler {
         userOptions: string[],
         staticLibLinks: string[],
     ) {
-        const newUserOptions = userOptions.filter(opt => !opt.startsWith('-l'));
-        const newLinkOptions = userOptions.filter(opt => opt.startsWith('-l'));
+        const newUserOptions: string[] = [];
+        const newLinkOptions: string[] = [];
+        for (let i = 0; i < userOptions.length; i++) {
+            const opt = userOptions[i];
+            if (!opt.startsWith('-l')) {
+                newUserOptions.push(opt);
+            } else if (opt === '-l' && i + 1 < userOptions.length) {
+                // The separate form "-l name" must stay together when moved after the input file.
+                newLinkOptions.push(opt, userOptions[++i]);
+            } else {
+                newLinkOptions.push(opt);
+            }
+        }
 
         return options.concat(
             newUserOptions,
@@ -81,24 +104,30 @@ export class Win32MingWClang extends ClangCompiler {
     override async buildExecutableInFolder(key: CacheKey, dirPath: string): Promise<BuildResult> {
         const result = await super.buildExecutableInFolder(key, dirPath);
 
-        if (result.code === 0) {
-            await copyNeededDlls(
-                dirPath,
-                result.executableFilename,
-                this.exec,
-                this.compiler.objdumper,
-                this.getDefaultExecOptions(),
-            );
-        }
+        if (result.code === 0) await this.prepareArtifactExecution(result.executableFilename);
 
         return result;
+    }
+
+    override async prepareArtifactExecution(artifactFilename: string) {
+        if (!(await utils.fileExists(artifactFilename))) return;
+        const execOptions = this.getDefaultExecOptions();
+        // Where the sandbox lets objdump read the executable
+        execOptions.customCwd = path.dirname(artifactFilename);
+        await copyNeededDlls(
+            path.dirname(artifactFilename),
+            artifactFilename,
+            this.exec,
+            this.compiler.objdumper,
+            execOptions,
+        );
     }
 
     override async handleExecution(
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         const execOptions = this.getDefaultExecOptions();
         return super.handleExecution(key, {...executeParameters, env: execOptions.env}, bypassCache);
     }

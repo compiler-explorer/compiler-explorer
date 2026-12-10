@@ -34,7 +34,7 @@ import {options} from './options.js';
 import jqXHR = JQuery.jqXHR;
 import ErrorTextStatus = JQuery.Ajax.ErrorTextStatus;
 
-import {CompilationResult, FiledataPair} from '../types/compilation/compilation.interfaces.js';
+import {CompilationResult, FiledataPair, RequestStatus} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {CompilationStatus, CompilationStatusCode} from './compiler-service.interfaces.js';
 import {IncludeDownloads, SourceAndFiles} from './download-service.js';
@@ -44,6 +44,44 @@ import {languagesService} from './services/languages.service.js';
 import {SiteSettings} from './settings.js';
 
 const ASCII_COLORS_RE = new RegExp(/\x1B\[[\d;]*m(.\[K)?/g);
+
+/**
+ * How long a request waits for its result before the server answers with a job to poll instead. Short, because only
+ * those answers say how the request is getting on.
+ */
+const ASYNC_WAIT_SECS = 2;
+
+/** For a request whose caller wants to show how it is getting on while it waits. */
+export type RequestProgress = {
+    /** Called with each status the server reports while the request is under way. */
+    onStatus: (status: RequestStatus) => void;
+};
+
+/** The words a pane uses for the host it waits on and for the run itself, such as "a benchmark host" and "benchmark". */
+export type StatusWording = {host: string; run: string};
+
+export const executionStatusWording: StatusWording = {host: 'an execution host', run: 'program'};
+
+/** A status as a few words for a pane's status line, or undefined for a state from a newer server that we don't know. */
+export function describeRequestStatus(status: RequestStatus, wording: StatusWording): string | undefined {
+    const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
+    switch (status.state) {
+        case 'queued':
+            return `Waiting for a compiler${queued}...`;
+        case 'compiling':
+            return 'Compiling...';
+        case 'running':
+            return `Running the ${wording.run}...`;
+        case 'waiting-for-host':
+            return `Waiting for ${wording.host}${queued}...`;
+        default:
+            return undefined;
+    }
+}
+
+/** Failures of a job poll that say nothing about the job: no answer at all, or a gateway that couldn't reach a server. */
+const POLL_RETRY_STATUSES = new Set([0, 502, 503, 504]);
+const MAX_POLL_RETRIES = 5;
 
 type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 'stderr' | 'inputFilename'>>;
 
@@ -215,7 +253,7 @@ export class CompilerService {
         return window.location.origin + this.base;
     }
 
-    public async submit(request: Record<string, any>) {
+    public async submit(request: Record<string, any>, progress?: RequestProgress) {
         request.allowStoreCodeDebug = this.allowStoreCodeDebug;
         const jsonRequest = JSON.stringify(request);
         if (options.doCache && !request.bypassCache) {
@@ -228,32 +266,11 @@ export class CompilerService {
                 };
             }
         }
-        return new Promise((resolve, reject) => {
-            const compilerId = encodeURIComponent(request.compiler);
-            $.ajax({
-                type: 'POST',
-                url: `${this.getBaseUrl()}api/compiler/${compilerId}/compile`,
-                dataType: 'json',
-                contentType: 'application/json',
-                data: jsonRequest,
-                success: result => {
-                    if (result?.okToCache && options.doCache) {
-                        this.cache.set(jsonRequest, result);
-                    }
-                    resolve({
-                        request: request,
-                        result: result,
-                        localCacheHit: false,
-                    });
-                },
-                error: (jqXHR, textStatus, errorThrown) => {
-                    CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
-                },
-            });
-        });
+        const compilerId = encodeURIComponent(request.compiler);
+        return this.post(`${this.getBaseUrl()}api/compiler/${compilerId}/compile`, request, jsonRequest, progress);
     }
 
-    public submitBuild(buildSystem: BuildSystemId, request: Record<string, any>) {
+    public submitBuild(buildSystem: BuildSystemId, request: Record<string, any>, progress?: RequestProgress) {
         request.allowStoreCodeDebug = this.allowStoreCodeDebug;
         const jsonRequest = JSON.stringify(request);
         if (options.doCache && !request.bypassCache) {
@@ -266,27 +283,70 @@ export class CompilerService {
                 });
             }
         }
+        const compilerId = encodeURIComponent(request.compiler);
+        return this.post(
+            `${this.getBaseUrl()}api/compiler/${compilerId}/build/${buildSystem}`,
+            request,
+            jsonRequest,
+            progress,
+        );
+    }
+
+    /**
+     * Posts a compile or build request. A server that takes longer than our wait answers 202 with the job's
+     * `Location` instead, which we poll until it gives the result. Each 202 may say how the request is getting on.
+     */
+    private post(url: string, request: Record<string, any>, jsonRequest: string, progress?: RequestProgress) {
         return new Promise((resolve, reject) => {
-            const compilerId = encodeURIComponent(request.compiler);
+            const fail = (jqXHR: jqXHR, textStatus: ErrorTextStatus, errorThrown: string) =>
+                CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
+            const poll = (jobUrl: string, afterSecs: number, failures = 0) =>
+                setTimeout(() => {
+                    $.ajax({
+                        type: 'GET',
+                        url: jobUrl,
+                        dataType: 'json',
+                        success: (result, _textStatus, jqXHR) => done(result, jqXHR, jobUrl),
+                        error: (jqXHR, textStatus, errorThrown) => {
+                            // The job goes on regardless, so a poll lost on the way is asked again rather than
+                            // reported as the request failing.
+                            if (POLL_RETRY_STATUSES.has(jqXHR.status) && failures < MAX_POLL_RETRIES) {
+                                poll(jobUrl, Math.min(2 ** failures, 8), failures + 1);
+                            } else {
+                                fail(jqXHR, textStatus, errorThrown);
+                            }
+                        },
+                    });
+                }, afterSecs * 1000);
+            const done = (result: any, jqXHR: jqXHR, jobUrl?: string) => {
+                if (jqXHR.status === 202) {
+                    if (result?.status) progress?.onStatus(result.status);
+                    const location = jobUrl ?? jqXHR.getResponseHeader('Location');
+                    if (!location) {
+                        reject(new Error('Request failed: the server accepted it without saying where to collect it'));
+                        return;
+                    }
+                    poll(new URL(location, url).href, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
+                    return;
+                }
+                if (result?.okToCache && options.doCache) {
+                    this.cache.set(jsonRequest, result);
+                }
+                resolve({
+                    request: request,
+                    result: result,
+                    localCacheHit: false,
+                });
+            };
             $.ajax({
                 type: 'POST',
-                url: `${this.getBaseUrl()}api/compiler/${compilerId}/build/${buildSystem}`,
+                url,
                 dataType: 'json',
                 contentType: 'application/json',
+                headers: {Prefer: `respond-async, wait=${ASYNC_WAIT_SECS}`},
                 data: jsonRequest,
-                success: result => {
-                    if (result?.okToCache && options.doCache) {
-                        this.cache.set(jsonRequest, result);
-                    }
-                    resolve({
-                        request: request,
-                        result: result,
-                        localCacheHit: false,
-                    });
-                },
-                error: (jqXHR, textStatus, errorThrown) => {
-                    CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
-                },
+                success: (result, _textStatus, jqXHR) => done(result, jqXHR),
+                error: fail,
             });
         });
     }

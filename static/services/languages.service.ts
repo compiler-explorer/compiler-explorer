@@ -72,6 +72,7 @@ export class LanguagesService {
         'noAsmHint',
         'tooltip',
         'digitSeparator',
+        'supportsBenchmark',
         'defaultCompiler',
         'defaultLibs',
         'defaultOptions',

@@ -181,6 +181,19 @@ describe('Diff view', () => {
         openDiffView();
     });
 
+    it('should only offer diff types the selected compiler can produce', () => {
+        waitForEditors();
+        openDiffView();
+
+        findPane('Diff').find('select.difftype-picker.lhsdifftype + .ts-wrapper .ts-control').click();
+        cy.get('.ts-dropdown .option:visible').should($options => {
+            const optionTexts = $options.toArray().map(option => option.textContent?.trim());
+            expect(optionTexts).to.include('Assembly');
+            expect(optionTexts).not.to.include('GNAT Expanded Code');
+            expect(optionTexts).not.to.include('GNAT Tree Code');
+        });
+    });
+
     it('should update selected compiler labels when compiler options change', () => {
         waitForEditors();
 
@@ -207,6 +220,28 @@ describe('Diff view', () => {
         lhsPicker().should('not.contain.text', '-O2');
         diffTab().should('contain.text', '-O1');
         diffTab().should('not.contain.text', '-O2');
+    });
+
+    it('should keep the difftype dropdown open when a compile result arrives', () => {
+        waitForEditors();
+        openDiffView();
+
+        // Hold the next compile result back until the dropdown is open, so it reliably lands while open.
+        cy.intercept('POST', '**/api/compiler/**/compile', req => {
+            req.on('response', res => {
+                res.setDelay(1500);
+            });
+        }).as('compile');
+        compilerPane().find('input.options').clear().type('-O2');
+        findPane('Diff').find('select.diff-picker.lhs + .ts-wrapper .ts-control').should('contain.text', '-O2');
+
+        findPane('Diff').find('select.difftype-picker.lhsdifftype + .ts-wrapper .ts-control').click();
+        cy.get('.ts-dropdown .option:visible').should('have.length.greaterThan', 0);
+
+        cy.wait('@compile');
+        // The -O2 output has no frame pointer; once it shows, the diff pane has handled the result.
+        findPane('Diff').find('.view-lines').should('not.contain.text', 'rbp');
+        cy.get('.ts-dropdown .option:visible').should('have.length.greaterThan', 0);
     });
 
     it('should show renamed source panes in selected compiler labels', () => {
@@ -323,6 +358,45 @@ describe('Diff view', () => {
             .should('not.contain.text', 'source #2');
         diffShouldContain('source_alpha');
         diffShouldNotContain('source_beta');
+    });
+
+    it('should not apply a stale diff when a source shrinks mid-computation', () => {
+        // #9518: Monaco applied a diff computed for the old contents to the new, shorter ones, and threw
+        // an unhandled rejection. Diffing a long source with nothing in common keeps Monaco's worker busy
+        // for seconds, well past the time the shorter source takes to reach the diff pane.
+        const longSource = Array.from({length: 5000}, (_, line) => `int long_${line}();`).join('\n');
+        visitState(
+            buildSourceOnlyDiffState({
+                lhs: 'source_1',
+                rhs: 'source_2',
+                lhsdifftype: DIFF_TYPE_SOURCE,
+                rhsdifftype: DIFF_TYPE_SOURCE,
+            }),
+        );
+        diffShouldContain('source_alpha', 'source_beta');
+
+        setSourceEditorContent(longSource, 0);
+        cy.window().should(win => {
+            expect(win.monaco.editor.getDiffEditors()[0].getModel()?.original.getLineCount()).to.equal(5000);
+        });
+
+        // The worker computes one diff at a time, so a diff of the short contents arrives only after
+        // the stale one has come back. If the stale one was applied, the test has failed by then.
+        let shortDiffArrived = Promise.resolve();
+        cy.window().then(win => {
+            const editor = win.monaco.editor.getDiffEditors()[0];
+            shortDiffArrived = new Promise(resolve => {
+                const listener = editor.onDidUpdateDiff(() => {
+                    if (editor.getModel()?.original.getLineCount() === 3 && editor.getLineChanges()) {
+                        listener.dispose();
+                        resolve();
+                    }
+                });
+            });
+        });
+        setSourceEditorContent(SOURCE_A_UPDATED, 0);
+        cy.then(() => cy.wrap(shortDiffArrived, {timeout: 15000}));
+        diffShouldContain('source_alpha_updated', 'source_beta');
     });
 
     it('should restore source editor selections from layout state', () => {

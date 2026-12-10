@@ -22,9 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {EventEmitter} from 'node:events';
+
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {EventsWsWaiter, PersistentEventsSender} from '../lib/execution/events-websocket.js';
+import {
+    EventsWsWaiter,
+    PersistentEventsSender,
+    RemoteExecutionTimeoutError,
+} from '../lib/execution/events-websocket.js';
 
 // The heartbeat only touches the socket and two timers, so a stand-in socket suffices.
 function makeSender() {
@@ -85,11 +91,48 @@ describe('Retrying an acknowledgement across reconnections', () => {
         expect(sender.pendingAcks.get('guid').retryCount).toBe(2);
     });
 
+    it('gives up on a result whose requester has stopped waiting, rather than resending it', () => {
+        const {sender, sent, rejected} = makeSenderWithPending('guid');
+        sender.pendingAcks.get('guid').expiresAtMs = Date.now() - 1;
+        sender.retryPendingAcknowledgments();
+        expect(sent).toHaveLength(0);
+        expect(sender.pendingAcks.size).toBe(0);
+        expect(rejected).toHaveLength(1);
+    });
+
     it('gives up once the budget is spent, so the worker can take work again', () => {
         const {sender, rejected} = makeSenderWithPending('guid', 3);
         sender.retryPendingAcknowledgments();
         expect(sender.pendingAcks.size).toBe(0);
         expect(rejected).toHaveLength(1);
+    });
+});
+
+describe('Results queued while the socket was down', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('wait for an acknowledgement like any other, unless their requester has stopped waiting', () => {
+        const {sender, sent} = makeSender();
+        sender.requireAcknowledgments = true;
+        sender.ackTimeoutMs = 3000;
+        const rejected: Error[] = [];
+        const lateResolve = vi.fn();
+        sender.messageQueue = [
+            {
+                guid: 'late',
+                result: {code: 0},
+                resolve: lateResolve,
+                reject: (e: Error) => rejected.push(e),
+                expiresAtMs: 1,
+            },
+            {guid: 'live', result: {code: 0}, resolve: vi.fn(), reject: vi.fn()},
+        ];
+        sender.processQueuedMessages();
+        expect(sent.map(frame => JSON.parse(frame).guid)).toEqual(['live']);
+        expect([...sender.pendingAcks.keys()]).toEqual(['live']);
+        expect(rejected).toHaveLength(1);
+        expect(lateResolve).not.toHaveBeenCalled();
     });
 });
 
@@ -199,5 +242,150 @@ describe('Labelling a result with the right guid', () => {
         handlers.message(Buffer.from(JSON.stringify({guid: 'an-execution-guid', code: 0})));
 
         return expect(result).resolves.toEqual({code: 0});
+    });
+});
+
+describe('Waiting for a remote execution result', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('rejects with a timeout error when nothing arrives in time', async () => {
+        const waiter = Object.create(EventsWsWaiter.prototype) as any;
+        waiter.timeout = 3_000;
+        waiter.ws = {on: vi.fn()};
+
+        const result = waiter.data();
+        const assertion = expect(result).rejects.toBeInstanceOf(RemoteExecutionTimeoutError);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        await assertion;
+    });
+});
+
+describe('A result that arrives before the caller asks for it', () => {
+    function makeSubscribedWaiter() {
+        const ws = Object.assign(new EventEmitter(), {send: vi.fn(), close: vi.fn()});
+        const waiter = Object.create(EventsWsWaiter.prototype) as any;
+        waiter.timeout = 10_000;
+        waiter.subscribeTimeoutMs = 5000;
+        waiter.connect = () => {};
+        waiter.ws = ws;
+        return {waiter, ws};
+    }
+
+    it('is still delivered, because listening starts at subscribe', async () => {
+        const {waiter, ws} = makeSubscribedWaiter();
+        const subscribed = waiter.subscribe('some-guid');
+        ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
+        await subscribed;
+
+        // The worker answers while the job is still being queued, before data() is called.
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'some-guid', code: 0})));
+
+        await expect(waiter.data()).resolves.toEqual({code: 0});
+        await waiter.close();
+    });
+
+    it('leaves no timer behind when closed without ever being awaited', async () => {
+        vi.useFakeTimers();
+        try {
+            const {waiter, ws} = makeSubscribedWaiter();
+            const subscribed = waiter.subscribe('some-guid');
+            ws.emit('open');
+            ws.emit('message', Buffer.from('subscribed: some-guid'));
+            await subscribed;
+            await waiter.close();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('still rejects data() when the socket drops before it is asked for', async () => {
+        const {waiter, ws} = makeSubscribedWaiter();
+        const subscribed = waiter.subscribe('some-guid');
+        ws.emit('open');
+        ws.emit('message', Buffer.from('subscribed: some-guid'));
+        await subscribed;
+
+        ws.emit('close');
+
+        await expect(waiter.data()).rejects.toMatch(/Unable to complete remote execution/);
+    });
+});
+
+describe('Status frames', () => {
+    it('are sent labelled as statuses and leave nothing waiting for an acknowledgement', () => {
+        const {sender, sent} = makeSender();
+
+        sender.sendStatus('a-guid', {state: 'waiting-for-host', queueDepth: 2});
+
+        expect(JSON.parse(sent[0])).toEqual({state: 'waiting-for-host', queueDepth: 2, guid: 'a-guid', type: 'status'});
+        expect(sender.pendingAcks.size).toBe(0);
+    });
+
+    it('are dropped rather than queued while the socket is down', () => {
+        const {sender, sent} = makeSender();
+        sender.isConnected = false;
+        sender.messageQueue = [];
+
+        sender.sendStatus('a-guid', {state: 'running'});
+
+        expect(sent).toEqual([]);
+        expect(sender.messageQueue).toEqual([]);
+    });
+
+    function makeListeningWaiter() {
+        const ws = Object.assign(new EventEmitter(), {send: vi.fn(), close: vi.fn()});
+        const waiter = Object.create(EventsWsWaiter.prototype) as any;
+        waiter.timeout = 10_000;
+        waiter.ws = ws;
+        const statuses: any[] = [];
+        waiter.onStatus = (status: any) => statuses.push(status);
+        return {waiter, ws, statuses};
+    }
+
+    it('reach a waiter as statuses, and the result after them still ends the wait', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', code: 0})));
+
+        await expect(result).resolves.toEqual({code: 0});
+        expect(statuses).toEqual([{state: 'running'}]);
+        await waiter.close();
+    });
+
+    it('are not taken for the result, nor is any other frame with a type', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+        let settled = false;
+        result.then(() => (settled = true));
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'something-new'})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+        await new Promise(resolve => setImmediate(resolve));
+
+        expect(settled).toBe(false);
+        expect(statuses).toEqual([{state: 'running'}]);
+        await waiter.close();
+    });
+
+    it('that arrive after the result are not passed on', async () => {
+        const {waiter, ws, statuses} = makeListeningWaiter();
+        const result = waiter.data();
+
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', code: 0})));
+        ws.emit('message', Buffer.from(JSON.stringify({guid: 'g', type: 'status', state: 'running'})));
+
+        await expect(result).resolves.toEqual({code: 0});
+        expect(statuses).toEqual([]);
+        await waiter.close();
     });
 });

@@ -160,5 +160,64 @@ describe('SPIRVAsmParser', () => {
             const mergeLine = result.asm.find(line => line.text?.includes('OpSelectionMerge'));
             expect(mergeLine?.labels?.some(label => label.name === '%merge')).toBe(true);
         });
+
+        it('should map NonSemantic.Shader.DebugInfo.100 DebugSource and DebugLine to source lines and columns', () => {
+            const spirvCode = [
+                '          %2 = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"',
+                '          %1 = OpString "src/example.mach"',
+                '       %void = OpTypeVoid',
+                '          %4 = OpExtInst %void %2 DebugSource %1',
+                '       %uint = OpTypeInt 32 0',
+                '     %uint_3 = OpConstant %uint 3',
+                '     %uint_9 = OpConstant %uint 9',
+                '         %11 = OpTypeFunction %void',
+                '%main = OpFunction %void None %11',
+                '         %12 = OpLabel',
+                '         %14 = OpExtInst %void %2 DebugScope %5',
+                '         %17 = OpExtInst %void %2 DebugLine %4 %uint_3 %uint_3 %uint_9 %uint_9',
+                '               OpReturn',
+                '               OpFunctionEnd',
+            ].join('\n');
+
+            const result = parser.processAsm(spirvCode, {
+                directives: true,
+                labels: false,
+                commentOnly: true,
+            });
+
+            const labelLine = result.asm.find(line => line.text?.includes('OpLabel'));
+            const returnLine = result.asm.find(line => line.text?.includes('OpReturn'));
+            expect(labelLine?.source).toEqual({
+                file: 'src/example.mach',
+                line: 3,
+                column: 9,
+                mainsource: true,
+            });
+            expect(returnLine?.source).toEqual({
+                file: 'src/example.mach',
+                line: 3,
+                column: 9,
+                mainsource: true,
+            });
+        });
+
+        it('ends a source range at DebugNoLine but not at a string that mentions it', () => {
+            const spirvCode = [
+                '%1 = OpString "/app/example.cl"',
+                '%main = OpFunction %void None %3',
+                '%entry = OpLabel',
+                'OpLine %1 4 0',
+                '%5 = OpString "OpExtInst x DebugNoLine"',
+                '%6 = OpIAdd %int %a %b',
+                '%7 = OpExtInst %void %2 DebugNoLine',
+                '%8 = OpIAdd %int %a %b',
+                'OpReturn',
+            ].join('\n');
+
+            const result = parser.processAsm(spirvCode, {directives: false, labels: false, commentOnly: false});
+            const sourceLine = (text: string) => result.asm.find(line => line.text?.includes(text))?.source?.line;
+            expect(sourceLine('%6 = OpIAdd')).toBe(4);
+            expect(sourceLine('%8 = OpIAdd')).toBeUndefined();
+        });
     });
 });

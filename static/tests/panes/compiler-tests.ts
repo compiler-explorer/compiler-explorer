@@ -26,11 +26,24 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
+import {CompilerShared} from '../../compiler-shared.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
+import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
+
+const platform = vi.hoisted(() => ({isMacintosh: false}));
+
+vi.mock('../../utils.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../utils.js')>()),
+    get isMacintosh() {
+        return platform.isMacintosh;
+    },
+}));
 
 vi.mock('../../widgets/compiler-picker.js', () => ({
     CompilerPicker: class {
@@ -59,6 +72,15 @@ describe('Compiler output editor', () => {
                 readOnly: true,
             }),
         );
+    });
+
+    it('keeps the compiler id from its state for an editor that is waiting for a language', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {hub: {compilerService: {}}});
+
+        compiler.initializeStateDependentProperties({compiler: 'cgdefault', source: 1} as any);
+
+        expect(compiler.originalCompilerId).toBe('cgdefault');
     });
 });
 
@@ -217,5 +239,202 @@ describe('Compiler default options', () => {
 
         expect(fixture.displayedOptions()).toBe(expectedOptions);
         expect(fixture.sentOptions).toEqual([expectedOptions, expectedOptions]);
+    });
+});
+
+describe('Compiler language change', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function compilerForEditor(compileOnChange: boolean) {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++'},
+            c: {id: 'c'},
+        } as LanguageMap);
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {
+            initialStateLoaded: true,
+            deferCompiles: false,
+            needsCompile: false,
+            sourceEditorId: 1,
+            sourceTreeId: null,
+            currentLangId: 'c++',
+            infoByLang: {},
+            settings: {compileOnChange},
+            // Like updateLibraries(), whose libraries widget reports a change once it has the new language
+            initLangAndCompiler: vi.fn(async () => compiler.onLibsChanged()),
+            updateCompilersSelector: vi.fn(),
+            updateState: vi.fn(),
+            updateCompilerUI: vi.fn(),
+            setAssembly: vi.fn(),
+            sendCompiler: vi.fn(),
+            compileInfoLabel: $('<span>'),
+            getCurrentState: vi.fn(() => ({})),
+            getEffectiveFilters: vi.fn(() => ({})),
+            getActiveTools: vi.fn(() => []),
+            compileFromEditorSource: vi.fn(),
+            optPipelineViewOpenCount: vi.fn(),
+            compilerShared: {getOverrides: vi.fn(() => []), setOverrides: vi.fn()},
+        });
+        return compiler;
+    }
+
+    it('restores the overrides of a language when switching back to it', async () => {
+        const compiler = compilerForEditor(false);
+        const cppOverrides: ConfiguredOverrides = [{name: CompilerOverrideType.stdver, value: 'c++20'}];
+        let overrides = cppOverrides;
+        Object.assign(compiler, {
+            updateCompilersSelector: Compiler.prototype.updateCompilersSelector,
+            optionsField: $('<input>'),
+            compilerShared: {
+                getOverrides: () => overrides,
+                setOverrides: (restored: ConfiguredOverrides) => {
+                    overrides = restored;
+                },
+            },
+        });
+
+        compiler.onLanguageChange(1, 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(1));
+        expect(overrides).toEqual([]);
+
+        overrides = [{name: CompilerOverrideType.stdver, value: 'c11'}];
+        compiler.onLanguageChange(1, 'c++');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(2));
+        expect(overrides).toEqual(cppOverrides);
+    });
+
+    it.each([
+        [true, 1],
+        [false, 0],
+    ])('with compileOnChange %s compiles the new source %i times', async (compileOnChange, compilations) => {
+        const compiler = compilerForEditor(compileOnChange);
+
+        // The editor broadcasts the new language, then its new source, before the compiler for that language loads
+        compiler.onLanguageChange(1, 'c');
+        compiler.onEditorChange(1, 'int main() {}', 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
+
+        expect(compiler.compileFromEditorSource).toHaveBeenCalledTimes(compilations);
+    });
+});
+
+describe('Compiler label links', () => {
+    afterEach(() => {
+        platform.isMacintosh = false;
+    });
+
+    it.each([
+        {isMacintosh: true, ctrlKey: false, metaKey: true, jumps: 1},
+        {isMacintosh: true, ctrlKey: true, metaKey: false, jumps: 0},
+        {isMacintosh: false, ctrlKey: true, metaKey: false, jumps: 1},
+        {isMacintosh: false, ctrlKey: false, metaKey: true, jumps: 0},
+    ])(
+        'with isMacintosh $isMacintosh, ctrl $ctrlKey and cmd $metaKey, a click jumps $jumps times',
+        ({isMacintosh, ctrlKey, metaKey, jumps}) => {
+            platform.isMacintosh = isMacintosh;
+            const compiler = Object.create(Compiler.prototype) as Compiler;
+            const jumpToLabel = vi.fn();
+            Object.assign(compiler, {jumpToLabel});
+
+            compiler.onMouseUp({
+                event: {ctrlKey, metaKey, leftButton: true},
+                target: {position: new monaco.Position(1, 1)},
+            });
+
+            expect(jumpToLabel).toHaveBeenCalledTimes(jumps);
+        },
+    );
+});
+
+describe('Compiler change', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function rustc(id: string, defaultEdition: string) {
+        return {
+            id,
+            lang: 'rust',
+            possibleOverrides: [
+                {
+                    type: 'options',
+                    name: 'edition',
+                    display_title: 'Edition',
+                    description: '',
+                    flags: ['--edition', '<value>'],
+                    values: ['2015', '2018', '2021', '2024'].map(edition => ({name: edition, value: edition})),
+                    default: defaultEdition,
+                },
+            ],
+        } as unknown as CompilerInfo;
+    }
+
+    it('compiles with the overrides of the new compiler', async () => {
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({
+            r1970: rustc('r1970', '2024'),
+            r1840: rustc('r1840', '2021'),
+        });
+        const compilerShared = new CompilerShared(
+            $('<div><button class="btn show-overrides"></button></div>'),
+            () => {},
+        );
+        await compilerShared.updateState({compiler: 'r1970', lang: 'rust'} as CompilerState);
+
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const compiledWith: unknown[] = [];
+        const container = {setState: vi.fn()};
+        Object.assign(compiler, {
+            compilerService: {findCompiler: vi.fn(async (_lang: string, id: string) => ({id}))},
+            currentLangId: 'rust',
+            compilerShared,
+            container,
+            getCurrentState: () => ({
+                compiler: Reflect.get(compiler, 'compiler').id,
+                lang: 'rust',
+                overrides: compilerShared.getOverrides(),
+            }),
+            updateLibraries: vi.fn(async () => {}),
+            updateCompilerUI: vi.fn(),
+            compile: vi.fn(() => compiledWith.push(compilerShared.getOverrides())),
+            sendCompiler: vi.fn(),
+        });
+
+        await compiler.onCompilerChange('r1840');
+
+        expect(compiledWith).toEqual([[{name: 'edition', value: '2021'}]]);
+        expect(container.setState).toHaveBeenLastCalledWith(
+            expect.objectContaining({compiler: 'r1840', overrides: [{name: 'edition', value: '2021'}]}),
+        );
+    });
+});
+
+describe('Compiler resend', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('resends the source that produced the last result, not the edited source', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const language = {id: 'c++'};
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': language,
+        } as LanguageMap);
+        const compilerInfo = {lang: 'c++'} as unknown as CompilerInfo;
+        const lastResult = {code: 0} as unknown as CompilationResult;
+        const emit = vi.fn();
+        Object.assign(compiler, {
+            id: 7,
+            compiler: compilerInfo,
+            currentLangId: 'c++',
+            lastResult,
+            lastSource: 'int main() {}',
+            source: 'int main() { return 0; }',
+            eventHub: {emit},
+        });
+
+        expect(compiler.resendResult()).toBe(true);
+        expect(emit).toHaveBeenCalledWith('compileResult', 7, compilerInfo, lastResult, 'int main() {}', language);
     });
 });

@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Dropdown} from 'bootstrap';
+import GoldenLayout from 'golden-layout';
 import {describe, expect, it} from 'vitest';
 
 import {
@@ -29,6 +31,7 @@ import {
     DIFF_VIEW_COMPONENT_NAME,
     EDITOR_COMPONENT_NAME,
     EXECUTOR_COMPONENT_NAME,
+    JVM_BYTECODE_VIEW_COMPONENT_NAME,
     OPT_VIEW_COMPONENT_NAME,
     OUTPUT_COMPONENT_NAME,
     TOOL_COMPONENT_NAME,
@@ -36,8 +39,10 @@ import {
 } from '../../static/components.interfaces.js';
 import {
     createComponentConfig,
+    createDragSource,
     createLayoutItem,
     fromGoldenLayoutConfig,
+    getCompiler,
     toGoldenLayoutConfig,
 } from '../../static/components.js';
 
@@ -79,6 +84,19 @@ describe('Components validation', () => {
                 const config = {content: []};
                 const result = fromGoldenLayoutConfig(config);
                 expect(result).toEqual(config);
+            });
+
+            it('should restore a JVM bytecode pane from a saved layout', () => {
+                const config = {
+                    content: [
+                        {
+                            type: 'component',
+                            componentName: JVM_BYTECODE_VIEW_COMPONENT_NAME,
+                            componentState: {id: 1, editorid: 1},
+                        },
+                    ],
+                };
+                expect(fromGoldenLayoutConfig(config)).toEqual(config);
             });
 
             it('should accept valid compiler component', () => {
@@ -677,5 +695,43 @@ describe('Components validation', () => {
             const result = fromGoldenLayoutConfig(complexConfig);
             expect(result).toEqual(complexConfig);
         });
+    });
+});
+
+describe('createDragSource', () => {
+    // Golden Layout's own DragSource needs a real layout; all that matters here is the events it emits.
+    function fakeLayout(): {layout: GoldenLayout; startDrag: () => void} {
+        const handlers: (() => void)[] = [];
+        const dragSource = {
+            on: (event: string, handler: () => void) => {
+                if (event === 'dragStart') handlers.push(handler);
+            },
+        };
+        const layout = {createDragSource: () => dragSource} as unknown as GoldenLayout;
+        const startDrag = () => {
+            for (const handler of handlers) handler();
+        };
+        return {layout, startDrag};
+    }
+
+    it('closes the dropdown holding the drag source when a drag starts', () => {
+        const group = document.createElement('div');
+        group.innerHTML = `
+            <button class="toggle" data-bs-toggle="dropdown">Add new...</button>
+            <div class="dropdown-menu"><button class="dropdown-item item">Stack Usage</button></div>`;
+        document.body.append(group);
+        const toggle = group.querySelector<HTMLElement>('.toggle')!;
+        const menu = group.querySelector<HTMLElement>('.dropdown-menu')!;
+        try {
+            const {layout, startDrag} = fakeLayout();
+            createDragSource(layout, group.querySelector<HTMLElement>('.item')!, () => getCompiler(1, 'c++'));
+            Dropdown.getOrCreateInstance(toggle).show();
+            expect(menu.classList.contains('show')).toBe(true);
+            startDrag();
+            expect(menu.classList.contains('show')).toBe(false);
+        } finally {
+            Dropdown.getInstance(toggle)?.dispose();
+            group.remove();
+        }
     });
 });

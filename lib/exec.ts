@@ -40,6 +40,7 @@ import {assert, unwrap, unwrapString} from './assert.js';
 import {logger} from './logger.js';
 import {Graceful} from './node-graceful.js';
 import {propsFor} from './properties.js';
+import {RequestDirSweepError, runThenSweep} from './request-dir-sweep.js';
 import * as utils from './utils.js';
 
 type NsJailOptions = {
@@ -70,6 +71,18 @@ function setupOnError(stream: Stream, name: string) {
     stream.on('error', err => {
         logger.error(`Error with ${name} stream:`, err);
     });
+}
+
+function timeoutMessage({timeoutMs = 0, timeoutSubject}: ExecutionOptions) {
+    const limit = `${timeoutMs / 1000}s`;
+    switch (timeoutSubject) {
+        case 'compilation':
+            return `Killed - compilation timed out after ${limit}`;
+        case 'execution':
+            return `Killed - execution timed out after ${limit}: the program was still running`;
+        default:
+            return 'Killed - processing time exceeded';
+    }
 }
 
 async function maybeUnbuffer(command: string, args: string[]): Promise<{command: string; args: string[]}> {
@@ -106,8 +119,7 @@ export async function executeDirect(
     }
 
     if (options.wrapper) {
-        args = args.slice(0); // prevent mutating the caller's arguments
-        args.unshift(command);
+        args = [...(options.wrapperArgs ?? []), command, ...args];
         command = options.wrapper;
 
         if (command.startsWith('./')) command = path.join(process.cwd(), command);
@@ -149,7 +161,7 @@ export async function executeDirect(
             okToCache = false;
             timedOut = true;
             kill();
-            streams.stderr.push(Buffer.from('\nKilled - processing time exceeded\n', 'utf8'));
+            streams.stderr.push(Buffer.from(`\n${timeoutMessage(options)}\n`, 'utf8'));
         }, timeoutMs);
 
     function setupStream(stream: Stream, name: 'stdout' | 'stderr') {
@@ -254,7 +266,13 @@ export function getNsJailOptions(
     options: ExecutionOptions,
 ): NsJailOptions {
     options = {...options};
-    const jailingOptions = ['--config', getNsJailCfgFilePath(configName)];
+    // nsjail applies its flags in order, so these override the config file: an environment can, say, lift the CPU
+    // quota with --cgroup_cpu_ms_per_sec=0 without a config file of its own.
+    const jailingOptions = [
+        '--config',
+        getNsJailCfgFilePath(configName),
+        ...splitArguments(execProps<string>(`nsjail.extraArgs.${configName}`, '')),
+    ];
 
     if (options.timeoutMs) {
         const ExtraWallClockLeewayMs = 1000;
@@ -439,7 +457,44 @@ function sandboxFirejail(command: string, args: string[], options: ExecutionOpti
     return executeDirect(execProps<string>('firejail'), jailingOptions.concat([`./${execName}`]).concat(args), options);
 }
 
-const sandboxDispatchTable = {
+/**
+ * Run `run` and sweep the request directory it worked in before returning (see request-dir-sweep.ts). Done here, around
+ * every backend, so that no backend, including one registered from outside, can skip it. A sweep that fails becomes a
+ * failed run rather than an exception: the directory has been moved aside by then, so nothing can block reading from
+ * it, and callers already know what to do with a failed run.
+ */
+async function sweptAfter(
+    workDir: string | undefined,
+    run: () => Promise<UnprocessedExecResult>,
+): Promise<UnprocessedExecResult> {
+    // There are no FIFOs to block a read on Windows, so nothing for a sweep to do there.
+    if (process.platform === 'win32') return await run();
+    try {
+        return await runThenSweep(workDir, run);
+    } catch (e) {
+        if (!(e instanceof RequestDirSweepError)) throw e;
+        // The details name host paths, so they go to the log rather than to the user.
+        logger.warn(`Failing a run whose directory could not be swept: ${e.message}`);
+        return {
+            code: -1,
+            okToCache: false,
+            filenameTransform: x => x,
+            stdout: '',
+            stderr: 'The build left more files or deeper directories than Compiler Explorer can clean up.\n',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+        };
+    }
+}
+
+export type DispatchFunction = (
+    command: string,
+    args: string[],
+    options: ExecutionOptions,
+) => Promise<UnprocessedExecResult>;
+
+const sandboxDispatchTable: Record<string, DispatchFunction> = {
     none: (command: string, args: string[], options: ExecutionOptions) => {
         logger.info('Sandbox execution (sandbox disabled)', {command, args});
         if (needsWine(command)) {
@@ -459,11 +514,13 @@ export async function sandbox(
 ): Promise<UnprocessedExecResult> {
     checkExecOptions(options);
     const type = execProps('sandboxType', 'firejail');
-    const dispatchEntry = sandboxDispatchTable[type as 'none' | 'nsjail' | 'firejail' | 'cewrapper'];
+    const dispatchEntry = sandboxDispatchTable[type];
     if (!dispatchEntry) throw new Error(`Bad sandbox type ${type}`);
     if (!command) throw new Error('No executable provided');
     const unbuffered = await maybeUnbuffer(command, args);
-    return await dispatchEntry(unbuffered.command, unbuffered.args, options);
+    // Given no working directory, the jailing backends bind the program's own directory, so that is the one to sweep.
+    const workDir = options.appHome || options.customCwd || path.dirname(command);
+    return await sweptAfter(workDir, () => dispatchEntry(unbuffered.command, unbuffered.args, options));
 }
 
 const wineSandboxName = 'ce-wineserver';
@@ -658,8 +715,6 @@ async function executeNone(command: string, args: string[], options: ExecutionOp
     return await executeDirect(command, args, options);
 }
 
-type DispatchFunction = (command: string, args: string[], options: ExecutionOptions) => Promise<UnprocessedExecResult>;
-
 const executeDispatchTable: Record<string, DispatchFunction> = {
     none: executeNone,
     firejail: executeFirejail,
@@ -667,6 +722,23 @@ const executeDispatchTable: Record<string, DispatchFunction> = {
         needsWine(command) ? executeFirejail(command, args, options) : executeNsjail(command, args, options),
     cewrapper: executeCEWrapper,
 };
+
+export type ExecutionBackend = {
+    execute: DispatchFunction;
+    sandbox: DispatchFunction;
+};
+
+/**
+ * Make `name` usable as both an `executionType` and a `sandboxType`, for deployments that run things somewhere CE's
+ * built-in backends can't reach (a cluster scheduler, say).
+ */
+export function registerExecutionBackend(name: string, backend: ExecutionBackend) {
+    if (Object.hasOwn(executeDispatchTable, name) || Object.hasOwn(sandboxDispatchTable, name)) {
+        throw new Error(`Execution backend ${name} is already registered`);
+    }
+    executeDispatchTable[name] = backend.execute;
+    sandboxDispatchTable[name] = backend.sandbox;
+}
 
 export async function execute(
     command: string,
@@ -679,7 +751,8 @@ export async function execute(
     if (!dispatchEntry) throw new Error(`Bad sandbox type ${type}`);
     if (!command) throw new Error('No executable provided');
     const unbuffered = await maybeUnbuffer(command, args);
-    return await dispatchEntry(unbuffered.command, unbuffered.args, options);
+    const workDir = options.appHome || options.customCwd;
+    return await sweptAfter(workDir, () => dispatchEntry(unbuffered.command, unbuffered.args, options));
 }
 
 export function maybeRemapJailedDir(customCwd: string): string {

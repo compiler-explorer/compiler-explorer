@@ -1,4 +1,5 @@
 @use 'sass:color';
+@use 'form-check';
 @use 'ansi-dark';
 
 html[data-theme='dark'] {
@@ -29,7 +30,9 @@ body {
     --bs-border-color: #444;
 }
 
-input,
+@include form-check.colours($border: #8c8c8c, $focus: #6ea8fe, $background: #474747);
+
+input:not([type='checkbox']):not([type='radio']),
 textarea {
     color: #eee !important;
     background-color: #474747;
