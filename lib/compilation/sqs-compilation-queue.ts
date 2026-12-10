@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import crypto from 'node:crypto';
+
 import {S3} from '@aws-sdk/client-s3';
 import {SQS} from '@aws-sdk/client-sqs';
 import {Counter, Histogram} from 'prom-client';
@@ -262,12 +264,18 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
 
     private async receiveMsg(url: string) {
         try {
-            return await this.sqs.receiveMessage({
+            const response = await this.sqs.receiveMessage({
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
                 MessageSystemAttributeNames: ['SentTimestamp', 'ApproximateReceiveCount'],
+                // The SDK quietly retries a receive whose response was lost. Without this, SQS hands that retry nothing
+                // and keeps the message it already dequeued invisible for the whole visibility timeout (#10035).
+                ReceiveRequestAttemptId: crypto.randomUUID(),
             });
+            const attempts = response.$metadata.attempts ?? 1;
+            if (attempts > 1) logger.warn(`Received from ${url} after ${attempts} attempts`);
+            return response;
         } catch (e) {
             logger.error(`Error retrieving compilation message from queue with URL: ${url}`);
             throw e;
@@ -542,7 +550,8 @@ export async function doOneCompilation(
             skippedCounter.inc();
             logger.info(
                 `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
-                    `past the time its requester waits`,
+                    `past the time its requester waits` +
+                    (msg.receiveCount === undefined ? '' : ` (receive #${msg.receiveCount})`),
             );
             return;
         }
