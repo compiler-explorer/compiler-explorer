@@ -119,7 +119,7 @@ export class Hub {
     public readonly executorIds: IdentifierSet = new IdentifierSet();
     public readonly treeIds: IdentifierSet = new IdentifierSet();
 
-    public trees: Tree[] = [];
+    private tree: Tree | undefined;
     public editors: any[] = []; // typeof Editor
 
     public readonly compilerService: CompilerService;
@@ -352,24 +352,20 @@ export class Hub {
         this.deferredEmissions = [];
     }
 
-    public getTreeById(id: number): Tree | undefined {
-        return this.trees.find(t => t.id === id);
+    public getTree(): Tree | undefined {
+        return this.tree;
     }
 
-    public removeTree(id: number) {
-        this.trees = this.trees.filter(t => t.id !== id);
+    public getTreeById(id: number): Tree | undefined {
+        return this.tree?.id === id ? this.tree : undefined;
     }
 
     public hasTree(): boolean {
-        return this.trees.length > 0;
+        return this.tree !== undefined;
     }
 
-    public getTreesWithEditorId(editorId: number) {
-        return this.trees.filter(tree => tree.multifileService.isEditorPartOfProject(editorId));
-    }
-
-    public getTrees(): Tree[] {
-        return this.trees;
+    public removeTree(id: number) {
+        if (this.tree?.id === id) this.tree = undefined;
     }
 
     public getEditorById(id: number): Editor | undefined {
@@ -477,7 +473,7 @@ export class Hub {
     }
 
     public hasOpenEditorsOrFiles() {
-        return this.editors.length > 1 || this.getTrees().length > 0;
+        return this.editors.length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {
@@ -530,7 +526,7 @@ export class Hub {
 
     private treeFactory(container: GoldenLayout.Container, state: TreeState): Tree {
         const tree = new Tree(this, container, state);
-        this.trees.push(tree);
+        this.tree ??= tree;
         return tree;
     }
 

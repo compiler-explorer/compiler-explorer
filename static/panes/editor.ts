@@ -681,14 +681,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     handleCtrlS(event: JQuery.KeyDownEvent<HTMLElement, undefined, HTMLElement, HTMLElement>): void {
         event.preventDefault();
-        if (this.settings.enableCtrlStree && this.hub.hasTree()) {
-            const trees = this.hub.trees;
-            // todo: change when multiple trees are used
-            if (trees && trees.length > 0) {
-                trees[0].multifileService.includeByEditorId(this.id).then(() => {
-                    trees[0].refresh();
-                });
-            }
+        const tree = this.hub.getTree();
+        if (this.settings.enableCtrlStree && tree) {
+            tree.multifileService.includeByEditorId(this.id).then(() => {
+                tree.refresh();
+            });
         } else {
             if (this.settings.enableCtrlS === 'true') {
                 if (this.currentLanguage) loadSave.setMinimalOptions(this.getSource() ?? '', this.currentLanguage);
@@ -1528,15 +1525,15 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         const widgets = _.compact(
             output.map(obj => {
                 if (!obj.tag) return undefined;
+                const tree = this.hub.getTree();
 
-                const trees = this.hub.trees;
-                if (trees && trees.length > 0) {
+                if (tree) {
                     if (obj.tag.file) {
-                        if (this.id !== trees[0].multifileService.getEditorIdByFilename(obj.tag.file)) {
+                        if (this.id !== tree.multifileService.getEditorIdByFilename(obj.tag.file)) {
                             return undefined;
                         }
                     } else {
-                        if (this.id !== trees[0].multifileService.getMainSourceEditorId()) {
+                        if (this.id !== tree.multifileService.getMainSourceEditorId()) {
                             return undefined;
                         }
                     }
