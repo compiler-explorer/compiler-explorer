@@ -456,18 +456,12 @@ export class Executor extends Pane<ExecutorState> {
         return executionStatusWording;
     }
 
-    /** How long a request waits before it is answered with a job, whose polls report how the request is going. */
-    protected asyncWaitSecs(): number | undefined {
-        return undefined;
-    }
-
     private requestProgress(): RequestProgress {
         return {
             onStatus: status => {
                 const description = describeRequestStatus(status, this.statusWording());
                 if (description) this.compileTimeLabel.text(` - ${description}`);
             },
-            waitSecs: this.asyncWaitSecs(),
         };
     }
 

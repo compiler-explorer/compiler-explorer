@@ -453,6 +453,9 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
+/** How long a compile runs before a requester that asked for statuses is told it is compiling. */
+const COMPILING_STATUS_DELAY_MS = 1000;
+
 /**
  * `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that.
  * A requester that asked for them is sent that execution's statuses while it waits.
@@ -500,7 +503,13 @@ export async function doOneCompilation(
                 (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
         );
 
+        // Most compiles finish long before their requester could show this, so it is only sent for one still going.
+        const compilingStatus = msg.wantsStatus
+            ? setTimeout(() => persistentSender.sendStatus(msg.guid, {state: 'compiling'}), COMPILING_STATUS_DELAY_MS)
+            : undefined;
         const onRemoteWait: OnWaiting = watch => {
+            // From here the remote run's own statuses say how it is going.
+            clearTimeout(compilingStatus);
             onWaiting();
             if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
         };
@@ -576,6 +585,7 @@ export async function doOneCompilation(
                 }
             }
 
+            clearTimeout(compilingStatus);
             if (msg.queueTimeMs !== undefined) {
                 result.queueTime = msg.queueTimeMs;
             }
@@ -595,6 +605,7 @@ export async function doOneCompilation(
 
             logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
         } catch (e: any) {
+            clearTimeout(compilingStatus);
             const endTime = Date.now();
             const duration = endTime - startTime;
             logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);

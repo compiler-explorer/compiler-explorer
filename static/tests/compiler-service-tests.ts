@@ -45,6 +45,13 @@ describe('Describing how a request is getting on', () => {
         );
     });
 
+    it('says when it is waiting for a compiler, and compiling', () => {
+        expect(describeRequestStatus({state: 'queued', queueDepth: 2}, executionStatusWording)).toEqual(
+            'Waiting for a compiler, 2 queued...',
+        );
+        expect(describeRequestStatus({state: 'compiling'}, executionStatusWording)).toEqual('Compiling...');
+    });
+
     it('says when the run has started', () => {
         expect(describeRequestStatus({state: 'running'}, benchmark)).toEqual('Running the benchmark...');
         expect(describeRequestStatus({state: 'running'}, executionStatusWording)).toEqual('Running the program...');
@@ -62,7 +69,7 @@ describe('A request answered asynchronously', () => {
         settings.success(body, 'success', {status, getResponseHeader: (name: string) => headers[name] ?? null});
     }
 
-    it('asks for the wait it was given, and hands on the status of each pending answer', async () => {
+    it('asks for a short wait, and hands on the status of each pending answer', async () => {
         vi.useFakeTimers();
         try {
             const calls: any[] = [];
@@ -74,7 +81,7 @@ describe('A request answered asynchronously', () => {
             const service = new CompilerService({on: () => {}} as any);
             const done = service.submit(
                 {compiler: 'g', source: 'x', bypassCache: 1},
-                {onStatus: status => statuses.push(status), waitSecs: 2},
+                {onStatus: status => statuses.push(status)},
             );
 
             expect(calls[0].headers.Prefer).toEqual('respond-async, wait=2');
@@ -97,16 +104,6 @@ describe('A request answered asynchronously', () => {
         } finally {
             vi.useRealTimers();
         }
-    });
-
-    it('asks for the usual wait without a caller that follows its status', () => {
-        const calls: any[] = [];
-        vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
-            calls.push(settings);
-            return undefined as any;
-        }) as any);
-        new CompilerService({on: () => {}} as any).submit({compiler: 'g', source: 'x', bypassCache: 1});
-        expect(calls[0].headers.Prefer).toEqual('respond-async, wait=20');
     });
 
     it('asks again when a poll is lost on the way, but not when the job is gone', async () => {
