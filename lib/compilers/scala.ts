@@ -101,6 +101,11 @@ export class ScalaCompiler extends JavaCompiler {
         return jars.sort();
     }
 
+    // Like Kotlin's: 136K overflows in the nested class loading that the first use of the Scala library sets off
+    override getExecutionThreadStackSize(): string {
+        return '512K';
+    }
+
     override async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
         // The program runs with dirPath as its working directory, so "." also works when a sandbox remaps that path
         const classPath = [...(await this.getRuntimeLibraryJars()), '.'].join(path.delimiter);
