@@ -236,6 +236,11 @@ export class CompilationEnvironment {
         return this.cache.isShared;
     }
 
+    // Where in its bucket the shared cache keeps what tempCachePutWithTTL returns a key for, such as "cache/".
+    sharedCachePrefix(): string | undefined {
+        return this.cache.sharedPrefix;
+    }
+
     // Stores a value for another process to fetch and returns the key it went under, relative to
     // the cache's own path, or undefined when there is nowhere a reader could fetch it from.
     async tempCachePutWithTTL(

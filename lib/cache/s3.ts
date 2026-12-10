@@ -97,6 +97,10 @@ export class S3Cache extends BaseCache {
         return true;
     }
 
+    override get sharedPrefix(): string {
+        return `${this.path}/`;
+    }
+
     override async putShared(
         key: string,
         value: Buffer,

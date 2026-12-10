@@ -44,6 +44,10 @@ export class MultiCache extends BaseCache {
         return this.upstream.some(cache => cache.isShared);
     }
 
+    override get sharedPrefix(): string | undefined {
+        return this.upstream.find(cache => cache.isShared)?.sharedPrefix;
+    }
+
     override async putShared(
         key: string,
         value: Buffer,

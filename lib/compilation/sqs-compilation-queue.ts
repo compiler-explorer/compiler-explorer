@@ -416,6 +416,8 @@ export async function sendCompilationResultViaWebsocket(
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,
+                    // The key is relative to the cache's path, which ce-router can't know: Windows caches under wincache/.
+                    s3Prefix: compilationEnvironment.sharedCachePrefix(),
                     okToCache: basicResult.okToCache,
                     execTime: basicResult.execTime,
                 };

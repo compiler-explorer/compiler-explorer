@@ -53,6 +53,9 @@ export interface Cache {
     /** Whether another process can read what this holds. */
     readonly isShared: boolean;
 
+    /** Where in its bucket a shared cache keeps what putShared returns a key for, such as "cache/". */
+    readonly sharedPrefix: string | undefined;
+
     /**
      * Store a value somewhere another process can fetch it, returning the key it went under
      * relative to this cache's own path, or undefined if there is nowhere that could serve it.
