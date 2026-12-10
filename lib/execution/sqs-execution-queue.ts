@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import crypto from 'node:crypto';
+
 import {SQS} from '@aws-sdk/client-sqs';
 
 import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
@@ -122,12 +124,18 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
 
     private async receiveMsg(url: string) {
         try {
-            return await this.sqs.receiveMessage({
+            const response = await this.sqs.receiveMessage({
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
                 MessageSystemAttributeNames: ['SentTimestamp'],
+                // So the SDK's retry of a receive whose response was lost gets the message SQS already dequeued for it,
+                // rather than nothing while that message stays invisible for the whole visibility timeout (#10035).
+                ReceiveRequestAttemptId: crypto.randomUUID(),
             });
+            const attempts = response.$metadata.attempts ?? 1;
+            if (attempts > 1) logger.warn(`Received from ${url} after ${attempts} attempts`);
+            return response;
         } catch (e) {
             logger.error(`Error retreiving message from queue with URL: ${url}`);
             throw e;

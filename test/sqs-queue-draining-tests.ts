@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {SQS} from '@aws-sdk/client-sqs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
@@ -50,7 +51,7 @@ function makeFakeSqs(message?: {Body: string; Attributes?: Record<string, string
         sqs: {
             receiveMessage: async (params: any) => {
                 calls.push({op: 'receive', params});
-                return {Messages: message ? [{ReceiptHandle: 'handle-1', ...message}] : []};
+                return {$metadata: {}, Messages: message ? [{ReceiptHandle: 'handle-1', ...message}] : []};
             },
             deleteMessage: async (params: any) => calls.push({op: 'delete', params}),
             changeMessageVisibility: async (params: any) => calls.push({op: 'changeVisibility', params}),
@@ -101,6 +102,28 @@ describe('A compilation worker receiving a message', () => {
 
         expect((await queue.pop())?.receiveCount).toEqual(2);
         expect(fake.calls[0].params.MessageSystemAttributeNames).toContain('ApproximateReceiveCount');
+    });
+
+    it('gets the message an SDK retry would otherwise strand until the visibility timeout', async () => {
+        // SQS dequeued the message for the first attempt, but its response was lost; the SDK then retries.
+        const bodies: string[] = [];
+        const requestHandler = {
+            handle: async (request: any) => {
+                bodies.push(request.body);
+                if (bodies.length === 1) throw Object.assign(new Error('socket hang up'), {code: 'ECONNRESET'});
+                const body = JSON.stringify({Messages: [{ReceiptHandle: 'h', Body: JSON.stringify({guid: 'g1'})}]});
+                return {response: {statusCode: 200, headers: {}, body: Buffer.from(body)}};
+            },
+        };
+        const queue = makeCompilationQueue(makeFakeSqs());
+        const credentials = {accessKeyId: 'a', secretAccessKey: 's'};
+        const sqs = new SQS({region: 'us-east-1', credentials, requestHandler, md5: false});
+        (queue as any).sqs = Object.assign(sqs, {deleteMessage: async () => {}});
+
+        expect((await queue.pop())?.guid).toEqual('g1');
+        const [first, retry] = bodies.map(body => JSON.parse(body).ReceiveRequestAttemptId);
+        expect(first).toBeTruthy();
+        expect(retry).toEqual(first);
     });
 });
 
