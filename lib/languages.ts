@@ -663,6 +663,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    koka: {
+        name: 'Koka',
+        monaco: 'koka',
+        extensions: ['.kk'],
+        alias: [],
+        logoFilename: 'koka.png',
+        logoFilenameDark: 'koka-dark.png',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     kotlin: {
         name: 'Kotlin',
         monaco: 'kotlin',
