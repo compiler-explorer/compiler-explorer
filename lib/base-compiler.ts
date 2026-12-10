@@ -3756,7 +3756,9 @@ export class BaseCompiler {
 
         let unavailableLibraries: UnavailableLibrary[];
         try {
+            const setupStart = performance.now();
             const buildEnv = await this.setupBuildEnvironment(cacheKey, dirPath, true);
+            result.buildEnvSetupTime = Math.round(performance.now() - setupStart);
             result.downloads = buildEnv.downloads;
             unavailableLibraries = buildEnv.unavailableLibraries;
         } catch (e) {

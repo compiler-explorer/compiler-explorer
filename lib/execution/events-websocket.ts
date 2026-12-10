@@ -509,7 +509,11 @@ export class PersistentEventsSender extends EventsWsBase {
                     const timeout = setTimeout(() => {
                         const stillPending = this.pendingAcks.get(guid);
                         if (stillPending) {
-                            if (stillPending.retryCount < this.maxRetries) {
+                            if (this.hasExpired(pending.expiresAtMs)) {
+                                logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
+                                this.pendingAcks.delete(guid);
+                                pending.reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
+                            } else if (stillPending.retryCount < this.maxRetries) {
                                 logger.warn(
                                     `No acknowledgment for ${guid} after reconnection, retry ${stillPending.retryCount + 1}/${this.maxRetries}`,
                                 );

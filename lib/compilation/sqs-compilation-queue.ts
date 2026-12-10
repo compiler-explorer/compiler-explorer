@@ -186,6 +186,8 @@ export function describeStepTimes(result: CompilationResult): string {
         ? [['compile from cache', undefined]]
         : [
               ['libraries', result.buildEnvSetupTime],
+              // A project build's steps, such as configure and build, in the order they ran.
+              ...(result.buildsteps ?? []).map((step): [string, number] => [step.step, step.execTime]),
               ['compile', result.execTime],
               ['objdump', result.objdumpTime],
               ['parse', result.parsingTime],

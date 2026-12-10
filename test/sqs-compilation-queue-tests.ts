@@ -106,6 +106,17 @@ describe('Logging what a compilation spent its time on', () => {
         );
     });
 
+    it('names the steps of a project build', () => {
+        const result = {
+            buildEnvSetupTime: 7,
+            buildsteps: [
+                {step: 'cmake', execTime: 300},
+                {step: 'build', execTime: 900},
+            ],
+        };
+        expect(describeStepTimes(result as any)).toBe('libraries 7ms, cmake 300ms, build 900ms');
+    });
+
     it("leaves out times from the cache, which are not this request's", () => {
         const fromPackage = {execResult: {execTime: 9, buildResult: {execTime: 2000, packageDownloadAndUnzipTime: 40}}};
         expect(describeStepTimes(fromPackage as any)).toBe('cached build download 40ms, run 9ms');
