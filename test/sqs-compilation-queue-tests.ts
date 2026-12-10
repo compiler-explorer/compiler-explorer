@@ -66,21 +66,25 @@ describe('Which build system a queued request asked for', () => {
 
 describe('Whether a queued request waited too long to be worth compiling', () => {
     const sentAt = 1_700_000_000_000;
-    const message = makeMessage({guid: 'abc', sentTimestampMs: sentAt});
+    const sync = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 60_000});
 
     it("compiles one with enough of its requester's time left", () => {
-        expect(isTooLateToCompile(message, sentAt, 45_000)).toBe(false);
-        expect(isTooLateToCompile(message, sentAt + 45_000, 45_000)).toBe(false);
+        expect(isTooLateToCompile(sync, sentAt + 45_000, 15_000)).toBe(false);
     });
 
-    it('drops one that has waited past the threshold, though still inside the deadline', () => {
-        // The queue never hands out a message older than the requester's 60s, so this is the case that matters.
-        expect(isTooLateToCompile(message, sentAt + 45_001, 45_000)).toBe(true);
-        expect(isTooLateToCompile(message, sentAt + 59_835, 45_000)).toBe(true);
+    it('drops one with too little of its time left, though still inside the deadline', () => {
+        expect(isTooLateToCompile(sync, sentAt + 45_001, 15_000)).toBe(true);
     });
 
-    it('compiles one with no SentTimestamp, as it cannot tell how long it waited', () => {
-        expect(isTooLateToCompile(makeMessage({guid: 'abc'}), sentAt + 999_999, 45_000)).toBe(false);
+    it('lets an asynchronous request wait in the queue as long as its own wait allows', () => {
+        const async = makeMessage({guid: 'abc', sentTimestampMs: sentAt, resultWaitMs: 360_000});
+        expect(isTooLateToCompile(async, sentAt + 120_000, 15_000)).toBe(false);
+    });
+
+    it('compiles one whose requester did not say how long it waits', () => {
+        expect(isTooLateToCompile(makeMessage({guid: 'abc', sentTimestampMs: sentAt}), sentAt + 999_999, 15_000)).toBe(
+            false,
+        );
     });
 });
 
@@ -318,7 +322,7 @@ describe('A compilation worker given a request that waits on a remote execution'
         const sender = {isReadyForNewMessages: () => true, send: async (guid: string) => sent.push(guid)} as any;
         const onWaiting = vi.fn();
 
-        const done = doOneCompilation(queue, env, sender, 45000, onWaiting);
+        const done = doOneCompilation(queue, env, sender, 15000, onWaiting);
         await vi.waitFor(() => expect(onWaiting).toHaveBeenCalledOnce());
         expect(sent).toEqual([]);
         finishRun();
@@ -353,7 +357,7 @@ describe('A compilation worker reporting its status', () => {
             send: async () => {},
             sendStatus: (guid: string, status: any) => statuses.push([guid, status]),
         } as any;
-        await doOneCompilation(queue, env, sender, 45000, () => {});
+        await doOneCompilation(queue, env, sender, 15000, () => {});
         return statuses;
     }
 
