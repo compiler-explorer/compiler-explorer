@@ -128,7 +128,7 @@ describe('An execution worker receiving a message', () => {
 describe.each([
     ['A compilation worker', makeCompilationQueue],
     ['An execution worker', makeExecutionWorker],
-])('%s whose receive the SDK retries', (_, makeQueue) => {
+])('%s when the SDK retries its receive', (_, makeQueue) => {
     it('gets the message the retry would otherwise strand until the visibility timeout', async () => {
         // SQS dequeued the message for the first attempt, but its response was lost; the SDK then retries.
         const bodies: string[] = [];
