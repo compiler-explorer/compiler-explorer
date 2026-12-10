@@ -150,15 +150,10 @@ export class PersistentEventsSender extends EventsWsBase {
     private maxRetries = 3;
     private ackTimeoutMs = 3000;
     private requireAcknowledgments = true;
-    // How long the caller waits, measured from when its request was queued. One value for
-    // compilations and executions alike, since one sender carries both. Must track ce-router's
-    // own request deadline: a result produced after it reaches nobody.
-    private requestDeadlineMs: number;
 
     constructor(props: PropertyGetter, requireAcknowledgments = true) {
         super(props);
         this.requireAcknowledgments = requireAcknowledgments;
-        this.requestDeadlineMs = props<number>('execqueue.request_deadline_ms', 60000);
         this.connect();
     }
 
@@ -541,12 +536,11 @@ export class PersistentEventsSender extends EventsWsBase {
     }
 
     /**
-     * @param sentTimestampMs When the request was queued, from the SQS SentTimestamp. Retries
-     *     stop once the deadline measured from it has passed, since a result can no longer
-     *     reach anyone; the acknowledgement itself is still asked for as usual.
+     * @param expiresAtMs When the requester stops waiting, if known. Retries stop once it has
+     *     passed, since a result can no longer reach anyone; the acknowledgement itself is still
+     *     asked for as usual.
      */
-    async send(guid: string, result: CompilationResult, sentTimestampMs?: number): Promise<void> {
-        const expiresAtMs = sentTimestampMs === undefined ? undefined : sentTimestampMs + this.requestDeadlineMs;
+    async send(guid: string, result: CompilationResult, expiresAtMs?: number): Promise<void> {
         return new Promise((resolve, reject) => {
             if (this.isConnected && this.ws?.readyState === WebSocket.OPEN) {
                 // The guid goes last: a result can carry one of its own - a remote execution's

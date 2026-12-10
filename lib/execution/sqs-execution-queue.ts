@@ -227,10 +227,11 @@ async function sendResultViaWebsocket(
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
-    sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
+        // No deadline: the run was trimmed to fit its requester's wait, and that wait only starts once the request is
+        // queued, so a deadline from the SentTimestamp would stop retries while the requester is still listening.
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result));
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
@@ -291,14 +292,7 @@ async function doOneExecution(
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendResultViaWebsocket(
-                persistentSender,
-                compilationEnvironment,
-                msg.guid,
-                result,
-                duration,
-                msg.sentTimestampMs,
-            );
+            await sendResultViaWebsocket(persistentSender, compilationEnvironment, msg.guid, result, duration);
         } catch (e) {
             // todo: e is undefined somehow?
             logger.error(e);
@@ -322,7 +316,6 @@ async function doOneExecution(
                     execTime: 0,
                 },
                 duration,
-                msg.sentTimestampMs,
             );
         } finally {
             await executor?.cleanup();

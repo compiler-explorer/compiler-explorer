@@ -2550,7 +2550,9 @@ export class BaseCompiler {
 
     async buildExecutableInFolder(key: CacheKey, dirPath: string): Promise<BuildResult> {
         const writeSummary = await this.writeAllFiles(dirPath, key.source, key.files);
+        const setupStart = performance.now();
         const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(key, dirPath, true);
+        const buildEnvSetupTime = Math.round(performance.now() - setupStart);
 
         const inputFilename = writeSummary.inputFilename;
 
@@ -2587,6 +2589,7 @@ export class BaseCompiler {
 
         return await this.afterBuild(key, dirPath, {
             ...result,
+            buildEnvSetupTime,
             downloads,
             executableFilename: outputFilename,
             compilationOptions: compilerArguments,
@@ -3134,11 +3137,13 @@ export class BaseCompiler {
 
         const overrides = this.sanitizeCompilerOverrides(backendOptions.overrides || []);
 
+        const setupStart = performance.now();
         const {downloads, unavailableLibraries} = await this.setupBuildEnvironment(
             key,
             dirPath,
             !!filters.binary || !!filters.binaryObject,
         );
+        const buildEnvSetupTime = Math.round(performance.now() - setupStart);
 
         options = _.compact(
             this.prepareArguments(
@@ -3258,6 +3263,7 @@ export class BaseCompiler {
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
         asmResult.downloads = downloads;
+        asmResult.buildEnvSetupTime = buildEnvSetupTime;
         this.noteUnavailableLibraries(asmResult, unavailableLibraries);
         // Here before the check to ensure dump reports even on failure cases
         if (this.compiler.supportsGccDump && gccDumpResult) {
