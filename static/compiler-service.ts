@@ -45,15 +45,16 @@ import {SiteSettings} from './settings.js';
 
 const ASCII_COLORS_RE = new RegExp(/\x1B\[[\d;]*m(.\[K)?/g);
 
-/** How long a request waits for its result before the server answers with a job to poll instead. */
-const DEFAULT_ASYNC_WAIT_SECS = 20;
+/**
+ * How long a request waits for its result before the server answers with a job to poll instead. Short, because only
+ * those answers say how the request is getting on.
+ */
+const ASYNC_WAIT_SECS = 2;
 
 /** For a request whose caller wants to show how it is getting on while it waits. */
 export type RequestProgress = {
     /** Called with each status the server reports while the request is under way. */
     onStatus: (status: RequestStatus) => void;
-    /** A shorter wait than the default, so that statuses start to arrive sooner. */
-    waitSecs?: number;
 };
 
 /** The words a pane uses for the host it waits on and for the run itself, such as "a benchmark host" and "benchmark". */
@@ -63,13 +64,16 @@ export const executionStatusWording: StatusWording = {host: 'an execution host',
 
 /** A status as a few words for a pane's status line, or undefined for a state from a newer server that we don't know. */
 export function describeRequestStatus(status: RequestStatus, wording: StatusWording): string | undefined {
+    const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
     switch (status.state) {
+        case 'queued':
+            return `Waiting for a compiler${queued}...`;
+        case 'compiling':
+            return 'Compiling...';
         case 'running':
             return `Running the ${wording.run}...`;
-        case 'waiting-for-host': {
-            const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
+        case 'waiting-for-host':
             return `Waiting for ${wording.host}${queued}...`;
-        }
         default:
             return undefined;
     }
@@ -327,7 +331,7 @@ export class CompilerService {
                 url,
                 dataType: 'json',
                 contentType: 'application/json',
-                headers: {Prefer: `respond-async, wait=${progress?.waitSecs ?? DEFAULT_ASYNC_WAIT_SECS}`},
+                headers: {Prefer: `respond-async, wait=${ASYNC_WAIT_SECS}`},
                 data: jsonRequest,
                 success: (result, _textStatus, jqXHR) => done(result, jqXHR),
                 error: fail,

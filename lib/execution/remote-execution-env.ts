@@ -71,8 +71,6 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private timeoutMs: number;
     private queueWaitMs = 0;
     private maxQueued = 0;
-    /** Benchmarks wait in a queue for their hosts, often long enough that the user wants to know how it is going. */
-    private reportsStatus = false;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -84,7 +82,6 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
         if (isBenchmark) {
-            this.reportsStatus = true;
             this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
             this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
         }
@@ -110,7 +107,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             params: params,
             timeoutMs: this.timeoutMs,
             queueWaitMs: this.queueWaitMs,
-            ...(this.reportsStatus && {wantsStatus: true}),
+            wantsStatus: true,
         });
     }
 
@@ -156,16 +153,23 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
 
         remoteExecutionsWaiting.inc();
         try {
-            // Only counted where it is needed to turn runs away; the status shows it if it is there.
-            const queueDepth = this.maxQueued > 0 ? await this.execQueue.queued(this.triple) : undefined;
-            if (queueDepth !== undefined && queueDepth >= this.maxQueued) {
+            const queueDepth = this.execQueue.queued(this.triple);
+            // Counting is only needed to turn runs away. Otherwise it is only for the status, and must not fail the run.
+            queueDepth.catch(() => {});
+            if (this.maxQueued > 0 && (await queueDepth) >= this.maxQueued) {
                 throw new RemoteExecutionBusyError();
             }
             await waiter.subscribe(this.guid);
 
             await this.queueRemoteExecution(params);
             // A fast host may already have said it is running.
-            if (!status) report({state: 'waiting-for-host', ...(queueDepth !== undefined && {queueDepth})});
+            queueDepth.then(
+                depth => !status && report({state: 'waiting-for-host', queueDepth: depth}),
+                error => {
+                    logger.warn(`Failed to count the queue for remote execution ${this.guid}:`, error);
+                    if (!status) report({state: 'waiting-for-host'});
+                },
+            );
 
             // Asked for after the push: the wait is timed from the moment it is asked for. The result itself was
             // being listened for since subscribe(), so a fast worker's answer is already there to be had.

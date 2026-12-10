@@ -308,9 +308,10 @@ curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \
 ### `GET /api/job/<job-id>` - collect the result of an asynchronous request
 
 Answers `202` with the same body as above while the work goes on, and then the response the original request would have
-had (formatted for its `Accept` header and options). While a request waits for a run on another machine, such as a
-benchmark host, the `202` body may also say how it is going, in a `status` field: `{"state": "waiting-for-host",
-"queueDepth": 3}` (with how many other runs were queued when it joined, where known), then `{"state": "running"}`.
+had (formatted for its `Accept` header and options). The `202` body may also say how the request is going, in a
+`status` field: `{"state": "queued", "queueDepth": 3}` while it waits for a compiler, then `{"state": "compiling"}`,
+and for a run on another machine `{"state": "waiting-for-host", "queueDepth": 1}` then `{"state": "running"}`.
+`queueDepth`, where present, is how many others were already waiting when the request joined that queue.
 Ignore states you don't recognise. Results are kept for a while after they finish; an unknown or
 expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
 

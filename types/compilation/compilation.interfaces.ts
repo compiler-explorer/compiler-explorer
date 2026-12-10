@@ -401,11 +401,11 @@ export const TEMP_STORAGE_TTL_DAYS = 1;
 
 /**
  * How far a long request has got, reported while it is still under way so that the user can see what it is waiting
- * for. Only remote executions report one: everything else finishes too quickly for it to matter.
+ * for: queued for a compiler, compiling, then for a run on another machine, waiting for a host and running.
  */
 export type RequestStatus = {
-    state: 'waiting-for-host' | 'running';
-    /** How many other runs were already waiting for a host when this one joined the queue, where that is known. */
+    state: 'queued' | 'compiling' | 'waiting-for-host' | 'running';
+    /** How many others were already waiting when this one joined its queue, where that is known. */
     queueDepth?: number;
 };
 
