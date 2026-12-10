@@ -69,6 +69,7 @@ describe('Remote execution failure reporting', () => {
         env.guid = 'a-guid';
         env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
         env.triple = tripleFor(specialty);
+        env.execQueue = {queued: vi.fn(async () => 0)};
         env.queueRemoteExecution = vi.fn();
         return env as RemoteExecutionEnvironment;
     }
@@ -127,6 +128,7 @@ describe('Starting a remote execution', () => {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
         env.guid = 'a-guid';
         env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
+        env.execQueue = {queued: vi.fn(async () => 0)};
         env.queueRemoteExecution = vi.fn(async () => calls.push('push'));
         return {calls, close, started: (env as RemoteExecutionEnvironment).start({} as any)};
     }
@@ -157,7 +159,7 @@ describe('Starting a remote execution', () => {
 describe('Following a remote execution', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    function startBenchmark(reportsStatus: boolean, maxQueued: number) {
+    function startRun(specialty: ExecutionSpecialty, queued: () => Promise<number> = async () => 3) {
         let deliver!: (frame: any) => void;
         let finishRun!: (result: any) => void;
         vi.spyOn(EventsWsWaiter.prototype, 'subscribe').mockResolvedValue();
@@ -171,10 +173,8 @@ describe('Following a remote execution', () => {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
         env.guid = 'a-guid';
         env.environment = {ceProps: fakeProps({'execqueue.events_url': 'ws://events.invalid'})};
-        env.triple = tripleFor(ExecutionSpecialty.profile);
-        env.reportsStatus = reportsStatus;
-        env.maxQueued = maxQueued;
-        env.execQueue = {queued: vi.fn(async () => 3), push: vi.fn(async () => {})};
+        env.triple = tripleFor(specialty);
+        env.execQueue = {queued: vi.fn(queued), push: vi.fn(async () => {})};
         return {
             env,
             started: (env as RemoteExecutionEnvironment).start({} as any),
@@ -183,8 +183,8 @@ describe('Following a remote execution', () => {
         };
     }
 
-    it('asks a benchmark host for statuses, and reports the queue it joined and then the run', async () => {
-        const {env, started, deliver, finishRun} = startBenchmark(true, 20);
+    it('asks any host for statuses, and reports the queue it joined and then the run', async () => {
+        const {env, started, deliver, finishRun} = startRun(ExecutionSpecialty.cpu);
         const {watch, result} = await started;
         const statuses: any[] = [];
         watch(status => statuses.push(status));
@@ -197,26 +197,16 @@ describe('Following a remote execution', () => {
         expect(statuses).toEqual([{state: 'waiting-for-host', queueDepth: 3}, {state: 'running'}]);
     });
 
-    it('does not count the queue just to report it', async () => {
-        const {env, started} = startBenchmark(true, 0);
-        const {watch, cancel} = await started;
+    it('still runs, and says it is waiting, when the queue cannot be counted', async () => {
+        const {started, finishRun} = startRun(ExecutionSpecialty.cpu, async () => {
+            throw new Error('SQS is having a bad day');
+        });
+        const {watch, result} = await started;
         const statuses: any[] = [];
         watch(status => statuses.push(status));
-        cancel();
+        finishRun({code: 0, execTime: 1, stdout: [], stderr: []});
 
-        expect(env.execQueue.queued).not.toHaveBeenCalled();
-        expect(statuses).toEqual([{state: 'waiting-for-host'}]);
-    });
-
-    it('asks other hosts for nothing, and reports only that it is waiting', async () => {
-        const {env, started} = startBenchmark(false, 0);
-        const {watch, cancel} = await started;
-        const statuses: any[] = [];
-        watch(status => statuses.push(status));
-        cancel();
-
-        expect(env.execQueue.queued).not.toHaveBeenCalled();
-        expect(env.execQueue.push.mock.calls[0][1].wantsStatus).toBeUndefined();
+        expect((await result).code).toEqual(0);
         expect(statuses).toEqual([{state: 'waiting-for-host'}]);
     });
 });

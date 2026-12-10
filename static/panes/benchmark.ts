@@ -153,9 +153,6 @@ function logTickLabel(value: number): string {
     return [1, 2, 5].includes(mantissa) ? formatNumber(value) : '';
 }
 
-/** How long a benchmark request waits before it is answered with a job, whose polls say how it is getting on. */
-const BENCHMARK_ASYNC_WAIT_SECS = 2;
-
 export class Benchmark extends Executor {
     private chartMode: ChartMode = 'auto';
     private normalisation: Normalisation = 'absolute';
@@ -335,11 +332,6 @@ export class Benchmark extends Executor {
 
     protected override statusWording(): StatusWording {
         return {host: 'a benchmark host', run: 'benchmark'};
-    }
-
-    // Benchmarks often wait in a queue for their hosts, so ask early to hear how that is going.
-    protected override asyncWaitSecs(): number | undefined {
-        return BENCHMARK_ASYNC_WAIT_SECS;
     }
 
     override handleCompileRequestAndResponse(
