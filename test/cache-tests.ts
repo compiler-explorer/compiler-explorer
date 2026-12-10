@@ -212,6 +212,15 @@ describe('S3 tests', () => {
         await expect(cache.putShared('k', Buffer.from('v'), 1)).resolves.toBeUndefined();
     });
 
+    it('says where a layered cache keeps shared objects', () => {
+        const cache = new MultiCache(
+            'test',
+            new InMemoryCache('test', 10),
+            new S3Cache('test', 'test.bucket', 'wincache', 'uk-north-1', () => {}),
+        );
+        expect(cache.sharedPrefix).toEqual('wincache/');
+    });
+
     it('should store objects as STANDARD', async () => {
         const cache = new S3Cache('test', 'test.bucket', 'cache', 'uk-north-1');
         await cache.put('a key', 'a value', 'bob');

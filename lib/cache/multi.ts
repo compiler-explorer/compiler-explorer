@@ -48,17 +48,14 @@ export class MultiCache extends BaseCache {
         return this.upstream.find(cache => cache.isShared)?.sharedPrefix;
     }
 
+    // Only the first shared cache, so that what is stored is always under sharedPrefix.
     override async putShared(
         key: string,
         value: Buffer,
         ttlDays: number,
         creator?: string,
     ): Promise<string | undefined> {
-        for (const cache of this.upstream) {
-            const storedAs = await cache.putShared(key, value, ttlDays, creator);
-            if (storedAs) return storedAs;
-        }
-        return undefined;
+        return this.upstream.find(cache => cache.isShared)?.putShared(key, value, ttlDays, creator);
     }
 
     override statString(): string {

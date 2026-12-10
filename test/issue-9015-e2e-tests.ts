@@ -183,6 +183,7 @@ describe.skipIf(process.platform === 'win32')(
                     process.env.ISSUE_9015_DUMP,
                     JSON.stringify({
                         bucket: BUCKET,
+                        s3Prefix: env.sharedCachePrefix(),
                         s3Key: result.s3Key,
                         objects: Object.fromEntries([...s3Objects].map(([k, v]) => [k, v.toString('utf8')])),
                     }),
