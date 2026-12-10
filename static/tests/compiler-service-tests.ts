@@ -108,4 +108,35 @@ describe('A request answered asynchronously', () => {
         new CompilerService({on: () => {}} as any).submit({compiler: 'g', source: 'x', bypassCache: 1});
         expect(calls[0].headers.Prefer).toEqual('respond-async, wait=20');
     });
+
+    it('asks again when a poll is lost on the way, but not when the job is gone', async () => {
+        vi.useFakeTimers();
+        try {
+            const calls: any[] = [];
+            vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+                calls.push(settings);
+                return undefined as any;
+            }) as any);
+            const service = new CompilerService({on: () => {}} as any);
+            const done = service.submit({compiler: 'g', source: 'x', bypassCache: 1});
+            answer(calls[0], 202, {jobId: 'j', state: 'pending'}, {Location: '/api/job/j', 'Retry-After': '1'});
+            await vi.advanceTimersByTimeAsync(1000);
+            calls[1].error({status: 0}, 'error', '');
+            await vi.advanceTimersByTimeAsync(1000);
+            calls[2].error({status: 502}, 'error', 'Bad Gateway');
+            await vi.advanceTimersByTimeAsync(2000);
+            answer(calls[3], 200, {code: 0});
+            expect(((await done) as any).result).toEqual({code: 0});
+
+            const lost = service.submit({compiler: 'g', source: 'y', bypassCache: 1});
+            lost.catch(() => {});
+            answer(calls[4], 202, {jobId: 'k', state: 'pending'}, {Location: '/api/job/k', 'Retry-After': '1'});
+            await vi.advanceTimersByTimeAsync(1000);
+            calls[5].error({status: 404, responseText: ''}, 'error', 'Not Found');
+            await expect(lost).rejects.toBeDefined();
+            expect(calls).toHaveLength(6);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

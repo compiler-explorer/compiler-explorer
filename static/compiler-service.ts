@@ -75,6 +75,10 @@ export function describeRequestStatus(status: RequestStatus, wording: StatusWord
     }
 }
 
+/** Failures of a job poll that say nothing about the job: no answer at all, or a gateway that couldn't reach a server. */
+const POLL_RETRY_STATUSES = new Set([0, 502, 503, 504]);
+const MAX_POLL_RETRIES = 5;
+
 type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 'stderr' | 'inputFilename'>>;
 
 export class CompilerService {
@@ -292,14 +296,22 @@ export class CompilerService {
         return new Promise((resolve, reject) => {
             const fail = (jqXHR: jqXHR, textStatus: ErrorTextStatus, errorThrown: string) =>
                 CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
-            const poll = (jobUrl: string, afterSecs: number) =>
+            const poll = (jobUrl: string, afterSecs: number, failures = 0) =>
                 setTimeout(() => {
                     $.ajax({
                         type: 'GET',
                         url: jobUrl,
                         dataType: 'json',
                         success: (result, _textStatus, jqXHR) => done(result, jqXHR, jobUrl),
-                        error: fail,
+                        error: (jqXHR, textStatus, errorThrown) => {
+                            // The job goes on regardless, so a poll lost on the way is asked again rather than
+                            // reported as the request failing.
+                            if (POLL_RETRY_STATUSES.has(jqXHR.status) && failures < MAX_POLL_RETRIES) {
+                                poll(jobUrl, Math.min(2 ** failures, 8), failures + 1);
+                            } else {
+                                fail(jqXHR, textStatus, errorThrown);
+                            }
+                        },
                     });
                 }, afterSecs * 1000);
             const done = (result: any, jqXHR: jqXHR, jobUrl?: string) => {
