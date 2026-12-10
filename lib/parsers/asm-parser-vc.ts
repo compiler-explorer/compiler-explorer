@@ -153,7 +153,6 @@ export class VcAsmParser extends AsmParser {
 
         let seenEnd = false;
 
-        // A Set, not an array: every operand of every line is added, and a large listing has millions of them.
         const datadefLabelsUsed = new Set<string>();
 
         const createSourceFor = (
