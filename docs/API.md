@@ -541,7 +541,8 @@ An example of one the easiest forms of a clientstate:
 
 An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
 optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark
-name), `showNoop` and `timeMetric` (`cpu`, the default, or `real`). `{}` gives the defaults.
+name), `showNoop`, `timeMetric` (`cpu`, the default, or `real`) and `stdlib` (`libc++`, to build with `-stdlib=libc++`
+when the compiler is clang-based; absent means the compiler's default). `{}` gives the defaults.
 
 **Usage Examples:**
 

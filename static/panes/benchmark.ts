@@ -69,6 +69,7 @@ import {
     timeOf,
     useLogArgAxis,
 } from './benchmark-results.js';
+import {acceptsStdlibFlag, Stdlib, sameFlags, stdlibFlagFor} from './benchmark-stdlib.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
@@ -82,6 +83,9 @@ export type BenchmarkState = ExecutorState & {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: TimeMetric;
+    // The C++ library to build with, if not the compiler's default. It's added to the options only for a compiler that
+    // takes -stdlib, so switching to gcc and back keeps the choice.
+    stdlib?: Stdlib;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -162,6 +166,7 @@ export class Benchmark extends Executor {
     private baseline?: string;
     private showNoop = false;
     private timeMetric: TimeMetric = 'cpu';
+    private stdlib?: Stdlib;
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
     private chart?: Chart;
@@ -203,6 +208,7 @@ export class Benchmark extends Executor {
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
         this.timeMetric = state.timeMetric ?? 'cpu';
+        this.stdlib = state.stdlib;
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -251,6 +257,11 @@ export class Benchmark extends Executor {
         menu.find('[data-time-metric]').on('click', e => {
             this.timeMetric = $(e.currentTarget).data('time-metric') as TimeMetric;
             this.onUserChange();
+        });
+        menu.find('.benchmark-libcxx').on('click', () => {
+            this.stdlib = this.stdlib === 'libc++' ? undefined : 'libc++';
+            this.doTypicalOnChange();
+            this.redraw();
         });
         menu.find('.benchmark-show-noop').on('click', () => {
             this.showNoop = !this.showNoop;
@@ -318,11 +329,19 @@ export class Benchmark extends Executor {
         if (!this.closed) this.redraw();
     }
 
+    // The flag added to the user's options, if any. Not when they name a library themselves: theirs wins.
+    private addedStdlibFlag(): string | undefined {
+        if (/(^|\s)--?stdlib\b/.test(this.options ?? '')) return undefined;
+        return stdlibFlagFor(this.stdlib, this.compiler?.compilerCategories);
+    }
+
     protected override paneTypeName(): string {
         return 'Benchmark';
     }
 
     protected override adjustCompileOptions(request: CompilationRequestOptions): void {
+        const stdlibFlag = this.addedStdlibFlag();
+        if (stdlibFlag) request.userArguments = `${request.userArguments} ${stdlibFlag}`.trim();
         request.executeParameters.runtimeTools = [
             ...(request.executeParameters.runtimeTools ?? []),
             {name: RuntimeToolType.googlebenchmark, options: []},
@@ -388,6 +407,7 @@ export class Benchmark extends Executor {
             baseline: this.baseline,
             showNoop: this.showNoop,
             timeMetric: this.timeMetric,
+            stdlib: this.stdlib,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -487,6 +507,7 @@ export class Benchmark extends Executor {
 
     override updateState(): void {
         super.updateState();
+        if (this.resultsRoot) this.renderStdlibOption();
         // Compiler and option changes land here, and only change what the archive's notes say.
         if (!this.archive || !this.resultsRoot) return;
         if (this.archiveApplies() !== this.archiveApplied) this.redraw();
@@ -526,11 +547,10 @@ export class Benchmark extends Executor {
             '.benchmark-provenance',
             showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '',
         );
+        const flags = [(this.options ?? '').trim(), this.addedStdlibFlag()].filter(Boolean).join(' ');
         const differs =
-            showing &&
-            (this.compiler?.id !== this.archiveCompilerId ||
-                (this.options ?? '').trim() !== this.archiveOptions?.trim());
-        const now = [this.compiler?.name ?? 'another compiler', (this.options ?? '').trim()].filter(Boolean).join(' ');
+            showing && (this.compiler?.id !== this.archiveCompilerId || !sameFlags(flags, this.archiveOptions ?? ''));
+        const now = [this.compiler?.name ?? 'another compiler', flags].filter(Boolean).join(' ');
         this.note(
             '.benchmark-archive-differs',
             differs
@@ -583,10 +603,13 @@ export class Benchmark extends Executor {
         const live = !this.showingArchive();
         const notice = live ? this.notice : undefined;
         const unoptimised = live && this.unoptimised;
+        // Shown whenever a flag the user can't see in the options is being added, so it never applies silently.
+        const stdlibApplied = !!this.addedStdlibFlag();
         this.resultsRoot.toggleClass(
             'd-none',
-            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive,
+            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive && !stdlibApplied,
         );
+        this.resultsRoot.find('.benchmark-libcxx-note').toggleClass('d-none', !stdlibApplied);
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
         this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
         this.note('.benchmark-notice', notice ?? '');
@@ -640,6 +663,22 @@ export class Benchmark extends Executor {
         menu.find('[data-normalisation=noop]').prop('disabled', !hasNoop);
         menu.find('.benchmark-noop-controls').toggleClass('d-none', !hasNoop);
         menu.find('.benchmark-show-noop').attr('aria-checked', String(this.showNoop));
+        this.renderStdlibOption();
+    }
+
+    // Only clang-based compilers can use libc++; for any other the choice is kept, but not applied.
+    private renderStdlibOption(): void {
+        const supported = acceptsStdlibFlag(this.compiler?.compilerCategories);
+        this.resultsRoot
+            .find('.benchmark-libcxx')
+            .attr('aria-checked', String(this.stdlib === 'libc++'))
+            .prop('disabled', !supported)
+            .attr(
+                'title',
+                supported
+                    ? "Build with libc++ (-stdlib=libc++) instead of the compiler's default library"
+                    : 'Only clang-based compilers can use libc++. Your choice is kept for when you switch back to one.',
+            );
     }
 
     private renderPerf(): void {
