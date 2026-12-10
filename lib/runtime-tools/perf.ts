@@ -30,6 +30,7 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {countersWrapperArgs, getPerfCounters, PerfCounter} from './perf-counters.js';
 
 // In the program's home directory, so that the annotation, which runs jailed like the program, can read it.
 export const PerfDataFilename = 'perf.data';
@@ -42,6 +43,12 @@ export type PerfSettings = {
     // The perf that annotates. Reading the recording needs no privileges, and this one runs in a jail.
     annotatePath: string;
     annotateTimeoutMs: number;
+    // Hardware events to count per benchmark; none leaves the run as it was.
+    counters: PerfCounter[];
+    countersPeriodNs: number;
+    countersTimeoutMs: number;
+    // Where the counting perf finds the tracepoint files it reads, instead of tracefs; empty for tracefs itself.
+    tracefsPath: string;
     // The event the samples are taken on, as perf names it: `cycles`, or a timer such as `cpu-clock`.
     sampledEvent: string;
 };
@@ -54,6 +61,10 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
+        counters: getPerfCounters(ceProps),
+        countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
+        countersTimeoutMs: ceProps<number>('perfCountersTimeoutMs', 2000),
+        tracefsPath: ceProps<string>('perfTracefsPath', ''),
         sampledEvent: ceProps('perfSampledEvent', 'cycles'),
     };
 }
@@ -70,6 +81,8 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
     // outside the jail, so there are no build ids to collect; the annotation finds the binary by the path the program
     // ran it from, which it can see because it runs jailed the same way.
     execOptions.wrapperArgs = [
+        // The perf that counts the hardware events, if any, runs this perf.
+        ...countersWrapperArgs(perf, homeDir),
         'record',
         '-q',
         '-e',
@@ -80,6 +93,11 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         path.join(homeDir, PerfDataFilename),
         '--',
     ];
+    if (perf.tracefsPath && perf.counters.length > 0) {
+        // Only the counting perf, which runs first, opens a tracepoint, and it finds tracefs through TRACEFS_PATH.
+        execOptions.wrapperArgs = [`TRACEFS_PATH=${perf.tracefsPath}`, perf.recordPath, ...execOptions.wrapperArgs];
+        execOptions.wrapper = '/usr/bin/env';
+    }
     const totalMs = execOptions.timeoutMs;
     if (!totalMs) return perf.annotateTimeoutMs;
     const annotateMs = Math.max(1, Math.floor(Math.min(perf.annotateTimeoutMs, totalMs / 2)));

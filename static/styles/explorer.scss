@@ -1868,6 +1868,22 @@ span.lib-info {
         }
     }
 
+    // The hardware counter columns are set apart by a rule, in the same translucent grey as the pane's other rules.
+    .benchmark-hw-first {
+        border-left: 1px solid rgba(128, 128, 128, 0.3);
+    }
+
+    .benchmark-table th.benchmark-hw-group {
+        text-align: center;
+        font-weight: 400;
+        font-size: 0.85em;
+        opacity: 0.8;
+    }
+
+    .benchmark-hw-na {
+        opacity: 0.6;
+    }
+
     .benchmark-warning {
         color: var(--bs-warning, #c90);
     }

@@ -48,6 +48,23 @@ export type BenchmarkRow = {
     cpuStddev?: number;
     realStddev?: number;
     counters: Record<string, number>;
+    // What the hardware counted over this benchmark's timed loops, or why it couldn't, if the server counted at all.
+    hardware?: RowHardware;
+};
+
+export type HardwareCounter = {id: string; name: string; description: string};
+
+export type RowHardware =
+    | {kind: 'counts'; cpuNs: number; activeFraction: number; approximate: boolean; counts: Map<string, number>}
+    | {kind: 'unavailable'; reason: BenchmarkUnavailable};
+
+export type BenchmarkUnavailable = 'too-short' | 'timing-unclear';
+export type RunUnavailable = 'not-counted' | 'unmatched' | 'interleaved' | 'failed';
+
+export type RunHardware = {
+    counters: HardwareCounter[];
+    // Set when no benchmark has counts, and then says why.
+    unavailable?: RunUnavailable;
 };
 
 export type BenchmarkContext = {
@@ -59,6 +76,8 @@ export type BenchmarkContext = {
 export type ParsedBenchmarks = {
     context: BenchmarkContext;
     rows: BenchmarkRow[];
+    // Absent for results the server didn't count hardware events for, such as Quick Bench's.
+    hardware?: RunHardware;
 };
 
 // A Map, so a unit like "constructor" can't find anything on Object.prototype.
@@ -274,7 +293,100 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
             counters: countersOf(source),
         });
     }
-    return {context, rows};
+    const hardware = parseHardware(json.ce_perf_counters, rows);
+    return hardware ? {context, rows, hardware} : {context, rows};
+}
+
+const BENCHMARK_REASONS: BenchmarkUnavailable[] = ['too-short', 'timing-unclear'];
+const RUN_REASONS: RunUnavailable[] = ['not-counted', 'unmatched', 'interleaved', 'failed'];
+
+function isCounter(c: any): c is HardwareCounter {
+    return typeof c === 'object' && c !== null && isString(c.id) && isString(c.name) && isString(c.description);
+}
+
+// The block the server adds to the results (see PerfCountersBlock): attaches each benchmark's counts to its row.
+function parseHardware(block: any, rows: BenchmarkRow[]): RunHardware | undefined {
+    if (typeof block !== 'object' || block === null || !Array.isArray(block.counters)) return undefined;
+    const counters: HardwareCounter[] = block.counters.filter(isCounter);
+    if (counters.length === 0) return undefined;
+    const unavailable = RUN_REASONS.find(reason => reason === block.unavailable);
+    if (unavailable) return {counters, unavailable};
+    if (typeof block.benchmarks !== 'object' || block.benchmarks === null) return undefined;
+    // Own entries only: a benchmark may be called "constructor", and one called "__proto__" is an own key after JSON.parse.
+    const byName = new Map(Object.entries(block.benchmarks as Record<string, any>));
+    for (const row of rows) {
+        const entry = byName.get(row.name);
+        if (typeof entry !== 'object' || entry === null) continue;
+        const reason = BENCHMARK_REASONS.find(r => r === entry.unavailable);
+        if (reason) {
+            row.hardware = {kind: 'unavailable', reason};
+            continue;
+        }
+        const cpuNs = asNumber(entry.cpuNs);
+        const activeFraction = asNumber(entry.activeFraction);
+        if (cpuNs === undefined || cpuNs <= 0 || activeFraction === undefined) continue;
+        const counts = new Map<string, number>();
+        for (const counter of counters) {
+            const count = typeof entry.counts === 'object' ? asNumber(entry.counts?.[counter.id]) : undefined;
+            if (count !== undefined) counts.set(counter.id, count);
+        }
+        row.hardware = {kind: 'counts', cpuNs, activeFraction, approximate: entry.approximate === true, counts};
+    }
+    return {counters};
+}
+
+export const HARDWARE_GROUP_TITLE =
+    "Estimated from the CPU's hardware counters, read by perf while each benchmark's timing loop ran: events " +
+    'counted, divided by the CPU time they were counted over, times the CPU time of one iteration. Set-up outside ' +
+    'the timing loop is left out.';
+
+const BENCHMARK_REASON_TEXT: Record<BenchmarkUnavailable, string> = {
+    'too-short': 'The timed runs were too short to count. A longer --benchmark_min_time would fit.',
+    'timing-unclear': 'This benchmark pauses and resumes timing too often to tell its timed code from the rest.',
+};
+
+const RUN_REASON_TEXT: Record<RunUnavailable, string> = {
+    'not-counted': "No hardware counters for this run: the CPU's counters were not available.",
+    unmatched: "Hardware counters could not be matched to this run's benchmarks.",
+    interleaved: "Hardware counters can't be split between benchmarks when random interleaving is on.",
+    failed: 'Hardware counters could not be read for this run.',
+};
+
+/** The line shown above the table when the whole run has no counts. */
+export function hardwareNote(hardware: RunHardware | undefined): string | undefined {
+    return hardware?.unavailable ? RUN_REASON_TEXT[hardware.unavailable] : undefined;
+}
+
+export type HardwareCell = {text: string; title: string; unavailable: boolean};
+
+// The one counter the code knows by name: the others are compared with it in the tooltip.
+const INSTRUCTIONS_ID = 'instructions';
+
+/** What a benchmark's row shows under one counter's column: per iteration, with the working in the tooltip. */
+export function hardwareCell(row: BenchmarkRow, counter: HardwareCounter): HardwareCell | undefined {
+    const hardware = row.hardware;
+    if (!hardware) return undefined;
+    if (hardware.kind === 'unavailable') {
+        return {text: 'n/a', title: BENCHMARK_REASON_TEXT[hardware.reason], unavailable: true};
+    }
+    const count = hardware.counts.get(counter.id);
+    if (count === undefined) return undefined;
+    const perIteration = (count / hardware.cpuNs) * row.cpuTime;
+    const instructions = hardware.counts.get(INSTRUCTIONS_ID);
+    const sentences: string[] = [];
+    if (counter.id !== INSTRUCTIONS_ID && instructions) {
+        sentences.push(`${formatNumber((count / instructions) * 1000)} per 1,000 instructions.`);
+    }
+    sentences.push(`Counted ${formatNumber(count)} over ${formatNs(hardware.cpuNs)} of timed runs.`);
+    if (hardware.approximate) {
+        const percent = Math.round(hardware.activeFraction * 100);
+        sentences.push(`The counters were active for only ${percent}% of that time, so this is approximate.`);
+    }
+    return {
+        text: `${hardware.approximate ? '~' : ''}${formatNumber(perIteration)}`,
+        title: sentences.join(' '),
+        unavailable: false,
+    };
 }
 
 // A line chart plots the rows that take an argument. It is only worth drawing if some family has at least two.

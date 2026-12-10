@@ -51,6 +51,9 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    HARDWARE_GROUP_TITLE,
+    hardwareCell,
+    hardwareNote,
     isNoop,
     linkedDebugLibrary,
     looksOptimised,
@@ -81,6 +84,7 @@ export type BenchmarkState = ExecutorState & {
     normalisation?: Normalisation;
     baseline?: string;
     showNoop?: boolean;
+    showCounters?: boolean;
     timeMetric?: TimeMetric;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
@@ -101,6 +105,16 @@ type ArchivedPerf =
     | {id: string; state: 'loading'}
     | {id: string; state: 'loaded'; functions: PerfFunction[]}
     | {id: string; state: 'error'};
+
+type TableColumn = {
+    title: string;
+    cell: (row: BenchmarkRow) => string;
+    // Hardware counter columns: the counter's description for the header, and each cell's working for its tooltip.
+    hardware?: boolean;
+    hint?: string;
+    cellHint?: (row: BenchmarkRow) => string | undefined;
+    unavailable?: (row: BenchmarkRow) => boolean;
+};
 
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
 // spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
@@ -158,6 +172,7 @@ export class Benchmark extends Executor {
     private normalisation: Normalisation = 'absolute';
     private baseline?: string;
     private showNoop = false;
+    private showCounters = true;
     private timeMetric: TimeMetric = 'cpu';
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
@@ -199,6 +214,7 @@ export class Benchmark extends Executor {
         this.normalisation = state.normalisation ?? 'absolute';
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
+        this.showCounters = state.showCounters ?? true;
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.archived = state.archived;
         if (this.archived) {
@@ -251,6 +267,10 @@ export class Benchmark extends Executor {
         });
         menu.find('.benchmark-show-noop').on('click', () => {
             this.showNoop = !this.showNoop;
+            this.onUserChange();
+        });
+        menu.find('.benchmark-show-counters').on('click', () => {
+            this.showCounters = !this.showCounters;
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
@@ -379,6 +399,7 @@ export class Benchmark extends Executor {
             normalisation: this.normalisation,
             baseline: this.baseline,
             showNoop: this.showNoop,
+            showCounters: this.showCounters,
             timeMetric: this.timeMetric,
             ...(this.archiveStillMatches()
                 ? {
@@ -602,7 +623,9 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-chart-view').toggleClass('d-none', perf || rows.length === 0);
         this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
         if (!perf) this.resultsRoot.find('.benchmark-perf-function').addClass('d-none');
-        this.renderChartMenu(!!noop);
+        const hardware = this.shown()?.hardware;
+        this.renderChartMenu(!!noop, !!hardware);
+        this.note('.benchmark-counters-note', this.showCounters ? (hardwareNote(hardware) ?? '') : '');
         this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
         const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
         this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
@@ -620,7 +643,7 @@ export class Benchmark extends Executor {
         this.renderTable();
     }
 
-    private renderChartMenu(hasNoop: boolean): void {
+    private renderChartMenu(hasNoop: boolean, hasCounters: boolean): void {
         const menu = this.resultsRoot.find('.benchmark-chart-menu');
         const check = (attr: string, value: string) =>
             menu.find(`[${attr}]`).each((_, item) => {
@@ -632,6 +655,8 @@ export class Benchmark extends Executor {
         menu.find('[data-normalisation=noop]').prop('disabled', !hasNoop);
         menu.find('.benchmark-noop-controls').toggleClass('d-none', !hasNoop);
         menu.find('.benchmark-show-noop').attr('aria-checked', String(this.showNoop));
+        menu.find('.benchmark-counter-controls').toggleClass('d-none', !hasCounters);
+        menu.find('.benchmark-show-counters').attr('aria-checked', String(this.showCounters));
     }
 
     private renderPerf(): void {
@@ -895,8 +920,9 @@ export class Benchmark extends Executor {
         const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))];
         const table = this.resultsRoot.find('table.benchmark-table');
         const fmt = (ns: number | undefined) => (ns === undefined ? '' : formatNs(ns));
-        // Leave out columns that would be empty for every row.
-        const columns: {title: string; cell: (row: BenchmarkRow) => string}[] = [
+        const hardware = this.showCounters ? this.shown()?.hardware : undefined;
+        // Leave out columns that would be empty for every row, except the hardware ones, which say why they are.
+        const candidates: TableColumn[] = [
             // The charted time first, with its spread.
             ...(metric === 'real'
                 ? [
@@ -914,14 +940,45 @@ export class Benchmark extends Executor {
                 title: norm.against ? `Ratio to ${norm.against}` : 'Ratio',
                 cell: row => (norm.mode === 'absolute' ? '' : formatNumber(timeOf(row, metric) / norm.divisor)),
             },
+            ...(hardware && !hardware.unavailable
+                ? hardware.counters.map(counter => ({
+                      title: counter.name,
+                      hint: counter.description,
+                      hardware: true,
+                      cell: (row: BenchmarkRow) => hardwareCell(row, counter)?.text ?? '',
+                      cellHint: (row: BenchmarkRow) => hardwareCell(row, counter)?.title,
+                      unavailable: (row: BenchmarkRow) => hardwareCell(row, counter)?.unavailable === true,
+                  }))
+                : []),
             ...counterNames.map(c => ({
                 title: c,
                 cell: (row: BenchmarkRow) => (row.counters[c] === undefined ? '' : formatNumber(row.counters[c])),
             })),
-        ].filter(col => rows.some(row => col.cell(row) !== ''));
+        ];
+        const columns = candidates.filter(col => col.hardware || rows.some(row => col.cell(row) !== ''));
+        const firstHardware = columns.findIndex(col => col.hardware);
+        const thead = table.find('thead').empty();
+        if (firstHardware >= 0) {
+            // One header over all the hardware columns, saying what their numbers are.
+            const hardwareColumns = columns.filter(col => col.hardware).length;
+            thead.append(
+                $('<tr/>').append(
+                    $('<th/>').attr('colspan', firstHardware + 1),
+                    $('<th class="benchmark-hw-first benchmark-hw-group"/>')
+                        .attr('colspan', hardwareColumns)
+                        .attr('title', HARDWARE_GROUP_TITLE)
+                        .text('Hardware counters, per iteration'),
+                ),
+            );
+        }
         const headRow = $('<tr/>').append($('<th/>').text('Benchmark'));
-        for (const col of columns) headRow.append($('<th/>').text(col.title));
-        table.find('thead').empty().append(headRow);
+        columns.forEach((col, i) => {
+            const th = $('<th/>').text(col.title);
+            if (col.hint) th.attr('title', col.hint);
+            if (i === firstHardware) th.addClass('benchmark-hw-first');
+            headRow.append(th);
+        });
+        thead.append(headRow);
         const body = table.find('tbody').empty();
         for (const row of rows) {
             const name = $('<td/>').text(row.name);
@@ -933,7 +990,14 @@ export class Benchmark extends Executor {
                 );
             }
             const tr = $('<tr/>').append(name);
-            for (const col of columns) tr.append($('<td/>').text(col.cell(row)));
+            columns.forEach((col, i) => {
+                const td = $('<td/>').text(col.cell(row));
+                if (i === firstHardware) td.addClass('benchmark-hw-first');
+                if (col.unavailable?.(row)) td.addClass('benchmark-hw-na');
+                const hint = col.cellHint?.(row);
+                if (hint) td.attr('title', hint);
+                tr.append(td);
+            });
             body.append(tr);
         }
     }
