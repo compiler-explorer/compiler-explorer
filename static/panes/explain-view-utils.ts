@@ -34,6 +34,7 @@ import {AvailableOptions, ClaudeExplainResponse, ExplainRequest} from './explain
 
 export interface ExplainContext {
     lastResult: CompilationResult | null;
+    source: string;
     compiler: CompilerInfo | null;
     selectedAudience: string;
     selectedExplanation: string;
@@ -80,7 +81,7 @@ export function validateExplainPreconditions(context: ExplainContext): Validatio
         };
     }
 
-    if (context.lastResult.source && checkForNoAiDirective(context.lastResult.source)) {
+    if (context.source && checkForNoAiDirective(context.source)) {
         return {
             success: false,
             errorCode: ValidationErrorCode.NO_AI_DIRECTIVE_FOUND,
@@ -103,7 +104,7 @@ export function buildExplainRequest(context: ExplainContext, bypassCache: boolea
     return {
         language: context.compiler.lang,
         compiler: context.compiler.name,
-        code: context.lastResult.source ?? '',
+        code: context.source,
         compilationOptions: context.lastResult.compilationOptions ?? [],
         instructionSet: context.lastResult.instructionSet ?? 'amd64',
         asm: Array.isArray(context.lastResult.asm) ? context.lastResult.asm : [],
