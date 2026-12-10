@@ -121,6 +121,7 @@ export class PersistentEventsSender extends EventsWsBase {
         result: CompilationResult;
         resolve: () => void;
         reject: (error: any) => void;
+        expiresAtMs?: number;
     }> = [];
     private isConnected = false;
     private isConnecting = false;
@@ -188,8 +189,9 @@ export class PersistentEventsSender extends EventsWsBase {
             logger.info(`Persistent WebSocket connection established to ${this.events_url}`);
 
             this.startHeartbeat();
-            this.processQueuedMessages();
+            // Before the queued results: those join pendingAcks, and would otherwise be resent at once.
             this.retryPendingAcknowledgments();
+            this.processQueuedMessages();
         });
 
         this.ws.on('error', (error: any) => {
@@ -333,17 +335,14 @@ export class PersistentEventsSender extends EventsWsBase {
         while (this.messageQueue.length > 0 && this.isConnected) {
             const message = this.messageQueue.shift();
             if (message && this.ws?.readyState === WebSocket.OPEN) {
-                try {
-                    this.ws.send(
-                        JSON.stringify({
-                            ...message.result,
-                            guid: message.guid,
-                        }),
-                    );
-                    message.resolve();
-                } catch (error) {
-                    message.reject(error);
+                if (this.hasExpired(message.expiresAtMs)) {
+                    logger.warn(`Not sending queued ${message.guid}: its deadline passed while disconnected`);
+                    message.reject(new Error(`Gave up on ${message.guid}: the requester's deadline passed`));
+                    continue;
                 }
+                // Acknowledged and retried like any other result: the router's subscription may not be back yet
+                // after the same outage.
+                this.send(message.guid, message.result, message.expiresAtMs).then(message.resolve, message.reject);
             }
         }
     }
@@ -588,7 +587,7 @@ export class PersistentEventsSender extends EventsWsBase {
                 }
             } else {
                 // Queue the message for when connection is available
-                this.messageQueue.push({guid, result, resolve, reject});
+                this.messageQueue.push({guid, result, resolve, reject, expiresAtMs});
 
                 // Ensure we're trying to connect
                 if (!this.isConnecting && !this.isConnected) {
