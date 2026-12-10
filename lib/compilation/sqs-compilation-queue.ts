@@ -94,7 +94,7 @@ const queueWaitHistogram = new Histogram({
 
 const skippedCounter = new Counter({
     name: 'ce_sqs_compilations_skipped_total',
-    help: 'Number of SQS compilation requests dropped because they waited too long in the queue to finish in time',
+    help: 'Number of SQS compilation requests dropped because their requester had stopped waiting',
 });
 
 const sqsCompileCounter = new Counter({
@@ -162,12 +162,13 @@ export function isJsonContentType(contentType: string | string[] | undefined): b
 }
 
 /**
- * Whether a queued request has waited so long that its requester will give up before it could finish. The queue only
- * keeps messages for as long as the requester waits, so a worker never sees one that is already past the deadline:
- * this has to give up while some of the requester's time is still left.
+ * Whether a queued request's requester has already stopped waiting for it. One with any time left is compiled: whether
+ * it finishes in time can't be told in advance, and a result that misses the deadline is simply not sent. A request
+ * from a requester that didn't say how long it waits is always compiled.
  */
-export function isTooLateToCompile(msg: RemoteCompilationRequest, nowMs: number, maxQueueWaitMs: number): boolean {
-    return msg.sentTimestampMs !== undefined && nowMs - msg.sentTimestampMs > maxQueueWaitMs;
+export function isTooLateToCompile(msg: RemoteCompilationRequest, nowMs: number): boolean {
+    const deadline = resultDeadlineMs(msg);
+    return deadline !== undefined && nowMs >= deadline;
 }
 
 /** When the requester stops waiting for a queued request's result, if it said how long it waits. */
@@ -511,7 +512,6 @@ export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
-    maxQueueWaitMs: number,
     onWaiting: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
@@ -536,11 +536,11 @@ export async function doOneCompilation(
         if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
         // pop() has already deleted the message, so dropping it here is final. A worker that falls behind would
         // otherwise spend its time on requests nobody can receive while every newer one waits and is abandoned in turn.
-        if (isTooLateToCompile(msg, startTime, maxQueueWaitMs)) {
+        if (isTooLateToCompile(msg, startTime)) {
             skippedCounter.inc();
             logger.info(
                 `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
-                    `too long to finish before its requester stops waiting`,
+                    `past the time its requester waits`,
             );
             return;
         }
@@ -704,7 +704,6 @@ export function startCompilationWorkerThread(
     const queue = new SqsCompilationWorkerMode(ceProps, awsProps, appArgs);
     const numThreads = ceProps<number>('compilequeue.worker_threads', 2);
     const pollIntervalMs = ceProps<number>('compilequeue.poll_interval_ms', 50);
-    const maxQueueWaitMs = ceProps<number>('compilequeue.max_queue_wait_ms', 45000);
 
     // Create persistent WebSocket sender
     const execqueueEventsUrl = compilationEnvironment.ceProps('execqueue.events_url', '');
@@ -736,7 +735,7 @@ export function startCompilationWorkerThread(
             const detached = new Promise<void>(resolve => {
                 detach = resolve;
             });
-            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, maxQueueWaitMs, detach)
+            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, detach)
                 .catch(error => {
                     logger.error('Error in compilation worker thread:', error);
                     SentryCapture(error, 'compilation worker thread error');
