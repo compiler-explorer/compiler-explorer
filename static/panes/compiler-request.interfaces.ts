@@ -22,9 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
+
 export type LangInfo = {
     compiler: string;
     options: string;
+    overrides: ConfiguredOverrides;
     execArgs: string;
     execStdin: string;
 };

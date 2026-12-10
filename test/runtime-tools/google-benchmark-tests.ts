@@ -25,15 +25,18 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import PromClient from 'prom-client';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import {
     addGoogleBenchmarkResults,
     BenchmarkOutputFilename,
     getCpuModel,
+    noteBenchmarkRun,
     parseBenchmarkOutput,
 } from '../../lib/runtime-tools/google-benchmark.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 
 const RESULT = JSON.stringify({context: {num_cpus: 4}, benchmarks: [{name: 'A', cpu_time: 1, real_time: 1}]});
@@ -122,5 +125,33 @@ describe('Google Benchmark runtime tool', () => {
         const result: CompilationResult = {code: 0, timedOut: false, stdout: [], stderr: []};
         await addGoogleBenchmarkResults(result, dir);
         expect(result.artifacts).toBeUndefined();
+    });
+});
+
+describe('noteBenchmarkRun', () => {
+    async function runs(language: string): Promise<number> {
+        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const metric = await counter.get();
+        return metric.values.find(v => v.labels.language === language)?.value ?? 0;
+    }
+
+    it('counts a run under Google Benchmark', async () => {
+        const before = await runs('c++');
+        noteBenchmarkRun(
+            [
+                {name: RuntimeToolType.env, options: []},
+                {name: RuntimeToolType.googlebenchmark, options: []},
+            ],
+            'c++',
+        );
+        expect(await runs('c++')).toEqual(before + 1);
+    });
+
+    it('ignores runs without it', async () => {
+        const before = await runs('rust');
+        noteBenchmarkRun([{name: RuntimeToolType.heaptrack, options: []}], 'rust');
+        noteBenchmarkRun([], 'rust');
+        noteBenchmarkRun(undefined, 'rust');
+        expect(await runs('rust')).toEqual(before);
     });
 });

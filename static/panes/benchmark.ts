@@ -22,10 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Chart, ChartConfiguration, Plugin} from 'chart.js';
+import {Chart, ChartConfiguration, ChartDataset, Plugin} from 'chart.js';
 import 'chart.js/auto';
 
 import $ from 'jquery';
+import * as monaco from 'monaco-editor';
 
 import {
     CompilationRequest,
@@ -34,31 +35,44 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
+import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
+import type {SiteSettings} from '../settings.js';
 import type {Theme} from '../themes.js';
 import {
+    ArchivedBenchmarks,
     BenchmarkRow,
     DEFAULT_BENCHMARK_LIB,
+    describeArchive,
     describeRatio,
     divisorFor,
     findNoop,
     formatNs,
     formatNumber,
+    isNoop,
+    linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
     Normalisation,
     ParsedBenchmarks,
+    parseArchivedQuickBench,
     parseBenchmarkJson,
     pickTimeUnit,
     resultsNotice,
+    sameSource,
+    sourceFingerprint,
     stddevOf,
     suitsLineChart,
     TimeMetric,
     timeOf,
+    useLogArgAxis,
 } from './benchmark-results.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
+import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parsePerfAnnotation} from './quick-bench-perf.js';
 
 export type ChartMode = 'auto' | 'bar';
 
@@ -68,7 +82,25 @@ export type BenchmarkState = ExecutorState & {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: TimeMetric;
+    // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
+    // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
+    // with, which is what Quick Bench ran.
+    archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    // A fingerprint of the code Quick Bench ran. Saved state can lag an edit by the editor's change delay, so a restored
+    // pane checks its code against this rather than trusting that the two were saved together.
+    archivedCode?: string;
 };
+
+type ResultSource = 'archive' | 'live';
+type ResultView = 'chart' | 'perf';
+
+// Quick Bench's perf annotation for an archived link, fetched the first time someone asks to see it.
+type ArchivedPerf =
+    | {id: string; state: 'loading'}
+    | {id: string; state: 'loaded'; functions: PerfFunction[]}
+    | {id: string; state: 'error'};
 
 // Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
 // spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
@@ -133,6 +165,28 @@ export class Benchmark extends Executor {
     private cached = false;
     private notice?: string;
     private unoptimised = false;
+    private archived?: string;
+    private archive?: ArchivedBenchmarks;
+    private resultSource: ResultSource = 'archive';
+    private closed = false;
+    private liveRuns = 0;
+    // What the pane loaded with from the /qb/ link, which is what the archived results are for.
+    private archiveSource?: string;
+    private archiveCompilerId?: string;
+    private archiveOptions?: string;
+    private archiveApplied = false;
+    private archiveSaved = false;
+    private archiveFingerprint?: string;
+    private view: ResultView = 'chart';
+    private perf?: ArchivedPerf;
+    // perf's annotation of this pane's latest run, from hosts that record one.
+    private livePerf?: PerfFunction[];
+    private perfFunction = 0;
+    private perfEditor?: monaco.editor.IStandaloneCodeEditor;
+    private perfDecorations?: monaco.editor.IEditorDecorationsCollection;
+    // What the editor holds, so a redraw only replaces it when the function to show has changed.
+    private perfShown?: PerfFunction;
+    private perfListed?: PerfFunction[];
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -146,7 +200,29 @@ export class Benchmark extends Executor {
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
         this.timeMetric = state.timeMetric ?? 'cpu';
+        this.archived = state.archived;
+        if (this.archived) {
+            this.archiveSaved = true;
+            this.archiveFingerprint = state.archivedCode;
+            this.archiveCompilerId = state.archivedCompiler ?? state.compiler;
+            this.archiveOptions = state.archivedOptions ?? state.options ?? '';
+        }
         super.initialize(withDefaults);
+        if (this.archived) void this.loadArchive(this.archived);
+    }
+
+    private async loadArchive(id: string): Promise<void> {
+        try {
+            const response = await getQuickBenchArchive(id);
+            if (!response.ok) return;
+            const archive = parseArchivedQuickBench(await response.json());
+            // The pane may have dropped the archive meanwhile, finding its code isn't what Quick Bench ran.
+            if (this.archived !== id) return;
+            this.archive = archive;
+        } catch {
+            return;
+        }
+        if (!this.closed) this.redraw();
     }
 
     override getInitialHTML(): string {
@@ -160,25 +236,83 @@ export class Benchmark extends Executor {
     override initializeStateDependentProperties(state: PaneState & BenchmarkState): void {
         super.initializeStateDependentProperties(state);
         this.resultsRoot = this.domRoot.find('.benchmark-results');
-        this.resultsRoot.find('.benchmark-chart-mode').on('change', e => {
-            this.chartMode = $(e.target).val() as ChartMode;
+        const menu = this.resultsRoot.find('.benchmark-chart-menu');
+        menu.find('[data-chart-mode]').on('click', e => {
+            this.chartMode = $(e.currentTarget).data('chart-mode') as ChartMode;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-normalisation').on('change', e => {
-            this.normalisation = $(e.target).val() as Normalisation;
+        menu.find('[data-normalisation]').on('click', e => {
+            this.normalisation = $(e.currentTarget).data('normalisation') as Normalisation;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-time-metric').on('change', e => {
-            this.timeMetric = $(e.target).val() as TimeMetric;
+        menu.find('[data-time-metric]').on('click', e => {
+            this.timeMetric = $(e.currentTarget).data('time-metric') as TimeMetric;
             this.onUserChange();
         });
-        this.resultsRoot.find('.benchmark-show-noop').on('change', e => {
-            this.showNoop = $(e.target).prop('checked');
+        menu.find('.benchmark-show-noop').on('click', () => {
+            this.showNoop = !this.showNoop;
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
-        this.resultsRoot.find('.benchmark-banner').text(options.benchmarkWarning);
+        this.resultsRoot.find('.benchmark-source button').on('click', e => {
+            this.resultSource = $(e.currentTarget).data('source') as ResultSource;
+            this.perfFunction = 0;
+            // Each run has its own annotation, if any, so a run without one shows its chart.
+            if (!this.perfOffered()) this.view = 'chart';
+            this.loadArchivedPerfIfShown();
+            this.redraw();
+        });
+        this.resultsRoot.find('.benchmark-view button').on('click', e => {
+            this.view = $(e.currentTarget).data('view') as ResultView;
+            // The source asked for may be one that no longer applies, so start from the one on show.
+            this.resultSource = this.showingArchive() ? 'archive' : 'live';
+            // Asking for an annotation the shown run doesn't have shows the run that has one.
+            if (this.view === 'perf' && !this.perfOffered()) {
+                this.resultSource = this.showingArchive() ? 'live' : 'archive';
+                this.perfFunction = 0;
+            }
+            this.loadArchivedPerfIfShown();
+            this.redraw();
+        });
+        this.resultsRoot.find('.benchmark-perf-function').on('change', e => {
+            this.perfFunction = Number($(e.target).val());
+            this.renderPerf();
+        });
+        this.resultsRoot.find('.benchmark-banner .benchmark-note-text').text(options.benchmarkWarning);
         this.redraw();
+    }
+
+    // A failed fetch is tried again each time the annotation is asked for, never from a redraw, which a fetch's own
+    // completion triggers.
+    private loadArchivedPerfIfShown(): void {
+        if (
+            this.view === 'perf' &&
+            this.showingArchive() &&
+            this.archived &&
+            (this.perf?.id !== this.archived || this.perf.state === 'error')
+        )
+            void this.loadPerf(this.archived);
+    }
+
+    private async loadPerf(id: string): Promise<void> {
+        this.perf = {id, state: 'loading'};
+        this.perfFunction = 0;
+        let perf: ArchivedPerf;
+        try {
+            const response = await getQuickBenchPerf(id);
+            if (response.ok) {
+                const functions = parsePerfAnnotation(await response.text());
+                perf = functions.length > 0 ? {id, state: 'loaded', functions} : {id, state: 'error'};
+            } else {
+                perf = {id, state: 'error'};
+            }
+        } catch {
+            perf = {id, state: 'error'};
+        }
+        // Another fetch may have started since. renderPerf ignores an annotation that isn't for the pane's archive.
+        if (this.perf?.id !== id || this.perf.state !== 'loading') return;
+        this.perf = perf;
+        if (!this.closed) this.redraw();
     }
 
     protected override paneTypeName(): string {
@@ -196,6 +330,10 @@ export class Benchmark extends Executor {
         }
     }
 
+    protected override statusWording(): StatusWording {
+        return {host: 'a benchmark host', run: 'benchmark'};
+    }
+
     override handleCompileRequestAndResponse(
         request: CompilationRequest,
         result: CompilationResult,
@@ -209,11 +347,22 @@ export class Benchmark extends Executor {
         const exec = result.execResult ?? (result.didExecute ? result : undefined);
         const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
+        const perfArtifact = exec?.artifacts?.find(a => a.type === ArtifactType.perfannotation);
+        const livePerf = perfArtifact ? parsePerfAnnotation(Benchmark.decode(perfArtifact)) : [];
+        this.livePerf = livePerf.length > 0 ? livePerf : undefined;
+        if (!this.showingArchive()) this.perfFunction = 0;
         this.cached = cached || !!exec?.retreivedFromCache;
         this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
         const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
         this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
+        // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
+        // load; any other run is the user's own, which they'll want to see.
+        if (++this.liveRuns > this.automaticRuns()) {
+            if (this.showingArchive()) this.perfFunction = 0;
+            this.resultSource = 'live';
+            if (!this.livePerf) this.view = 'chart';
+        }
         this.redraw();
     }
 
@@ -231,7 +380,29 @@ export class Benchmark extends Executor {
             baseline: this.baseline,
             showNoop: this.showNoop,
             timeMetric: this.timeMetric,
+            ...(this.archiveStillMatches()
+                ? {
+                      archived: this.archived,
+                      archivedCompiler: this.archiveCompilerId,
+                      archivedOptions: this.archiveOptions,
+                      archivedCode: this.archiveFingerprint,
+                  }
+                : {}),
         };
+    }
+
+    private forgetArchive(): void {
+        this.archived = undefined;
+        this.archive = undefined;
+        this.archiveSaved = false;
+        this.updateState();
+        this.redraw();
+    }
+
+    // Before the editor's first broadcast there's nothing to compare, and the pane still holds what it loaded with.
+    private archiveStillMatches(): boolean {
+        if (!this.archived) return false;
+        return this.archiveSource === undefined || sameSource(this.source ?? '', this.archiveSource);
     }
 
     override onThemeChange(newTheme: Theme | null): void {
@@ -239,20 +410,156 @@ export class Benchmark extends Executor {
         this.redraw();
     }
 
+    override onFontScale(): void {
+        super.onFontScale();
+        this.perfEditor?.updateOptions({fontSize: this.fontScale.scale});
+    }
+
+    override onSettingsChange(newSettings: SiteSettings): void {
+        super.onSettingsChange(newSettings);
+        // The executor calls this before the pane's own fields are set up, hence the optional chain.
+        this.perfEditor?.updateOptions({
+            fontFamily: this.settings.editorsFFont,
+            fontLigatures: this.settings.editorsFLigatures,
+        });
+    }
+
     override resize(): void {
         super.resize();
         this.chart?.resize();
+        if (this.showingPerf()) this.perfEditor?.layout();
     }
 
     override close(): void {
+        this.closed = true;
         this.chart?.destroy();
         this.chart = undefined;
+        this.perfEditor?.dispose();
+        this.perfEditor = undefined;
         super.close();
     }
 
+    private emptyLiveText(): string {
+        if (!this.archive) return '';
+        if (this.liveRuns > 0) return 'No results from this run.';
+        return this.automaticRuns() > 0
+            ? "This run hasn't finished yet."
+            : 'Run the benchmark to see its results here.';
+    }
+
+    private automaticRuns(): number {
+        return this.settings.compileOnChange ? 1 : 0;
+    }
+
+    override onEditorChange(editor: number, source: string, langId: string, compilerId?: number): void {
+        super.onEditorChange(editor, source, langId, compilerId);
+        if (!this.archived) return;
+        // The editor's first broadcast is the code the link converted to.
+        if (this.archiveSource === undefined && this.source) {
+            // A /qb/ page's code comes straight from the conversion; restored code must match what was saved with it.
+            if (this.archiveFingerprint !== undefined && sourceFingerprint(this.source) !== this.archiveFingerprint) {
+                this.forgetArchive();
+                return;
+            }
+            this.archiveSource = this.source;
+            const saveFingerprint = this.archiveFingerprint === undefined;
+            this.archiveFingerprint = sourceFingerprint(this.source);
+            // The pane saved its state before this broadcast; save again so a share made now carries the fingerprint.
+            if (saveFingerprint) this.updateState();
+        }
+        // Saved state and the chart only change when the code starts or stops matching; updateState redraws as needed.
+        const matches = this.archiveStillMatches();
+        if (matches !== this.archiveSaved) {
+            this.archiveSaved = matches;
+            this.updateState();
+        } else if (this.archive && this.archiveApplies() !== this.archiveApplied) {
+            this.redraw();
+        }
+    }
+
+    override updateState(): void {
+        super.updateState();
+        // Compiler and option changes land here, and only change what the archive's notes say.
+        if (!this.archive || !this.resultsRoot) return;
+        if (this.archiveApplies() !== this.archiveApplied) this.redraw();
+        else this.renderArchiveNotes();
+    }
+
+    // The archived results describe the code Quick Bench ran, so they're on offer only while the editor still holds it;
+    // undoing an edit brings them back.
+    private archiveApplies(): boolean {
+        return !!this.archive && this.archiveSource !== undefined && this.archiveStillMatches();
+    }
+
+    private showingArchive(): boolean {
+        return this.resultSource === 'archive' && this.archiveApplies();
+    }
+
+    private renderArchiveNotes(): void {
+        const applies = this.archiveApplies();
+        const showing = this.showingArchive();
+        const archive = this.archive;
+        const source = this.resultsRoot.find('.benchmark-source').toggleClass('d-none', !applies);
+        const ranOn = archive?.date ? ` on ${archive.date}` : '';
+        const archiveButton = source.find('[data-source=archive]');
+        archiveButton.find('.benchmark-label').text(archive?.year ? `Quick Bench ${archive.year}` : 'Quick Bench');
+        archiveButton.attr(
+            'title',
+            `The results quick-bench.com recorded when it last ran this exact code${ranOn}, on its own machine, ` +
+                "before it closed. They're kept for reference: Compiler Explorer's machines differ, so compare the " +
+                'shape of the chart (which benchmark is faster, and by roughly how much), not the times.',
+        );
+        const shownSource = this.showingArchive() ? 'archive' : 'live';
+        source.find('button').each((_, button) => {
+            const on = $(button).data('source') === shownSource;
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.note(
+            '.benchmark-provenance',
+            showing && archive ? describeArchive(archive, this.archiveOptions ?? '') : '',
+        );
+        const differs =
+            showing &&
+            (this.compiler?.id !== this.archiveCompilerId ||
+                (this.options ?? '').trim() !== this.archiveOptions?.trim());
+        const now = [this.compiler?.name ?? 'another compiler', (this.options ?? '').trim()].filter(Boolean).join(' ');
+        this.note(
+            '.benchmark-archive-differs',
+            differs
+                ? `This pane uses ${now}, not Quick Bench's setup: compare the shapes of the charts, not the times.`
+                : '',
+        );
+        const when = archive?.year ? ` ${archive.year}` : '';
+        this.note(
+            '.benchmark-archive-hidden',
+            archive && !applies && this.archiveSource !== undefined
+                ? `Quick Bench's${when} results were for the code before your edits. Undo them to see those results again.`
+                : '',
+        );
+    }
+
+    // Shows one of the notes above the results with the given text, or hides it if there's none.
+    private note(selector: string, text: string): void {
+        const note = this.resultsRoot.find(selector).toggleClass('d-none', !text);
+        note.find('.benchmark-note-text').text(text);
+    }
+
+    // Each annotation is of its own run, so it's on offer only alongside that run's results.
+    private perfOffered(): boolean {
+        return this.showingArchive() ? !!this.archive?.hasPerf : !!this.livePerf;
+    }
+
+    private showingPerf(): boolean {
+        return this.view === 'perf' && this.perfOffered();
+    }
+
+    private shown(): ParsedBenchmarks | undefined {
+        return this.showingArchive() ? this.archive?.parsed : this.parsed;
+    }
+
     private visibleRows(): BenchmarkRow[] {
-        const rows = this.parsed?.rows ?? [];
-        return this.showNoop ? rows : rows.filter(r => r.name !== 'Noop');
+        const rows = this.shown()?.rows ?? [];
+        return this.showNoop ? rows : rows.filter(r => !isNoop(r));
     }
 
     private onUserChange(): void {
@@ -261,26 +568,51 @@ export class Benchmark extends Executor {
     }
 
     private redraw(): void {
-        const rows = this.parsed?.rows ?? [];
+        const rows = this.shown()?.rows ?? [];
         const noop = findNoop(rows);
         const banner = !!options.benchmarkWarning;
-        this.resultsRoot.toggleClass('d-none', rows.length === 0 && !this.notice && !banner && !this.unoptimised);
+        // The notices describe this pane's own run, so they don't apply to archived results.
+        const live = !this.showingArchive();
+        const notice = live ? this.notice : undefined;
+        const unoptimised = live && this.unoptimised;
+        this.resultsRoot.toggleClass(
+            'd-none',
+            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive,
+        );
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
-        this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !this.unoptimised);
+        this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
+        this.note('.benchmark-notice', notice ?? '');
         this.resultsRoot
-            .find('.benchmark-notice')
-            .toggleClass('d-none', !this.notice)
-            .text(this.notice ?? '');
-        this.resultsRoot.find('.benchmark-has-results').toggleClass('d-none', rows.length === 0);
-        this.resultsRoot.find('.benchmark-noop-controls').toggleClass('d-none', !noop);
-        this.resultsRoot.find('.benchmark-normalisation option[value=noop]').prop('disabled', !noop);
-        this.resultsRoot.find('.benchmark-chart-mode').val(this.chartMode);
-        this.resultsRoot.find('.benchmark-normalisation').val(this.normalisation);
-        this.resultsRoot.find('.benchmark-time-metric').val(this.timeMetric);
-        this.resultsRoot.find('.benchmark-show-noop').prop('checked', this.showNoop);
-        if (rows.length === 0) {
+            .find('.benchmark-debug-library')
+            .toggleClass('d-none', !live || rows.length === 0 || !linkedDebugLibrary(this.parsed?.context ?? {}));
+        this.archiveApplied = this.archiveApplies();
+        this.renderArchiveNotes();
+        // The toolbar holds the archive's switch, so it stays while the archive applies even if this run has no results.
+        this.resultsRoot.find('.benchmark-toolbar').toggleClass('d-none', rows.length === 0 && !this.archiveApplies());
+        const perf = this.showingPerf();
+        // Offered whenever either run has an annotation, whichever results are shown, so the toolbar keeps its shape.
+        const view = this.resultsRoot
+            .find('.benchmark-view')
+            .toggleClass('d-none', !(this.archiveApplies() && this.archive?.hasPerf) && !this.livePerf);
+        view.find('button').each((_, button) => {
+            const on = $(button).data('view') === (perf ? 'perf' : 'chart');
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot.find('.benchmark-chart-control').toggleClass('d-none', perf || rows.length === 0);
+        this.resultsRoot.find('.benchmark-chart-view').toggleClass('d-none', perf || rows.length === 0);
+        this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
+        if (!perf) this.resultsRoot.find('.benchmark-perf-function').addClass('d-none');
+        this.renderChartMenu(!!noop);
+        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
+        const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
+        this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
+        if (rows.length === 0 || perf) {
             this.chart?.destroy();
             this.chart = undefined;
+        }
+        if (rows.length === 0) return;
+        if (perf) {
+            this.renderPerf();
             return;
         }
         this.renderHost();
@@ -288,14 +620,128 @@ export class Benchmark extends Executor {
         this.renderTable();
     }
 
+    private renderChartMenu(hasNoop: boolean): void {
+        const menu = this.resultsRoot.find('.benchmark-chart-menu');
+        const check = (attr: string, value: string) =>
+            menu.find(`[${attr}]`).each((_, item) => {
+                $(item).attr('aria-checked', String($(item).attr(attr) === value));
+            });
+        check('data-chart-mode', this.chartMode);
+        check('data-normalisation', this.normalisation);
+        check('data-time-metric', this.timeMetric);
+        menu.find('[data-normalisation=noop]').prop('disabled', !hasNoop);
+        menu.find('.benchmark-noop-controls').toggleClass('d-none', !hasNoop);
+        menu.find('.benchmark-show-noop').attr('aria-checked', String(this.showNoop));
+    }
+
+    private renderPerf(): void {
+        const root = this.resultsRoot.find('.benchmark-perf');
+        let functions: PerfFunction[];
+        let status: string;
+        if (this.showingArchive()) {
+            const perf = this.perf?.id === this.archived ? this.perf : undefined;
+            functions = perf?.state === 'loaded' ? perf.functions : [];
+            status = {
+                loading: 'Loading the annotation...',
+                error: "Couldn't load Quick Bench's annotation of this run.",
+                loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
+            }[perf?.state ?? 'loading'];
+        } else {
+            functions = this.livePerf ?? [];
+            // perf samples task-clock rather than cycles on a machine without hardware counters, so say which it was.
+            const event = functions[0]?.event;
+            status =
+                'Sample percentages are of the samples taken in each function, from this run' +
+                (event ? ` (perf sampled ${event}).` : '.');
+        }
+        root.find('.benchmark-perf-status').text(status);
+        const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
+        const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
+        if (functions.length === 0) return;
+
+        if (this.perfFunction >= functions.length) this.perfFunction = 0;
+        if (this.perfListed !== functions) {
+            select.empty();
+            select.append(functions.map((fn, i) => $('<option/>').val(String(i)).text(describePerfFunction(fn))));
+            this.perfListed = functions;
+        }
+        select.val(String(this.perfFunction));
+        // The picker shrinks with the pane, cutting its text short.
+        select.attr('title', describePerfFunction(functions[this.perfFunction]));
+
+        const fn = functions[this.perfFunction];
+        if (!this.perfEditor) {
+            this.perfEditor = monaco.editor.create(
+                editorRoot[0],
+                extendConfig(
+                    {
+                        language: 'asm',
+                        readOnly: true,
+                        // Numbered with each line's address, as perf does.
+                        lineNumbers: (line: number) => this.perfShown?.lines[line - 1]?.address ?? '',
+                        lineNumbersMinChars: 6,
+                        minimap: {enabled: false},
+                        folding: false,
+                        glyphMargin: false,
+                        scrollBeyondLastLine: false,
+                        renderLineHighlight: 'none',
+                        ariaLabel: 'perf annotation',
+                        // The pane's font size control scales pre.content, not this.
+                        fontSize: this.fontScale.scale,
+                    },
+                    this.settings,
+                ),
+            );
+            this.perfDecorations = this.perfEditor.createDecorationsCollection();
+        }
+        // The editor was hidden until now, or the pane changed size while it was.
+        this.perfEditor.layout();
+        if (this.perfShown === fn) return;
+        this.perfShown = fn;
+        this.perfEditor.setValue(fn.lines.map(line => line.text).join('\n'));
+        this.perfDecorations?.set(Benchmark.perfDecorations(fn));
+        if (fn.hottest !== undefined) this.perfEditor.revealLineInCenter(fn.hottest + 1);
+    }
+
+    private static perfDecorations(fn: PerfFunction): monaco.editor.IModelDeltaDecoration[] {
+        return fn.lines.flatMap((line, i): monaco.editor.IModelDeltaDecoration[] => {
+            if (line.address === undefined) return [];
+            // Spans the line's first character: Monaco draws no injected text for an empty range.
+            const range = new monaco.Range(i + 1, 1, i + 1, 2);
+            // Shown, not part of the text, so copying the assembly doesn't pick up the percentages.
+            const percent = {
+                range,
+                options: {
+                    before: {content: `${formatPercent(line.percent)}  `, inlineClassName: 'benchmark-perf-percent'},
+                },
+            };
+            const heat = heatLevel(line.percent);
+            if (heat === 0) return [percent];
+            return [
+                percent,
+                {
+                    range,
+                    options: {
+                        isWholeLine: true,
+                        className: `benchmark-perf-heat-${heat}`,
+                        linesDecorationsClassName: 'benchmark-perf-sampled',
+                        overviewRuler:
+                            heat >= 3
+                                ? {color: 'rgba(230, 120, 30, 0.8)', position: monaco.editor.OverviewRulerLane.Center}
+                                : undefined,
+                    },
+                },
+            ];
+        });
+    }
+
     private renderHost(): void {
-        const ctx = this.parsed?.context;
+        const ctx = this.shown()?.context;
         const parts: string[] = [];
-        parts.push(`CPU: ${ctx?.cpuModel ?? 'unknown'}`);
-        if (ctx?.numCpus) parts.push(`${ctx.numCpus} CPUs`);
+        parts.push(`CPU: ${ctx?.cpuModel ?? (this.showingArchive() ? "Quick Bench's, not recorded" : 'unknown')}`);
+        if (ctx?.numCpus) parts.push(ctx.numCpus === 1 ? '1 CPU' : `${ctx.numCpus} CPUs`);
         if (ctx?.libraryBuildType) parts.push(`library built ${ctx.libraryBuildType}`);
-        this.resultsRoot.find('.benchmark-host').text(parts.join(' · '));
-        this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached);
+        this.resultsRoot.find('.benchmark-host').text(`${parts.join(' · ')}.`);
     }
 
     private effectiveChartMode(rows: BenchmarkRow[]): 'bar' | 'line' {
@@ -304,12 +750,13 @@ export class Benchmark extends Executor {
 
     private renderChart(): void {
         const rows = this.visibleRows();
-        const all = this.parsed?.rows ?? [];
+        const all = this.shown()?.rows ?? [];
         const metric = this.timeMetric;
         const time = (row: BenchmarkRow) => timeOf(row, metric);
         const norm = divisorFor(all, this.normalisation, this.baseline, metric);
         const mode = this.effectiveChartMode(rows);
-        const maxNs = Math.max(...rows.map(time));
+        const plotted = mode === 'line' ? rows.filter(r => r.arg !== undefined || isNoop(r)) : rows;
+        const maxNs = Math.max(...plotted.map(time));
         const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
         const label = metric === 'real' ? 'Real time' : 'CPU time';
         const yTitle =
@@ -326,17 +773,36 @@ export class Benchmark extends Executor {
         let config: ChartConfiguration;
         if (mode === 'line') {
             const families = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.family))];
-            const args = new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!));
-            const datasets = families.map((family, i) => {
-                const members = rows.filter(r => r.family === family && r.arg !== undefined);
+            const args = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!))].sort((a, b) => a - b);
+            const logArgs = useLogArgAxis(args);
+            const datasets: ChartDataset<'line', {x: number; y: number}[]>[] = families.map((family, i) => {
+                const members = rows
+                    .filter(r => r.family === family && r.arg !== undefined)
+                    .sort((a, b) => a.arg! - b.arg!);
                 stddevs.push(members.map(spread));
                 return {
                     label: family,
                     data: members.map(r => ({x: r.arg!, y: time(r) / scale})),
-                    borderColor: PALETTE[i % PALETTE.length],
-                    backgroundColor: PALETTE[i % PALETTE.length],
+                    borderColor: isNoop(members[0]) ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
+                    backgroundColor: isNoop(members[0]) ? NOOP_COLOUR : PALETTE[i % PALETTE.length],
                 };
             });
+            // An empty loop doesn't depend on the argument, so a Noop without one is drawn flat across the whole chart.
+            // Each Noop without an argument, whether or not another Noop has some.
+            const flatNoops = rows.filter(r => isNoop(r) && r.arg === undefined);
+            for (const flatNoop of flatNoops) {
+                stddevs.push([]);
+                datasets.push({
+                    label: flatNoop.name,
+                    data: [
+                        {x: args[0], y: time(flatNoop) / scale},
+                        {x: args[args.length - 1], y: time(flatNoop) / scale},
+                    ],
+                    borderColor: NOOP_COLOUR,
+                    backgroundColor: NOOP_COLOUR,
+                    pointRadius: 0,
+                });
+            }
             config = {
                 type: 'line',
                 data: {datasets},
@@ -346,10 +812,11 @@ export class Benchmark extends Executor {
                     color: colour,
                     scales: {
                         x: {
-                            type: 'logarithmic',
-                            // Ticks at the benchmark arguments themselves, rather than chart.js's 1-2-5 log ticks.
+                            type: logArgs ? 'logarithmic' : 'linear',
+                            // On a log axis, ticks at the benchmark arguments themselves, rather than chart.js's 1-2-5
+                            // log ticks. A linear axis picks its own round ones.
                             afterBuildTicks: axis => {
-                                axis.ticks = [...args].map(value => ({value}));
+                                if (logArgs) axis.ticks = args.map(value => ({value}));
                             },
                             title: {display: true, text: 'argument', color: colour},
                             // The log scale's default formatter blanks anything that isn't 1, 2 or 5 times a power of 10.
@@ -367,7 +834,7 @@ export class Benchmark extends Executor {
                 },
             };
         } else {
-            const colours = rows.map((r, i) => (r.name === 'Noop' ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
+            const colours = rows.map((r, i) => (isNoop(r) ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
             stddevs.push(rows.map(spread));
             config = {
                 type: 'bar',
@@ -419,7 +886,7 @@ export class Benchmark extends Executor {
     }
 
     private renderTable(): void {
-        const all = this.parsed?.rows ?? [];
+        const all = this.shown()?.rows ?? [];
         const rows = this.visibleRows();
         const metric = this.timeMetric;
         const norm = divisorFor(all, this.normalisation, this.baseline, metric);

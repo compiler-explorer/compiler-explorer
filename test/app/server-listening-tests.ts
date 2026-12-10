@@ -55,9 +55,9 @@ function createMockAppArgs(overrides: Partial<AppArguments> = {}): AppArguments 
     };
 }
 
-function createMockWebServer(): express.Express {
+function createMockWebServer(server: Record<string, unknown> = {}): express.Express {
     return {
-        listen: vi.fn(),
+        listen: vi.fn(() => server),
         all: vi.fn(),
     } as unknown as express.Express;
 }
@@ -108,12 +108,21 @@ describe('Server Listening', () => {
             // Reset systemd socket mock
             vi.mocked(systemdSocket).mockReturnValue(null);
 
-            startListening(mockWebServer, mockAppArgs);
+            startListening(mockWebServer, mockAppArgs, 65000);
 
             expect(mockWebServer.listen).toHaveBeenCalledWith(10240, 'localhost');
             expect(logger.logger.info).toHaveBeenCalledWith(
                 expect.stringContaining('Listening on http://localhost:10240/'),
             );
+        });
+
+        it('should set the keep-alive timeout on the server', () => {
+            const server: Record<string, unknown> = {};
+            vi.mocked(systemdSocket).mockReturnValue(null);
+
+            startListening(createMockWebServer(server), createMockAppArgs(), 65000);
+
+            expect(server).toEqual({keepAliveTimeout: 65000});
         });
 
         it('should use systemd socket when available', () => {
@@ -124,7 +133,7 @@ describe('Server Listening', () => {
             const socketData = {fd: 123};
             vi.mocked(systemdSocket).mockReturnValue(socketData);
 
-            startListening(mockWebServer, mockAppArgs);
+            startListening(mockWebServer, mockAppArgs, 65000);
 
             expect(mockWebServer.listen).toHaveBeenCalledWith(socketData);
             expect(logger.logger.info).toHaveBeenCalledWith(expect.stringContaining('Listening on systemd socket'));
@@ -141,7 +150,7 @@ describe('Server Listening', () => {
             const originalEnv = process.env.IDLE_TIMEOUT;
             process.env.IDLE_TIMEOUT = '5';
 
-            startListening(mockWebServer, mockAppArgs);
+            startListening(mockWebServer, mockAppArgs, 65000);
 
             expect(mockWebServer.all).toHaveBeenCalledWith('*', expect.any(Function));
             expect(logger.logger.info).toHaveBeenCalledWith(expect.stringContaining('IDLE_TIMEOUT: 5'));

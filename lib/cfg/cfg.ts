@@ -24,8 +24,10 @@
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {GolangCFGParser} from './cfg-parsers/golang.js';
 import {AssemblyLine, BaseCFGParser, Edge, getParserByKey, Node} from './cfg-parsers/index.js';
 import {OatCFGParser} from './cfg-parsers/oat.js';
+import {GolangInstructionSetInfo} from './instruction-sets/golang.js';
 import {getInstructionSetByKey} from './instruction-sets/index.js';
 
 // TODO(jeremy-rifkin):
@@ -70,6 +72,8 @@ export async function generateStructure(
     let parser: BaseCFGParser;
     if (compilerGroup?.includes('dex2oat')) parser = new OatCFGParser(instructionSet);
     else if (compilerGroup?.startsWith('vc')) parser = new (getParserByKey('vc'))(instructionSet);
+    else if (compilerInfo.compilerType === 'golang' && GolangCFGParser.isGcAssembly(asmArr))
+        parser = new GolangCFGParser(new GolangInstructionSetInfo(isa));
     else parser = new (getParserByKey(compilerGroup))(instructionSet);
 
     let code = parser.filterData(asmArr);

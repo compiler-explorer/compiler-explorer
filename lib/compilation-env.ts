@@ -29,6 +29,7 @@ import _ from 'underscore';
 
 import type {CacheableValue} from '../types/cache.interfaces.js';
 import {CompilerOverrideOptions} from '../types/compilation/compiler-overrides.interfaces.js';
+import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {unwrap} from './assert.js';
 import {BaseCompiler} from './base-compiler.js';
@@ -45,11 +46,21 @@ import {createStatsNoter, IStatsNoter} from './stats.js';
 
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
-function findMultiarch(): string | null {
+const multiarchTimeoutMs = 10_000;
+
+export async function findMultiarch(): Promise<string | null> {
     // Multiarch is a Debian notion and Windows gcc prints nothing for it, so don't pay for a process start to ask.
     if (process.platform === 'win32') return null;
     try {
-        const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
+        const output = await new Promise<string>((resolve, reject) => {
+            child_process.execFile(
+                'gcc',
+                ['-print-multiarch'],
+                {timeout: multiarchTimeoutMs, killSignal: 'SIGKILL'},
+                (err, stdout) => (err ? reject(err) : resolve(stdout.toString())),
+            );
+        });
+        const multi = output.trim();
         if (multi) {
             logger.info(`Multiarch: ${multi}`);
             return multi;
@@ -79,7 +90,7 @@ export class CompilationEnvironment {
     private logCompilerCacheAccesses: boolean;
     readonly logCompilationCacheAccesses: boolean;
     private readonly loggedCompilerInfoHashes = new Set<string>();
-    private cachingInProgress: Record<string, boolean>;
+    private readonly compilerExecsInFlight = new Map<string, Promise<UnprocessedExecResult>>();
     private findCompilerFunc?: FindCompiler;
 
     constructor(
@@ -88,6 +99,7 @@ export class CompilationEnvironment {
         compilationQueue: CompilationQueue,
         public formattingService: FormattingService,
         doCache?: boolean,
+        multiarch: string | null = null,
     ) {
         this.ceProps = compilerProps.ceProps;
         this.awsProps = awsProps;
@@ -111,9 +123,8 @@ export class CompilationEnvironment {
             'compiler',
             doCache === undefined || doCache ? this.ceProps('compilerCacheConfig', '') : '',
         );
-        this.cachingInProgress = {};
         this.reportCacheEvery = this.ceProps('cacheReportEvery', 100);
-        this.multiarch = findMultiarch();
+        this.multiarch = multiarch;
         this.baseEnv = {};
         const envs = this.ceProps('environmentPassThrough', 'LD_LIBRARY_PATH,PATH,HOME').split(',');
         _.each(envs, environmentVariable => {
@@ -236,6 +247,12 @@ export class CompilationEnvironment {
         return this.cache.putShared(BaseCache.hash(object), Buffer.from(jsonString), ttlDays, creator);
     }
 
+    // Fetches what another process stored with tempCachePutWithTTL, by the key that returned.
+    async tempCacheGet(key: string): Promise<string | undefined> {
+        const result = await this.cache.get(key);
+        return result.hit && result.data ? result.data.toString() : undefined;
+    }
+
     getExecutableHash(object: CacheableValue): string {
         return BaseCache.hash(object) + '_exec';
     }
@@ -252,16 +269,13 @@ export class CompilationEnvironment {
         await this.executableCache.put(key, await fs.readFile(filepath));
     }
 
-    setCachingInProgress(key: string) {
-        this.cachingInProgress[key] = true;
-    }
-
-    clearCachingInProgress(key: string) {
-        delete this.cachingInProgress[key];
-    }
-
-    willBeInCacheSoon(key: string): boolean {
-        return this.cachingInProgress[key] || false;
+    execCompilerOnce(hash: string, run: () => Promise<UnprocessedExecResult>): Promise<UnprocessedExecResult> {
+        let inFlight = this.compilerExecsInFlight.get(hash);
+        if (!inFlight) {
+            inFlight = run().finally(() => this.compilerExecsInFlight.delete(hash));
+            this.compilerExecsInFlight.set(hash, inFlight);
+        }
+        return inFlight;
     }
 
     enqueue<T>(job: Job<T>, options?: EnqueueOptions) {

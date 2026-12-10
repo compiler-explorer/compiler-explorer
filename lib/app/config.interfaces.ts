@@ -46,4 +46,5 @@ export interface AppConfiguration {
     staticRoot: string;
     staticUrl?: string;
     trustProxy: TrustProxySetting;
+    httpKeepAliveTimeoutMs: number;
 }

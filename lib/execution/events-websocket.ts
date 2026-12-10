@@ -24,8 +24,13 @@
 
 import {WebSocket} from 'ws';
 
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationResult,
+    RequestStatus,
+    TEMP_STORAGE_TTL_DAYS,
+} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
+import type {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 
@@ -73,6 +78,40 @@ export class EventsWsSender extends EventsWsBase {
                 resolve();
             });
         });
+    }
+}
+
+/** A status sent while a request is under way. Results never have a `type`; frames that are not results always do. */
+export type StatusFrame = RequestStatus & {guid: string; type: 'status'};
+
+function statusOf(frame: StatusFrame): RequestStatus {
+    return {state: frame.state, ...(frame.queueDepth !== undefined && {queueDepth: frame.queueDepth})};
+}
+
+/**
+ * The bytes a payload takes in an events websocket frame. API Gateway's limit (WEBSOCKET_SIZE_THRESHOLD) is in
+ * bytes, and output that is not ASCII has more of those than characters.
+ */
+export function frameBytes(json: string): number {
+    return Buffer.byteLength(json);
+}
+
+/**
+ * Puts JSON in the temp cache where its reader can fetch it, and returns the key it went under, or undefined if
+ * it could not be stored. The key is derived from keyFor, so callers naming it differently get a
+ * different object.
+ */
+export async function storeInTempCache(
+    compilationEnvironment: CompilationEnvironment,
+    keyFor: string,
+    json: string,
+): Promise<string | undefined> {
+    try {
+        return await compilationEnvironment.tempCachePutWithTTL(keyFor, json, TEMP_STORAGE_TTL_DAYS, undefined);
+    } catch (error) {
+        const bytes = frameBytes(json);
+        logger.error(`Failed to store ${keyFor} (${bytes} bytes) in the temp cache:`, error);
+        return undefined;
     }
 }
 
@@ -553,6 +592,21 @@ export class PersistentEventsSender extends EventsWsBase {
         });
     }
 
+    /**
+     * Tells whoever is waiting for `guid` how far it has got. Only for requesters that asked for it: one that didn't
+     * would take the frame for the result. Unlike a result it is not acknowledged, retried or queued; a status that
+     * can't be sent now is out of date by the time it could be.
+     */
+    sendStatus(guid: string, status: RequestStatus): void {
+        if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) return;
+        const frame: StatusFrame = {...status, guid, type: 'status'};
+        try {
+            this.ws.send(JSON.stringify(frame));
+        } catch (error) {
+            logger.warn(`Failed to send a status for ${guid}:`, error);
+        }
+    }
+
     override async close(): Promise<void> {
         this.expectClose = true;
         this.stopHeartbeat();
@@ -570,48 +624,140 @@ export class PersistentEventsSender extends EventsWsBase {
     }
 }
 
+/**
+ * How long a requester waits for a remote execution's result, from when it queues the execution: the run's own
+ * limit, and some generous network latency between completion and receiving the result.
+ */
+export function remoteExecutionWaitMs(timeoutMs: number): number {
+    return timeoutMs + 2500;
+}
+
+/** No worker returned a result in time: none picked the request up, or one did and then took too long. */
+export class RemoteExecutionTimeoutError extends Error {
+    constructor() {
+        super('Remote execution timed out without returning a result');
+        this.name = 'RemoteExecutionTimeoutError';
+    }
+}
+
 export class EventsWsWaiter extends EventsWsBase {
     private timeout: number;
+    private result: Promise<BasicExecutionResult> | undefined;
+    private settled = false;
+    private rejectOnTimeout: ((error: Error) => void) | undefined;
+    private waitTimer: NodeJS.Timeout | undefined;
+    private subscribeTimeoutMs: number;
+    /** Called with each status the worker reports before its result. */
+    onStatus: ((status: RequestStatus) => void) | undefined;
 
-    constructor(props: PropertyGetter) {
+    constructor(props: PropertyGetter, timeoutMs: number = props<number>('binaryExecTimeoutMs', 10000)) {
         super(props);
 
-        // binaryExecTimeoutMs + 2500 to allow for some generous network latency between completion and receiving the result
-        this.timeout = props<number>('binaryExecTimeoutMs', 10000) + 2500;
+        this.timeout = remoteExecutionWaitMs(timeoutMs);
+        this.subscribeTimeoutMs = props<number>('execqueue.subscribe_timeout_ms', 5000);
     }
 
+    /**
+     * Subscribe to the guid's result, resolving once the events relay confirms it has stored the subscription. Only
+     * then is it safe to queue the job: a result relayed before that finds nobody to deliver it to.
+     */
     async subscribe(guid: string): Promise<void> {
         this.connect();
+        // Listen before the job is queued, so a fast worker's result isn't missed.
+        this.listen();
         return new Promise((resolve, reject) => {
+            const acknowledgement = `subscribed: ${guid}`;
+            const onMessage = (message: any) => {
+                if (message.toString() === acknowledgement) {
+                    stop();
+                    resolve();
+                }
+            };
+            // The socket's own error handler only records the failure, so poll for it. The poll and the deadline
+            // must stop on every way out of this promise, or they tick (and reject an already-settled promise).
             const errorCheck = setInterval(() => {
                 if (this.got_error) {
-                    reject();
+                    stop();
+                    reject(new Error('Unable to subscribe: websocket error'));
                 }
             }, 500);
-
-            this.ws!.on('open', async () => {
-                this.ws!.send(`subscribe: ${guid}`);
+            const deadline = setTimeout(() => {
+                stop();
+                reject(new Error(`Unable to subscribe: not acknowledged within ${this.subscribeTimeoutMs}ms`));
+            }, this.subscribeTimeoutMs);
+            const onOpen = () => {
+                try {
+                    this.ws!.send(`subscribe-with-ack: ${guid}`);
+                } catch (e) {
+                    stop();
+                    reject(e);
+                }
+            };
+            const stop = () => {
                 clearInterval(errorCheck);
-                resolve();
+                clearTimeout(deadline);
+                this.ws?.off('message', onMessage);
+                // A socket that only opens after we have given up must not subscribe for a request that has failed.
+                this.ws?.off('open', onOpen);
+            };
+
+            this.ws!.on('message', onMessage);
+
+            this.ws!.on('close', () => {
+                stop();
+                reject(new Error('Unable to subscribe: websocket closed'));
             });
+
+            this.ws!.on('open', onOpen);
         });
     }
 
     async data(): Promise<BasicExecutionResult> {
-        let runningTime = 0;
-        return new Promise((resolve, reject) => {
-            const t = setInterval(() => {
+        const result = this.listen();
+        // The wait is measured from when the caller starts waiting, which is after the job was queued.
+        if (!this.settled && !this.waitTimer) {
+            let runningTime = 0;
+            this.waitTimer = setInterval(() => {
                 runningTime = runningTime + 1000;
                 if (runningTime > this.timeout) {
-                    clearInterval(t);
-                    reject('Remote execution timed out without returning a result');
+                    clearInterval(this.waitTimer);
+                    this.rejectOnTimeout?.(new RemoteExecutionTimeoutError());
                 }
             }, 1000);
+        }
+        return result;
+    }
+
+    override async close(): Promise<void> {
+        clearInterval(this.waitTimer);
+        await super.close();
+    }
+
+    private listen(): Promise<BasicExecutionResult> {
+        if (this.result) return this.result;
+        this.result = new Promise((resolve, reject) => {
+            this.rejectOnTimeout = reject;
 
             this.ws!.on('message', async (message: any) => {
-                clearInterval(t);
+                // subscribe() handles the relay's acknowledgement; it is not the result.
+                if (message.toString().startsWith('subscribed: ')) return;
+                let data: any;
                 try {
-                    const data = JSON.parse(message.toString());
+                    data = JSON.parse(message.toString());
+                } catch (e) {
+                    this.settled = true;
+                    clearInterval(this.waitTimer);
+                    reject(e);
+                    return;
+                }
+                // Anything with a type is not the result, so it must not end the wait.
+                if (data?.type !== undefined) {
+                    if (data.type === 'status' && !this.settled) this.onStatus?.(statusOf(data as StatusFrame));
+                    return;
+                }
+                this.settled = true;
+                clearInterval(this.waitTimer);
+                try {
                     // The frame carries the guid it was relayed under. Returned as part of the
                     // result it reaches the cache, and every later compile that reuses that entry
                     // sends its own result labelled with this execution's guid.
@@ -623,11 +769,15 @@ export class EventsWsWaiter extends EventsWsBase {
             });
 
             this.ws!.on('close', () => {
-                clearInterval(t);
+                clearInterval(this.waitTimer);
                 if (!this.expectClose) {
+                    this.settled = true;
                     reject('Unable to complete remote execution due to unexpected situation');
                 }
             });
         });
+        // It can settle before anyone awaits it, for instance if queueing the job fails.
+        this.result.catch(() => {});
+        return this.result;
     }
 }

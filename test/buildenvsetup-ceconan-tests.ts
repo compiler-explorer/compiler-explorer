@@ -406,7 +406,13 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             .mockImplementation(async () => new Response('{}', {status: 200}) as Response);
         const setup = makeSetup({host: 'http://conan.invalid', maxLibraries: 2});
         // No builds match the empty search results, so nothing is downloaded.
-        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual([]);
+        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [
+                {id: 'lib0', version: '1.0'},
+                {id: 'lib1', version: '1.0'},
+            ],
+        });
         expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
@@ -478,10 +484,37 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             expect(error.message).toMatch(/^Library setup failed: Too many libraries selected/);
         });
 
-        it('skips a library conan does not have', async () => {
+        it('skips and reports a library conan does not have', async () => {
             const setup = makeSetup({host: 'http://conan.invalid'});
             vi.spyOn(setup, 'getAllPossibleBuilds').mockRejectedValue('Not found (http://conan.invalid/x)');
-            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual([]);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [{id: 'lib0', version: '1.0'}],
+            });
+        });
+
+        it('reports only the libraries with no build matching the compiler', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid'});
+            stubLookups(setup, {});
+            vi.spyOn(setup, 'findBuildHash').mockImplementation(async (_key, builds: any) =>
+                'hash-lib0' in builds ? {hash: 'hash-lib0', buildType: 'Debug'} : undefined,
+            );
+            const download = {step: 'Download lib0', packageUrl: 'http://pkg/lib0', time: 1, libId: 'lib0'};
+            vi.spyOn(setup, 'downloadAndExtractPackage').mockResolvedValue(download);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+                downloads: [download],
+                unavailableLibraries: [{id: 'lib1', version: '1.0'}],
+            });
+        });
+
+        it('reports nothing unavailable when it was not asked to download', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid', onlyonstaticliblink: true});
+            const search = vi.spyOn(setup, 'getAllPossibleBuilds');
+            await expect(setup.setup(fakeKey, '/nonexistent', makeLibraryDetails(1), false)).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [],
+            });
+            expect(search).not.toHaveBeenCalled();
         });
 
         it('handles a failed download while later libraries are still being looked up', async () => {
@@ -564,11 +597,26 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         });
     });
 
-    it('falls back to Debug when Release is asked for but not built', async () => {
+    it('does not fall back to Debug when Release is asked for but not built', async () => {
         const possibleBuilds = {debughash: await settingsFor('Debug')};
-        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toEqual({
-            hash: 'debughash',
-            buildType: 'Debug',
+        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
+    });
+
+    it('reports the library as unavailable when Release is requested and only Debug is built', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({debughash: await settingsFor('Debug')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
+        });
+    });
+
+    it('does not use the Release package when Debug is requested', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({releasehash: await settingsFor('Release')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
         });
     });
 
@@ -606,5 +654,66 @@ describe('Conan subclasses honour the requested build type', () => {
         });
         const setup = new BuildEnvSetupCeConanFortranDirect(compilerInfo, ce);
         expect((await setup.getConanBuildProperties(key, 'Release')).build_type).toEqual('Release');
+    });
+});
+
+describe('Arch detection for clang compilers', () => {
+    const ce = makeCompilationEnvironment({languages});
+    const key = {options: [] as string[]} as any;
+    const llcVersion =
+        '  Registered Targets:\n    x86    - 32-bit X86: Pentium-Pro and above\n    x86-64 - 64-bit X86: EM64T and AMD64\n';
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    let bindir: string;
+
+    afterEach(async () => {
+        if (platform) Object.defineProperty(process, 'platform', platform);
+        await fs.promises.rm(bindir, {recursive: true, force: true});
+    });
+
+    it.each([
+        {os: 'win32', compilerType: 'win32-mingw-clang', clang: 'clang++.exe', llc: 'llc.exe'},
+        {os: 'linux', compilerType: 'clang', clang: 'clang++', llc: 'llc'},
+    ] as const)(
+        'asks conan for x86_64 when $llc is next to a $compilerType compiler',
+        async ({os, compilerType, clang, llc}) => {
+            Object.defineProperty(process, 'platform', {value: os});
+            bindir = await temp.mkdir('ce-llc-test');
+            await fs.promises.writeFile(path.join(bindir, llc), '');
+            const compilerInfo = makeFakeCompilerInfo({
+                lang: 'c++',
+                compilerType,
+                exe: path.join(bindir, clang),
+                options: '',
+                buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+            });
+            const setup = new BuildEnvSetupCeConanDirect(compilerInfo, ce);
+            const exec = vi.fn().mockResolvedValue({code: 0, stdout: llcVersion, stderr: ''});
+
+            await setup.initialise(exec);
+
+            expect(exec).toHaveBeenCalledWith(path.join(bindir, llc), ['--version']);
+            expect((await setup.getConanBuildProperties(key, 'Debug')).arch).toEqual('x86_64');
+        },
+    );
+});
+
+describe('Option spellings used to pick the prebuilt library variant', () => {
+    const setup = new BuildEnvSetupCeConanDirect(
+        makeFakeCompilerInfo({
+            lang: 'c++',
+            compilerType: 'clang',
+            exe: '/opt/clang/bin/clang++',
+            options: '',
+            buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+        }),
+        makeCompilationEnvironment({languages}),
+    );
+
+    it('takes the last stdlib and target, in their separate spellings too', () => {
+        const key = {
+            options: ['-stdlib=libstdc++', '--stdlib', 'libc++', '--target=aarch64', '-target', 'i686-linux-gnu'],
+        } as any;
+        expect(setup.getLibcxx(key)).toEqual('libc++');
+        expect(setup.getTarget(key)).toEqual('i686-linux-gnu');
     });
 });

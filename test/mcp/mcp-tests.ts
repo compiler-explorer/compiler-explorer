@@ -1207,6 +1207,41 @@ describe('MCP compile tool', () => {
         expect(result.isError).toBe(true);
     });
 
+    it('probes the filters with the arguments and compiler options the compile will get', async () => {
+        // a compiler class may pick its output from the arguments, as Mach does from -t
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const baseCompiler = compileHandler.findCompiler('c++' as any, 'g161');
+        const fixFilters = vi.spyOn(baseCompiler!, 'fixFiltersForCompiler');
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        await toolHandlers.compile({source: 'x', language: 'c++', compiler: 'g161', options: '-O2 -t "a b"'});
+        expect(fixFilters.mock.calls[0].slice(1)).toEqual([['-O2', '-t', 'a b'], [], {executorRequest: false}]);
+    });
+
+    it('blames the options, not the compiler, when they turn a binary filter off', async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const baseCompiler = compileHandler.findCompiler('c++' as any, 'g161');
+        const compileSpy = vi.spyOn(baseCompiler!, 'compile');
+        // as BaseCompiler does for C and C++
+        vi.spyOn(baseCompiler!, 'fixFiltersForCompiler').mockImplementation((filters, options) => {
+            if (options.includes('-E')) filters.binary = false;
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'x',
+            language: 'c++',
+            compiler: 'g161',
+            options: '-E',
+            filters: {binary: true},
+        });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('The options turn filters.binary off for compiler "g161"');
+        expect(compileSpy).not.toHaveBeenCalled();
+    });
+
     it('errors clearly on an unknown library version (neither id nor human form)', async () => {
         const {fakeServer, toolHandlers} = makeFakeServer();
         const compileHandler = makeCompileHandler(['ret']);

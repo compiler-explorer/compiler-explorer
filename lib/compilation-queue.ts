@@ -24,10 +24,10 @@
 
 import {executionAsyncId} from 'node:async_hooks';
 
-import {default as Queue} from 'p-queue';
 import PromClient from 'prom-client';
 
 import {PropertyGetter} from './properties.interfaces.js';
+import {SlotPool} from './slot-pool.js';
 
 // globals as essentially the compilation queue is a singleton, and if we make them members of the queue, tests fail as
 // when we create a second queue, the previous counters are still registered.
@@ -57,11 +57,11 @@ export type EnqueueOptions = {
 
 export class CompilationQueue {
     private readonly _running: Set<number> = new Set();
-    private readonly _queue: Queue;
     private readonly _staleAfterMs: number;
+    readonly pool: SlotPool;
 
-    constructor(concurrency: number, timeout: number, staleAfterMs: number) {
-        this._queue = new Queue({concurrency, timeout});
+    constructor(concurrency: number, timeout: number, staleAfterMs: number, now?: () => number) {
+        this.pool = new SlotPool('compile', concurrency, timeout, now);
         this._staleAfterMs = staleAfterMs;
     }
 
@@ -81,7 +81,9 @@ export class CompilationQueue {
         // This prevents a deadlock.
         if (this._running.has(enqueueAsyncId)) return job();
         queueEnqueued.inc();
-        return this._queue.add(
+        // A job abandoned as stale holds its slot only for the moment it takes to reject it. An enqueue taking the
+        // shortcut above runs in its parent's slot and isn't counted again.
+        return this.pool.run(
             () => {
                 const dequeuedAt = Date.now();
                 queueDequeued.inc();
@@ -115,13 +117,13 @@ export class CompilationQueue {
                     this._running.delete(jobAsyncId);
                 }
             },
-            {priority: options?.highPriority ? 100 : 0},
+            options?.highPriority ? 100 : 0,
         );
     }
 
     status(): {busy: boolean; pending: number; size: number} {
-        const pending = this._queue.pending;
-        const size = this._queue.size;
+        const pending = this.pool.pending;
+        const size = this.pool.size;
         const running = this._running.size;
         return {
             busy: pending > 0 || size > 0 || running > 0,

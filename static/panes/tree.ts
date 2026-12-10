@@ -613,27 +613,21 @@ export class Tree {
             drophere.hide();
 
             const dataTransfer = ev.originalEvent.dataTransfer;
-            if (dataTransfer.items) {
-                [...dataTransfer.items].forEach(async (item, i) => {
-                    if (item.kind === 'file') {
-                        const file = item.getAsFile();
-                        if (file.name.endsWith('.zip')) {
-                            this.openZipFile(file);
-                        } else {
-                            await this.addSingleFile(file);
-                        }
-                    }
-                });
-            } else {
-                [...dataTransfer.files].forEach(async (file, i) => {
-                    if (file.name.endsWith('.zip')) {
-                        this.openZipFile(file);
-                    } else {
-                        await this.addSingleFile(file);
-                    }
-                });
-            }
+            const files: File[] = dataTransfer.items
+                ? [...dataTransfer.items].filter(item => item.kind === 'file').map(item => item.getAsFile())
+                : [...dataTransfer.files];
+            await this.addDroppedFiles(files);
         });
+    }
+
+    private async addDroppedFiles(files: File[]) {
+        for (const file of files) {
+            if (file.name.endsWith('.zip')) {
+                this.openZipFile(file);
+            } else {
+                await this.addSingleFile(file);
+            }
+        }
     }
 
     private async openZipFile(htmlfile) {

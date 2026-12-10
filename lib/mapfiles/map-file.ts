@@ -22,8 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs';
-
+import {logger} from '../logger.js';
 import * as utils from '../utils.js';
 
 type SegmentOffset = {
@@ -86,6 +85,8 @@ export class MapFileReader {
 
     regexEntryPoint = /^\sentry point at\s*([\da-f]*):([\da-f]*)$/i;
 
+    maxMapFileSize = 64 * 1024 * 1024;
+
     /**
      * constructor of MapFileReader
      *  Note that this is a base class and should be overriden. (see for example map-file-vs.js)
@@ -95,11 +96,11 @@ export class MapFileReader {
     constructor(protected readonly mapFilename: string) {}
 
     /**
-     * The function to call to load a map file (not async)
+     * The function to call to load a map file
      */
-    run() {
+    async run() {
         if (this.mapFilename) {
-            this.loadMap();
+            await this.loadMap();
         }
     }
 
@@ -447,11 +448,20 @@ export class MapFileReader {
     }
 
     /**
-     * Reads the actual mapfile from disk synchronously and load it into this class
+     * Reads the actual mapfile from disk and loads it into this class
      */
-    loadMap() {
-        const data = fs.readFileSync(this.mapFilename);
+    async loadMap() {
+        let data: string;
+        try {
+            data = await utils.readOutputFile(this.mapFilename, this.maxMapFileSize, 'utf8');
+        } catch (err) {
+            if (err instanceof utils.OutputFileTooLargeError) {
+                logger.warn(`Skipping map file ${this.mapFilename}: ${err.size} bytes exceeds ${err.maxBytes}`);
+                return;
+            }
+            throw err;
+        }
 
-        this.loadMapFromString(data.toString());
+        this.loadMapFromString(data);
     }
 }

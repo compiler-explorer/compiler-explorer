@@ -36,6 +36,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {getAmdGpuInstructionSet} from '../instructionsets.js';
 import {logger} from '../logger.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
+import {allSettledOrThrow} from '../utils.js';
 import {ClangParser} from './argument-parsers.js';
 
 interface ExecResult {
@@ -148,7 +149,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
             result.asm = typeof asm === 'string' ? asm : asm.asm;
             return result;
         });
-        return Promise.all([asmPromise, optPromise, []]);
+        return allSettledOrThrow([asmPromise, optPromise, []]);
     }
 
     // ---- device-code extraction helpers -------------------------------------------------
@@ -245,7 +246,7 @@ export class ScaleNvccAMDCompiler extends BaseCompiler {
             const asmDeviceFiles = files.filter(f => ScaleNvccAMDCompiler.scaleDeviceFileRe.test(f));
             const bcDeviceFiles = files.filter(f => ScaleNvccAMDCompiler.scaleDeviceBcFileRe.test(f));
 
-            await Promise.all([
+            await allSettledOrThrow([
                 ...asmDeviceFiles.map(async name => {
                     try {
                         const archAndCode = unwrap(name.match(ScaleNvccAMDCompiler.scaleDeviceFileRe))[1];

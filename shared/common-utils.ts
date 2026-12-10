@@ -222,13 +222,18 @@ export const ce_temp_prefix = 'compiler-explorer-compiler';
 // by host/config (macOS /var vs /private/var, an execution.tempDirRoot elsewhere) and
 // the path being masked may have been recorded under a different tmpdir than this one.
 // The marker is the only invariant — it's the same constant we create the dir with.
-// `(?:[A-Za-z]:)?` + `/` handles Windows too; `[^/\s]+` confines the match to one
+// The optional drive letter handles Windows too; `[^/\s]+` confines the match to one
 // non-empty path token so an embedded `-I/tmp/<prefix>XXX/inc` still masks to
 // `-I/app/inc` (real temp paths never have empty `//` segments).
+// A drive letter has to start a token, or the end of an option spelled `-o:/tmp/...` or
+// `--nimcache:/tmp/...` would be taken for one and eaten. That costs a drive glued to a
+// flag, as in `-IC:/...`, which keeps its `C:`. The character before the drive is
+// captured and put back rather than checked with a lookbehind, because this module is
+// also loaded in the browser.
 // A user path that itself contains a `<ce_temp_prefix>...` segment would be masked too,
 // but that only affects displayed output (never what's compiled/executed) and needs a
 // deliberately odd dir name, so it's not worth a costlier scheme to prevent.
-const TEMPDIR_RE = new RegExp(`(?:[A-Za-z]:)?/(?:[^/\\s]+/)*${ce_temp_prefix}[\\w.-]*/`);
+const TEMPDIR_RE = new RegExp(`(?:(^|[^\\w-])[A-Za-z]:)?/(?:[^/\\s]+/)*${ce_temp_prefix}[\\w.-]*/`);
 
 /**
  * Rewrites a CE temp dir down to `/app/`, and stops there. That is the path the compiler
@@ -245,5 +250,5 @@ export function maskRootdirKeepingAppPrefix(filepath: string): string {
     // TEMPDIR_RE has a repeated path-segment group that backtracks on long input, and this
     // runs on every output line. Gate it behind a cheap linear substring check: the regex
     // cannot match without the marker anyway.
-    return filepath.includes(ce_temp_prefix) ? filepath.replace(TEMPDIR_RE, '/app/') : filepath;
+    return filepath.includes(ce_temp_prefix) ? filepath.replace(TEMPDIR_RE, '$1/app/') : filepath;
 }

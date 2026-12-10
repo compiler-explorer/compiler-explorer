@@ -31,8 +31,9 @@ import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
 import type {BaseCompiler} from '../../base-compiler.js';
+import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
-import {CompileHandler} from '../../handlers/compile.js';
+import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
 import {formatDisassemblyLine, truncateLines} from '../utils.js';
 
@@ -68,17 +69,24 @@ type BinaryFilter = 'binary' | 'binaryObject';
  * a copy of the request's filters. The pipeline quietly drops a binary filter the compiler can't
  * honour and returns ordinary assembly, which an agent can't tell apart from what it asked for; and
  * the config flags aren't the whole story, as some compiler classes (llvm-mos) turn binary off
- * regardless, while others (TinyGo) always produce a binary.
+ * regardless, while others (TinyGo) always produce a binary. A filter the compiler keeps without the user's arguments
+ * but not with them (`-E`, say) is dropped by the arguments, not the compiler.
  */
 export function effectiveBinaryFilters(
     compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
     filters: Partial<Record<BinaryFilter, boolean>> | undefined,
-): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined} {
-    const probe: ParseFiltersAndOutputOptions = {...filters};
-    compiler.fixFiltersForCompiler(probe, [], []);
-    const applied = {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+    options: string[],
+    backendOptions: Record<string, any>,
+): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined; droppedByOptions: boolean} {
+    const applyTo = (args: string[]) => {
+        const probe: ParseFiltersAndOutputOptions = {...filters};
+        compiler.fixFiltersForCompiler(probe, args, [], backendOptions);
+        return {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+    };
+    const applied = applyTo(options);
     const dropped = (['binary', 'binaryObject'] as const).find(f => filters?.[f] && !applied[f]);
-    return {applied, dropped};
+    const droppedByOptions = dropped !== undefined && options.length > 0 && applyTo([])[dropped];
+    return {applied, dropped, droppedByOptions};
 }
 
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
@@ -141,7 +149,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                             .enum(libraryBuildTypes)
                             .optional()
                             .describe(
-                                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and falls back to Debug if not built.',
+                                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and the library is reported as unavailable if it has no Release package for the compiler (MSVC uses Debug instead).',
                             ),
                     }),
                 )
@@ -236,7 +244,39 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 };
             }
 
-            const binaryFilters = effectiveBinaryFilters(baseCompiler, filters);
+            const body = {
+                source,
+                options: {
+                    userArguments: options || '',
+                    compilerOptions: {executorRequest: !!execute},
+                    filters: filters || {},
+                    tools: [],
+                    libraries: normalisedLibraries,
+                    executeParameters: {
+                        args: [],
+                        stdin: stdin || '',
+                        runtimeTools: [],
+                    },
+                },
+            };
+
+            const binaryFilters = effectiveBinaryFilters(
+                baseCompiler,
+                filters,
+                parseUserArguments(body.options.userArguments),
+                parseCompilerOptions(body.options.compilerOptions),
+            );
+            if (binaryFilters.droppedByOptions) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `The options turn filters.${binaryFilters.dropped} off for compiler "${resolvedCompilerId}", as -E does, so the compile would not produce that output. Remove the option or the filter.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
             if (binaryFilters.dropped) {
                 const flag = binaryFilters.dropped === 'binary' ? 'supportsBinary' : 'supportsBinaryObject';
                 return {
@@ -251,22 +291,6 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             }
 
             try {
-                const body = {
-                    source,
-                    options: {
-                        userArguments: options || '',
-                        compilerOptions: {executorRequest: !!execute},
-                        filters: filters || {},
-                        tools: [],
-                        libraries: normalisedLibraries,
-                        executeParameters: {
-                            args: [],
-                            stdin: stdin || '',
-                            runtimeTools: [],
-                        },
-                    },
-                };
-
                 const remote = baseCompiler.getRemote();
                 // `CompilationResult` describes the wire shape, which is wider than what a local
                 // compile() hands back (`asm` may be a string there); the JSON a sub-server returns is

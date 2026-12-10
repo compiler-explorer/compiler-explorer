@@ -22,6 +22,16 @@ export default defineConfig({
                     exclude: ['static/tests/_*.ts'],
                     setupFiles: ['static/tests/_setup-dom.ts'],
                     environment: 'happy-dom',
+                    // so that the aliases below apply to its imports
+                    server: {deps: {inline: ['monaco-vim']}},
+                },
+                resolve: {
+                    // The same monaco-vim deep import aliases as in webpack.config.esm.ts, and to be removed with them
+                    alias: {
+                        'monaco-editor/esm/vs/editor/editor.api': 'monaco-editor/editor/editor.api',
+                        'monaco-editor/esm/vs/editor/common/commands/shiftCommand':
+                            'monaco-editor/editor/common/commands/shiftCommand',
+                    },
                 },
             },
         ],

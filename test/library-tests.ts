@@ -20,15 +20,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
 import {ClientOptionsType, OptionsHandlerLibrary} from '../lib/options-handler.js';
+import {BypassCache} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeCompilationEnvironment, newTempDir} from './utils.js';
+import {makeCompilationEnvironment, makeFakeParseFiltersAndOutputOptions, newTempDir} from './utils.js';
 
 const languages = {
     'c++': {
@@ -526,5 +527,132 @@ describe('Library directories (cross toolchain sysroot)', () => {
     it('should not set a dynamic linker for a toolchain without a sysroot', () => {
         const args = (compiler as any).getSharedLibraryPathsAsArguments([], undefined, newTempDir(), dirPath);
         expect(args.some((arg: string) => arg.startsWith('-Wl,--dynamic-linker='))).toBe(false);
+    });
+});
+
+describe('Caching a compilation whose libraries did not resolve', () => {
+    let ce: CompilationEnvironment;
+    let compiler: BaseCompiler;
+
+    const info: Partial<CompilerInfo> = {
+        exe: '/dev/null',
+        lang: 'c++',
+        ldPath: [],
+        libPath: [],
+        libsArr: ['fmt.10'],
+    };
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new BaseCompiler(info as CompilerInfo, ce);
+        compiler.initialiseLibraries({
+            libs: {
+                'c++': {
+                    fmt: {
+                        id: 'fmt',
+                        name: '{fmt}',
+                        versions: {
+                            10: {
+                                version: '1.0',
+                                liblink: ['fmtd'],
+                                libpath: [],
+                                path: ['/opt/compiler-explorer/libs/fmt/1.0/include'],
+                                packagedheaders: false,
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    // Drives compile() far enough that it decides whether to cache, without running the compiler: exec() fails, which
+    // CE reports as an ordinary compilation error, and afterCompilation() then makes the caching decision.
+    function compileWith(libraries: {id: string; version: string}[]) {
+        const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'exec').mockResolvedValue({
+            code: 1,
+            okToCache: true,
+            filenameTransform: (x: string) => x,
+            stdout: '',
+            stderr: 'fatal error: fmt/core.h: No such file or directory',
+            execTime: 1,
+            timedOut: false,
+        } as any);
+        return compiler
+            .compile(
+                '#include <fmt/core.h>\nint main(){}',
+                [],
+                {},
+                makeFakeParseFiltersAndOutputOptions({}),
+                BypassCache.None,
+                [],
+                {args: [], stdin: ''} as any,
+                libraries,
+                [],
+            )
+            .then(result => ({result, put}));
+    }
+
+    it('caches a compilation that resolved every library it was asked for', async () => {
+        const {result, put} = await compileWith([{id: 'fmt', version: '10'}]);
+        expect(result.okToCache).toBe(true);
+        expect(put).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache a compilation that left a requested library version out', async () => {
+        const {result, put} = await compileWith([{id: 'fmt', version: 'trunk'}]);
+        expect(result.okToCache).toBe(false);
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    // Drives handleExecution() without running anything: doExecution is stubbed out, so only the caching decision runs.
+    function executeWith(libraries: {id: string; version: string}[]) {
+        const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
+        vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({okToCache: true} as any));
+        return compiler
+            .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
+            .then(started => started.finish())
+            .then(() => put);
+    }
+
+    it('caches an execution that resolved every library it was asked for', async () => {
+        const put = await executeWith([{id: 'fmt', version: '10'}]);
+        expect(put).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache an execution that left a requested library version out', async () => {
+        const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    function packageHashFor(libraries: {id: string; version: string}[]): string {
+        return (compiler as any).getExecutablePackageHash({compiler: {id: 'gcc'}, libraries});
+    }
+
+    it('packages an executable that resolved every library under the hash of the request', () => {
+        const libraries = [{id: 'fmt', version: '10'}];
+        expect(packageHashFor(libraries)).toEqual(ce.getExecutableHash({compiler: {id: 'gcc'}, libraries} as any));
+    });
+
+    it('packages an executable that left a library version out under the hash of the build without it', () => {
+        // Built without it, so it must not answer a later request for the version once that resolves, and is just
+        // what a request without the library builds.
+        const hash = packageHashFor([{id: 'fmt', version: 'trunk'}]);
+        expect(hash).toEqual(packageHashFor([]));
+        expect(hash).not.toEqual(
+            ce.getExecutableHash({compiler: {id: 'gcc'}, libraries: [{id: 'fmt', version: 'trunk'}]} as any),
+        );
+    });
+
+    it('builds an execution under that package hash', async () => {
+        const build = vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 1} as any);
+        const libraries = [{id: 'fmt', version: 'trunk'}];
+        await compiler.doExecution({compiler: {id: 'gcc'}, libraries} as any, {} as any, BypassCache.None);
+        expect(build.mock.calls[0][2]).toEqual(packageHashFor([]));
     });
 });

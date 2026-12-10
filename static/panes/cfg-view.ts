@@ -122,7 +122,7 @@ export class Cfg extends Pane<CfgState> {
 
     results: CFGResult;
     state: CfgState & PaneState;
-    layout: GraphLayoutCore;
+    layout?: GraphLayoutCore;
     bbMap: Record<string, HTMLDivElement> = {};
     renderGeneration = 0;
     tooltipOpen = false;
@@ -261,7 +261,15 @@ export class Cfg extends Pane<CfgState> {
             }
         });
         this.graphContainer.addEventListener('wheel', e => {
-            const delta = DZOOM * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
+            // Preserve a full zoom step for a typical mouse-wheel notch.
+            let wheelUnitsPerStep = 100;
+            if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                wheelUnitsPerStep = 3;
+            } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                wheelUnitsPerStep = 1;
+            }
+            const steps = Math.min(1, Math.abs(e.deltaY) / wheelUnitsPerStep);
+            const delta = DZOOM * steps * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
             const prevZoom = this.zoom;
             const zoom = this.zoom + delta;
             if (zoom >= MINZOOM) {
@@ -306,6 +314,9 @@ export class Cfg extends Pane<CfgState> {
     }
 
     async exportPNG() {
+        if (!this.layout?.blocks.length) {
+            return;
+        }
         fileSaver.saveAs(await this.createPNG(), 'cfg.png');
     }
 
@@ -333,10 +344,11 @@ export class Cfg extends Pane<CfgState> {
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== compilerId) return;
         this.functionSelector.clear(true);
-        const cfg = this.state.isircfg ? result.irOutput?.cfg : result.cfg;
+        const compilation = result.result ?? result;
+        const cfg = this.state.isircfg ? compilation.irOutput?.cfg : compilation.cfg;
         if (cfg) {
             this.results = cfg;
-            this.contentsAreIr = !!this.state.isircfg || !!result.compilationOptions?.includes('-emit-llvm');
+            this.contentsAreIr = !!this.state.isircfg || !!compilation.compilationOptions?.includes('-emit-llvm');
             let selectedFunction: string | null = this.state.selectedFunction;
             const keys = Object.keys(cfg);
             replaceOptions(
@@ -442,14 +454,15 @@ export class Cfg extends Pane<CfgState> {
     }
 
     drawEdges() {
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const layout = unwrap(this.layout);
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         // We want to assembly everything in a document fragment first, then add it to the dom
         // If we add to the dom every iteration the performance is awful, presumably because of layout computation and
         // rendering and whatnot.
         const documentFragment = document.createDocumentFragment();
-        for (const block of this.layout.blocks) {
+        for (const block of layout.blocks) {
             for (const edge of block.edges) {
                 // Sanity check
                 assert(edge.path.length !== 0, 'Mal-formed edge: Zero segments');
@@ -490,8 +503,9 @@ export class Cfg extends Pane<CfgState> {
     }
 
     applyLayout() {
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const layout = unwrap(this.layout);
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         this.graphDimensions.width = width;
         this.graphDimensions.height = height;
         this.graphDiv.style.height = height + 'px';
@@ -500,7 +514,7 @@ export class Cfg extends Pane<CfgState> {
         this.svg.style.width = width + 'px';
         this.blockContainer.style.height = height + 'px';
         this.blockContainer.style.width = width + 'px';
-        for (const block of this.layout.blocks) {
+        for (const block of layout.blocks) {
             const elem = this.bbMap[block.data.id];
             elem.style.top = block.coordinates.y + 'px';
             elem.style.left = block.coordinates.x + 'px';
@@ -523,6 +537,7 @@ export class Cfg extends Pane<CfgState> {
         this.blockContainer.innerHTML = '';
         this.svg.innerHTML = '';
         this.estimatedPNGSize.innerHTML = '';
+        this.layout = undefined;
         if (!name || !(name in this.results)) {
             return;
         }
@@ -563,19 +578,21 @@ export class Cfg extends Pane<CfgState> {
 
     resetView(resetZoom?: boolean) {
         // If we have selected a new function, or this is the first load, reset zoom and pan to the function entry
-        if (this.layout.blocks?.length > 0) {
-            if (resetZoom) {
-                this.setZoom(1);
-            }
-            const entry_pos = this.layout.blocks[0].coordinates;
-            const container_size = this.graphContainer.getBoundingClientRect();
-            const entry_size = this.bbMap[this.layout.blocks[0].data.id].getBoundingClientRect();
-            this.setPan({
-                // entry_size will already have the zoom factored in
-                x: -(entry_pos.x * this.zoom) + container_size.width / 2 - entry_size.width / 2,
-                y: entry_pos.y * this.zoom,
-            });
+        const block = this.layout?.blocks[0];
+        if (!block) {
+            return;
         }
+        if (resetZoom) {
+            this.setZoom(1);
+        }
+        const block_pos = block.coordinates;
+        const container_size = this.graphContainer.getBoundingClientRect();
+        const block_size = this.bbMap[block.data.id].getBoundingClientRect();
+        this.setPan({
+            // block_size will already have the zoom factored in
+            x: -(block_pos.x * this.zoom) + container_size.width / 2 - block_size.width / 2,
+            y: block_pos.y * this.zoom,
+        });
     }
 
     birdsEyeView() {
@@ -675,11 +692,12 @@ export class Cfg extends Pane<CfgState> {
     }
 
     async createPNG() {
+        const layout = unwrap(this.layout);
         const svg_blob = new Blob([this.createSVG()], {type: 'image/svg+xml;charset=utf-8'});
         const svg_url = URL.createObjectURL(svg_blob);
         const image = new Image();
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         image.width = width;
         image.height = height;
         const canvas = await new Promise<HTMLCanvasElement>((resolve, reject) => {

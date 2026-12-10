@@ -62,7 +62,7 @@ describe('LocalExecutionEnvironment', () => {
         const execEnv = new LocalExecutionEnvironment(environment);
         const execBinary = vi.spyOn(execEnv, 'execBinary').mockResolvedValue(utils.getEmptyExecutionResult());
 
-        await execEnv.downloadExecutablePackage('somehash');
+        await execEnv.downloadExecutablePackage(CompilationEnvironment.prototype.getExecutableHash({}));
         await execEnv.execute({});
 
         const [executable, , homeDir] = execBinary.mock.calls[0];
@@ -71,5 +71,58 @@ describe('LocalExecutionEnvironment', () => {
         // dumb-init searches PATH for a bare name, so nsjail must be handed a path.
         const {args} = exec.getSandboxNsjailOptions(executable, [], {customCwd: homeDir, appHome: homeDir});
         expect(args.slice(-2)).toEqual(['/usr/local/bin/dumb-init', './output.s']);
+    });
+
+    it('refuses a hash that is not a package hash', async () => {
+        const get = vi.fn(async () => ({hit: true, data: Buffer.from('')}));
+        const environment = {
+            ceProps: (_key: string, defaultValue: any) => defaultValue,
+            executableCache: {get},
+        } as unknown as CompilationEnvironment;
+        const execEnv = new LocalExecutionEnvironment(environment);
+
+        await expect(execEnv.downloadExecutablePackage('../../package_exec')).rejects.toThrow('Invalid package hash');
+        expect(get).not.toHaveBeenCalled();
+        await execEnv.cleanup();
+    });
+
+    describe.skipIf(process.platform === 'win32')('running a build output', () => {
+        async function execBinary(mode: number) {
+            const environment = {ceProps: (_key: string, defaultValue: any) => defaultValue} as CompilationEnvironment;
+            const execEnv = new LocalExecutionEnvironment(environment);
+            const run = vi
+                .spyOn(execEnv as any, 'execBinaryMaybeWrapped')
+                .mockResolvedValue({...utils.getEmptyExecutionResult(), code: 0});
+            const homeDir = newTempDir();
+            const executable = path.join(homeDir, 'output.s');
+            await fs.writeFile(executable, 'main:\n    ret\n', {mode});
+
+            const result = await execEnv.execBinary(executable, {args: [], ldPath: [], env: {}} as any, homeDir);
+            return {result, run};
+        }
+
+        it('refuses an output that is not executable, such as assembly from -S', async () => {
+            const {result, run} = await execBinary(0o644);
+            expect(run).not.toHaveBeenCalled();
+            expect(result.code).toBe(-1);
+            expect(result.stderr[0].text).toContain('not an executable file');
+        });
+
+        it('leaves a bare program name to be found through PATH', async () => {
+            const environment = {ceProps: (_key: string, defaultValue: any) => defaultValue} as CompilationEnvironment;
+            const execEnv = new LocalExecutionEnvironment(environment);
+            const run = vi
+                .spyOn(execEnv as any, 'execBinaryMaybeWrapped')
+                .mockResolvedValue({...utils.getEmptyExecutionResult(), code: 0});
+
+            await execEnv.execBinary('python3', {args: [], ldPath: [], env: {}} as any, newTempDir());
+            expect(run).toHaveBeenCalledOnce();
+        });
+
+        it('runs an executable output', async () => {
+            const {result, run} = await execBinary(0o755);
+            expect(run).toHaveBeenCalledOnce();
+            expect(result.code).toBe(0);
+        });
     });
 });

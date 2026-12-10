@@ -58,12 +58,9 @@ export class PELabelReconstructor {
     }
 
     /**
-     * Start reconstructing labels using the mapfile and remove unneccessary assembly
-     *
+     * Start reconstructing labels using the already-loaded mapfile and remove unnecessary assembly
      */
     run(_unitName?: string) {
-        this.mapFileReader.run();
-
         //this.deleteEverythingBut(unitName);
         this.deleteSystemUnits();
         this.shortenInt3s();

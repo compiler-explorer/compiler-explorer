@@ -150,7 +150,6 @@ export class VcAsmParser extends AsmParser {
 
         let seenEnd = false;
 
-        const datadefLabels: string[] = [];
         const datadefLabelsUsed: string[] = [];
 
         const createSourceFor = (
@@ -172,11 +171,7 @@ export class VcAsmParser extends AsmParser {
             const labels = line.match(this.labelFind);
             if (!labels) return;
             labels.splice(0, 1);
-            for (const item of labels) {
-                if (datadefLabels.find(l => item === l)) {
-                    datadefLabelsUsed.push(item);
-                }
-            }
+            datadefLabelsUsed.push(...labels);
         };
 
         const checkBeginFunction = (line: string) => {
@@ -190,13 +185,6 @@ export class VcAsmParser extends AsmParser {
                 resultObject.functions.push(currentFunction);
             }
             return currentFunction;
-        };
-
-        const checkForDdefLabel = (line: string) => {
-            const ddef = line.match(this.dataDefn);
-            if (ddef?.[1]) {
-                datadefLabels.push(ddef[1]);
-            }
         };
 
         for (let line of asmLines) {
@@ -282,8 +270,6 @@ export class VcAsmParser extends AsmParser {
             if (shouldSkipDirective || shouldSkipLibraryCode || shouldSkipLibOrDirective) {
                 continue;
             }
-
-            checkForDdefLabel(line);
 
             line = utils.expandTabs(line);
             const hasopc = this.hasOpcode(line);

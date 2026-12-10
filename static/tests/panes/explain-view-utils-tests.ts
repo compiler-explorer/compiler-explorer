@@ -78,7 +78,6 @@ function createFakeCompilationResult(overrides: Partial<CompilationResult> = {})
         code: 0,
         timedOut: false,
         okToCache: true,
-        source: 'int main() { return 0; }',
         compilationOptions: ['-O2', '-g'],
         instructionSet: 'amd64',
         asm: [
@@ -115,6 +114,7 @@ describe('ExplainView Utils - Pure Functions', () => {
         fakeResult = createFakeCompilationResult();
         testContext = {
             lastResult: fakeResult,
+            source: 'int main() { return 0; }',
             compiler: fakeCompiler,
             selectedAudience: 'beginner',
             selectedExplanation: 'assembly',
@@ -178,7 +178,7 @@ describe('ExplainView Utils - Pure Functions', () => {
         });
 
         it('should return error when no-ai directive is found', () => {
-            testContext.lastResult!.source = 'int main() { /* no-ai */ return 0; }';
+            testContext.source = 'int main() { /* no-ai */ return 0; }';
             expectValidationFailure(ValidationErrorCode.NO_AI_DIRECTIVE_FOUND, 'no-ai directive found in source code');
         });
     });
@@ -204,11 +204,11 @@ describe('ExplainView Utils - Pure Functions', () => {
 
         it('should handle missing optional fields with defaults', () => {
             testContext.lastResult = createFakeCompilationResult({
-                source: undefined,
                 compilationOptions: undefined,
                 instructionSet: undefined,
                 asm: undefined,
             });
+            testContext.source = '';
 
             const request = buildExplainRequest(testContext, false);
 

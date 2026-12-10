@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -349,6 +350,27 @@ describe('CMake build system', () => {
         expect(plan.getCompilationOptions()).toContain('-fsome-flag');
     });
 
+    it.skipIf(process.platform === 'win32')('keeps each user argument as one word in the compiler flags', async () => {
+        const env = makeEnv();
+        const compiler = makeCompiler(env, {options: '-fsome-flag'});
+        const ctx = makeContext(compiler, env, makeParsedRequest());
+        const userOptions = ['-DMSG=a b', "-DQUOTE=it's", '-DHOME=$HOME'];
+        ctx.libsAndOptions = {libraries: [], options: userOptions};
+
+        const plan = await cmakeBuildSystem.getBuildPlan(ctx);
+
+        // Make and Ninja expand `$$` to `$` and then give the line to a POSIX shell, so do the same here.
+        const flags = plan.steps[0].execParams.env.CXXFLAGS.replaceAll('$$', '$');
+        const words = execFileSync('sh', ['-c', 'for a in ' + flags + '; do printf "%s\\n" "$a"; done'], {
+            env: {HOME: '/not/expanded'},
+        })
+            .toString()
+            .split('\n')
+            .slice(0, -1);
+        expect(words).toEqual(['-fsome-flag', ...userOptions]);
+        expect(plan.getCompilationOptions()).toEqual(['-fsome-flag', ...userOptions]);
+    });
+
     it('asks for the ninja generator when configured to', async () => {
         const env = makeEnv({useninja: true});
         const compiler = makeCompiler(env);
@@ -485,7 +507,6 @@ describe('Cargo build system', () => {
         const compiler = makeRustCompiler(env, {libPath: ['/opt/rust/lib']});
         const request = makeParsedRequest();
         const cacheKey = compiler.getBuildProjectCacheKey(cargoBuildSystem, request, []);
-
         const build = await (compiler as any).prepareProjectBuild(
             cargoBuildSystem,
             request,
@@ -1213,6 +1234,71 @@ describe('Make build system', () => {
         expect(path.basename(prepare.mock.calls[0][0])).toEqual('demo');
         expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(store.mock.invocationCallOrder[0]);
         vi.restoreAllMocks();
+    });
+
+    describe('a selected library with no package', () => {
+        const unavailable = {downloads: [], unavailableLibraries: [{id: 'date', version: 'trunk'}]};
+        const note = {text: 'Library date version trunk is not available for this compiler and options'};
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('is noted in the first build step, as the panes show the steps', async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            const makeError = {text: 'date/date.h: No such file or directory'};
+            vi.spyOn(compiler, 'doBuildstep').mockImplementation(async () => ({
+                code: 2,
+                timedOut: false,
+                okToCache: true,
+                stdout: [],
+                stderr: [makeError],
+                execTime: 1,
+                filenameTransform: (name: string) => name,
+            }));
+
+            class OneStep extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {
+                        getCompilationOptions: () => [],
+                        steps: [{name: 'make', exe: 'make', args: [], execParams: {env: {}}, failureMessage: '<x>'}],
+                    };
+                }
+            }
+
+            const result = await compiler.buildProject(new OneStep(), [], makeParsedRequest(), BypassCache.Compilation);
+
+            expect(result.buildsteps?.[0].stderr).toEqual([note, makeError]);
+            expect(result.stderr).toEqual([]);
+        });
+
+        it("is noted in the build's own output when there is no step to put it in", async () => {
+            const env = makeMakeEnv();
+            const compiler = makeCppCompiler(env);
+            vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
+            vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+
+            class NoSteps extends MakeBuildSystem {
+                override async getBuildPlan(): Promise<BuildPlan> {
+                    return {getCompilationOptions: () => [], steps: []};
+                }
+
+                override async finaliseArtifact(): Promise<string | undefined> {
+                    return undefined;
+                }
+            }
+
+            const result = await compiler.buildProject(
+                new NoSteps(),
+                [],
+                makeParsedRequest({skipAsm: true}),
+                BypassCache.Compilation,
+            );
+
+            expect(result.stderr).toEqual([note]);
+        });
     });
 
     it('reports a missing launcher, which is thrown while working out what to run', async () => {

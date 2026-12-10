@@ -98,12 +98,37 @@ function asString(v: unknown): string | undefined {
     return isString(v) ? v : undefined;
 }
 
+// Google Benchmark appends what it was asked to vary after the function name: each argument (`/64`, or `/n:64` with
+// ->ArgName), then modifiers such as `/real_time`, `/min_time:1.000`, `/threads:4` or `/iterations:100`. The JSON has
+// no field for the arguments, so they can only come from the name, as they did in Quick Bench. The last argument is
+// the one plotted along x; earlier arguments (->Args({8, 64})) and the modifiers stay in the family, so each
+// combination of them gets its own line.
+const MODIFIER_NAMES = ['real_time', 'process_time', 'manual_time'];
+const MODIFIER_PREFIXES = ['threads:', 'iterations:', 'repeats:', 'min_time:', 'min_warmup_time:'];
+
+function isModifier(segment: string): boolean {
+    return MODIFIER_NAMES.includes(segment) || MODIFIER_PREFIXES.some(prefix => segment.startsWith(prefix));
+}
+
+// The number in an argument segment (`64`, `-5` or `n:64`), or undefined if it isn't one.
+function argumentOf(segment: string): number | undefined {
+    const text = segment.substring(segment.indexOf(':') + 1);
+    const value = Number(text);
+    return Number.isInteger(value) && String(value) === text ? value : undefined;
+}
+
 export function splitFamily(name: string): {family: string; arg?: number} {
-    const slash = name.lastIndexOf('/');
+    const slash = name.indexOf('/');
     if (slash <= 0) return {family: name};
-    const tail = name.substring(slash + 1);
-    if (!/^\d+$/.test(tail)) return {family: name};
-    return {family: name.substring(0, slash), arg: Number.parseInt(tail, 10)};
+    const segments = name.substring(slash + 1).split('/');
+    for (let i = segments.length - 1; i >= 0; i--) {
+        if (isModifier(segments[i])) continue;
+        const arg = argumentOf(segments[i]);
+        if (arg === undefined) continue;
+        const rest = segments.filter((_, index) => index !== i);
+        return {family: [name.substring(0, slash), ...rest].join('/'), arg};
+    }
+    return {family: name};
 }
 
 function toNs(value: number, unit: string | undefined): number {
@@ -121,12 +146,73 @@ function countersOf(entry: Record<string, unknown>): Record<string, number> {
 }
 
 export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
-    let json: any;
     try {
-        json = JSON.parse(text);
+        return parseBenchmarkResults(JSON.parse(text));
     } catch {
         return undefined;
     }
+}
+
+export type ArchivedBenchmarks = {
+    parsed: ParsedBenchmarks;
+    // Quick Bench's own name for the compiler, such as "clang-6.0".
+    compiler?: string;
+    // When Quick Bench last ran it, in UTC: "14 Oct 2018" and "2018".
+    date?: string;
+    year?: string;
+    // Whether Quick Bench kept a perf annotation of the run, which /api/qb/:id/perf serves.
+    hasPerf: boolean;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Reads a Quick Bench archive record (as served by /api/qb/:id) into its results and where they came from. */
+export function parseArchivedQuickBench(record: any): ArchivedBenchmarks | undefined {
+    if (typeof record !== 'object' || record === null) return undefined;
+    const parsed = parseBenchmarkResults(record.result);
+    if (!parsed?.rows.length) return undefined;
+    const archive: ArchivedBenchmarks = {
+        parsed,
+        compiler: asString(record.options?.compiler),
+        hasPerf: record.hasPerf === true,
+    };
+    const ranAt = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(record.ranAt) ?? '');
+    const month = ranAt ? MONTHS[Number(ranAt[2]) - 1] : undefined;
+    if (ranAt && month) {
+        archive.date = `${Number(ranAt[3])} ${month} ${ranAt[1]}`;
+        archive.year = ranAt[1];
+    }
+    return archive;
+}
+
+/** Says what the archived results are: Quick Bench's run of this code, when, and with what. */
+export function describeArchive(archive: ArchivedBenchmarks, options: string): string {
+    const when = archive.date ? `, ${archive.date}` : '';
+    const what = [archive.compiler, options.trim()].filter(Boolean).join(' ');
+    return `Quick Bench's run${when}${what ? `: ${what}` : ''}.`;
+}
+
+// Only line endings are allowed to differ: they depend on the platform, not on what the user wrote.
+function withoutLayout(text: string): string {
+    return text.replace(/\r\n?/g, '\n');
+}
+
+export function sameSource(a: string, b: string): boolean {
+    return withoutLayout(a) === withoutLayout(b);
+}
+
+/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+    let hash = 0x811c9dc5;
+    for (const ch of withoutLayout(text)) {
+        hash ^= ch.codePointAt(0)!;
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
+}
+
+function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     if (typeof json !== 'object' || json === null || !Array.isArray(json.benchmarks)) return undefined;
 
     const ctx = typeof json.context === 'object' && json.context !== null ? json.context : {};
@@ -191,13 +277,31 @@ export function parseBenchmarkJson(text: string): ParsedBenchmarks | undefined {
     return {context, rows};
 }
 
-// A line chart (log x axis) can show every row only if each has a positive argument, and is only worth it if some
-// family has at least two.
+// A line chart plots the rows that take an argument. It is only worth drawing if some family has at least two.
+// Benchmarks without an argument aren't plotted (the table and the bar chart still show them), so at least half the
+// rows must take one, or the chart would hide most of the results.
 export function suitsLineChart(rows: BenchmarkRow[]): boolean {
-    if (!rows.every(row => row.arg !== undefined && row.arg > 0)) return false;
+    const withArg = rows.filter(row => row.arg !== undefined);
+    if (withArg.length * 2 < rows.length) return false;
     const counts = new Map<string, number>();
-    for (const row of rows) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
+    for (const row of withArg) counts.set(row.family, (counts.get(row.family) ?? 0) + 1);
     return [...counts.values()].some(c => c > 1);
+}
+
+// Quick Bench's line chart had a linear x axis, which spreads out arguments that are not powers of each other (random
+// or hand-picked ones) and has room for 0. A log axis only pays off for a geometric sweep like ->Range(8, 8<<10),
+// where it spaces the points evenly and a linear axis would squash all but the last into the left edge.
+// Each argument is at least about 1.8 times the one before, for most of them.
+const MIN_LOG_STEP = 0.6;
+
+export function useLogArgAxis(args: number[]): boolean {
+    const sorted = [...new Set(args)].sort((a, b) => a - b);
+    if (sorted.length < 3 || sorted[0] <= 0 || sorted[sorted.length - 1] / sorted[0] < 16) return false;
+    // Every step but the last must be close to the typical one: ->Range(8, 4200) ends on an odd value, which is no reason
+    // to give up the log axis, but a scatter of arguments is not a sweep.
+    const gaps = sorted.slice(1).map((value, i) => Math.log(value / sorted[i]));
+    const typical = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    return typical >= MIN_LOG_STEP && gaps.slice(0, -1).every(gap => gap >= typical / 2 && gap <= typical * 2);
 }
 
 export function timeOf(row: BenchmarkRow, metric: TimeMetric): number {
@@ -208,8 +312,18 @@ export function stddevOf(row: BenchmarkRow, metric: TimeMetric): number | undefi
     return metric === 'real' ? row.realStddev : row.cpuStddev;
 }
 
+// A Noop given arguments (->Arg(512)) is reported as Noop/512 and so on, so the whole family counts.
+export function isNoop(row: BenchmarkRow): boolean {
+    return row.family === 'Noop' || row.family.startsWith('Noop/');
+}
+
+// An empty loop doesn't depend on its argument, so with several Noops the one with the smallest argument stands for all.
 export function findNoop(rows: BenchmarkRow[]): BenchmarkRow | undefined {
-    return rows.find(r => r.name === 'Noop');
+    let best: BenchmarkRow | undefined;
+    for (const row of rows) {
+        if (isNoop(row) && (!best || (row.arg ?? -1) < (best.arg ?? -1))) best = row;
+    }
+    return best;
 }
 
 // The divisor for each normalisation, or undefined when the chosen mode can't apply (e.g. no Noop benchmark). An
@@ -222,9 +336,9 @@ export function divisorFor(
 ): {mode: Normalisation; divisor: number; against?: string} {
     if (mode === 'noop') {
         const noop = findNoop(rows);
-        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: 'Noop'};
+        if (noop && timeOf(noop, metric) > 0) return {mode, divisor: timeOf(noop, metric), against: noop.name};
     } else if (mode === 'baseline') {
-        const base = rows.find(r => r.name === baseline) ?? rows.find(r => r.name !== 'Noop');
+        const base = rows.find(r => r.name === baseline) ?? rows.find(r => !isNoop(r));
         if (base && timeOf(base, metric) > 0) return {mode, divisor: timeOf(base, metric), against: base.name};
     }
     return {mode: 'absolute', divisor: 1};
@@ -260,18 +374,33 @@ export function formatNs(ns: number): string {
     return `${formatNumber(ns / scale)} ${unit}`;
 }
 
+// Faster reads as the bigger number, but "1.4x faster" alone is read as both 1.4 and 2.4 times the speed (#9900).
+// Showing the other benchmark's time beside it settles which. Three significant figures tell 1.38x from 1.44x.
 export function describeRatio(value: number, other: number, otherName: string): string {
     if (!(value > 0) || !(other > 0)) return '';
-    const r = value / other;
-    if (r > 0.99 && r < 1.01) return `about the same as ${otherName}`;
-    if (r > 1) return `${r.toPrecision(2)}x slower than ${otherName}`;
-    return `${(1 / r).toPrecision(2)}x faster than ${otherName}`;
+    const ratio = Math.max(value, other) / Math.min(value, other);
+    // toPrecision would switch to exponents (1.00e+3) for big ratios, which Noop comparisons easily reach.
+    const shown = ratio.toLocaleString('en-US', {
+        minimumSignificantDigits: 3,
+        maximumSignificantDigits: 3,
+        useGrouping: false,
+    });
+    const otherTime = formatNs(other);
+    if (shown === '1.00') return `same time as ${otherName} (${otherTime})`;
+    return `${shown}x ${value < other ? 'faster' : 'slower'} than ${otherName} (${otherTime})`;
 }
 
 // Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been
 // optimised away.
 export function looksOptimisedAway(row: BenchmarkRow, noop: BenchmarkRow | undefined): boolean {
-    return !!noop && row !== noop && row.cpuTime < noop.cpuTime * 1.5;
+    return !!noop && !isNoop(row) && row.cpuTime < noop.cpuTime * 1.5;
+}
+
+// A Release request quietly falls back to a Debug package when a compiler has no Release one. Google Benchmark's timing
+// loop is inline in its header, so most results barely change, but calls into the library (PauseTiming and the like)
+// are slower.
+export function linkedDebugLibrary(context: BenchmarkContext): boolean {
+    return context.libraryBuildType?.toLowerCase() === 'debug';
 }
 
 // Shown above the results, or in place of them when there are none.
@@ -285,10 +414,17 @@ export function resultsNotice(result: CompilationResult, hadArtifact: boolean, r
         }
         return (
             `The program ran out of time, so only ${rowCount} of the benchmarks finished. ` +
-            'Fewer benchmarks or repetitions would fit.'
+            "Google Benchmark shows a benchmark's results only once all of its repetitions have run. " +
+            'Fewer benchmarks, fewer repetitions or a shorter minimum time would fit.'
         );
     }
-    if (result.timedOut) return 'The program ran out of time before any benchmark finished.';
+    if (result.timedOut) {
+        return (
+            'The program ran out of time before any benchmark finished. ' +
+            "Google Benchmark shows a benchmark's results only once all of its repetitions have run. " +
+            'Fewer benchmarks, fewer repetitions or a shorter minimum time would fit.'
+        );
+    }
     // A program that crashed already explains itself in the output below.
     if (result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';

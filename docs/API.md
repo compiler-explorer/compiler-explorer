@@ -213,9 +213,9 @@ supplying the library ids and versions in an array. The id's to supply can be fo
 `/api/libraries/<language-id>`
 
 Each library entry may also set `buildType` to `"Debug"` (the default) or `"Release"`, choosing which prebuilt package
-is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package, the Debug one is
-used. Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
-compilers always prefer Release packages, whatever is requested. For example:
+is linked. Release packages are the library's own release build plus `-g`; if a library has no Release package for the compiler, the
+library is not linked and the output says it is not available for the compiler (MSVC is the exception, see below). Leave `buildType` out unless you need Release: requests without it behave, and cache, exactly as before. MSVC
+compilers always prefer Release packages, whatever is requested, and use the Debug one if there is no Release. For example:
 `{"id": "benchmark", "version": "161", "buildType": "Release"}`
 
 The `files` array allows you to provide additional source files for multi-file compilation. Each file is an object with:
@@ -284,6 +284,36 @@ currently the only build system, so `POST /api/compiler/<compiler-id>/build/cmak
 
 The request and response bodies are identical to the CMake endpoint's. Prefer `compilerOptions.buildSystemArgs` over
 `compilerOptions.cmakeArgs` here.
+
+### Asynchronous compiles and builds
+
+A compile or build request may take longer than you want to hold a connection open for, and some proxies cut requests
+off at 60 seconds. Send the standard (RFC 7240) `Prefer: respond-async` header with any of the compile or build `POST`s
+above, optionally with `wait=N` to say how many seconds you're prepared to wait first. The server caps the wait.
+
+- If the work finishes within the wait, the response is exactly what it would have been without the header.
+- If not, the response is a `202 Accepted` with a `Location` header pointing at `/api/job/<job-id>`, a `Retry-After`
+  header, and a JSON body of `{"jobId": "<job-id>", "state": "pending"}`.
+
+The server may ignore the header and always answer synchronously. Clients must handle both. A single instance keeps jobs
+in memory; if you run several instances behind a load balancer, set `asyncRequests=false` so that a poll never reaches
+an instance that doesn't know the job. A request for a compiler hosted on another instance (a "remote" compiler) carries
+the header on to that instance, and polls for the job it hands out are passed on to it in turn.
+
+```bash
+curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \
+  -d '{"source": "int main() {}"}' https://godbolt.org/api/compiler/g151/compile
+```
+
+### `GET /api/job/<job-id>` - collect the result of an asynchronous request
+
+Answers `202` with the same body as above while the work goes on, and then the response the original request would have
+had (formatted for its `Accept` header and options). The `202` body may also say how the request is going, in a
+`status` field: `{"state": "queued", "queueDepth": 3}` while it waits for a compiler, then `{"state": "compiling"}`,
+and for a run on another machine `{"state": "waiting-for-host", "queueDepth": 1}` then `{"state": "running"}`.
+`queueDepth`, where present, is how many others were already waiting when the request joined that queue.
+Ignore states you don't recognise. Results are kept for a while after they finish; an unknown or
+expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
 
 ### `GET /api/formats` - return available code formatters
 
@@ -554,6 +584,12 @@ This call returns plain/text for the code that was previously saved using the bu
 
 If there were multiple editors during the saved session, you can retrieve them by setting `<sourceid>` to 1, 2, 3,
 etcetera, otherwise `<sourceid>` can be set to 1.
+
+### `GET /template/<id>` - Opens the website from a site template
+
+This call opens the website in the state of the site template with the given `id` in
+[`etc/config/site-templates.yaml`](../etc/config/site-templates.yaml), e.g. `/template/Google-Benchmark`. The link
+always reflects the template's current state. An unknown id returns a 404.
 
 ### `GET /clientstate/<base64>` - Opens the website in a given state
 

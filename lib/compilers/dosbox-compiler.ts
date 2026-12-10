@@ -33,7 +33,6 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {TurboCAsmParser} from '../parsers/asm-parser-turboc.js';
-import * as utils from '../utils.js';
 
 export class DosboxCompiler extends BaseCompiler {
     private readonly dosbox: string;
@@ -47,18 +46,9 @@ export class DosboxCompiler extends BaseCompiler {
         this.asm = new TurboCAsmParser(this.compilerProps);
     }
 
-    protected override async writeMultipleFiles(files: any[], dirPath: string): Promise<any[]> {
-        const filesToWrite: any[] = [];
-
-        for (const file of files) {
-            if (!file.filename) throw new Error('One of more files do not have a filename');
-
-            const fullpath = utils.resolveWithinDir(dirPath, file.filename);
-            const contents = file.contents.replaceAll('\n', '\r\n');
-            filesToWrite.push(utils.outputTextFile(fullpath, contents));
-        }
-
-        return Promise.all(filesToWrite);
+    protected override async writeMultipleFiles(files: FiledataPair[], dirPath: string) {
+        const dosFiles = files.map(file => ({...file, contents: file.contents.replaceAll('\n', '\r\n')}));
+        return super.writeMultipleFiles(dosFiles, dirPath);
     }
 
     protected override async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
@@ -143,18 +133,14 @@ export class DosboxCompiler extends BaseCompiler {
 
         execOptions.env = this.getDosboxEnv();
 
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = await this.newTempDir();
-        }
+        if (execOptions.customCwd) return await this.runDosbox(execOptions.customCwd, args, execOptions);
+        // A directory made here is nobody else's to read from once this returns.
+        return await this.withTempDir(tempDir => this.runDosbox(tempDir, args, {...execOptions, customCwd: tempDir}));
+    }
 
-        const tempDir = execOptions.customCwd;
-        const fullArgs = this.getDosboxArgs(tempDir, args);
-
-        const result = await exec.executeDirect(this.dosbox, fullArgs, execOptions);
-
-        const stdoutFilename = path.join(tempDir, 'STDOUT.TXT');
-        result.stdout = await this.readOutputText(stdoutFilename, 'stdout');
-
+    private async runDosbox(tempDir: string, args: string[], execOptions: ExecutionOptionsWithEnv) {
+        const result = await exec.executeDirect(this.dosbox, this.getDosboxArgs(tempDir, args), execOptions);
+        result.stdout = await this.readOutputText(path.join(tempDir, 'STDOUT.TXT'), 'stdout');
         return result;
     }
 

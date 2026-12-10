@@ -65,6 +65,7 @@ export type EventMap = {
         compilerId: number,
         compiler: CompilerInfo,
         result: CompilationResult,
+        source: string,
         language: Language | undefined,
     ) => void;
     compilerFavoriteChange: (compilerId: number) => void;
@@ -125,6 +126,8 @@ export type EventMap = {
     leanCViewClosed: (compilerId: number) => void;
     leanCViewOpened: (compilerId: number) => void;
     leanCViewOptionsUpdated: (compilerId: number, options: LeanCOptions, recompile: boolean) => void;
+    machIrViewClosed: (compilerId: number) => void;
+    machIrViewOpened: (compilerId: number) => void;
     initialised: () => void;
     irViewClosed: (compilerId: number) => void;
     irViewOpened: (compilerId: number) => void;

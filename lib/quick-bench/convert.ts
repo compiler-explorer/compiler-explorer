@@ -112,7 +112,7 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
 
     if (options.lib === 'llvm') {
         // Quick Bench disabled the library choice for gcc, so libc++ only ever went with clang.
-        if (options.compiler.startsWith('clang')) result.push('-stdlib=libc++');
+        if (parseQuickBenchCompiler(options.compiler)?.family === 'clang') result.push('-stdlib=libc++');
         else warnings.push(`Ignored libc++ for non-clang compiler ${options.compiler}`);
     }
 
@@ -126,13 +126,13 @@ export function quickBenchCompilerOptions(options: QuickBenchOptions, warnings: 
 
 function convert(code: string, options: QuickBenchOptions, candidates: QuickBenchCandidates): QuickBenchConversion {
     const warnings: string[] = [];
-    let resolution = resolveQuickBenchCompiler(options.compiler, candidates);
-    if (resolution.note) warnings.push(resolution.note);
     if (!parseQuickBenchCompiler(options.compiler)) {
         // Quick Bench never opened without a compiler: it took the closest one it had, so take its default.
-        resolution = resolveQuickBenchCompiler(QUICK_BENCH_DEFAULT_COMPILER, candidates);
-        warnings.push(`Using ${QUICK_BENCH_DEFAULT_COMPILER} instead`);
+        warnings.push(`Unknown Quick Bench compiler "${options.compiler}"; using ${QUICK_BENCH_DEFAULT_COMPILER}`);
+        options = {...options, compiler: QUICK_BENCH_DEFAULT_COMPILER};
     }
+    const resolution = resolveQuickBenchCompiler(options.compiler, candidates);
+    if (resolution.note) warnings.push(resolution.note);
     const source = wrapQuickBenchCode(code);
     // Google Benchmark 1.6.1 is what every Quick Bench image was built with, and they all had range-v3 0.3.0 in
     // /usr/include, so code could use it without asking.
@@ -163,16 +163,40 @@ export function convertStoredQuickBench(
     optJson: string,
     candidates: QuickBenchCandidates,
 ): QuickBenchConversion {
-    const parsed = JSON.parse(optJson);
-    if (typeof parsed?.compiler !== 'string') throw new Error('Quick Bench options have no compiler');
-    const options = {
-        compiler: parsed.compiler,
-        optim: String(parsed.optim ?? '3'),
-        cppVersion: String(parsed.cppVersion ?? '17'),
-        lib: parsed.lib,
-        flags: Array.isArray(parsed.flags) ? parsed.flags : [],
+    return convertImportedQuickBench(unwrapQuickBenchCode(storedCode), JSON.parse(optJson), candidates);
+}
+
+/**
+ * Converts an imported Quick Bench benchmark: its code with the wrapper already stripped, and its parsed .opt file.
+ * Throws if the options have no compiler.
+ */
+export function convertImportedQuickBench(
+    code: string,
+    rawOptions: any,
+    candidates: QuickBenchCandidates,
+): QuickBenchConversion {
+    return convert(code, importedOptions(rawOptions), candidates);
+}
+
+function importedOptions(rawOptions: any) {
+    if (typeof rawOptions?.compiler !== 'string') throw new Error('Quick Bench options have no compiler');
+    return {
+        compiler: rawOptions.compiler as string,
+        optim: String(rawOptions.optim ?? '3'),
+        cppVersion: String(rawOptions.cppVersion ?? '17'),
+        lib: rawOptions.lib,
+        flags: (Array.isArray(rawOptions.flags) ? rawOptions.flags : []) as string[],
     };
-    return convert(unwrapQuickBenchCode(storedCode), options, candidates);
+}
+
+/**
+ * The compiler options an imported Quick Bench benchmark actually ran with. Flags only exist from protocol 5, which
+ * passed the lib choice and the flags as one argument: with any flags, it got libstdc++ and lost the first flag.
+ */
+export function quickBenchRanWith(rawOptions: any): string {
+    const options = importedOptions(rawOptions);
+    if (options.flags.length === 0) return quickBenchCompilerOptions(options);
+    return quickBenchCompilerOptions({...options, lib: 'gnu', flags: options.flags.slice(1)});
 }
 
 /** Quick Bench's front-end defaults for anything a #fragment link left out. */

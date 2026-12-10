@@ -191,12 +191,12 @@ export class DiffStateObject {
                     ];
                     break;
                 case DiffType.RustMacroExpOutput:
-                    output = this.result.rustMacroExpOutput || [
+                    output = this.result.rustMacroExpOutput?.output || [
                         {text: "<select 'Add new...' → 'Rust Macro Expansion' in this compiler's pane>"},
                     ];
                     break;
                 case DiffType.RustHirOutput:
-                    output = this.result.rustHirOutput || [
+                    output = this.result.rustHirOutput?.output || [
                         {text: "<select 'Add new...' → 'Rust HIR' in this compiler's pane>"},
                     ];
                     break;

@@ -24,17 +24,19 @@
 
 import {SQS} from '@aws-sdk/client-sqs';
 
-import {ExecutionParams} from '../../types/compilation/compilation.interfaces.js';
+import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
+import {SentryCapture} from '../sentry.js';
+import {SlotPool} from '../slot-pool.js';
 import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
-import {PersistentEventsSender} from './events-websocket.js';
+import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -43,6 +45,12 @@ export type RemoteExecutionMessage = {
     params: ExecutionParams;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
     sentTimestampMs?: number;
+    /** How long the run may take. Requesters from before this field leave it out. */
+    timeoutMs?: number;
+    /** How long the requester waits for the message to be picked up, on top of the run's own limit. */
+    queueWaitMs?: number;
+    /** Whether the requester wants to be told when the run starts. Requesters from before this field can't take it. */
+    wantsStatus?: boolean;
 };
 
 export class SqsExecuteQueueBase {
@@ -83,6 +91,15 @@ export class SqsExecuteRequester extends SqsExecuteQueueBase {
         const url = this.getSqsQueueUrl(triple);
 
         return this.sendMsg(url, body, message.guid);
+    }
+
+    /** How many executions are waiting to be picked up. */
+    async queued(triple: BaseExecutionTriple): Promise<number> {
+        const attributes = await this.sqs.getQueueAttributes({
+            QueueUrl: this.getSqsQueueUrl(triple),
+            AttributeNames: ['ApproximateNumberOfMessages'],
+        });
+        return Number.parseInt(attributes.Attributes?.ApproximateNumberOfMessages ?? '0', 10);
     }
 }
 
@@ -171,15 +188,49 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
     }
 }
 
+/** An execution result as sent over the events websocket: either whole, or where to fetch it. */
+export type SentExecutionResult = BasicExecutionResult & {s3Key?: string};
+
+/**
+ * The result to send for an execution. Over WEBSOCKET_SIZE_THRESHOLD, API Gateway closes the connection rather
+ * than refusing the frame, and that connection carries every result this worker has in flight, so a large result
+ * is stored and the requester is sent its key instead.
+ */
+export async function resultToSend(
+    compilationEnvironment: CompilationEnvironment,
+    guid: string,
+    result: BasicExecutionResult,
+): Promise<SentExecutionResult> {
+    const json = JSON.stringify(result);
+    const bytes = frameBytes(json);
+    if (bytes <= WEBSOCKET_SIZE_THRESHOLD) return result;
+
+    const s3Key = await storeInTempCache(compilationEnvironment, `${guid}_execution`, json);
+    const stub = {
+        code: -1,
+        stdout: [],
+        okToCache: false,
+        timedOut: result.timedOut,
+        filenameTransform: (f: string) => f,
+        execTime: result.execTime,
+    };
+    // A requester that fetches the stored result never shows this. One too old to know about s3Key shows it
+    // as it is, so it says what happened rather than looking like a run that printed nothing.
+    if (s3Key)
+        return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
+    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
+}
+
 async function sendResultViaWebsocket(
     persistentSender: PersistentEventsSender,
+    compilationEnvironment: CompilationEnvironment,
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
     sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, result, sentTimestampMs);
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
@@ -187,10 +238,16 @@ async function sendResultViaWebsocket(
     }
 }
 
+/** Whether the requester has stopped waiting for this execution, so running it would be for nobody. */
+export function isAbandoned(message: RemoteExecutionMessage, nowMs: number, waitMs: number): boolean {
+    return message.sentTimestampMs !== undefined && nowMs - message.sentTimestampMs > waitMs;
+}
+
 async function doOneExecution(
     queue: SqsWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -200,26 +257,60 @@ async function doOneExecution(
     }
 
     const msg = await queue.pop();
+    // A requester from before timeoutMs doesn't send it, and runs by its own binaryExecTimeoutMs, assumed to be this host's.
+    const timeoutMs = msg?.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
+    const waitMs = remoteExecutionWaitMs(timeoutMs) + (msg?.queueWaitMs ?? 0);
+    if (msg?.guid && isAbandoned(msg, Date.now(), waitMs)) {
+        // A worker that falls behind would otherwise spend its time on these while every newer
+        // request waits behind them and is abandoned in turn.
+        logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
+        return;
+    }
     if (msg?.guid) {
         const startTime = Date.now();
+        let executor: LocalExecutionEnvironment | undefined;
         try {
-            const executor = new LocalExecutionEnvironment(compilationEnvironment);
-            await executor.downloadExecutablePackage(msg.hash);
-            const result = await executor.execute(msg.params);
-
-            const endTime = Date.now();
-            const duration = endTime - startTime;
-
-            await sendResultViaWebsocket(persistentSender, msg.guid, result, duration, msg.sentTimestampMs);
-        } catch (e) {
-            // todo: e is undefined somehow?
-            logger.error(e);
+            const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
+            executor = localExecutor;
+            const result = await executePool.run(async () => {
+                await localExecutor.downloadExecutablePackage(msg.hash);
+                // Queueing and the download used some of the requester's wait, so the run gets only what is left,
+                // less a second for the reply: a run that used its whole limit would finish after the requester gave up.
+                const leftMs =
+                    msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
+                if (leftMs <= 0) return undefined;
+                if (msg.wantsStatus) persistentSender.sendStatus(msg.guid, {state: 'running'});
+                localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
+                return await localExecutor.execute(msg.params);
+            });
+            if (result === undefined) {
+                logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
+                return;
+            }
 
             const endTime = Date.now();
             const duration = endTime - startTime;
 
             await sendResultViaWebsocket(
                 persistentSender,
+                compilationEnvironment,
+                msg.guid,
+                result,
+                duration,
+                msg.sentTimestampMs,
+            );
+        } catch (e) {
+            // todo: e is undefined somehow?
+            logger.error(e);
+            // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
+            if (isAbandoned(msg, Date.now(), waitMs)) return;
+
+            const endTime = Date.now();
+            const duration = endTime - startTime;
+
+            await sendResultViaWebsocket(
+                persistentSender,
+                compilationEnvironment,
                 msg.guid,
                 {
                     code: -1,
@@ -233,32 +324,73 @@ async function doOneExecution(
                 duration,
                 msg.sentTimestampMs,
             );
+        } finally {
+            await executor?.cleanup();
         }
     }
+}
+
+// How long a worker thread backs off after an error, so a persistently failing queue is not hammered.
+const WORKER_ERROR_BACKOFF_MS = 5000;
+
+// Runs one pass of the worker loop and returns false if it threw, so the loop keeps going and can back off.
+export async function tryOneExecution(
+    queue: SqsWorkerMode,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
+): Promise<boolean> {
+    try {
+        await doOneExecution(queue, compilationEnvironment, persistentSender, executePool);
+        return true;
+    } catch (error) {
+        logger.error('Error in execution worker thread:', error);
+        SentryCapture(error, 'execution worker thread error');
+        return false;
+    }
+}
+
+export async function runWorkerLoop(
+    queue: SqsWorkerMode,
+    startDelayMs: number,
+    runOnePass: () => Promise<boolean>,
+): Promise<void> {
+    await sleep(startDelayMs);
+    while (!queue.isDraining()) {
+        const ok = await runOnePass();
+        if (!ok && queue.isDraining()) break;
+        await sleep(ok ? 100 : WORKER_ERROR_BACKOFF_MS);
+    }
+}
+
+export function executionWorkerThreads(ceProps: PropertyGetter): number {
+    const numThreads = ceProps<number>('execqueue.worker_threads', 2);
+    if (!Number.isInteger(numThreads) || numThreads < 1)
+        throw new Error(`execqueue.worker_threads must be a positive whole number, not ${numThreads}`);
+    return numThreads;
 }
 
 export function startExecutionWorkerThread(
     ceProps: PropertyGetter,
     awsProps: PropertyGetter,
     compilationEnvironment: CompilationEnvironment,
+    executePool: SlotPool,
 ): () => boolean {
     const queue = new SqsWorkerMode(ceProps, awsProps);
 
     // Create persistent WebSocket sender (execution workers don't require acknowledgments)
     const persistentSender = new PersistentEventsSender(compilationEnvironment.ceProps, false);
 
-    // allow 2 executions at the same time
+    // How many executions run at the same time.
     // Note: With WaitTimeSeconds=20, the receiveMessage call will wait up to 20 seconds
     // for a message to arrive. The 100ms sleep only applies between successful message
     // processing, providing immediate response when messages are available.
-    const runThread = async (startDelayMs: number) => {
-        await sleep(startDelayMs);
-        while (!queue.isDraining()) {
-            await doOneExecution(queue, compilationEnvironment, persistentSender);
-            await sleep(100);
-        }
-    };
-    const threads = [runThread(1500), runThread(1530)];
+    const numThreads = executionWorkerThreads(ceProps);
+    const threads = Array.from({length: numThreads}, (_, i) =>
+        runWorkerLoop(queue, 1500 + i * 30, () =>
+            tryOneExecution(queue, compilationEnvironment, persistentSender, executePool),
+        ),
+    );
 
     // Exiting with a receive still open can strand a message SQS has already handed to it, so let the open receives
     // and running executions finish first. Graceful bounds how long this may take.
