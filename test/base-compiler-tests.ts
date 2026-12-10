@@ -396,12 +396,12 @@ describe('Compiler execution', () => {
             ce,
         );
         const filters = makeFakeParseFiltersAndOutputOptions({binary: true, execute: true});
-        noExecCompiler.fixFiltersBeforeCacheKey(filters, [], []);
+        noExecCompiler.fixFiltersForCompiler(filters, [], [], {});
         expect(filters.binary).toBe(true);
         expect(filters.execute).toBeUndefined();
 
         const execFilters = makeFakeParseFiltersAndOutputOptions({binary: true, execute: true});
-        compiler.fixFiltersBeforeCacheKey(execFilters, [], []);
+        compiler.fixFiltersForCompiler(execFilters, [], [], {});
         expect(execFilters.execute).toBe(true);
     });
 
