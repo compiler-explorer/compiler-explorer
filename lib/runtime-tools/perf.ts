@@ -54,7 +54,7 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
-        sampledEvent: ceProps<string>('perfSampledEvent', '') || 'cycles',
+        sampledEvent: ceProps('perfSampledEvent', 'cycles'),
     };
 }
 

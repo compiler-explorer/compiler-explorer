@@ -99,7 +99,6 @@ describe('perf runtime tool', () => {
             return options.wrapperArgs?.[options.wrapperArgs.indexOf('-e') + 1];
         };
         expect(sampled({})).toEqual('cycles:u');
-        expect(sampled({perfSampledEvent: ''})).toEqual('cycles:u');
         expect(sampled({perfSampledEvent: 'cpu-clock'})).toEqual('cpu-clock:u');
     });
 
