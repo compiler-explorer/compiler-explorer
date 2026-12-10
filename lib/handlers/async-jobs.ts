@@ -133,8 +133,8 @@ export class AsyncJobs {
             };
         }).then(finished => {
             job.response = finished;
-            // Collecting a result deletes it; this is for results nobody collects. Work that never finishes is
-            // bounded by the compilation queue's own timeout (compilationEnvTimeoutMs).
+            // Kept for a while even once collected, so that a poll whose answer was lost on the way can ask again.
+            // Work that never finishes is bounded by the compilation queue's own timeout (compilationEnvTimeoutMs).
             setTimeout(() => this.jobs.delete(jobId), this.retentionMs).unref();
         });
         res.status(202)
@@ -155,7 +155,6 @@ export class AsyncJobs {
             // Unknown and expired look the same on purpose.
             res.status(404).send({error: true, message: 'No such job: it may have expired'});
         } else if (job.response) {
-            this.jobs.delete(jobId);
             sendRendered(res, job.response);
         } else {
             res.status(202).set('Retry-After', '1').send({jobId, state: 'pending'});

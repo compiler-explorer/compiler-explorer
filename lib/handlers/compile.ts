@@ -760,8 +760,9 @@ export class CompileHandler implements ICompileHandler {
         if (polledId !== undefined) {
             const status = proxyRes.statusCode ?? 0;
             if (status === 202) proxyRes.headers.location = `${req.ceJobBase}/job/${polledId}`;
-            // Only an answer, or the remote not knowing the job, ends it. A gateway error just means poll again.
-            else if ((status >= 200 && status < 300) || status === 404) this.remoteJobs.delete(polledId);
+            // Only the remote not knowing the job ends it. An answer is passed on again if its first copy was lost on
+            // the way, and a gateway error just means poll again.
+            else if (status === 404) this.remoteJobs.delete(polledId);
             return;
         }
         const location = proxyRes.headers.location;
@@ -770,7 +771,7 @@ export class CompileHandler implements ICompileHandler {
         // Keep the remote's id, so that it matches the one in the body we pass on. It is already public.
         const jobId = decodeURIComponent(path.posix.basename(remote.pathname));
         this.remoteJobs.set(jobId, {target: remote.origin, path: remote.pathname + remote.search});
-        // Only for jobs whose result nobody ever collects; the entry is tiny.
+        // The entry is tiny, and the remote keeps the job itself for much less time than this.
         setTimeout(() => this.remoteJobs.delete(jobId), 60 * 60 * 1000).unref();
         proxyRes.headers.location = `${req.ceJobBase}/job/${jobId}`;
     }
