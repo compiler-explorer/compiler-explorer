@@ -66,6 +66,8 @@ export type RemoteCompilationRequest = {
     queueTimeMs?: number;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
     sentTimestampMs?: number;
+    /** How long the requester waits for the result, from when it queued the request. Older producers don't send it. */
+    resultWaitMs?: number;
     /** SQS ApproximateReceiveCount: above 1 means an earlier receive never deleted the message. */
     receiveCount?: number;
     headers: Record<string, string | string[]>;
@@ -166,6 +168,44 @@ export function isJsonContentType(contentType: string | string[] | undefined): b
  */
 export function isTooLateToCompile(msg: RemoteCompilationRequest, nowMs: number, maxQueueWaitMs: number): boolean {
     return msg.sentTimestampMs !== undefined && nowMs - msg.sentTimestampMs > maxQueueWaitMs;
+}
+
+/** When the requester stops waiting for a queued request's result, if it said how long it waits. */
+export function resultDeadlineMs(msg: RemoteCompilationRequest): number | undefined {
+    if (msg.sentTimestampMs === undefined || msg.resultWaitMs === undefined) return undefined;
+    return msg.sentTimestampMs + msg.resultWaitMs;
+}
+
+/**
+ * What a compilation spent its time on, for the line that logs how long it took: otherwise a slow compiler, a slow
+ * library download and a slow run all read the same. Times from a cached result are not this request's, so are left out.
+ */
+export function describeStepTimes(result: CompilationResult): string {
+    // A cached compilation can still run its executable afresh, so the run's times may be this request's.
+    const steps: [string, number | undefined][] = result.retreivedFromCache
+        ? [['compile from cache', undefined]]
+        : [
+              ['libraries', result.buildEnvSetupTime],
+              // A project build's steps, such as configure and build, in the order they ran.
+              ...(result.buildsteps ?? []).map((step): [string, number] => [step.step, step.execTime]),
+              ['compile', result.execTime],
+              ['objdump', result.objdumpTime],
+              ['parse', result.parsingTime],
+          ];
+    const exec = result.execResult;
+    const build = exec?.buildResult;
+    if (exec?.retreivedFromCache) {
+        steps.push(['run from cache', undefined]);
+    } else if (build?.packageDownloadAndUnzipTime !== undefined) {
+        // An executable unpacked from the package cache carries the times of the build that made it.
+        steps.push(['cached build download', build.packageDownloadAndUnzipTime], ['run', exec?.execTime]);
+    } else {
+        steps.push(['build libraries', build?.buildEnvSetupTime], ['build', build?.execTime], ['run', exec?.execTime]);
+    }
+    return steps
+        .filter(([step, ms]) => ms !== undefined || step.endsWith('from cache'))
+        .map(([step, ms]) => (ms === undefined ? step : `${step} ${ms}ms`))
+        .join(', ');
 }
 
 export class SqsCompilationQueueBase {
@@ -377,7 +417,7 @@ export async function sendCompilationResultViaWebsocket(
     guid: string,
     result: CompilationResult,
     totalTimeMs: number,
-    sentTimestampMs?: number,
+    expiresAtMs?: number,
     request?: unknown,
 ) {
     try {
@@ -443,7 +483,14 @@ export async function sendCompilationResultViaWebsocket(
             sentAs = 'inline';
         }
 
-        await persistentSender.send(guid, webResult, sentTimestampMs);
+        // Checked here, after any storing above, which can take a while for a large result. Sending would only hold up
+        // this worker: it takes no new work while a result waits for an acknowledgement.
+        const now = Date.now();
+        if (expiresAtMs !== undefined && now >= expiresAtMs) {
+            logger.info(`Not sending the result for ${guid}: its requester stopped waiting ${now - expiresAtMs}ms ago`);
+            return;
+        }
+        await persistentSender.send(guid, webResult, expiresAtMs);
         logger.info(
             `Successfully sent compilation result for ${guid} via WebSocket ` +
                 `(${resultSize} bytes, ${sentAs}, total time: ${totalTimeMs}ms)`,
@@ -599,11 +646,13 @@ export async function doOneCompilation(
                 msg.guid,
                 result,
                 duration,
-                msg.sentTimestampMs,
+                resultDeadlineMs(msg),
                 msg,
             );
 
-            logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
+            logger.info(
+                `Completed ${compilationType} request ${msg.guid} in ${duration}ms (${describeStepTimes(result)})`,
+            );
         } catch (e: any) {
             clearTimeout(compilingStatus);
             const endTime = Date.now();
@@ -639,7 +688,7 @@ export async function doOneCompilation(
                 msg.guid,
                 errorResult,
                 duration,
-                msg.sentTimestampMs,
+                resultDeadlineMs(msg),
                 msg,
             );
         }

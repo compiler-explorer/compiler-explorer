@@ -91,6 +91,15 @@ describe('Retrying an acknowledgement across reconnections', () => {
         expect(sender.pendingAcks.get('guid').retryCount).toBe(2);
     });
 
+    it('gives up on a result whose requester has stopped waiting, rather than resending it', () => {
+        const {sender, sent, rejected} = makeSenderWithPending('guid');
+        sender.pendingAcks.get('guid').expiresAtMs = Date.now() - 1;
+        sender.retryPendingAcknowledgments();
+        expect(sent).toHaveLength(0);
+        expect(sender.pendingAcks.size).toBe(0);
+        expect(rejected).toHaveLength(1);
+    });
+
     it('gives up once the budget is spent, so the worker can take work again', () => {
         const {sender, rejected} = makeSenderWithPending('guid', 3);
         sender.retryPendingAcknowledgments();
