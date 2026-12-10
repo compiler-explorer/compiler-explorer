@@ -124,5 +124,17 @@ describe('LocalExecutionEnvironment', () => {
             expect(run).toHaveBeenCalledOnce();
             expect(result.code).toBe(0);
         });
+
+        it('turns a failure to run the output into an execution result', async () => {
+            const environment = {ceProps: (_key: string, defaultValue: any) => defaultValue} as CompilationEnvironment;
+            const execEnv = new LocalExecutionEnvironment(environment);
+            vi.spyOn(execEnv as any, 'execBinaryMaybeWrapped').mockRejectedValue(
+                Object.assign(new Error('spawn EACCES'), {code: 'EACCES', stderr: 'permission denied'}),
+            );
+
+            const result = await execEnv.execBinary('python3', {args: [], ldPath: [], env: {}} as any, newTempDir());
+            expect(result.code).toBe('EACCES');
+            expect(result.stderr[0].text).toBe('permission denied');
+        });
     });
 });

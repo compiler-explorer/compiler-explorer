@@ -265,7 +265,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                 };
             }
 
-            return this.execBinaryMaybeWrapped(
+            return await this.execBinaryMaybeWrapped(
                 executable,
                 executeParameters.args as string[],
                 execOptions,
