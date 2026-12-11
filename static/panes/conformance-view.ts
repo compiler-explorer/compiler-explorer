@@ -385,6 +385,17 @@ export class Conformance extends Pane<ConformanceViewState> {
         if (compilerId === '') return;
         compilerEntry.compilationOptions.displaySpinner();
 
+        const upstream = this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.getUpstreamInput();
+        if (upstream?.error) {
+            this.onCompileResponse(compilerEntry, {
+                asm: [],
+                code: -1,
+                stdout: [],
+                stderr: [{text: upstream.error}],
+                timedOut: false,
+            });
+            return;
+        }
         this.expandToFiles().then(expanded => {
             const request = {
                 source: expanded.source,
@@ -396,7 +407,7 @@ export class Conformance extends Pane<ConformanceViewState> {
                     libraries: [] as SelectedLibraryVersion[],
                 },
                 lang: this.langId,
-                files: expanded.files,
+                files: [...expanded.files, ...(upstream?.files ?? [])],
             };
 
             (this.currentLibs ?? []).forEach(item => {

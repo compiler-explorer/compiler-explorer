@@ -31,4 +31,5 @@ export type EditorState = {
     };
     source?: string;
     lang: LanguageKey;
+    upstream?: {compiler: number};
 };

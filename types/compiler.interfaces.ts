@@ -90,6 +90,10 @@ export type CompilerInfo = {
     needsMulti: boolean;
     adarts: string;
     supportsDeviceAsmView?: boolean;
+    /** The CE language id of the intermediate this compiler can hand on to another compiler, if any. */
+    handoffLanguage?: string;
+    /** Support files (headers) that go with the intermediate, from properties. */
+    handoffFiles?: string[];
     supportsDemangle?: boolean;
     supportsVerboseDemangling?: boolean;
     supportsBinary?: boolean;

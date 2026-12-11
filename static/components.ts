@@ -254,6 +254,18 @@ export function getEditor(langId: LanguageKey, id?: number): ComponentConfig<typ
     };
 }
 
+/** Get a read-only editor whose source is the output of the given compiler. */
+export function getDerivedEditor(compilerId: number, langId: string): ComponentConfig<typeof EDITOR_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: EDITOR_COMPONENT_NAME,
+        componentState: {
+            lang: langId,
+            upstream: {compiler: compilerId},
+        },
+    };
+}
+
 /** Get an editor component with the given configuration. */
 export function getEditorWith(
     id: number,

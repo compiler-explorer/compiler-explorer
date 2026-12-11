@@ -348,6 +348,7 @@ export class Executor extends Pane<ExecutorState> {
             });
             return;
         }
+        const upstream = this.hub.getEditorById(this.sourceEditorId ?? 0)?.getUpstreamInput();
         this.hub.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -356,11 +357,13 @@ export class Executor extends Pane<ExecutorState> {
                     compiler: this.compiler ? this.compiler.id : '',
                     options: options,
                     lang: this.currentLangId,
-                    files: sourceAndFiles.files,
+                    files: [...sourceAndFiles.files, ...(upstream?.files ?? [])],
                 };
                 if (bypassCache) request.bypassCache = bypassCache;
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                } else if (upstream?.error) {
+                    this.onCompileResponse(request, this.errorResult(`<${upstream.error}>`), false);
                 } else {
                     this.sendCompile(request);
                 }

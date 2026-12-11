@@ -54,6 +54,7 @@ import {
     ExecutionParams,
     FiledataPair,
     GccDumpOptions,
+    Handoff,
     LibsAndOptions,
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
@@ -4012,6 +4013,7 @@ export class BaseCompiler {
         } else {
             delete backendOptions.darkBackgroundColours;
         }
+        if (!this.compiler.handoffLanguage) delete backendOptions.produceHandoff;
     }
 
     async compile(
@@ -4234,6 +4236,10 @@ export class BaseCompiler {
 
             const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
+            if (backendOptions.produceHandoff && this.compiler.handoffLanguage) {
+                result.handoff = await this.getHandoff(result, compilationInfo.outputFilename, filters);
+            }
+
             result.tools = _.union(
                 result.tools || [],
                 await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
@@ -4423,6 +4429,53 @@ export class BaseCompiler {
 
     protected isOutputLikelyLlvmIr(compilerOptions: string[]): boolean {
         return compilerOptions.includes('-emit-llvm') || compilerOptions.includes('-mlir-to-llvmir');
+    }
+
+    /**
+     * The intermediate exactly as the compiler wrote it, before any asm filtering, with the support files from properties,
+     * for another compiler to take as its input.
+     */
+    protected async getHandoff(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<Handoff> {
+        if (result.code !== 0) return {error: 'The compilation failed'};
+        if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
+        const maxSize = this.maxOutputSize();
+        let text: string;
+        try {
+            text = await utils.readOutputFile(outputFilename, maxSize, 'utf8');
+        } catch (e) {
+            if (e instanceof utils.OutputFileTooLargeError) return {error: `The output is over ${maxSize} bytes`};
+            return {error: 'The compiler wrote no output file'};
+        }
+        // So that the same source hands on the same text.
+        if (result.dirPath) text = this.maskTempDir(text, result.dirPath);
+        const mainFile = path.basename(outputFilename);
+        let supportFiles: FiledataPair[];
+        try {
+            supportFiles = await Promise.all(
+                (this.compiler.handoffFiles ?? []).map(async file => ({
+                    filename: path.basename(file),
+                    contents: await fs.readFile(file, 'utf8'),
+                })),
+            );
+        } catch (e) {
+            logger.error(`Can't read the hand-off files of ${this.compiler.id}: ${e}`);
+            return {error: "The files that go with the output aren't installed"};
+        }
+        return {
+            language: this.compiler.handoffLanguage ?? '',
+            files: [{filename: mainFile, contents: text}, ...supportFiles],
+            mainFile,
+            lineSources: this.getHandoffLineSources(text),
+        };
+    }
+
+    /** For each line of a hand-off, the line of the user's source it came from, if the class can tell. */
+    protected getHandoffLineSources(text: string): (number | null)[] | undefined {
+        return undefined;
     }
 
     async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
@@ -4669,13 +4722,8 @@ but nothing was dumped. Possible causes are:
                       )
                     : '';
                 // RTL dumps repeat the absolute path of the source, and of any other user file
-                // (multi-file compiles), on every insn location. Mask the temp dir as we do for
-                // other compiler output, so they read as /app/example.cpp rather than the scratch
-                // directory. Literal split/join, because this runs over the whole dump and
-                // TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but GCC
-                // may print either separator, so mask both spellings.
-                let content = trimmed.split(rootDir + path.sep).join('/app/');
-                if (path.sep !== '/') content = content.split(rootDir.replaceAll(path.sep, '/') + '/').join('/app/');
+                // (multi-file compiles), on every insn location.
+                const content = this.maskTempDir(trimmed, rootDir);
                 // Skip passes that produced nothing for this source (e.g. an empty ipa-clones
                 // file, or a pass whose only output was header functions we trimmed away). This
                 // is the real "remove empty GCC dumps" behaviour: keep the drop-down to passes
@@ -4893,6 +4941,16 @@ but nothing was dumped. Possible causes are:
             logger.error('Error during post-processing: ', result);
         }
         return result;
+    }
+
+    /**
+     * Masks the temporary directory in a whole output as for other compiler output, so it reads /app/example.cpp. A
+     * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
+     * may print either separator, so mask both spellings.
+     */
+    protected maskTempDir(text: string, dirPath: string): string {
+        const masked = text.split(dirPath + path.sep).join('/app/');
+        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join('/app/');
     }
 
     /** Throws if `filename` is not inside `dirPath`. */

@@ -58,7 +58,7 @@ import '../modes/_all';
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
@@ -131,16 +131,19 @@ export function patchVimReplaceStack(vimMode: any): void {
     vimMode.replaceStack = [];
 }
 
+/** What a compiler or executor on an editor adds to its request, or why it shouldn't compile. */
+export type UpstreamInput = {files: FiledataPair[]; error?: string};
+
 export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, EditorState> {
-    private id: number;
-    private ourCompilers: Record<string, boolean>;
+    protected id: number;
+    protected ourCompilers: Record<string, boolean>;
     private ourExecutors: Record<number, boolean>;
     private httpRoot: string;
     private asmByCompiler: Record<string, ResultLine[] | undefined>;
     private defaultFileByCompiler: Record<number, string>;
     private busyCompilers: Record<number, boolean>;
     private treeCompilers: Record<number, Record<number, boolean> | undefined>;
-    private decorations: Record<string, IModelDeltaDecoration[] | undefined>;
+    protected decorations: Record<string, IModelDeltaDecoration[] | undefined>;
     private prevDecorations: string[];
     private extraDecorations?: Decoration[];
     private fadeTimeoutId: NodeJS.Timeout | null;
@@ -151,7 +154,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private revealJumpStack: editor.ICodeEditorViewState[];
     private langKeys: LanguageKey[];
     private legacyReadOnly?: boolean;
-    private selectize?: TomSelect;
+    protected selectize?: TomSelect;
     private lastChangeEmitted: string | null;
     private languageBtn: JQuery<HTMLElement>;
     public currentLanguage?: Language;
@@ -370,6 +373,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         if (window.compilerExplorerOptions.mobileViewer) {
             $(this.domRoot.find('.monaco-placeholder textarea')).hide();
         }
+    }
+
+    /** Only a derived editor has any. */
+    getUpstreamInput(): UpstreamInput | undefined {
+        return undefined;
     }
 
     onNewSource(editorId: number, newSource: string): void {
@@ -1776,21 +1784,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 this.editor.focus();
                 this.editor.setPosition({column: Math.max(columnBegin, 0), lineNumber: lineNum});
             }
-            this.decorations.linkedCode = [];
-            if (lineNum && lineNum !== -1) {
-                this.decorations.linkedCode.push({
-                    range: new monaco.Range(lineNum, 1, lineNum, 1),
-                    options: {
-                        isWholeLine: true,
-                        linesDecorationsClassName: 'linked-code-decoration-margin',
-                        className: 'linked-code-decoration-line',
-                    },
-                });
-            }
-
+            const linkedCode = lineNum && lineNum !== -1 ? this.linkedLines([lineNum]) : [];
             if (lineNum > 0 && columnBegin !== -1) {
                 const lastTokenSpan = this.getTokenSpan(lineNum, columnEnd);
-                this.decorations.linkedCode.push({
+                linkedCode.push({
                     range: new monaco.Range(lineNum, columnBegin, lineNum, lastTokenSpan.colEnd),
                     options: {
                         isWholeLine: false,
@@ -1798,17 +1795,35 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                     },
                 });
             }
-            if (!this.settings.indefiniteLineHighlight) {
-                if (this.fadeTimeoutId !== null) {
-                    clearTimeout(this.fadeTimeoutId);
-                }
-                this.fadeTimeoutId = setTimeout(() => {
-                    this.clearLinkedLine();
-                    this.fadeTimeoutId = null;
-                }, 5000);
-            }
-            this.updateDecorations();
+            this.showLinkedCode(linkedCode);
         }
+    }
+
+    /** Decorations marking whole lines as linked to the code under the mouse in another pane. */
+    protected linkedLines(lines: number[]): IModelDeltaDecoration[] {
+        return lines.map(line => ({
+            range: new monaco.Range(line, 1, line, 1),
+            options: {
+                isWholeLine: true,
+                linesDecorationsClassName: 'linked-code-decoration-margin',
+                className: 'linked-code-decoration-line',
+            },
+        }));
+    }
+
+    /** Shows the linked code, fading it out after a while unless the settings say to keep it. */
+    protected showLinkedCode(linkedCode: IModelDeltaDecoration[]): void {
+        this.decorations.linkedCode = linkedCode;
+        if (!this.settings.indefiniteLineHighlight) {
+            if (this.fadeTimeoutId !== null) {
+                clearTimeout(this.fadeTimeoutId);
+            }
+            this.fadeTimeoutId = setTimeout(() => {
+                this.clearLinkedLine();
+                this.fadeTimeoutId = null;
+            }, 5000);
+        }
+        this.updateDecorations();
     }
 
     onEditorApplyQuickfix(editorId: number, range: monaco.IRange, text: string | null): void {

@@ -76,6 +76,7 @@ import {Clangir as ClangirView} from './panes/clangir-view.js';
 import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
 import {Compiler} from './panes/compiler.js';
 import {Conformance as ConformanceView} from './panes/conformance-view.js';
+import {DerivedEditor} from './panes/derived-editor.js';
 import {DeviceAsm as DeviceView} from './panes/device-view.js';
 import {Diff} from './panes/diff.js';
 import {Editor} from './panes/editor.js';
@@ -372,6 +373,11 @@ export class Hub {
         return this.editors.find(e => e.id === id);
     }
 
+    /** Whether an editor takes the output of the compiler pane. */
+    public hasDerivedEditor(compilerId: number): boolean {
+        return this.editors.some(editor => editor instanceof DerivedEditor && editor.upstreamCompiler === compilerId);
+    }
+
     public removeEditor(id: number) {
         this.editors = this.editors.filter(e => e.id !== id);
     }
@@ -519,7 +525,9 @@ export class Hub {
         _.defer(() => {
             this.updateCloseButtons(container);
         });
-        const editor = this.createPane(Editor, container, state);
+        const editor = state.upstream
+            ? this.createPane(DerivedEditor, container, state)
+            : this.createPane(Editor, container, state);
         this.editors.push(editor);
         return editor;
     }

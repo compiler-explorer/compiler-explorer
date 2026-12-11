@@ -100,6 +100,7 @@ describe.each([
             getCurrentState: () => ({}),
             compileFromEditorSource,
             optPipelineViewOpenCount: vi.fn(),
+            hub: {hasDerivedEditor: () => false},
         });
         const sentDarkBackgroundColours = () =>
             compileFromEditorSource.mock.calls.map(([options]) => options.compilerOptions.darkBackgroundColours);

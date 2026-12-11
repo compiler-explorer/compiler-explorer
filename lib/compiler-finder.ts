@@ -303,6 +303,10 @@ export class CompilerFinder {
             intelAsm: props('intelAsm', ''),
             supportsAsmDocs: props('supportsAsmDocs', true),
             supportsClangirView: !!props('supportsClangirView', false),
+            handoffLanguage: props<string>('handoffLanguage'),
+            handoffFiles: splitArrayPropsOrEmpty('handoffFiles', path.delimiter)
+                // biome-ignore lint/suspicious/noTemplateCurlyInString: This is an intentional placeholder replaced at runtime
+                .map(x => path.normalize(x.replace('${exePath}', exePath))),
             instructionSet: instructionSet === '' ? null : instructionSet,
             needsMulti: !!props('needsMulti', true),
             adarts: props('adarts', ''),

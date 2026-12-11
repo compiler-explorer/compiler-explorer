@@ -40,7 +40,7 @@ function extractEditorSources(content: any[]): EditorSource[] {
             if (subsources.length > 0) {
                 sources.push(...subsources);
             }
-        } else if (component.componentName === 'codeEditor') {
+        } else if (component.componentName === 'codeEditor' && !component.componentState.upstream) {
             sources.push({
                 lang: component.componentState.lang,
                 source: component.componentState.source,

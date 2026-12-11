@@ -133,6 +133,11 @@ export type PopulatedEditorState = StateWithId &
         source: string;
         options: unknown;
     };
+/** A read-only editor whose source is the hand-off of the upstream compiler pane; its text isn't saved. */
+export type DerivedEditorState = Partial<StateWithId> &
+    StateWithLanguage & {
+        upstream: {compiler: number};
+    };
 
 type CmakeArgsState = {cmakeArgs: string};
 export type EmptyTreeState = Partial<StateWithId & CmakeArgsState>;
@@ -400,7 +405,7 @@ export interface ComponentStateMap {
     [COMPILER_COMPONENT_NAME]: EmptyCompilerState | PopulatedCompilerState | CompilerForTreeState;
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
-    [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
+    [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState | DerivedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;
     [TOOL_COMPONENT_NAME]: ToolViewState;

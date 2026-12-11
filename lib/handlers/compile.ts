@@ -208,6 +208,7 @@ const compilerOptionsSchema = z.object({
     produceLeanC: optionObject.nullish(),
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
+    produceHandoff: z.boolean().nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
