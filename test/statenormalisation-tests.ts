@@ -158,6 +158,31 @@ describe('Normalizing clientstate', () => {
         expect(compilers.length).toEqual(1);
         expect(compilers[0].filters).toEqual(new ClientStateCompilerOptions());
     });
+
+    it('Should leave out derived editors and their compilers', () => {
+        const component = (componentName: string, componentState: object) => ({
+            type: 'component',
+            componentName,
+            componentState,
+        });
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout({
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        component('codeEditor', {id: 1, lang: 'cpp2_cppfront', source: 'main: () = {}'}),
+                        component('compiler', {id: 1, compiler: 'cppfront_trunk', source: 1, lang: 'cpp2_cppfront'}),
+                        component('codeEditor', {id: 2, lang: 'c++', upstream: {compiler: 1}}),
+                        component('compiler', {id: 2, compiler: 'g142', source: 2, lang: 'c++'}),
+                    ],
+                },
+            ],
+        } as unknown as GoldenLayoutRootStruct);
+
+        expect(normalizer.normalized.sessions.map(session => session.id)).toEqual([1]);
+        expect(normalizer.normalized.sessions[0].compilers.map(compiler => compiler.id)).toEqual(['cppfront_trunk']);
+    });
 });
 
 describe('ClientState parsing', () => {

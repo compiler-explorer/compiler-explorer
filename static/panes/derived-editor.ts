@@ -27,6 +27,7 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
 import {EditorState} from './editor.interfaces.js';
 import {Editor, UpstreamInput} from './editor.js';
@@ -46,7 +47,7 @@ export class DerivedEditor extends Editor {
     private upstreamName = '';
     private upstreamEditorId = 0;
     private input: UpstreamInput = {files: []};
-    private lineSources?: (number | null)[];
+    private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
     get upstreamCompiler(): number {
@@ -61,7 +62,8 @@ export class DerivedEditor extends Editor {
 
     override initialize(state: MonacoPaneState & EditorState): void {
         super.initialize(state);
-        this.editor.updateOptions({readOnly: true});
+        // Monaco hides diagnostics in a read-only editor unless told otherwise.
+        this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
         // The language is the upstream's to choose.
         this.selectize?.disable();
     }
@@ -155,9 +157,13 @@ export class DerivedEditor extends Editor {
     }
 
     private show(source: string): void {
-        this.setSource(source);
-        // Straight away: the text didn't come from typing, so there's nothing to wait for.
-        this.maybeEmitChange();
+        // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
+        if (source !== this.getSource()) this.setSource(source);
+        // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
+        // ours follow it even when they don't compile on every change.
+        if (this.maybeEmitChange() && !this.settings.compileOnChange) {
+            this.eventHub.emit('requestCompilation', this.id, false);
+        }
     }
 
     override onCompilerClose(compilerId: number): void {
@@ -170,9 +176,39 @@ export class DerivedEditor extends Editor {
         }
     }
 
+    // Our compilers report the lines that came from the upstream's source under its name, in its numbering: mark each
+    // line here that came from it. Lines of the support files (such as headers) aren't in this editor.
+    override collectOutputWidgets(output: (ResultLine & {sourcePane: string})[]) {
+        const file = this.lineSources?.file;
+        const supportFiles = new Set(this.input.files.map(support => support.filename));
+        return super.collectOutputWidgets(
+            output.flatMap(obj => {
+                const {tag, ...rest} = obj;
+                if (!tag?.file) return [obj];
+                if (supportFiles.has(tag.file)) return [rest];
+                if (tag.file !== file) return [obj];
+                const lines = this.linesFrom(tag.line ?? 0);
+                if (lines.length === 0) return [rest];
+                return lines.map(line => ({
+                    ...rest,
+                    // The columns are the upstream source's, so mark the whole line.
+                    tag: {
+                        ...tag,
+                        file: undefined,
+                        line,
+                        column: undefined,
+                        endline: undefined,
+                        endcolumn: undefined,
+                        fixes: undefined,
+                    },
+                }));
+            }),
+        );
+    }
+
     /** The lines of this editor that came from the given line of the upstream's source. */
     private linesFrom(sourceLine: number): number[] {
-        return (this.lineSources ?? []).flatMap((line, index) => (line === sourceLine ? [index + 1] : []));
+        return (this.lineSources?.lines ?? []).flatMap((line, index) => (line === sourceLine ? [index + 1] : []));
     }
 
     private linkOurCompilers(sourceLine: number, colBegin: number, colEnd: number, reveal: boolean): void {
@@ -217,7 +253,7 @@ export class DerivedEditor extends Editor {
             super.tryPanesLinkLine(line, column, reveal);
             return;
         }
-        const sourceLine = this.lineSources[line - 1];
+        const sourceLine = this.lineSources.lines[line - 1];
         if (sourceLine) this.linkSourceLine(sourceLine, reveal, true);
     }
 
@@ -259,7 +295,7 @@ export class DerivedEditor extends Editor {
             return;
         }
         const colours: Record<number, number> = {};
-        this.lineSources.forEach((line, index) => {
+        this.lineSources.lines.forEach((line, index) => {
             if (line && this.sourceColours[line - 1] !== undefined) colours[index] = this.sourceColours[line - 1];
         });
         colour.applyColours(colours, this.settings.colourScheme, this.editorDecorations);

@@ -494,7 +494,8 @@ export function glGetMainContents(content: ItemConfigType[] = []): glContents {
     _.each(content, element => {
         if (element.type === 'component') {
             const component = element as ComponentConfig;
-            if (component.componentName === 'codeEditor') {
+            // A derived editor's source is another compiler's output, not saved with it.
+            if (component.componentName === 'codeEditor' && !component.componentState.upstream) {
                 contents.editors.push({
                     source: component.componentState.source,
                     language: component.componentState.lang as LanguageKey,

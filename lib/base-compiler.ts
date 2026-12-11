@@ -4236,7 +4236,7 @@ export class BaseCompiler {
 
             const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
-            if (backendOptions.produceHandoff && this.compiler.handoffLanguage) {
+            if (backendOptions.produceHandoff) {
                 result.handoff = await this.getHandoff(result, compilationInfo.outputFilename, filters);
             }
 
@@ -4448,15 +4448,22 @@ export class BaseCompiler {
             text = await utils.readOutputFile(outputFilename, maxSize, 'utf8');
         } catch (e) {
             if (e instanceof utils.OutputFileTooLargeError) return {error: `The output is over ${maxSize} bytes`};
-            return {error: 'The compiler wrote no output file'};
+            if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
+            logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
+            return {error: "The compiler's output couldn't be read"};
         }
-        // So that the same source hands on the same text.
-        if (result.dirPath) text = this.maskTempDir(text, result.dirPath);
+        // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as the
+        // compiler that takes it reports them, with no directory. In a jail the compiler saw its directory as /app.
+        if (result.dirPath) {
+            for (const dir of new Set([result.dirPath, exec.maybeRemapJailedDir(result.dirPath)])) {
+                text = this.maskTempDir(text, dir, '');
+            }
+        }
         const mainFile = path.basename(outputFilename);
         let supportFiles: FiledataPair[];
         try {
             supportFiles = await Promise.all(
-                (this.compiler.handoffFiles ?? []).map(async file => ({
+                (await this.listHandoffFiles()).map(async file => ({
                     filename: path.basename(file),
                     contents: await fs.readFile(file, 'utf8'),
                 })),
@@ -4466,15 +4473,32 @@ export class BaseCompiler {
             return {error: "The files that go with the output aren't installed"};
         }
         return {
-            lang: this.compiler.handoffLanguage ?? '',
+            lang: unwrap(this.compiler.handoffLanguage),
             files: [{filename: mainFile, contents: text}, ...supportFiles],
             mainFile,
             lineSources: this.getHandoffLineSources(text),
         };
     }
 
-    /** For each line of a hand-off, the line of the user's source it came from, if the class can tell. */
-    protected getHandoffLineSources(text: string): (number | null)[] | undefined {
+    /** The handoffFiles, with an entry like `dir/*.h` standing for the files in `dir` whose names end in `.h`. */
+    private async listHandoffFiles(): Promise<string[]> {
+        const lists = await Promise.all(
+            (this.compiler.handoffFiles ?? []).map(async file => {
+                const name = path.basename(file);
+                if (!name.startsWith('*')) return [file];
+                const dir = path.dirname(file);
+                const entries = await fs.readdir(dir, {withFileTypes: true});
+                return entries
+                    .filter(entry => entry.isFile() && entry.name.endsWith(name.substring(1)))
+                    .map(entry => path.join(dir, entry.name))
+                    .sort();
+            }),
+        );
+        return lists.flat();
+    }
+
+    /** Where each line of a hand-off came from in the user's source, if the class can tell. */
+    protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
         return undefined;
     }
 
@@ -4948,9 +4972,9 @@ but nothing was dumped. Possible causes are:
      * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
      * may print either separator, so mask both spellings.
      */
-    protected maskTempDir(text: string, dirPath: string): string {
-        const masked = text.split(dirPath + path.sep).join('/app/');
-        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join('/app/');
+    protected maskTempDir(text: string, dirPath: string, mask = '/app/'): string {
+        const masked = text.split(dirPath + path.sep).join(mask);
+        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join(mask);
     }
 
     /** Throws if `filename` is not inside `dirPath`. */

@@ -192,8 +192,11 @@ export type Handoff =
           lang: string;
           files: FiledataPair[];
           mainFile: string;
-          /** For each line of the main file, the line of the compiled source it came from, where known. */
-          lineSources?: (number | null)[];
+          /**
+           * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
+           * hand-off names it, e.g. in #line directives), or null.
+           */
+          lineSources?: {file: string; lines: (number | null)[]};
       }
     | {error: string};
 

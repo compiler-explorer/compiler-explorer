@@ -75,8 +75,10 @@ export class CppFrontCompiler extends BaseCompiler {
         return processed;
     }
 
-    protected override getHandoffLineSources(text: string): (number | null)[] {
-        return this.asm.process(text, {}).asm.map(line => this.userSourceLine(line.source));
+    protected override getHandoffLineSources(text: string) {
+        const lines = this.asm.process(text, {}).asm.map(line => this.userSourceLine(line.source));
+        // With -clean-cpp1 there are no #line directives, so nothing to map.
+        return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {

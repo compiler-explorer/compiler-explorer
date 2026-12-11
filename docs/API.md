@@ -189,12 +189,14 @@ whose `supportsDarkBackgroundColours` is set then colours its output to suit one
 otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` to get the compiler's intermediate output, for another compiler to take
-as its input. Only a compiler with a `handoffLanguage` (in `/api/compilers`, e.g. cppfront) has one. The result then has
-`handoff`: either `{"error": "..."}`, or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources":
-[...]}`. `files` holds the intermediate exactly as the compiler wrote it, unaffected by `filters`, plus the files it
-needs (such as cppfront's `cpp2util.h`). To compile it, send the main file's contents as `source` and the others as
+as its input. Only a compiler with a `handoffLanguage` (e.g. cppfront; ask for it with
+`/api/compilers?fields=id,handoffLanguage`) has one. The result then has `handoff`: either `{"error": "..."}`, or
+`{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...", "lines": [...]}}`.
+`files` holds the intermediate exactly as the compiler wrote it, unaffected by `filters`, plus the files it needs (such
+as cppfront's `cpp2util.h`). To compile it, send the main file's contents as `source` and the others as
 `files` to a compiler of that language. `lineSources`, where present, gives for each line of the main file the line of
-the original source it came from, or `null`.
+the original source it came from, or `null`; `file` is the name the main file gives that source (in cppfront's `#line`
+directives), which is how a compiler of the main file reports its lines.
 
 To force a cache bypass, `bypassCache` can be set. This accepts an enum value according to:
 
