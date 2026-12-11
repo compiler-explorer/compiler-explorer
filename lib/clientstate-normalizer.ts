@@ -252,7 +252,7 @@ export class ClientStateNormalizer {
                     break;
                 }
                 case 'codeEditor': {
-                    // A derived editor's source is another compiler's output, which a client state can't express yet.
+                    // A derived editor's source is another compiler's output, which a client state can't express (#10051).
                     if (component.componentState.upstream) {
                         this.derivedSessionIds.add(component.componentState.id);
                         break;
@@ -371,7 +371,7 @@ export class ClientStateNormalizer {
         if (globj.content) {
             this.fromGoldenLayoutContent(globj.content);
         }
-        // Leave out derived editors, and the compilers on them: shown as ordinary sessions, they'd compile the wrong code.
+        // Leave out derived editors, and the compilers on them (#10051): as ordinary sessions, they'd compile the wrong code.
         this.normalized.sessions = this.normalized.sessions.filter(session => !this.derivedSessionIds.has(session.id));
     }
 }
