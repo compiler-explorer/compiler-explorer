@@ -32,16 +32,18 @@ import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Editor} from '../../panes/editor.js';
 
-const cppfront = {name: 'cppfront', handoffLanguage: 'c++'} as CompilerInfo;
+const cppfront = {
+    name: 'cppfront',
+    handoffLanguage: 'c++',
+    handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],
+    handoffOptions: '-std=c++20',
+} as CompilerInfo;
 const handoffResult = {
     code: 0,
     handoff: {
         lang: 'c++',
         mainFile: 'example.cpp',
-        files: [
-            {filename: 'example.cpp', contents: '#include "cpp2util.h"\nint main() {\n}\n'},
-            {filename: 'cpp2util.h', contents: '// util'},
-        ],
+        files: [{filename: 'example.cpp', contents: '#include "cpp2util.h"\nint main() {\n}\n'}],
         lineSources: {file: 'example.cpp2', lines: [null, 3, 4]},
     },
 } as unknown as CompilationResult;
@@ -53,7 +55,7 @@ function makeEditor(compileOnChange = true) {
     Object.assign(editor, {
         id: 2,
         upstream: 1,
-        input: {files: [], error: 'Waiting for compiler #1'},
+        upstreamError: 'Waiting for compiler #1',
         sourceColours: {},
         currentLanguage: {id: 'c++', name: 'C++'},
         settings: {compileOnChange},
@@ -69,6 +71,8 @@ function makeEditor(compileOnChange = true) {
             return changed;
         }),
         numberUsedLines: vi.fn(),
+        updateTitle: vi.fn(),
+        hub: {editors: [], getEditorById: () => undefined},
     });
     return {editor, emit};
 }
@@ -78,21 +82,30 @@ describe('Derived editor', () => {
         vi.restoreAllMocks();
     });
 
-    it("shows the upstream's hand-off and gives its compilers the other files", () => {
+    it("shows the upstream's hand-off, and lets its compilers compile it", () => {
         const {editor} = makeEditor();
         editor.onCompileResult(1, cppfront, handoffResult);
         expect((editor as any).setSource).toHaveBeenCalledWith('#include "cpp2util.h"\nint main() {\n}\n');
-        expect(editor.getUpstreamInput()).toEqual({files: [{filename: 'cpp2util.h', contents: '// util'}]});
+        expect(editor.getUpstreamError()).toBeUndefined();
+    });
+
+    it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
+        const {editor} = makeEditor();
+        editor.onCompiler(1, cppfront, '', 1);
+        expect((editor as any).newPaneStart()).toEqual({
+            libs: [{name: 'cpp2util', ver: 'trunk'}],
+            options: '-std=c++20',
+        });
     });
 
     it("shows the upstream's errors, and stops its compilers compiling", () => {
         const {editor} = makeEditor();
         editor.onCompileResult(1, cppfront, {code: 1, handoff: {error: 'The compilation failed'}} as any);
-        expect(editor.getUpstreamInput().error).toEqual('cppfront: The compilation failed');
+        expect(editor.getUpstreamError()).toEqual('cppfront: The compilation failed');
         editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any);
-        expect(editor.getUpstreamInput().error).toEqual('cppfront hands on c, but this editor is C++');
+        expect(editor.getUpstreamError()).toEqual('cppfront hands on c, but this editor is C++');
         editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult);
-        expect(editor.getUpstreamInput().error).toEqual("gcc can't hand on its output");
+        expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
     it('has its compilers follow the upstream when they only compile on request', () => {
@@ -120,7 +133,6 @@ describe('Derived editor', () => {
             line({file: 'example.cpp2', line: 4, column: 2, endline: 4, endcolumn: 5, text: 'bad'}),
             line({file: 'example.cpp2', line: 9, text: 'from no line here'}),
             line({line: 1, text: 'in the derived file'}),
-            line({file: 'cpp2util.h', line: 120, text: 'in a support file'}),
             line(),
         ]);
         expect(collect.mock.calls[0][0]).toEqual([
@@ -135,7 +147,6 @@ describe('Derived editor', () => {
             }),
             {text: 'x', sourcePane: 'g++'},
             line({line: 1, text: 'in the derived file'}),
-            {text: 'x', sourcePane: 'g++'},
             line(),
         ]);
     });

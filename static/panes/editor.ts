@@ -43,6 +43,7 @@ import {
 } from '../abi-explorer.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as colour from '../colour.js';
+import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as monacoConfig from '../monaco-config.js';
@@ -58,7 +59,7 @@ import '../modes/_all';
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
-import {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
@@ -130,9 +131,6 @@ export function patchVimIndentLine(vimMode: any): void {
 export function patchVimReplaceStack(vimMode: any): void {
     vimMode.replaceStack = [];
 }
-
-/** What a compiler or executor on an editor adds to its request, or why it shouldn't compile. */
-export type UpstreamInput = {files: FiledataPair[]; error?: string};
 
 export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, EditorState> {
     protected id: number;
@@ -375,8 +373,12 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
     }
 
-    /** Only a derived editor has any. */
-    getUpstreamInput(): UpstreamInput | undefined {
+    /** Why the panes on this editor shouldn't compile it: only a derived editor has a reason. */
+    getUpstreamError(): string | undefined {
+        return undefined;
+    }
+
+    protected newPaneStart(): NewPaneStart | undefined {
         return undefined;
     }
 
@@ -618,20 +620,26 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         // between all compilers created this way. That leads to some nasty-to-find state
         // bugs e.g. https://github.com/compiler-explorer/compiler-explorer/issues/225
         const getCompilerConfig = () => {
-            return Components.getCompiler(this.id, this.currentLanguage?.id ?? '');
+            return Components.getCompiler(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getExecutorConfig = () => {
-            return Components.getExecutor(this.id, this.currentLanguage?.id ?? '');
+            return Components.getExecutor(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getBenchmarkConfig = () => {
-            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '');
+            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getConformanceConfig = () => {
             // TODO: this doesn't pass any treeid introduced by #3360
-            return Components.getConformanceView(this.id, 0, this.getSource() ?? '', this.currentLanguage?.id ?? '');
+            return Components.getConformanceView(
+                this.id,
+                0,
+                this.getSource() ?? '',
+                this.currentLanguage?.id ?? '',
+                this.newPaneStart()?.libs,
+            );
         };
 
         const getEditorConfig = () => {

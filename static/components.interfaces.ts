@@ -36,6 +36,7 @@ import {IrState} from './panes/ir-view.interfaces.js';
 import {OptPipelineViewState} from './panes/opt-pipeline.interfaces.js';
 import {MonacoPane, Pane} from './panes/pane';
 import {MonacoPaneState, PaneState} from './panes/pane.interfaces.js';
+import type {Lib} from './widgets/libs-widget.interfaces.js';
 
 /**
  * Component name constants with 'as const' assertions.
@@ -93,7 +94,10 @@ export type StateWithTree = {tree: number};
 export type StateWithId = {id: number};
 export type EmptyState = Record<never, never>;
 
-export type EmptyCompilerState = StateWithLanguage & StateWithEditor;
+/** What a new compiler or executor starts with in place of its language's defaults. */
+export type NewPaneStart = {libs?: Lib[]; options?: string};
+
+export type EmptyCompilerState = StateWithLanguage & StateWithEditor & NewPaneStart;
 export type PopulatedCompilerState = StateWithEditor & {
     filters: CompilerOutputOptions | undefined;
     options: unknown;
@@ -106,7 +110,8 @@ export type PopulatedCompilerState = StateWithEditor & {
 export type CompilerForTreeState = StateWithLanguage & StateWithTree;
 
 export type EmptyExecutorState = StateWithLanguage &
-    StateWithEditor & {
+    StateWithEditor &
+    NewPaneStart & {
         compilationPanelShown: boolean;
         compilerOutShown: boolean;
     };
@@ -245,6 +250,7 @@ export type PopulatedConformanceViewState = {
     treeid: number;
     langId: string;
     source: string;
+    libs?: Lib[];
 };
 
 export type EmptyIrViewState = EmptyState;

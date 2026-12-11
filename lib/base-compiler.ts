@@ -4432,8 +4432,8 @@ export class BaseCompiler {
     }
 
     /**
-     * The intermediate exactly as the compiler wrote it, before any asm filtering, with the support files from properties,
-     * for another compiler to take as its input.
+     * The intermediate exactly as the compiler wrote it, before any asm filtering, for another compiler to take as its
+     * input.
      */
     protected async getHandoff(
         result: CompilationResult,
@@ -4460,41 +4460,12 @@ export class BaseCompiler {
             }
         }
         const mainFile = path.basename(outputFilename);
-        let supportFiles: FiledataPair[];
-        try {
-            supportFiles = await Promise.all(
-                (await this.listHandoffFiles()).map(async file => ({
-                    filename: path.basename(file),
-                    contents: await fs.readFile(file, 'utf8'),
-                })),
-            );
-        } catch (e) {
-            logger.error(`Can't read the hand-off files of ${this.compiler.id}: ${e}`);
-            return {error: "The files that go with the output aren't installed"};
-        }
         return {
             lang: unwrap(this.compiler.handoffLanguage),
-            files: [{filename: mainFile, contents: text}, ...supportFiles],
+            files: [{filename: mainFile, contents: text}],
             mainFile,
             lineSources: this.getHandoffLineSources(text),
         };
-    }
-
-    /** The handoffFiles, with an entry like `dir/*.h` standing for the files in `dir` whose names end in `.h`. */
-    private async listHandoffFiles(): Promise<string[]> {
-        const lists = await Promise.all(
-            (this.compiler.handoffFiles ?? []).map(async file => {
-                const name = path.basename(file);
-                if (!name.startsWith('*')) return [file];
-                const dir = path.dirname(file);
-                const entries = await fs.readdir(dir, {withFileTypes: true});
-                return entries
-                    .filter(entry => entry.isFile() && entry.name.endsWith(name.substring(1)))
-                    .map(entry => path.join(dir, entry.name))
-                    .sort();
-            }),
-        );
-        return lists.flat();
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */

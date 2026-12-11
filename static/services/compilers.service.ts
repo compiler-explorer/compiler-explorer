@@ -107,6 +107,8 @@ export class CompilersService {
         'supportsFiltersInBinary',
         'supportsDarkBackgroundColours',
         'handoffLanguage',
+        'handoffLibraries',
+        'handoffOptions',
     ];
 
     private async fetchCompilersForLang(langId: string): Promise<Record<string, CompilerInfo>> {

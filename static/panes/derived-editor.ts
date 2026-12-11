@@ -29,8 +29,9 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
+import type {NewPaneStart} from '../components.interfaces.js';
 import {EditorState} from './editor.interfaces.js';
-import {Editor, UpstreamInput} from './editor.js';
+import {Editor} from './editor.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 
 /**
@@ -46,7 +47,8 @@ export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamName = '';
     private upstreamEditorId = 0;
-    private input: UpstreamInput = {files: []};
+    private upstreamError?: string;
+    private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
@@ -57,7 +59,7 @@ export class DerivedEditor extends Editor {
     override initializeStateDependentProperties(state: MonacoPaneState & EditorState): void {
         super.initializeStateDependentProperties(state);
         this.upstream = unwrap(state.upstream).compiler;
-        this.input = {files: [], error: `Waiting for compiler #${this.upstream}`};
+        this.upstreamError = `Waiting for compiler #${this.upstream}`;
     }
 
     override initialize(state: MonacoPaneState & EditorState): void {
@@ -89,8 +91,13 @@ export class DerivedEditor extends Editor {
         else layout.on('initialised', checkUpstream);
     }
 
-    override getUpstreamInput(): UpstreamInput {
-        return this.input;
+    override getUpstreamError(): string | undefined {
+        return this.upstreamError;
+    }
+
+    // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
+    protected override newPaneStart(): NewPaneStart | undefined {
+        return this.handoffStart;
     }
 
     override updateState(): void {
@@ -100,7 +107,7 @@ export class DerivedEditor extends Editor {
     }
 
     override updateEditorCode(): void {
-        if (this.input.error) this.setSource(`<${this.input.error}>`);
+        if (this.upstreamError) this.setSource(`<${this.upstreamError}>`);
     }
 
     override getPaneName(): string {
@@ -111,6 +118,15 @@ export class DerivedEditor extends Editor {
     override onCompiler(compilerId: number, compiler: CompilerInfo | null, options: string, editorId: number): void {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
+        this.handoffStart = compiler
+            ? {
+                  // Only when there are some: libraries in a new pane's state replace the language's defaults.
+                  libs: compiler.handoffLibraries?.length
+                      ? compiler.handoffLibraries.map(lib => ({name: lib.id, ver: lib.version}))
+                      : undefined,
+                  options: compiler.handoffOptions,
+              }
+            : undefined;
         this.upstreamEditorId = editorId;
         this.updateTitle();
         // A hand-edited link could make a loop, where nothing ever compiles.
@@ -144,14 +160,14 @@ export class DerivedEditor extends Editor {
                 `${compiler.name} hands on ${handoff.lang}, but this editor is ${this.currentLanguage?.name}`,
             );
         } else {
-            this.input = {files: handoff.files.filter(file => file.filename !== handoff.mainFile)};
+            this.upstreamError = undefined;
             this.lineSources = handoff.lineSources;
             this.show(handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '');
         }
     }
 
     private showError(error: string): void {
-        this.input = {files: [], error};
+        this.upstreamError = error;
         this.lineSources = undefined;
         this.show(`<${error}>`);
     }
@@ -177,16 +193,13 @@ export class DerivedEditor extends Editor {
     }
 
     // Our compilers report the lines that came from the upstream's source under its name, in its numbering: mark each
-    // line here that came from it. Lines of the support files (such as headers) aren't in this editor.
+    // line here that came from it.
     override collectOutputWidgets(output: (ResultLine & {sourcePane: string})[]) {
         const file = this.lineSources?.file;
-        const supportFiles = new Set(this.input.files.map(support => support.filename));
         return super.collectOutputWidgets(
             output.flatMap(obj => {
                 const {tag, ...rest} = obj;
-                if (!tag?.file) return [obj];
-                if (supportFiles.has(tag.file)) return [rest];
-                if (tag.file !== file) return [obj];
+                if (!file || tag?.file !== file) return [obj];
                 const lines = this.linesFrom(tag.line ?? 0);
                 if (lines.length === 0) return [rest];
                 return lines.map(line => ({

@@ -304,9 +304,11 @@ export class CompilerFinder {
             supportsAsmDocs: props('supportsAsmDocs', true),
             supportsClangirView: !!props('supportsClangirView', false),
             handoffLanguage: props<string>('handoffLanguage'),
-            handoffFiles: splitArrayPropsOrEmpty('handoffFiles', path.delimiter)
-                // biome-ignore lint/suspicious/noTemplateCurlyInString: This is an intentional placeholder replaced at runtime
-                .map(x => path.normalize(x.replace('${exePath}', exePath))),
+            handoffLibraries: splitArrayPropsOrEmpty('handoffLibraries', ':').map(lib => {
+                const dot = lib.indexOf('.');
+                return {id: lib.substring(0, dot), version: lib.substring(dot + 1)};
+            }),
+            handoffOptions: props<string>('handoffOptions'),
             instructionSet: instructionSet === '' ? null : instructionSet,
             needsMulti: !!props('needsMulti', true),
             adarts: props('adarts', ''),

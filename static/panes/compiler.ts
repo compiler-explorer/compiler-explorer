@@ -1426,7 +1426,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache: boolean) {
-        const upstream = this.hub.getEditorById(this.sourceEditorId ?? 0)?.getUpstreamInput();
+        const upstreamError = this.hub.getEditorById(this.sourceEditorId ?? 0)?.getUpstreamError();
         this.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -1435,14 +1435,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     compiler: this.compiler ? this.compiler.id : '',
                     options: options,
                     lang: this.currentLangId,
-                    files: [...sourceAndFiles.files, ...(upstream?.files ?? [])],
+                    files: sourceAndFiles.files,
                     bypassCache: BypassCache.None,
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
-                } else if (upstream?.error) {
-                    this.onCompileResponse(request, this.errorResult(`<${upstream.error}>`), false);
+                } else if (upstreamError) {
+                    this.onCompileResponse(request, this.errorResult(`<${upstreamError}>`), false);
                 } else {
                     this.sendCompile(request);
                 }

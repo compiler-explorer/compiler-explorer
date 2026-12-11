@@ -40,16 +40,12 @@ describe('cppfront hand-off', () => {
 
     beforeAll(async () => {
         dir = newTempDir();
-        await fs.writeFile(path.join(dir, 'cpp2util.h'), '// util');
-        await fs.writeFile(path.join(dir, 'cpp2regex.h2'), '// not a header');
-        await fs.mkdir(path.join(dir, 'dir.h'));
         const languages = {cpp2_cppfront: {id: 'cpp2_cppfront', extensions: ['.cpp2']}};
         compiler = new CppFrontCompiler(
             makeFakeCompilerInfo({
                 exe: 'cppfront',
                 lang: 'cpp2_cppfront',
                 handoffLanguage: 'c++',
-                handoffFiles: [path.join(dir, '*.h')],
             }),
             makeCompilationEnvironment({languages}),
         );
@@ -66,7 +62,7 @@ describe('cppfront hand-off', () => {
         vi.restoreAllMocks();
     });
 
-    it('hands on the output and support files, with the temp dir masked and the source lines', async () => {
+    it('hands on the output, with the temp dir masked, and the source lines', async () => {
         expect(await getHandoff({})).toEqual({
             lang: 'c++',
             mainFile: 'example.cpp',
@@ -77,7 +73,6 @@ describe('cppfront hand-off', () => {
                         '#include "cpp2util.h"\n#line 1 "example.cpp2"\nauto main() -> int{\n' +
                         '#line 3 "example.cpp2"\n}\n',
                 },
-                {filename: 'cpp2util.h', contents: '// util'},
             ],
             lineSources: {file: 'example.cpp2', lines: [null, 1, 1, 3, 3]},
         });
@@ -87,7 +82,7 @@ describe('cppfront hand-off', () => {
         vi.spyOn(exec, 'maybeRemapJailedDir').mockReturnValue('/app');
         const handoff = await getHandoff({}, {}, 'jailed.cpp');
         expect(handoff).toMatchObject({
-            files: [{filename: 'jailed.cpp', contents: '#line 1 "example.cpp2"\nauto main() -> int{\n'}, {}],
+            files: [{filename: 'jailed.cpp', contents: '#line 1 "example.cpp2"\nauto main() -> int{\n'}],
         });
     });
 
