@@ -378,7 +378,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         return undefined;
     }
 
-    protected newPaneStart(): NewPaneStart | undefined {
+    /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
+    newPaneStart(): NewPaneStart | undefined {
         return undefined;
     }
 

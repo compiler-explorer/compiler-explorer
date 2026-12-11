@@ -96,7 +96,7 @@ export class DerivedEditor extends Editor {
     }
 
     // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
-    protected override newPaneStart(): NewPaneStart | undefined {
+    override newPaneStart(): NewPaneStart | undefined {
         return this.handoffStart;
     }
 

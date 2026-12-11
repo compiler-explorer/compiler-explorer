@@ -222,7 +222,10 @@ export class Conformance extends Pane<ConformanceViewState> {
                 // Compiler id which is being used
                 compilerId: '',
                 // Options which are in use: a new entry starts with the language's defaults
-                options: languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ?? '',
+                options:
+                    this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.newPaneStart()?.options ??
+                    languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ??
+                    '',
             };
         }
         const newSelector = this.selectorTemplate.clone();
