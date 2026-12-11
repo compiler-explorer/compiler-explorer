@@ -189,7 +189,7 @@ export type PPOutput = {
 export type Handoff =
     | {
           /** The CE language id of the files. */
-          language: string;
+          lang: string;
           files: FiledataPair[];
           mainFile: string;
           /** For each line of the main file, the line of the compiled source it came from, where known. */

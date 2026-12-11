@@ -59,7 +59,7 @@ describe('cppfront hand-off', () => {
 
     it('hands on the output and support files, with the temp dir masked and the source lines', async () => {
         expect(await getHandoff({})).toEqual({
-            language: 'c++',
+            lang: 'c++',
             mainFile: 'example.cpp',
             files: [
                 {

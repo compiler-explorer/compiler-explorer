@@ -190,7 +190,7 @@ otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` to get the compiler's intermediate output, for another compiler to take
 as its input. Only a compiler with a `handoffLanguage` (in `/api/compilers`, e.g. cppfront) has one. The result then has
-`handoff`: either `{"error": "..."}`, or `{"language": "<language id>", "mainFile": "...", "files": [...], "lineSources":
+`handoff`: either `{"error": "..."}`, or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources":
 [...]}`. `files` holds the intermediate exactly as the compiler wrote it, unaffected by `filters`, plus the files it
 needs (such as cppfront's `cpp2util.h`). To compile it, send the main file's contents as `source` and the others as
 `files` to a compiler of that language. `lineSources`, where present, gives for each line of the main file the line of

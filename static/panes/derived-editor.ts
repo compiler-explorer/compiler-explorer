@@ -76,6 +76,15 @@ export class DerivedEditor extends Editor {
             this.eventHub.emit('derivedEditorOpen', this.upstream);
             this.eventHub.emit('findCompilers');
         });
+        // A link naming a compiler that isn't in it would otherwise wait for good.
+        const layout = this.container.layoutManager;
+        const checkUpstream = () => {
+            if (!layout.root.getComponentsByName('compiler').some((c: {id: number}) => c.id === this.upstream)) {
+                this.showError(`Compiler #${this.upstream} isn't open`);
+            }
+        };
+        if (layout.isInitialised) checkUpstream();
+        else layout.on('initialised', checkUpstream);
     }
 
     override getUpstreamInput(): UpstreamInput {
@@ -128,9 +137,9 @@ export class DerivedEditor extends Editor {
             if (result.code !== 0) this.showError(`${compiler.name}'s compilation failed`);
         } else if ('error' in handoff) {
             this.showError(`${compiler.name}: ${handoff.error}`);
-        } else if (handoff.language !== this.currentLanguage?.id) {
+        } else if (handoff.lang !== this.currentLanguage?.id) {
             this.showError(
-                `${compiler.name} hands on ${handoff.language}, but this editor is ${this.currentLanguage?.name}`,
+                `${compiler.name} hands on ${handoff.lang}, but this editor is ${this.currentLanguage?.name}`,
             );
         } else {
             this.input = {files: handoff.files.filter(file => file.filename !== handoff.mainFile)};

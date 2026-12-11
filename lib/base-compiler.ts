@@ -4466,7 +4466,7 @@ export class BaseCompiler {
             return {error: "The files that go with the output aren't installed"};
         }
         return {
-            language: this.compiler.handoffLanguage ?? '',
+            lang: this.compiler.handoffLanguage ?? '',
             files: [{filename: mainFile, contents: text}, ...supportFiles],
             mainFile,
             lineSources: this.getHandoffLineSources(text),
