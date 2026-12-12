@@ -83,7 +83,7 @@ export class DerivedEditor extends Editor {
         // Once the hub knows about this editor: the upstream has to compile again to hand on its output, and
         // findCompilers gets us its name and editor.
         this.container.on('open', () => {
-            this.eventHub.emit('derivedEditorOpen', this.upstream);
+            if (this.handoffCompiler) this.eventHub.emit('derivedEditorOpen', this.handoffCompiler);
             this.eventHub.emit('findCompilers');
         });
         // A link naming a compiler that isn't in it would otherwise wait for good.

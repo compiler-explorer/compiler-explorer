@@ -3831,9 +3831,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 overrides: this.compilerShared.getOverrides(),
             };
 
-            const info = this.infoByLang[this.currentLangId] || {};
+            // A language this pane hasn't had starts as a new pane on its editor would, e.g. with what a hand-off needs.
+            const remembered = this.infoByLang[this.currentLangId];
+            const start = remembered ? undefined : this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+            const info = remembered ?? {options: start?.options};
             this.deferCompiles = true;
-            this.initLangAndCompiler({lang: newLangId, compiler: info.compiler}).then(() => {
+            this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler}).then(() => {
+                if (start?.libs) this.libsWidget?.loadState({libs: start.libs});
                 this.updateCompilersSelector(info);
                 this.updateState();
                 this.updateCompilerUI();
