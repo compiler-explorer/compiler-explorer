@@ -29,6 +29,7 @@ import express, {Express} from 'express';
 import request from 'supertest';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
+import {unwrap} from '../../lib/assert.js';
 import type {BaseCompiler} from '../../lib/base-compiler.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
@@ -649,7 +650,9 @@ describe('Compiler tests', () => {
     });
 
     describe('Chained compiles', () => {
-        async function compileDownstreamOf(handoff: unknown) {
+        const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
+
+        async function compileDownstreamOf(handoff: unknown, canHandOn = true) {
             await compileHandler.setCompilers(
                 [
                     {
@@ -657,6 +660,7 @@ describe('Compiler tests', () => {
                         id: 'up',
                         name: 'Upstream',
                         lang: 'a',
+                        handoffLanguage: canHandOn ? 'b' : undefined,
                         fakeResult: {code: 0, handoff},
                     },
                     {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: {code: 0}},
@@ -664,7 +668,7 @@ describe('Compiler tests', () => {
                 null,
             );
             compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
-            const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
+            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
             const res = await request(app)
                 .post('/down/compile')
                 .set('Accept', 'application/json')
@@ -675,11 +679,11 @@ describe('Compiler tests', () => {
                     options: {compilerOptions: {upstream}},
                 })
                 .expect(200);
-            return res.body;
+            return {body: res.body, upstreamCompile};
         }
 
         it("compiles the upstream's hand-off in place of the request's source", async () => {
-            const body = await compileDownstreamOf({
+            const {body, upstreamCompile} = await compileDownstreamOf({
                 lang: 'b',
                 mainFile: 'out.cpp',
                 files: [
@@ -692,16 +696,31 @@ describe('Compiler tests', () => {
                 {filename: 'own.h', contents: 'own'},
                 {filename: 'out.h', contents: 'header'},
             ]);
+            // Without running it: the chain has no use for the upstream's run.
+            expect(upstreamCompile.mock.lastCall?.at(-1)).toBe(false);
         });
 
         it("fails with the upstream's hand-off error", async () => {
-            const body = await compileDownstreamOf({error: 'The compilation failed'});
+            const {body} = await compileDownstreamOf({error: 'The compilation failed'});
             expect(body).toEqual({
                 code: -1,
                 timedOut: false,
                 stdout: [],
                 stderr: [{text: '<Upstream: The compilation failed>'}],
             });
+        });
+
+        it("doesn't compile an upstream that can't hand on its output", async () => {
+            const {body, upstreamCompile} = await compileDownstreamOf(undefined, false);
+            expect(body.stderr).toEqual([{text: "<Upstream can't hand on its output>"}]);
+            expect(upstreamCompile).not.toHaveBeenCalled();
+        });
+
+        it('rejects an upstream on a project build', async () => {
+            await request(app)
+                .post('/down/build/cmake')
+                .send({source: '', files: [], options: {compilerOptions: {upstream}}})
+                .expect(400);
         });
     });
 

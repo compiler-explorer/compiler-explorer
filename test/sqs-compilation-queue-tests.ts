@@ -314,7 +314,7 @@ describe('A compilation worker given a request that waits on a remote execution'
             getInfo: () => ({id: 'gcc'}),
             getDefaultFilters: () => ({}),
             compile: async (...args: any[]) => {
-                args.at(-1)();
+                args[9]();
                 await new Promise<void>(resolve => {
                     finishRun = resolve;
                 });
@@ -351,7 +351,7 @@ describe('A compilation worker reporting its status', () => {
             getDefaultFilters: () => ({}),
             compile: async (...args: any[]) => {
                 if (compileMs) await vi.advanceTimersByTimeAsync(compileMs);
-                args.at(-1)((listener: (status: any) => void) => {
+                args[9]((listener: (status: any) => void) => {
                     listener({state: 'waiting-for-host', queueDepth: 3});
                     listener({state: 'running'});
                 });
