@@ -1292,6 +1292,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    wlang: {
+        name: 'wlang',
+        monaco: 'wlang',
+        extensions: ['.w'],
+        alias: [],
+        logoFilename: 'wlang.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
 };
 
 export const languages = Object.fromEntries(
