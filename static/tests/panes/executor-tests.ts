@@ -38,6 +38,7 @@ describe('Executor language change', () => {
         let compilerOf = 'g++';
         const compiled: string[] = [];
         Object.assign(executor, {
+            initialStateLoaded: true,
             sourceEditorId: 1,
             currentLangId: 'c++',
             deferCompiles: false,
