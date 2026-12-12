@@ -238,13 +238,11 @@ export function extraUnitsCacheKey(digest: string) {
     return {handoffExtraUnits: digest};
 }
 
-// The extra units of hand-offs this process has just made, for whoever compiled them: they're in no result.
-const madeExtraUnits = new WeakMap<Handoff, FiledataPair[]>();
-
-/** A hand-off's extra units, if this process made it rather than finding it in the cache. */
-export function madeExtraUnitsOf(handoff: Handoff): FiledataPair[] | undefined {
-    return madeExtraUnits.get(handoff);
-}
+/**
+ * Given to compile() for an upstream of a chain. It isn't run, as the chain has no use for its run, and a hand-off it
+ * makes puts its extra units here, as they're in no result.
+ */
+export type UpstreamCompile = {extraUnits?: FiledataPair[]};
 
 export function completedExecution(result: CompilationResult): StartedExecution {
     return {remote: false, finish: async () => result, cancel: () => {}};
@@ -4077,8 +4075,8 @@ export class BaseCompiler {
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
         onWaiting?: OnWaiting,
-        // False to compile without running, as asked or not; it can still use the result cached for a run.
-        execute = true,
+        // Can still use the result cached for a run.
+        asUpstream?: UpstreamCompile,
     ) {
         const optionsError = this.checkOptions(options);
         if (optionsError) throw optionsError;
@@ -4114,7 +4112,7 @@ export class BaseCompiler {
 
         const adaptedRequest = this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files);
 
-        const doExecute = filters.execute && execute;
+        const doExecute = filters.execute && !asUpstream;
         filters = Object.assign({}, filters);
         filters.execute = false;
 
@@ -4157,7 +4155,7 @@ export class BaseCompiler {
                 const res = await (async () => {
                     source = this.preProcess(source, filters);
 
-                    if (backendOptions.executorRequest && execute) {
+                    if (backendOptions.executorRequest && !asUpstream) {
                         const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
                         return async () => {
                             const execResult = await this.waitForExecution(started, onWaiting);
@@ -4222,6 +4220,9 @@ export class BaseCompiler {
                             optOutput,
                             stackUsageOutput,
                             bypassCache,
+                            undefined,
+                            undefined,
+                            asUpstream,
                         );
                         return async () => {
                             if (after.execution) {
@@ -4269,6 +4270,7 @@ export class BaseCompiler {
         bypassCache: BypassCache,
         customBuildPath?: string,
         delayCaching?: boolean,
+        asUpstream?: UpstreamCompile,
     ): Promise<{result: CompilationResult; execution?: StartedExecution}> {
         // Start the execution as soon as we can, but only await it at the end. Observed from the start: it can reject
         // while what follows is still awaiting, long before anything awaits it.
@@ -4290,7 +4292,7 @@ export class BaseCompiler {
             const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
             if (backendOptions.produceHandoff) {
-                result.handoff = await this.getHandoff(result, compilationInfo.outputFilename, filters);
+                result.handoff = await this.getHandoff(result, compilationInfo.outputFilename, filters, asUpstream);
             }
 
             result.tools = _.union(
@@ -4492,6 +4494,7 @@ export class BaseCompiler {
         result: CompilationResult,
         outputFilename: string,
         filters: ParseFiltersAndOutputOptions,
+        asUpstream?: UpstreamCompile,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
@@ -4521,7 +4524,7 @@ export class BaseCompiler {
             handoff.extraUnits = units.map(file => file.filename);
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
-            madeExtraUnits.set(handoff, units);
+            if (asUpstream) asUpstream.extraUnits = units;
         }
         return handoff;
     }

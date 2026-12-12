@@ -28,7 +28,7 @@ import path from 'node:path';
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {unwrap} from '../lib/assert.js';
-import {madeExtraUnitsOf} from '../lib/base-compiler.js';
+import {UpstreamCompile} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {NimCompiler} from '../lib/compilers/nim.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
@@ -80,10 +80,12 @@ describe('Nim', () => {
         );
         await fs.writeFile(`${output}.cache/@psystem.nim.c`, 'int s;\n');
         await fs.writeFile(`${output}.cache/@mexample.nim.c.o`, '');
+        const asUpstream: UpstreamCompile = {};
         const handoff = await (compiler as any).getHandoff(
             {code: 0, dirPath: dir, compilationOptions: ['compile'], inputFilename: source},
             output,
             {binary: true},
+            asUpstream,
         );
         expect(handoff).toEqual({
             lang: 'c',
@@ -99,8 +101,8 @@ describe('Nim', () => {
             extraUnitsDigest: expect.any(String),
             lineSources: {file: 'example.nim', lines: [null, null, 3, 3, null, null]},
         });
-        // Not in the result, but its compiler's caller can have them.
-        expect(madeExtraUnitsOf(handoff)).toEqual([{filename: '@psystem.nim.c', contents: 'int s;\n'}]);
+        // Not in the result, but a chain's compile of it can have them.
+        expect(asUpstream.extraUnits).toEqual([{filename: '@psystem.nim.c', contents: 'int s;\n'}]);
         expect(
             await (compiler as any).getHandoff(
                 {code: 0, dirPath: dir, compilationOptions: ['js'], inputFilename: source},

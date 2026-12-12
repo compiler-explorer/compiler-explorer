@@ -34,7 +34,12 @@ import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js'
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
 import {fakeProps} from '../../lib/properties.js';
-import {ActiveTool, BypassCache, LegacyCompatibleActiveTool} from '../../types/compilation/compilation.interfaces.js';
+import {
+    ActiveTool,
+    BypassCache,
+    FiledataPair,
+    LegacyCompatibleActiveTool,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {makeCompilationEnvironment} from '../utils.js';
 
@@ -662,7 +667,7 @@ describe('Compiler tests', () => {
 
         const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
 
-        async function compileDownstreamOf(handoff: unknown, canHandOn = true) {
+        async function compileDownstreamOf(handoff: unknown, canHandOn = true, madeUnits?: FiledataPair[]) {
             await compileHandler.setCompilers(
                 [
                     {
@@ -678,7 +683,14 @@ describe('Compiler tests', () => {
                 null,
             );
             compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
-            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const up = unwrap(compileHandler.findCompiler('a', 'up'));
+            const upstreamCompile = vi.spyOn(up, 'compile');
+            // As a real compile that made its hand-off, rather than found it in the cache.
+            if (madeUnits)
+                upstreamCompile.mockImplementation((...args: any[]) => {
+                    if (args[10]) args[10].extraUnits = madeUnits;
+                    return FakeCompiler.prototype.compile.apply(up, args as any);
+                });
             const res = await request(app)
                 .post('/down/compile')
                 .set('Accept', 'application/json')
@@ -712,8 +724,16 @@ describe('Compiler tests', () => {
                 {filename: 'own.h', contents: 'own'},
                 {filename: 'out.c', contents: 'unit'},
             ]);
-            // Without running it: the chain has no use for the upstream's run.
-            expect(upstreamCompile.mock.lastCall?.at(-1)).toBe(false);
+            // As an upstream, which isn't run.
+            expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it('takes extra units from an upstream compile that made them, with no cache', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit]);
+            expect(upstreamCompile).toHaveBeenCalledOnce();
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
         });
 
         it("compiles the upstream again when its extra units aren't cached", async () => {
