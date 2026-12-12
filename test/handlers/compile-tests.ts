@@ -648,6 +648,63 @@ describe('Compiler tests', () => {
         });
     });
 
+    describe('Chained compiles', () => {
+        async function compileDownstreamOf(handoff: unknown) {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        name: 'Upstream',
+                        lang: 'a',
+                        fakeResult: {code: 0, handoff},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: {code: 0}},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'b',
+                    source: '',
+                    files: [{filename: 'own.h', contents: 'own'}],
+                    options: {compilerOptions: {upstream}},
+                })
+                .expect(200);
+            return res.body;
+        }
+
+        it("compiles the upstream's hand-off in place of the request's source", async () => {
+            const body = await compileDownstreamOf({
+                lang: 'b',
+                mainFile: 'out.cpp',
+                files: [
+                    {filename: 'out.cpp', contents: 'handed on'},
+                    {filename: 'out.h', contents: 'header'},
+                ],
+            });
+            expect(body.input.source).toEqual('handed on');
+            expect(body.input.files).toEqual([
+                {filename: 'own.h', contents: 'own'},
+                {filename: 'out.h', contents: 'header'},
+            ]);
+        });
+
+        it("fails with the upstream's hand-off error", async () => {
+            const body = await compileDownstreamOf({error: 'The compilation failed'});
+            expect(body).toEqual({
+                code: -1,
+                timedOut: false,
+                stdout: [],
+                stderr: [{text: '<Upstream: The compilation failed>'}],
+            });
+        });
+    });
+
     describe('Compiler executable discovery', () => {
         afterEach(() => vi.restoreAllMocks());
 

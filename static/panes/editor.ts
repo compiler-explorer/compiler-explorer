@@ -59,7 +59,7 @@ import '../modes/_all';
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationResult, UpstreamRequest} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
@@ -375,6 +375,14 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /** Why the panes on this editor shouldn't compile it: only a derived editor has a reason. */
     getUpstreamError(): string | undefined {
+        return undefined;
+    }
+
+    /**
+     * The request whose hand-off is this editor's source, for the panes on it to send in place of the source itself:
+     * only a derived editor has one.
+     */
+    getUpstreamRequest(): UpstreamRequest | undefined {
         return undefined;
     }
 

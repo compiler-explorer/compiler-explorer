@@ -25,7 +25,11 @@
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationRequest,
+    CompilationResult,
+    UpstreamRequest,
+} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
@@ -53,6 +57,7 @@ export class DerivedEditor extends Editor {
     private upstreamName = '';
     private upstreamEditorId = 0;
     private upstreamError?: string;
+    private upstreamRequest?: UpstreamRequest;
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
@@ -111,6 +116,10 @@ export class DerivedEditor extends Editor {
         return this.upstreamError;
     }
 
+    override getUpstreamRequest(): UpstreamRequest | undefined {
+        return this.upstreamError ? undefined : this.upstreamRequest;
+    }
+
     // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
     override newPaneStart(): NewPaneStart | undefined {
         return this.handoffStart;
@@ -157,7 +166,14 @@ export class DerivedEditor extends Editor {
         }
     }
 
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
+    override onCompileResult(
+        compilerId: number,
+        compiler: CompilerInfo,
+        result: CompilationResult,
+        source?: string,
+        language?: unknown,
+        request?: CompilationRequest,
+    ): void {
         if (compilerId !== this.upstream) {
             super.onCompileResult(compilerId, compiler, result);
             return;
@@ -173,8 +189,13 @@ export class DerivedEditor extends Editor {
             if (result.code !== 0) this.showError(`${compiler.name}'s compilation failed`);
         } else if ('error' in handoff) {
             this.showError(`${compiler.name}: ${handoff.error}`);
+        } else if (!request) {
+            this.showError(`${compiler.name}'s request is unknown`);
         } else {
             this.upstreamError = undefined;
+            // Our panes send this in place of the hand-off, and the server compiles it (usually a cache hit) to get it.
+            const {bypassCache, ...upstreamRequest} = request;
+            this.upstreamRequest = upstreamRequest;
             this.lineSources = handoff.lineSources;
             const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
             if (handoff.lang === this.currentLanguage?.id) {

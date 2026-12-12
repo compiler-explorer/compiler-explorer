@@ -27,7 +27,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 // the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 
-import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import type {CompilationRequest, CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Editor} from '../../panes/editor.js';
@@ -48,6 +48,15 @@ const handoffResult = {
         lineSources: {file: 'example.cpp2', lines: [null, 3, 4]},
     },
 } as unknown as CompilationResult;
+
+const upstreamRequest = {
+    source: 'main: () = {}',
+    compiler: 'cppfront',
+    lang: 'cpp2_cppfront',
+    options: {userArguments: ''},
+    files: [],
+    bypassCache: 0,
+} as unknown as CompilationRequest;
 
 function makeEditor(compileOnChange = true) {
     vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
@@ -86,9 +95,12 @@ describe('Derived editor', () => {
 
     it("shows the upstream's hand-off, and lets its compilers compile it", () => {
         const {editor} = makeEditor();
-        editor.onCompileResult(1, cppfront, handoffResult);
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect((editor as any).setSource).toHaveBeenCalledWith('#include "cpp2util.h"\nint main() {\n}\n');
         expect(editor.getUpstreamError()).toBeUndefined();
+        // What its panes send in place of the hand-off: the upstream's request, which the server compiles again.
+        const {bypassCache, ...sent} = upstreamRequest;
+        expect(editor.getUpstreamRequest()).toEqual(sent);
     });
 
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
@@ -102,11 +114,25 @@ describe('Derived editor', () => {
 
     it("shows the upstream's errors, and stops its compilers compiling", () => {
         const {editor} = makeEditor();
-        editor.onCompileResult(1, cppfront, {code: 1, handoff: {error: 'The compilation failed'}} as any);
+        editor.onCompileResult(
+            1,
+            cppfront,
+            {code: 1, handoff: {error: 'The compilation failed'}} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
         expect(editor.getUpstreamError()).toEqual('cppfront: The compilation failed');
-        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'zz'}} as any);
+        editor.onCompileResult(
+            1,
+            cppfront,
+            {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'zz'}} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
         expect(editor.getUpstreamError()).toEqual("cppfront hands on zz, which this site doesn't have");
-        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult);
+        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult, '', undefined, upstreamRequest);
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
@@ -119,7 +145,14 @@ describe('Derived editor', () => {
             setSource(text);
         });
         (editor as any).onLanguageChange = vi.fn(() => order.push('language'));
-        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any);
+        editor.onCompileResult(
+            1,
+            cppfront,
+            {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
         expect((editor as any).onLanguageChange).toHaveBeenCalledWith('c');
         expect(order).toEqual(['text', 'language']);
         expect(editor.getUpstreamError()).toBeUndefined();
@@ -128,23 +161,23 @@ describe('Derived editor', () => {
 
     it('has its compilers follow the upstream when they only compile on request', () => {
         const {editor, emit} = makeEditor(false);
-        editor.onCompileResult(1, cppfront, handoffResult);
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect(emit).toHaveBeenCalledWith('requestCompilation', 2, false);
         // The same output again: nothing to do, and the text (with our compilers' markers) stays.
-        editor.onCompileResult(1, cppfront, handoffResult);
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect(emit).toHaveBeenCalledTimes(1);
         expect((editor as any).setSource).toHaveBeenCalledTimes(1);
     });
 
     it('leaves compiling on a change to its compilers when they compile on every change', () => {
         const {editor, emit} = makeEditor(true);
-        editor.onCompileResult(1, cppfront, handoffResult);
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect(emit).not.toHaveBeenCalledWith('requestCompilation', expect.anything(), expect.anything());
     });
 
     it("marks its compilers' diagnostics for the upstream's source on the lines that came from it", () => {
         const {editor} = makeEditor();
-        editor.onCompileResult(1, cppfront, handoffResult);
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         const collect = vi.spyOn(Editor.prototype, 'collectOutputWidgets').mockReturnValue({fixes: [], widgets: []});
         const line = (tag?: object) => ({text: 'x', sourcePane: 'g++', tag: tag as any});
         editor.collectOutputWidgets([

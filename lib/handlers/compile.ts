@@ -209,6 +209,7 @@ const compilerOptionsSchema = z.object({
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
     produceHandoff: z.boolean().nullish(),
+    upstream: optionObject.nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
@@ -231,6 +232,8 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
     const known = compilerOptionsSchema.shape;
     return Object.fromEntries(Object.entries(input).filter(([key]) => Object.hasOwn(known, key)));
 }
+
+const MAX_CHAIN_LINKS = 8;
 
 export class CompileHandler implements ICompileHandler {
     private compilersById: Partial<Record<LanguageKey, Record<string, BaseCompiler>>> = {};
@@ -663,6 +666,49 @@ export class CompileHandler implements ICompileHandler {
         };
     }
 
+    /**
+     * The source and files of a compile whose request names its `upstream`: the main file of that compile's hand-off,
+     * and its other files after the request's own. The upstream is compiled as its own request asked, so it is usually
+     * a cache hit. The downstream's cache key holds this resolved text, so a newer upstream compiler can't leave it
+     * stale. Gives a failed result if there's no hand-off to take.
+     */
+    static async resolveUpstream(
+        env: CompilationEnvironment,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        depth = 0,
+    ): Promise<{source: string; files: FiledataPair[]} | CompilationResult> {
+        const upstream = request.backendOptions.upstream;
+        if (!upstream) return {source: request.source, files};
+        const failed = (text: string): CompilationResult => ({code: -1, timedOut: false, stdout: [], stderr: [{text}]});
+        // Each link is a compile: one request mustn't be able to ask for any number of them.
+        if (depth >= MAX_CHAIN_LINKS) return failed(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
+        const compiler = env.findCompiler(upstream.lang, upstream.compiler);
+        if (!compiler || compiler.getRemote()) return failed(`<No compiler ${upstream.compiler} here to hand on>`);
+        const parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
+        parsed.backendOptions.produceHandoff = true;
+        // The upstream can take its own source from further up a chain.
+        const input = await CompileHandler.resolveUpstream(env, parsed, upstream.files ?? [], depth + 1);
+        if ('code' in input) return input;
+        const result = await compiler.compile(
+            input.source,
+            parsed.options,
+            parsed.backendOptions,
+            parsed.filters,
+            request.bypassCache,
+            parsed.tools,
+            parsed.executeParameters,
+            parsed.libraries,
+            input.files,
+        );
+        const handoff = result.handoff;
+        if (!handoff) return failed(`<${compiler.getInfo().name} can't hand on its output>`);
+        if ('error' in handoff) return failed(`<${compiler.getInfo().name}: ${handoff.error}>`);
+        const main = handoff.files.find(file => file.filename === handoff.mainFile);
+        const others = handoff.files.filter(file => file !== main);
+        return {source: main?.contents ?? '', files: [...files, ...others]};
+    }
+
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
         const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
@@ -902,8 +948,22 @@ export class CompileHandler implements ICompileHandler {
             KnownBuildMethod.Compile,
         );
 
-        const work = compiler
-            .compile(source, options, backendOptions, filters, bypassCache, tools, executeParameters, libraries, files)
+        const work = CompileHandler.resolveUpstream(this.compilerEnv, parsedRequest, files)
+            .then(resolved =>
+                'code' in resolved
+                    ? resolved
+                    : compiler.compile(
+                          resolved.source,
+                          options,
+                          backendOptions,
+                          filters,
+                          bypassCache,
+                          tools,
+                          executeParameters,
+                          libraries,
+                          resolved.files,
+                      ),
+            )
             .then((result): RenderedResponse => {
                 if (result.didExecute || result.execResult?.didExecute)
                     this.executeCounter.inc({language: compiler.lang.id});

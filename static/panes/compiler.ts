@@ -170,6 +170,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private assembly: Assembly[];
     private lastResult: CompilationResult | null;
     private lastSource = '';
+    private lastRequest?: CompilationRequest;
     private lastTimeTaken: number;
     private previousScroll: number | null = null;
     private pendingRequestSentAt: number;
@@ -1429,7 +1430,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache: boolean) {
-        const upstreamError = this.hub.getEditorById(this.sourceEditorId ?? 0)?.getUpstreamError();
+        const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        const upstreamError = sourceEditor?.getUpstreamError();
+        const upstream = sourceEditor?.getUpstreamRequest();
         this.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -1442,6 +1445,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     bypassCache: BypassCache.None,
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
+                // The server gets the source from the upstream's request: no need to send it the hand-off back.
+                if (upstream) {
+                    request.source = '';
+                    request.options.compilerOptions.upstream = upstream;
+                }
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
                 } else if (upstreamError) {
@@ -1752,6 +1760,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     onBuildResponse(request: any, result: any, cached: boolean) {
         this.lastSource = this.source;
+        this.lastRequest = undefined;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1847,12 +1856,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 result,
                 this.source,
                 languages[this.currentLangId ?? ''],
+                this.lastRequest,
             );
         }
     }
 
     onCompileResponse(request: any, result: any, cached: boolean): void {
         this.lastSource = this.source;
+        this.lastRequest = request;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -3406,6 +3417,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.lastResult,
                     this.lastSource,
                     this.currentLangId ? languages[this.currentLangId] : undefined,
+                    this.lastRequest,
                 );
             }
             return true;

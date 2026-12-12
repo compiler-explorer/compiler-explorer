@@ -625,18 +625,25 @@ export async function doOneCompilation(
                     KnownBuildMethod.Compile,
                 );
 
-                result = await compiler.compile(
-                    parsedRequest.source,
-                    parsedRequest.options,
-                    parsedRequest.backendOptions,
-                    parsedRequest.filters,
-                    parsedRequest.bypassCache,
-                    parsedRequest.tools,
-                    parsedRequest.executeParameters,
-                    parsedRequest.libraries,
-                    files,
-                    onRemoteWait,
-                );
+                // Only awaited when there's something to resolve, so other compiles start without a pause.
+                const resolved = parsedRequest.backendOptions.upstream
+                    ? await CompileHandler.resolveUpstream(compilationEnvironment, parsedRequest, files)
+                    : {source: parsedRequest.source, files};
+                result =
+                    'code' in resolved
+                        ? resolved
+                        : await compiler.compile(
+                              resolved.source,
+                              parsedRequest.options,
+                              parsedRequest.backendOptions,
+                              parsedRequest.filters,
+                              parsedRequest.bypassCache,
+                              parsedRequest.tools,
+                              parsedRequest.executeParameters,
+                              parsedRequest.libraries,
+                              resolved.files,
+                              onRemoteWait,
+                          );
 
                 if (result.didExecute || result.execResult?.didExecute) {
                     sqsExecuteCounter.inc({language: compiler.lang.id});
