@@ -85,9 +85,21 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
     let packageTarGz: Buffer;
     let zipSlipTarGz: Buffer;
     let sizedDirTarGz: Buffer;
+    let manyFilesTarGz: Buffer;
+    let manyDirsTarGz: Buffer;
     const fileContents = crypto.randomBytes(64 * 1024).toString('hex');
+    const manyFiles: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) manyFiles[`include/file${i}.h`] = `// file ${i}\n`;
+    const manyDirs: Record<string, string> = {};
+    for (let i = 0; i < 6; i++) manyDirs[`dir${i}/file.h`] = `// file ${i}\n`;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
 
     beforeAll(async () => {
+        manyFilesTarGz = await makeTarGz(manyFiles);
+        manyDirsTarGz = await makeTarGz(manyDirs);
         packageTarGz = await makeTarGz({
             'include/somelib.h': fileContents,
             'empty.txt': '',
@@ -119,6 +131,12 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
             } else if (req.url === '/sizeddir.tgz') {
                 res.writeHead(200, {'Content-Type': 'application/octet-stream'});
                 res.end(sizedDirTarGz);
+            } else if (req.url === '/manyfiles.tgz') {
+                res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+                res.end(manyFilesTarGz);
+            } else if (req.url === '/manydirs.tgz') {
+                res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+                res.end(manyDirsTarGz);
             } else if (req.url === '/chunked.tgz') {
                 // No Content-Length, so only the streaming byte count can enforce the cap.
                 res.writeHead(200, {'Content-Type': 'application/octet-stream'});
@@ -325,6 +343,70 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
         ).rejects.toMatchObject({name: 'AbortError'});
         // trickle.tgz takes about 1.4s to arrive in full.
         expect(Date.now() - start).toBeLessThan(1000);
+    }, 10_000);
+
+    it('writes several files at once, up to maxConcurrentWrites', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const limit: number = (setup as any).maxConcurrentWrites;
+        const writeFile = fs.promises.writeFile;
+        let writing = 0;
+        let mostWriting = 0;
+        let openGate = () => {};
+        const gate = new Promise<void>(resolve => {
+            openGate = resolve;
+        });
+        vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args: Parameters<typeof writeFile>) => {
+            mostWriting = Math.max(mostWriting, ++writing);
+            // Hold every write until as many as allowed have started; one at a time, they never would.
+            if (writing === limit) openGate();
+            await gate;
+            await writeFile(...args);
+            writing--;
+        });
+        await setup.downloadAndExtractPackage('manylib', '1.0', downloadPath, `${baseUrl}/manyfiles.tgz`);
+        expect(mostWriting).toEqual(limit);
+        for (const [name, content] of Object.entries(manyFiles)) {
+            await expect(fs.promises.readFile(path.join(downloadPath, 'manylib', name), 'utf8')).resolves.toEqual(
+                content,
+            );
+        }
+    }, 10_000);
+
+    it('fails when a file cannot be written, even after the whole archive has been read', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const writeFile = fs.promises.writeFile;
+        vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args: Parameters<typeof writeFile>) => {
+            if (String(args[0]).endsWith('file39.h')) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                throw new Error('disk full');
+            }
+            await writeFile(...args);
+        });
+        await expect(
+            setup.downloadAndExtractPackage('manylib', '1.0', downloadPath, `${baseUrl}/manyfiles.tgz`),
+        ).rejects.toThrow('disk full');
+    }, 10_000);
+
+    it('does not mistake slow extraction for a stalled download', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const {fetchTimeoutMs} = setup as any;
+        (setup as any).fetchTimeoutMs = 200;
+        const mkdir = fs.promises.mkdir;
+        // The whole package arrives at once, then each of its directories takes a while to make.
+        vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (...args: Parameters<typeof mkdir>) => {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return mkdir(...args);
+        });
+        try {
+            await setup.downloadAndExtractPackage('dirslib', '1.0', downloadPath, `${baseUrl}/manydirs.tgz`);
+            for (const [name, content] of Object.entries(manyDirs)) {
+                await expect(fs.promises.readFile(path.join(downloadPath, 'dirslib', name), 'utf8')).resolves.toEqual(
+                    content,
+                );
+            }
+        } finally {
+            Object.assign(setup, {fetchTimeoutMs});
+        }
     }, 10_000);
 
     it('gives up on a download that stalls', async () => {
