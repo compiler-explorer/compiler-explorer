@@ -4507,6 +4507,7 @@ export class BaseCompiler {
         return {main: outputFilename, extraUnits: []};
     }
 
+    /** A hand-off file's text, with the compilation's directory masked, or undefined if it's over `maxSize` bytes. */
     private async readHandoffFile(
         result: CompilationResult,
         filename: string,
