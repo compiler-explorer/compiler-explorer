@@ -26,7 +26,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
     getToolchainFlagFromOptions,
@@ -293,34 +293,56 @@ describe('ClangTidyTool', () => {
         expect(tool.getToolExe(compilationInfo)).toBe(configuredToolExe);
     });
 
-    describe('compile_flags.txt', () => {
-        afterEach(() => {
-            vi.restoreAllMocks();
+    describe('files written for clang-tidy', () => {
+        let dir: string;
+
+        beforeEach(async () => {
+            dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clang-tidy-'));
+            vi.spyOn(BaseTool.prototype, 'runTool').mockResolvedValue({stdout: [], stderr: []} as any);
         });
 
-        async function writtenFlags(toolOptions: string[], compilerOptions: string, userOptions: string[]) {
-            const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clang-tidy-'));
-            try {
-                const source = path.join(dir, 'example.cpp');
-                await fs.writeFile(source, 'int main() {}');
-                vi.spyOn(BaseTool.prototype, 'runTool').mockResolvedValue({stdout: [], stderr: []} as any);
+        afterEach(async () => {
+            vi.restoreAllMocks();
+            await fs.rm(dir, {recursive: true, force: true});
+        });
 
-                const tidy = new ClangTidyTool(
-                    {id: 'clangtidytrunk', exe: configuredToolExe, options: toolOptions} as unknown as ToolInfo,
-                    {} as ToolEnv,
-                );
-                const compilationInfo = {
-                    compiler: {exe: '/opt/compiler-explorer/clang-trunk/bin/clang++', options: compilerOptions},
-                    options: [...userOptions, source],
-                    libraries: [],
-                } as unknown as CompilationInfo;
-                await tidy.runTool(compilationInfo, source, ['-checks=modernize-*']);
+        async function runTidy(toolOptions: string[], compilerOptions: string, userOptions: string[]) {
+            const source = path.join(dir, 'example.cpp');
+            await fs.writeFile(source, 'int main() {}');
 
-                return (await fs.readFile(path.join(dir, 'compile_flags.txt'), 'utf8')).split('\n');
-            } finally {
-                await fs.rm(dir, {recursive: true, force: true});
-            }
+            const tidy = new ClangTidyTool(
+                {id: 'clangtidytrunk', exe: configuredToolExe, options: toolOptions} as unknown as ToolInfo,
+                {} as ToolEnv,
+            );
+            const compilationInfo = {
+                compiler: {exe: '/opt/compiler-explorer/clang-trunk/bin/clang++', options: compilerOptions},
+                options: [...userOptions, source],
+                libraries: [],
+            } as unknown as CompilationInfo;
+            await tidy.runTool(compilationInfo, source, ['-checks=modernize-*']);
         }
+
+        async function writtenFlags(toolOptions: string[], compilerOptions: string, userOptions: string[]) {
+            await runTidy(toolOptions, compilerOptions, userOptions);
+            return (await fs.readFile(path.join(dir, 'compile_flags.txt'), 'utf8')).split('\n');
+        }
+
+        const writtenConfig = () => fs.readFile(path.join(dir, '.clang-tidy'), 'utf8');
+
+        it('Should enable the checks clang-tidy enabled by default before LLVM 22', async () => {
+            await runTidy([], '', []);
+
+            expect(await writtenConfig()).toBe("Checks: 'clang-analyzer-*'\n");
+        });
+
+        it('Should keep a .clang-tidy from the user', async () => {
+            const usersConfig = "Checks: '-*,bugprone-*'\n";
+            await fs.writeFile(path.join(dir, '.clang-tidy'), usersConfig);
+
+            await runTidy([], '', []);
+
+            expect(await writtenConfig()).toBe(usersConfig);
+        });
 
         it("Should let the compiler's toolchain override the tool's", async () => {
             const armToolchain = '--gcc-toolchain=/opt/compiler-explorer/arm64/gcc-15.2.0/aarch64-unknown-linux-gnu';
