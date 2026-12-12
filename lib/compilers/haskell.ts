@@ -77,6 +77,12 @@ export class HaskellCompiler extends BaseCompiler {
         return [libPathFlag + '.', ...this.getSharedLibraryPaths(libraries).map(path => libPathFlag + path)];
     }
 
+    // GHC finds packages in its package database, so libraries need no include paths.
+    // They are exposed with -package instead, via each library version's options.
+    override getIncludeArguments() {
+        return [];
+    }
+
     override getArgumentParserClass(): any {
         return GHCParser;
     }

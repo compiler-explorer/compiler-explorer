@@ -26,6 +26,7 @@ import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
+import {HaskellCompiler} from '../lib/compilers/haskell.js';
 import {ClientOptionsType, OptionsHandlerLibrary} from '../lib/options-handler.js';
 import {BypassCache} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
@@ -37,6 +38,9 @@ const languages = {
     },
     fortran: {
         id: 'fortran',
+    },
+    haskell: {
+        id: 'haskell',
     },
 } as const;
 
@@ -332,6 +336,70 @@ describe('Library directories (fortran)', () => {
 
         const paths = (compiler as any).getIncludeArguments([{id: 'curl', version: '7831'}], dirPath);
         expect(paths).toContain('-isystem/opt/compiler-explorer/libs/curl/7.83.1/include');
+    });
+});
+
+describe('Library directories (haskell)', () => {
+    let ce: CompilationEnvironment;
+    let compiler: HaskellCompiler;
+
+    const info: Partial<CompilerInfo> = {
+        exe: '/dev/null',
+        lang: 'haskell',
+        ldPath: [],
+        libPath: [],
+        libsArr: ['vector.01320'],
+    };
+
+    const vector = [{id: 'vector', version: '01320'}];
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+        compiler = new HaskellCompiler(info as CompilerInfo, ce);
+        compiler.initialiseLibraries({
+            libs: {
+                haskell: {
+                    vector: {
+                        id: 'vector',
+                        name: 'vector',
+                        versions: {
+                            '01320': {
+                                version: '0.13.2.0',
+                                liblink: [],
+                                libpath: [],
+                                path: [],
+                                options: ['-package', 'vector-0.13.2.0'],
+                                packagedheaders: true,
+                            },
+                        },
+                    } as unknown as OptionsHandlerLibrary,
+                },
+            },
+        } as unknown as ClientOptionsType);
+    });
+
+    it('should pass the library as a GHC package', () => {
+        expect(compiler.getLibraryOptions(vector)).toEqual(['-package', 'vector-0.13.2.0']);
+    });
+
+    it('should not add include paths for libraries', () => {
+        expect(compiler.getIncludeArguments()).toEqual([]);
+    });
+
+    it('should add -package to the compiler arguments without -I or -l flags', () => {
+        const args = compiler.prepareArguments(
+            [],
+            makeFakeParseFiltersAndOutputOptions({binary: false}),
+            {},
+            '/tmp/example.hs',
+            '/tmp/example.s',
+            vector,
+            [],
+        );
+        expect(args).toContain('-package');
+        expect(args).toContain('vector-0.13.2.0');
+        expect(args.some(arg => arg.startsWith('-I'))).toBe(false);
+        expect(args.some(arg => arg.startsWith('-l'))).toBe(false);
     });
 });
 
