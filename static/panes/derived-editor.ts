@@ -57,8 +57,9 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
-    get upstreamCompiler(): number {
-        return this.upstream;
+    /** The compiler whose hand-off this takes: none for an output it doesn't support. */
+    get handoffCompiler(): number | undefined {
+        return this.unsupportedOutput() ? undefined : this.upstream;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {

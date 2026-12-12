@@ -300,6 +300,15 @@ describe('Compiler language change', () => {
 
         expect(compiler.compileFromEditorSource).toHaveBeenCalledTimes(compilations);
     });
+
+    it('still compiles when asked to while switching, whatever compileOnChange says', async () => {
+        const compiler = compilerForEditor(false);
+        compiler.onLanguageChange(1, 'c');
+        compiler.onEditorChange(1, 'int main() {}', 'c');
+        compiler.onRequestCompilation(1, false);
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
+        expect(compiler.compileFromEditorSource).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('Compiler label links', () => {

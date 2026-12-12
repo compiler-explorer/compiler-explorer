@@ -379,7 +379,7 @@ export class Hub {
 
     /** Whether an editor takes the output of the compiler pane. */
     public hasDerivedEditor(compilerId: number): boolean {
-        return this.editors.some(editor => editor instanceof DerivedEditor && editor.upstreamCompiler === compilerId);
+        return this.editors.some(editor => editor instanceof DerivedEditor && editor.handoffCompiler === compilerId);
     }
 
     public removeEditor(id: number) {
