@@ -205,8 +205,9 @@ hand-off's main file yourself, which works only for a hand-off with no `extraUni
 for each line of the main file the line of the original source it came from, or `null`; `file` is the name the main file
 gives that source (in cppfront's `#line` directives), which is how a compiler of the main file reports its lines. A
 hand-off may also have `extraUnits`, naming files that are translation units of their own (such as nim's C for each
-standard library module). They can be hundreds of KB, so `files` leaves them out, and `extraUnitsDigest` changes when
-they do: the server adds them to a compile naming this one as its `upstream`, and links them with the main file.
+standard library module). They can be hundreds of KB, so the server keeps them: `files` leaves them out,
+`extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one as its `upstream`, which
+it links with the main file.
 
 Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
 of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A

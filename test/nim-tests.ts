@@ -93,7 +93,6 @@ describe('Nim', () => {
                     contents:
                         '#define FX_0 "/opt/nim/lib/system.nim"\n#define FX_1 "example.nim"\n#line 3 FX_1\nx;\n#line 9 FX_0\ny;\n',
                 },
-                {filename: '@psystem.nim.c', contents: 'int s;\n'},
             ],
             extraUnits: ['@psystem.nim.c'],
             extraUnitsDigest: expect.any(String),

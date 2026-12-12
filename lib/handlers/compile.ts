@@ -55,7 +55,7 @@ import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/l
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
-import {BaseCompiler, OnWaiting} from '../base-compiler.js';
+import {BaseCompiler, extraUnitsCacheKey, OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {
@@ -244,16 +244,6 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
 }
 
 const MAX_CHAIN_LINKS = 8;
-
-/** A result as its requester gets it: without a hand-off's extra units, which can be hundreds of KB. */
-export function withoutExtraUnits(result: CompilationResult): CompilationResult {
-    const handoff = result.handoff;
-    if (!handoff || 'error' in handoff || !handoff.extraUnits) return result;
-    // The s3Key names the whole result, units and all.
-    const {s3Key, ...rest} = result;
-    const files = handoff.files.filter(file => !handoff.extraUnits?.includes(file.filename));
-    return {...rest, handoff: {...handoff, files}};
-}
 
 function failedResult(text: string): CompilationResult {
     return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
@@ -757,23 +747,35 @@ export class CompileHandler implements ICompileHandler {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
         }
         parsed.backendOptions.produceHandoff = true;
-        const result = await CompileHandler.compileParsed(
-            env,
-            compiler,
-            parsed,
-            upstream.files ?? [],
-            undefined,
-            bypassCache,
-            depth + 1,
-        );
-        const handoff = result.handoff;
-        // A compiler with a handoffLanguage always gives one, so having none is a failure further up the chain.
-        if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
-        if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
-        if (handoff.lang !== downstream.lang.id)
-            return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+        const handOn = async (bypass: BypassCache) => {
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypass,
+                depth + 1,
+            );
+            const handoff = result.handoff;
+            // A compiler with a handoffLanguage always gives one, so having none is a failure further up the chain.
+            if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
+            if (handoff.lang !== downstream.lang.id)
+                return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+            const units: FiledataPair[] | null = handoff.extraUnitsDigest
+                ? await env.cacheGet(extraUnitsCacheKey(handoff.extraUnitsDigest))
+                : [];
+            return {handoff, units};
+        };
+        let handedOn = await handOn(bypassCache);
+        // The units are cached apart from the result, so they can go first: compiling again caches them again.
+        if ('units' in handedOn && !handedOn.units) handedOn = await handOn(BypassCache.Compilation);
+        if (!('units' in handedOn)) return handedOn;
+        const {handoff, units} = handedOn;
+        if (!units) return failedResult(`<${name}'s extra units weren't kept>`);
         const main = handoff.files.find(file => file.filename === handoff.mainFile);
-        const others = handoff.files.filter(file => file !== main);
+        const others = [...handoff.files.filter(file => file !== main), ...units];
         return {main: main?.contents ?? '', others, extraUnits: handoff.extraUnits};
     }
 
@@ -1016,7 +1018,6 @@ export class CompileHandler implements ICompileHandler {
         );
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
-            .then(withoutExtraUnits)
             .then((result): RenderedResponse => {
                 if (result.didExecute || result.execResult?.didExecute)
                     this.executeCounter.inc({language: compiler.lang.id});

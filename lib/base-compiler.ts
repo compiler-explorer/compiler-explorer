@@ -231,6 +231,10 @@ export type StartedExecution = {
  * Called once a request is only waiting on a run on another machine, and so needs no worker thread for that. `watch`
  * follows how that run is getting on.
  */
+export function extraUnitsCacheKey(digest: string) {
+    return {handoffExtraUnits: digest};
+}
+
 export type OnWaiting = (watch?: WatchStatus) => void;
 
 export function completedExecution(result: CompilationResult): StartedExecution {
@@ -4501,8 +4505,13 @@ export class BaseCompiler {
             lineSources: this.getHandoffLineSources(files[0].contents),
         };
         if (outputs.extraUnits.length > 0) {
-            handoff.extraUnits = files.slice(1).map(file => file.filename);
-            handoff.extraUnitsDigest = utils.getHash(files.slice(1));
+            // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
+            // compile naming this one as its upstream needs them.
+            const units = files.slice(1);
+            handoff.files = [files[0]];
+            handoff.extraUnits = units.map(file => file.filename);
+            handoff.extraUnitsDigest = utils.getHash(units);
+            await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
         }
         return handoff;
     }

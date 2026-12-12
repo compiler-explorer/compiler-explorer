@@ -658,6 +658,8 @@ describe('Compiler tests', () => {
     });
 
     describe('Chained compiles', () => {
+        afterEach(() => vi.restoreAllMocks());
+
         const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
 
         async function compileDownstreamOf(handoff: unknown, canHandOn = true) {
@@ -690,16 +692,17 @@ describe('Compiler tests', () => {
             return {body: res.body, upstreamCompile};
         }
 
+        const unitsHandoff = {
+            lang: 'b',
+            mainFile: 'out.cpp',
+            files: [{filename: 'out.cpp', contents: 'handed on'}],
+            extraUnits: ['out.c'],
+            extraUnitsDigest: 'digest',
+        };
+
         it("compiles the upstream's hand-off in place of the request's source", async () => {
-            const {body, upstreamCompile} = await compileDownstreamOf({
-                lang: 'b',
-                mainFile: 'out.cpp',
-                files: [
-                    {filename: 'out.cpp', contents: 'handed on'},
-                    {filename: 'out.c', contents: 'unit'},
-                ],
-                extraUnits: ['out.c'],
-            });
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
             expect(body.input.source).toEqual('handed on');
             expect(body.input.backendOptions).toEqual({extraUnits: ['out.c']});
             expect(body.input.files).toEqual([
@@ -708,6 +711,13 @@ describe('Compiler tests', () => {
             ]);
             // Without running it: the chain has no use for the upstream's run.
             expect(upstreamCompile.mock.lastCall?.at(-1)).toBe(false);
+        });
+
+        it("compiles the upstream again when its extra units aren't cached", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
+            expect(upstreamCompile.mock.calls.map(call => call[4])).toEqual([0, BypassCache.Compilation]);
+            expect(body.stderr).toEqual([{text: "<Upstream's extra units weren't kept>"}]);
         });
 
         it("fails with the upstream's hand-off error", async () => {
@@ -724,34 +734,6 @@ describe('Compiler tests', () => {
             const {body, upstreamCompile} = await compileDownstreamOf(undefined, false);
             expect(body.stderr).toEqual([{text: "<Upstream can't hand on its output>"}]);
             expect(upstreamCompile).not.toHaveBeenCalled();
-        });
-
-        it("keeps a hand-off's extra units from its requester", async () => {
-            const handoff = {lang: 'b', mainFile: 'm.c', files: [{filename: 'm.c', contents: 'main'}]};
-            await compileHandler.setCompilers(
-                [
-                    {
-                        compilerType: 'fake-for-test',
-                        id: 'up',
-                        lang: 'a',
-                        fakeResult: {
-                            code: 0,
-                            handoff: {
-                                ...handoff,
-                                files: [...handoff.files, {filename: 'u.c', contents: 'unit'}],
-                                extraUnits: ['u.c'],
-                            },
-                        },
-                    },
-                ],
-                null,
-            );
-            const res = await request(app)
-                .post('/up/compile')
-                .set('Accept', 'application/json')
-                .send({source: 'x', options: {}})
-                .expect(200);
-            expect(res.body.handoff).toEqual({...handoff, extraUnits: ['u.c']});
         });
 
         it('rejects an upstream on a project build', async () => {
