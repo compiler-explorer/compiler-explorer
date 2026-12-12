@@ -231,11 +231,12 @@ export type StartedExecution = {
  * Called once a request is only waiting on a run on another machine, and so needs no worker thread for that. `watch`
  * follows how that run is getting on.
  */
+export type OnWaiting = (watch?: WatchStatus) => void;
+
+/** Where a hand-off's extra units are cached. Needs a cache: with none, a chain can't have them. */
 export function extraUnitsCacheKey(digest: string) {
     return {handoffExtraUnits: digest};
 }
-
-export type OnWaiting = (watch?: WatchStatus) => void;
 
 export function completedExecution(result: CompilationResult): StartedExecution {
     return {remote: false, finish: async () => result, cancel: () => {}};
@@ -4488,7 +4489,7 @@ export class BaseCompiler {
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
-        // One limit for them all: the whole hand-off is in the result, and cached with it.
+        // One limit for them all: the whole hand-off is cached, in the result and beside it.
         const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
         let remaining = maxSize;
         for (const file of [outputs.main, ...outputs.extraUnits]) {

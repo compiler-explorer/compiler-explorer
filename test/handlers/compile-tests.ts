@@ -30,7 +30,7 @@ import request from 'supertest';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {unwrap} from '../../lib/assert.js';
-import type {BaseCompiler} from '../../lib/base-compiler.js';
+import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
 import {fakeProps} from '../../lib/properties.js';
@@ -701,8 +701,11 @@ describe('Compiler tests', () => {
         };
 
         it("compiles the upstream's hand-off in place of the request's source", async () => {
-            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            const cacheGet = vi
+                .spyOn(compileHandler.compilerEnv, 'cacheGet')
+                .mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
             const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
+            expect(cacheGet).toHaveBeenCalledWith(extraUnitsCacheKey('digest'));
             expect(body.input.source).toEqual('handed on');
             expect(body.input.backendOptions).toEqual({extraUnits: ['out.c']});
             expect(body.input.files).toEqual([
