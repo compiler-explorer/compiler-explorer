@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {beforeAll, describe, expect, it} from 'vitest';
@@ -30,7 +31,7 @@ import {unwrap} from '../lib/assert.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {NimCompiler} from '../lib/compilers/nim.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
     nim: {id: 'nim' as LanguageKey},
@@ -64,6 +65,46 @@ describe('Nim', () => {
         expect(compiler.filterUserOptions([])).toEqual(['compile']);
         expect(compiler.filterUserOptions(['badoption'])).toEqual(['compile', 'badoption']);
         expect(compiler.filterUserOptions(['js'])).toEqual(['js']);
+    });
+
+    it("hands on its C files, and maps the main file's lines through nim's file macros", async () => {
+        const compiler = new NimCompiler(makeFakeCompilerInfo({...info, handoffLanguage: 'c'}), ce);
+        const dir = newTempDir();
+        const output = path.join(dir, 'output.s');
+        await fs.mkdir(`${output}.cache`);
+        const source = path.join(dir, 'example.nim');
+        await fs.writeFile(
+            `${output}.cache/@mexample.nim.c`,
+            `#define FX_0 "/opt/nim/lib/system.nim"\n#define FX_1 "${source}"\n#line 3 FX_1\nx;\n#line 9 FX_0\ny;\n`,
+        );
+        await fs.writeFile(`${output}.cache/@psystem.nim.c`, 'int s;\n');
+        await fs.writeFile(`${output}.cache/@mexample.nim.c.o`, '');
+        const handoff = await (compiler as any).getHandoff(
+            {code: 0, dirPath: dir, compilationOptions: ['compile'], inputFilename: source},
+            output,
+            {binary: true},
+        );
+        expect(handoff).toEqual({
+            lang: 'c',
+            mainFile: '@mexample.nim.c',
+            files: [
+                {
+                    filename: '@mexample.nim.c',
+                    contents:
+                        '#define FX_0 "/opt/nim/lib/system.nim"\n#define FX_1 "example.nim"\n#line 3 FX_1\nx;\n#line 9 FX_0\ny;\n',
+                },
+                {filename: '@psystem.nim.c', contents: 'int s;\n'},
+            ],
+            extraUnits: ['@psystem.nim.c'],
+            lineSources: {file: 'example.nim', lines: [null, null, 3, 3, null, null]},
+        });
+        expect(
+            await (compiler as any).getHandoff(
+                {code: 0, dirPath: dir, compilationOptions: ['js'], inputFilename: source},
+                output,
+                {},
+            ),
+        ).toEqual({error: 'Only C output can be handed on'});
     });
 
     it('links only when building an executable', () => {

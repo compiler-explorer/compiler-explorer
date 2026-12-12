@@ -197,7 +197,13 @@ or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": 
 file's contents as `source`, and any other files as `files`, to a compiler of that language, with the compiler's
 `handoffLibraries` (such as cppfront's, for its `cpp2util.h`) as `libraries`. `lineSources`, where present, gives for
 each line of the main file the line of the original source it came from, or `null`; `file` is the name the main file
-gives that source (in cppfront's `#line` directives), which is how a compiler of the main file reports its lines.
+gives that source (in cppfront's `#line` directives), which is how a compiler of the main file reports its lines. A
+hand-off may also have `extraUnits`, naming files that are translation units of their own (such as nim's C for each
+standard library module): send them on as `compilerOptions.extraUnits` too.
+
+Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
+of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A
+compilation to assembly or an object file compiles the source alone.
 
 To force a cache bypass, `bypassCache` can be set. This accepts an enum value according to:
 

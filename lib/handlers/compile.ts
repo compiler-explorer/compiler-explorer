@@ -209,6 +209,7 @@ const compilerOptionsSchema = z.object({
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
     produceHandoff: z.boolean().nullish(),
+    extraUnits: z.array(z.string()).nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
@@ -598,6 +599,10 @@ export class CompileHandler implements ICompileHandler {
                 buildSystem?.getBuildPath('.'),
             );
             if (filenameError) throw new Error(filenameError);
+            const strayUnit = backendOptions.extraUnits?.find(
+                (unit: string) => !body.files?.some((file: FiledataPair) => file.filename === unit),
+            );
+            if (strayUnit !== undefined) throw new Error(`Extra unit ${strayUnit} is not one of the request's files`);
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];

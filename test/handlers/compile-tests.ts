@@ -284,6 +284,14 @@ describe('Compiler tests', () => {
             expect(res.body.message).toContain('customOutputFilename');
         });
 
+        it("rejects extra units that aren't among the request's files as a bad request", async () => {
+            await makeFakeWithExtraFilesJson('int main;', {compilerOptions: {extraUnits: ['../x.c']}}, [
+                {filename: 'x.c', contents: ''},
+            ])
+                .expect('Content-Type', /json/)
+                .expect(400, {error: true, message: "Extra unit ../x.c is not one of the request's files"});
+        });
+
         it('passes known compilerOptions through unchanged and in request order', async () => {
             await setFakeResult();
             const compilerOptions = {
