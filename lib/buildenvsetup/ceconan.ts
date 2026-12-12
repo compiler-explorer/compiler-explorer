@@ -69,6 +69,21 @@ export type LibrarySetupContext = {
     signal?: AbortSignal;
 };
 
+type Extraction = {
+    extract: tar.Extract;
+    downloadPath: string;
+    libId: string;
+    version: string;
+    extractedBytes: number;
+    // Directories already made, so each file doesn't cost another mkdir.
+    madeDirs: Set<string>;
+    // Files still being written; they never reject. The archive is read on while they finish.
+    writes: Set<Promise<void>>;
+    failure?: unknown;
+};
+
+const WHOLE_FILE_MAX_BYTES = 1024 * 1024;
+
 // The search for a library that conan doesn't have rejects with this prefix; any other failure means we
 // couldn't find out, which must not be mistaken for the library not existing.
 const NOT_FOUND_PREFIX = 'Not found';
@@ -94,6 +109,10 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
     // fetches and how much it downloads in total. Extracted size is capped per package (maxExtractedBytes).
     protected maxLibraries: number;
     protected maxDownloadBytes: number;
+    // How many files of a package are written at once. Packages can hold thousands of small files (Boost has
+    // 16k), and writing them one by one leaves each waiting for the previous one's open, write and close, which on
+    // a slow filesystem (like a WSL /mnt drive) takes minutes.
+    protected maxConcurrentWrites = 16;
 
     static get key() {
         return 'ceconan';
@@ -196,22 +215,23 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         }
 
         const startTime = process.hrtime.bigint();
-        const extract = tar.extract();
+        const extraction: Extraction = {
+            extract: tar.extract(),
+            downloadPath,
+            libId,
+            version,
+            extractedBytes: 0,
+            madeDirs: new Set(),
+            writes: new Set(),
+        };
         const gunzip = zlib.createGunzip();
-        let extractedBytes = 0;
         // tar-stream doesn't wait for this handler, so track it: nothing may still be writing files once this
         // method settles.
         let entryInFlight: Promise<void> = Promise.resolve();
 
-        extract.on('entry', (header, stream, next) => {
-            entryInFlight = this.extractEntry(header, stream, next, extract, downloadPath, libId, version, () => {
-                extractedBytes += header.size ?? 0;
-                return extractedBytes;
-            });
-        });
-
-        // fetchTimeoutMs here resets whenever data arrives, so a stall fails quickly while a large package that is
-        // arriving steadily gets up to downloadTimeoutMs.
+        // fetchTimeoutMs here resets whenever data arrives or extraction moves on to another entry, so a stall fails
+        // quickly while a large package that is arriving steadily gets up to downloadTimeoutMs. Data stops arriving
+        // while extraction catches up, which on a slow disk can take longer than fetchTimeoutMs.
         const idle = new AbortController();
         const timeoutMs = this.fetchTimeoutMs;
         let idleTimer: NodeJS.Timeout | undefined;
@@ -225,14 +245,16 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 timeoutMs,
             );
         };
+        extraction.extract.on('entry', (header, stream, next) => {
+            resetIdleTimer();
+            entryInFlight = this.extractEntry(header, stream, next, extraction);
+        });
         resetIdleTimer();
         try {
             return await this.fetchAndExtract(
-                libId,
-                version,
                 packageUrl,
                 context,
-                extract,
+                extraction,
                 gunzip,
                 idle.signal,
                 resetIdleTimer,
@@ -241,15 +263,14 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         } finally {
             clearTimeout(idleTimer);
             await entryInFlight;
+            await Promise.all(extraction.writes);
         }
     }
 
     private async fetchAndExtract(
-        libId: string,
-        version: string,
         packageUrl: string,
         context: LibrarySetupContext,
-        extract: tar.Extract,
+        extraction: Extraction,
         gunzip: zlib.Gunzip,
         idleSignal: AbortSignal,
         resetIdleTimer: () => void,
@@ -291,10 +312,13 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
                 countDownloaded,
                 gunzip,
-                extract,
+                extraction.extract,
                 // Also stops decompression and extraction of data already received.
                 {signal},
             );
+            // Every entry has been read, but its last few files may still be being written.
+            await Promise.all(extraction.writes);
+            if (extraction.failure) throw extraction.failure;
         } catch (error) {
             // pipeline reports an abort as a generic AbortError; the signal's reason says which limit it was.
             const reported = (error as Error)?.name === 'AbortError' && signal.aborted ? signal.reason : error;
@@ -306,9 +330,9 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
 
         const endTime = process.hrtime.bigint();
         return {
-            step: `Download of ${libId} ${version}`,
+            step: `Download of ${extraction.libId} ${extraction.version}`,
             packageUrl: packageUrl,
-            libId,
+            libId: extraction.libId,
             time: utils.deltaTimeNanoToMili(startTime, endTime),
         };
     }
@@ -317,12 +341,9 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
         header: tar.Header,
         stream: tar.ExtractEvents['entry'][1],
         next: () => void,
-        extract: tar.Extract,
-        downloadPath: string,
-        libId: string,
-        version: string,
-        addExtracted: () => number,
+        extraction: Extraction,
     ): Promise<void> {
+        const {extract, downloadPath, libId, version} = extraction;
         // Drained streams (skipped entries) have no other error listener; without this an
         // entry-stream error would throw as an unhandled 'error' event.
         stream.on('error', (error: any) => extract.destroy(error));
@@ -340,7 +361,8 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 return;
             }
 
-            if (addExtracted() > this.maxExtractedBytes) {
+            extraction.extractedBytes += header.size ?? 0;
+            if (extraction.extractedBytes > this.maxExtractedBytes) {
                 throw new Error(`Package ${libId}/${version} exceeds ${this.maxExtractedBytes} bytes extracted`);
             }
 
@@ -353,8 +375,13 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 return;
             }
 
-            if (!this.extractAllToRoot) {
-                await fs.promises.mkdir(path.dirname(filepath), {recursive: true});
+            const dir = path.dirname(filepath);
+            if (!this.extractAllToRoot && !extraction.madeDirs.has(dir)) {
+                await fs.promises.mkdir(dir, {recursive: true});
+                extraction.madeDirs.add(dir);
+            }
+            while (extraction.writes.size >= this.maxConcurrentWrites) {
+                await Promise.race(extraction.writes);
             }
             if (extract.destroying) {
                 // The download failed or was aborted while we waited; write nothing more.
@@ -362,22 +389,36 @@ export class BuildEnvSetupCeConanDirect extends BuildEnvSetupBase {
                 return;
             }
 
-            if (header.size === 0) {
-                // tar-stream emits no data for zero-length entries (see
-                // https://github.com/mafintosh/tar-stream/issues/145): create empty files
-                // explicitly.
-                await fs.promises.writeFile(filepath, '');
-                stream.resume();
-                next();
-            } else {
-                await pipeline(stream, fs.createWriteStream(filepath));
-                next();
-            }
+            // tar-stream moves on to the next entry once this one's data has all been read, so the file is left to
+            // finish writing while extraction carries on.
+            const write: Promise<void> = this.writeEntry(stream, header.size ?? 0, filepath)
+                .catch((error: unknown) => this.failExtraction(extraction, header, error))
+                .finally(() => extraction.writes.delete(write));
+            extraction.writes.add(write);
+            next();
         } catch (error) {
-            logger.error(`Error extracting entry ${JSON.stringify(header.name)} of ${libId}/${version}:`, error);
-            // Propagate the failure through the extract stream so the outer pipeline rejects.
-            extract.destroy(error as Error);
+            this.failExtraction(extraction, header, error);
         }
+    }
+
+    // A write stream costs more than writing a typical header file, so files that fit comfortably in memory are
+    // read whole and written in one go.
+    private async writeEntry(stream: tar.ExtractEvents['entry'][1], size: number, filepath: string) {
+        if (size > WHOLE_FILE_MAX_BYTES) {
+            await pipeline(stream, fs.createWriteStream(filepath));
+            return;
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(chunk as Buffer);
+        await fs.promises.writeFile(filepath, Buffer.concat(chunks));
+    }
+
+    private failExtraction(extraction: Extraction, header: tar.Header, error: unknown) {
+        const {extract, libId, version} = extraction;
+        logger.error(`Error extracting entry ${JSON.stringify(header.name)} of ${libId}/${version}:`, error);
+        extraction.failure ??= error;
+        // Propagate the failure through the extract stream so the outer pipeline rejects.
+        extract.destroy(error as Error);
     }
 
     async getConanBuildProperties(key: CacheKey, buildType: LibraryBuildType): Promise<ConanBuildProperties> {
