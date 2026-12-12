@@ -222,7 +222,10 @@ export class Conformance extends Pane<ConformanceViewState> {
                 // Compiler id which is being used
                 compilerId: '',
                 // Options which are in use: a new entry starts with the language's defaults
-                options: languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ?? '',
+                options:
+                    this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.newPaneStart()?.options ??
+                    languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ??
+                    '',
             };
         }
         const newSelector = this.selectorTemplate.clone();
@@ -385,6 +388,17 @@ export class Conformance extends Pane<ConformanceViewState> {
         if (compilerId === '') return;
         compilerEntry.compilationOptions.displaySpinner();
 
+        const upstreamError = this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.getUpstreamError();
+        if (upstreamError) {
+            this.onCompileResponse(compilerEntry, {
+                asm: [],
+                code: -1,
+                stdout: [],
+                stderr: [{text: upstreamError}],
+                timedOut: false,
+            });
+            return;
+        }
         this.expandToFiles().then(expanded => {
             const request = {
                 source: expanded.source,

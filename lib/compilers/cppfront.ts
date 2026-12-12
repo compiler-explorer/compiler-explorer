@@ -24,6 +24,7 @@
 
 import path from 'node:path';
 
+import type {AsmResultSource} from '../../types/asmresult/asmresult.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -57,6 +58,27 @@ export class CppFrontCompiler extends BaseCompiler {
 
     override getSharedLibraryLinks(libraries: SelectedLibraryVersion[]): string[] {
         return [];
+    }
+
+    // cppfront writes a #line directive, naming its input file, before each piece of the user's code.
+    private userSourceLine(source: AsmResultSource | null | undefined): number | null {
+        return source?.file && path.basename(source.file) === this.compileFilename ? source.line : null;
+    }
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        const processed = await super.processAsm(result, filters, options);
+        // Mark the user's lines as the main source, so the editor links to them.
+        for (const line of processed.asm) {
+            const sourceLine = this.userSourceLine(line.source);
+            if (sourceLine !== null) line.source = {file: null, line: sourceLine};
+        }
+        return processed;
+    }
+
+    protected override getHandoffLineSources(text: string) {
+        const lines = this.asm.process(text, {}).asm.map(line => this.userSourceLine(line.source));
+        // With -clean-cpp1 there are no #line directives, so nothing to map.
+        return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {

@@ -26,7 +26,7 @@ import {AllCompilerOverrideOptions} from './compilation/compiler-overrides.inter
 import {PossibleRuntimeTools} from './execution/execution.interfaces.js';
 import {InstructionSet} from './instructionsets.js';
 import {LanguageKey} from './languages.interfaces.js';
-import {Library} from './libraries/libraries.interfaces.js';
+import {Library, SelectedLibraryVersion} from './libraries/libraries.interfaces.js';
 import {Tool, ToolInfo} from './tool.interfaces.js';
 
 export type Remote = {
@@ -90,6 +90,12 @@ export type CompilerInfo = {
     needsMulti: boolean;
     adarts: string;
     supportsDeviceAsmView?: boolean;
+    /** The CE language id of the intermediate this compiler can hand on to another compiler, if any. */
+    handoffLanguage?: string;
+    /** Libraries a compiler of the handed-on output needs, e.g. cppfront's for its cpp2util.h. */
+    handoffLibraries?: SelectedLibraryVersion[];
+    /** Options a compiler of the handed-on output starts with, e.g. the C++ standard it needs. */
+    handoffOptions?: string;
     supportsDemangle?: boolean;
     supportsVerboseDemangling?: boolean;
     supportsBinary?: boolean;

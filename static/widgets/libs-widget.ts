@@ -25,6 +25,7 @@
 import $ from 'jquery';
 
 import {unwrapString} from '../../shared/assert.js';
+import {parseLibraryVersions} from '../../shared/common-utils.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {localStorage} from '../local.js';
@@ -145,14 +146,7 @@ async function getCompilerName(compilerId: string, langId: string): Promise<stri
 
 async function getLangDefaultLibs(langId: string): Promise<Lib[]> {
     const languages = await languagesService.getLanguages();
-    const result: Lib[] = [];
-    for (const libPair of languages[langId]?.defaultLibs?.split(':') ?? []) {
-        const pairSplits = libPair.split('.');
-        if (pairSplits.length === 2) {
-            result.push({name: pairSplits[0], ver: pairSplits[1]});
-        }
-    }
-    return result;
+    return parseLibraryVersions(languages[langId]?.defaultLibs).map(({id, version}) => ({name: id, ver: version}));
 }
 
 function shortenMachineName(name: string): string {
@@ -285,6 +279,18 @@ export class LibsWidget {
         for (const lib of stateLibsToLibs(state.libs)) {
             this.markLibrary(lib.name, lib.ver, true);
         }
+    }
+
+    /**
+     * Adds libraries to those in use, in place of any other version of them, e.g. what a hand-off needs when a pane's
+     * language follows it. The pane saves its state and compiles itself.
+     */
+    addLibs(libs: Lib[]) {
+        for (const lib of libs) {
+            this.selectLibAndVersion(lib.name, lib.ver);
+        }
+        this.fullRefresh();
+        this.updateButton();
     }
 
     initButtons() {

@@ -144,6 +144,9 @@ You can also use the `+=` operator to append to existing string properties. See 
 | supportsBinary       | Boolean    | Whether this compiler supports linking to binary (e.g. compile, assemble and link to final executable program)                                                     |
 | supportsBinaryObject | Boolean    | Whether this compiler supports compiling to binary object (e.g. compile and assemble to binary object)                                                             |
 | supportsExecute      | Boolean    | Whether binary output from this compiler can be executed                                                                                                           |
+| handoffLanguage      | String     | The language id of the intermediate output this compiler can hand on as the source of other compilers                                                              |
+| handoffLibraries     | String     | `:`-separated `library.version` pairs that compilers of the handed-on output start with, e.g. for headers it includes                                              |
+| handoffOptions       | String     | Options that compilers of the handed-on output start with, e.g. the language standard it needs                                                                     |
 | versionFlag          | String     | The flag to pass to the compiler to make it emit its version                                                                                                       |
 | versionRe            | RegExp     | A regular expression used to capture the version from the version output                                                                                           |
 | compilerType         | String     | The name of the class handling this compiler                                                                                                                       |

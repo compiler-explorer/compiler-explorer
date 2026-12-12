@@ -1,0 +1,171 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     Redistributions of source code must retain the above copyright notice,
+//     this list of conditions and the following disclaimer.
+//     Redistributions in binary form must reproduce the above copyright
+//     notice, this list of conditions and the following disclaimer in the
+//     documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {afterEach, describe, expect, it, vi} from 'vitest';
+
+// the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
+vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
+
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
+import {DerivedEditor} from '../../panes/derived-editor.js';
+import {Editor} from '../../panes/editor.js';
+import {languagesService} from '../../services/languages.service.js';
+
+const cppfront = {
+    name: 'cppfront',
+    handoffLanguage: 'c++',
+    handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],
+    handoffOptions: '-std=c++20',
+} as CompilerInfo;
+const handoffResult = {
+    code: 0,
+    handoff: {
+        lang: 'c++',
+        mainFile: 'example.cpp',
+        files: [{filename: 'example.cpp', contents: '#include "cpp2util.h"\nint main() {\n}\n'}],
+        lineSources: {file: 'example.cpp2', lines: [null, 3, 4]},
+    },
+} as unknown as CompilationResult;
+
+function makeEditor(compileOnChange = true) {
+    vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
+    const editor = Object.create(DerivedEditor.prototype) as DerivedEditor;
+    const emit = vi.fn();
+    let text = '';
+    Object.assign(editor, {
+        id: 2,
+        upstream: 1,
+        upstreamError: 'Waiting for compiler #1',
+        sourceColours: {},
+        currentLanguage: {id: 'c++', name: 'C++'},
+        settings: {compileOnChange},
+        eventHub: {emit},
+        setSource: vi.fn((source: string) => {
+            text = source;
+        }),
+        getSource: () => text,
+        // As the base class does: a change is only emitted when the text changed since the last one.
+        maybeEmitChange: vi.fn(() => {
+            const changed = text !== (editor as any).lastEmitted;
+            (editor as any).lastEmitted = text;
+            return changed;
+        }),
+        numberUsedLines: vi.fn(),
+        updateTitle: vi.fn(),
+        hub: {editors: [], getEditorById: () => undefined},
+    });
+    return {editor, emit};
+}
+
+describe('Derived editor', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("shows the upstream's hand-off, and lets its compilers compile it", () => {
+        const {editor} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult);
+        expect((editor as any).setSource).toHaveBeenCalledWith('#include "cpp2util.h"\nint main() {\n}\n');
+        expect(editor.getUpstreamError()).toBeUndefined();
+    });
+
+    it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
+        const {editor} = makeEditor();
+        editor.onCompiler(1, cppfront, '', 1);
+        expect((editor as any).newPaneStart()).toEqual({
+            libs: [{name: 'cpp2util', ver: 'trunk'}],
+            options: '-std=c++20',
+        });
+    });
+
+    it("shows the upstream's errors, and stops its compilers compiling", () => {
+        const {editor} = makeEditor();
+        editor.onCompileResult(1, cppfront, {code: 1, handoff: {error: 'The compilation failed'}} as any);
+        expect(editor.getUpstreamError()).toEqual('cppfront: The compilation failed');
+        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'zz'}} as any);
+        expect(editor.getUpstreamError()).toEqual("cppfront hands on zz, which this site doesn't have");
+        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult);
+        expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
+    });
+
+    it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {
+        const {editor, emit} = makeEditor(false);
+        const order: string[] = [];
+        const setSource = (editor as any).setSource.getMockImplementation();
+        (editor as any).setSource.mockImplementation((text: string) => {
+            order.push('text');
+            setSource(text);
+        });
+        (editor as any).onLanguageChange = vi.fn(() => order.push('language'));
+        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any);
+        expect((editor as any).onLanguageChange).toHaveBeenCalledWith('c');
+        expect(order).toEqual(['text', 'language']);
+        expect(editor.getUpstreamError()).toBeUndefined();
+        expect(emit).toHaveBeenCalledWith('requestCompilation', 2, false);
+    });
+
+    it('has its compilers follow the upstream when they only compile on request', () => {
+        const {editor, emit} = makeEditor(false);
+        editor.onCompileResult(1, cppfront, handoffResult);
+        expect(emit).toHaveBeenCalledWith('requestCompilation', 2, false);
+        // The same output again: nothing to do, and the text (with our compilers' markers) stays.
+        editor.onCompileResult(1, cppfront, handoffResult);
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect((editor as any).setSource).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves compiling on a change to its compilers when they compile on every change', () => {
+        const {editor, emit} = makeEditor(true);
+        editor.onCompileResult(1, cppfront, handoffResult);
+        expect(emit).not.toHaveBeenCalledWith('requestCompilation', expect.anything(), expect.anything());
+    });
+
+    it("marks its compilers' diagnostics for the upstream's source on the lines that came from it", () => {
+        const {editor} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult);
+        const collect = vi.spyOn(Editor.prototype, 'collectOutputWidgets').mockReturnValue({fixes: [], widgets: []});
+        const line = (tag?: object) => ({text: 'x', sourcePane: 'g++', tag: tag as any});
+        editor.collectOutputWidgets([
+            line({file: 'example.cpp2', line: 4, column: 2, endline: 4, endcolumn: 5, text: 'bad'}),
+            line({file: 'example.cpp2', line: 9, text: 'from no line here'}),
+            line({line: 1, text: 'in the derived file'}),
+            line(),
+        ]);
+        expect(collect.mock.calls[0][0]).toEqual([
+            line({
+                file: undefined,
+                line: 3,
+                column: undefined,
+                endline: undefined,
+                endcolumn: undefined,
+                fixes: undefined,
+                text: 'bad',
+            }),
+            {text: 'x', sourcePane: 'g++'},
+            line({line: 1, text: 'in the derived file'}),
+            line(),
+        ]);
+    });
+});

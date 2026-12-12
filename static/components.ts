@@ -32,6 +32,7 @@ import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {ResultLine} from '../types/resultline/resultline.interfaces.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
+import type {NewPaneStart} from './components.interfaces.js';
 import {
     AnyComponentConfig,
     AST_VIEW_COMPONENT_NAME,
@@ -43,6 +44,7 @@ import {
     CONFORMANCE_VIEW_COMPONENT_NAME,
     ComponentConfig,
     ComponentStateMap,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     DragSourceFactory,
@@ -80,15 +82,21 @@ import {
 import {DEFAULT_BENCHMARK_LIB} from './panes/benchmark-results.js';
 import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
 import {SentryCapture} from './sentry.js';
+import type {Lib} from './widgets/libs-widget.interfaces.js';
 
 /** Get an empty compiler component. */
-export function getCompiler(editorId: number, lang: string): ComponentConfig<typeof COMPILER_COMPONENT_NAME> {
+export function getCompiler(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof COMPILER_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: COMPILER_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
+            ...start,
         },
     };
 }
@@ -136,13 +144,18 @@ export function getCompilerForTree(treeId: number, lang: string): ComponentConfi
 }
 
 /** Get an empty executor component. */
-export function getExecutor(editorId: number, lang: string): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
+export function getExecutor(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: EXECUTOR_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
+            ...start,
             compilationPanelShown: true,
             compilerOutShown: true,
         },
@@ -150,13 +163,20 @@ export function getExecutor(editorId: number, lang: string): ComponentConfig<typ
 }
 
 /** Get an empty benchmark component: an executor that charts Google Benchmark results. */
-export function getBenchmark(editorId: number, lang: string): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+export function getBenchmark(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: BENCHMARK_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
+            ...start,
+            // The pane adds Google Benchmark only to a state that names no libraries.
+            libs: start?.libs && withBenchmarkLib(start.libs),
             compilationPanelShown: true,
             compilerOutShown: true,
         },
@@ -192,6 +212,12 @@ export function getExecutorWith(
     };
 }
 
+function withBenchmarkLib(libraries: Lib[]): Lib[] {
+    return libraries.some(lib => lib.name === DEFAULT_BENCHMARK_LIB.name)
+        ? libraries
+        : [...libraries, DEFAULT_BENCHMARK_LIB];
+}
+
 /** A benchmark pane set up like the given compiler, with Google Benchmark added to its libraries if it isn't there. */
 export function getBenchmarkWith(
     editorId: number,
@@ -203,9 +229,7 @@ export function getBenchmarkWith(
     overrides?: ConfiguredOverrides,
     runtimeTools?: ConfiguredRuntimeTools,
 ): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
-    const libs = libraries.some(lib => lib.name === DEFAULT_BENCHMARK_LIB.name)
-        ? libraries
-        : [...libraries, DEFAULT_BENCHMARK_LIB];
+    const libs = withBenchmarkLib(libraries);
     return {
         type: 'component',
         componentName: BENCHMARK_COMPONENT_NAME,
@@ -250,6 +274,21 @@ export function getEditor(langId: LanguageKey, id?: number): ComponentConfig<typ
         componentState: {
             id,
             lang: langId,
+        },
+    };
+}
+
+/** Get a read-only editor whose source is the output of the given compiler. */
+export function getDerivedEditor(
+    compilerId: number,
+    langId: string,
+): ComponentConfig<typeof DERIVED_EDITOR_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: DERIVED_EDITOR_COMPONENT_NAME,
+        componentState: {
+            lang: langId,
+            upstream: {compiler: compilerId, output: 'handoff'},
         },
     };
 }
@@ -602,6 +641,7 @@ export function getConformanceView(
     treeid: number,
     source: string,
     langId: string,
+    libs?: Lib[],
 ): ComponentConfig<typeof CONFORMANCE_VIEW_COMPONENT_NAME> {
     return {
         type: 'component',
@@ -611,6 +651,7 @@ export function getConformanceView(
             treeid,
             source,
             langId,
+            libs,
         },
     };
 }
@@ -1364,6 +1405,12 @@ function validateComponentState(componentName: string, state: any): boolean {
         case EDITOR_COMPONENT_NAME:
             // Editor states are flexible but must have valid properties
             return true;
+
+        case DERIVED_EDITOR_COMPONENT_NAME:
+            return (
+                typeof state.upstream?.compiler === 'number' &&
+                ['undefined', 'string'].includes(typeof state.upstream.output)
+            );
 
         case TREE_COMPONENT_NAME:
             // Tree states are flexible but must have valid properties

@@ -162,6 +162,7 @@ export type EventMap = {
     ppViewOptionsUpdated: (compilerId: number, options: PPOptions, recompile: boolean) => void;
     renamePane: () => void;
     requestCompilation: (editorId: number | boolean, treeId: boolean | number) => void;
+    derivedEditorOpen: (compilerId: number) => void;
     requestMotd: () => void;
     requestSettings: () => void;
     requestTheme: () => void;

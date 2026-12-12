@@ -135,6 +135,7 @@ export type CompilationRequestOptions = {
         produceLeanC?: LeanCOptions | null;
         produceClojureMacroExp?: boolean;
         produceYul?: YulBackendOptions | null;
+        produceHandoff?: boolean;
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
@@ -184,6 +185,21 @@ export type PPOutput = {
     output: string;
 };
 
+/** A compiler's intermediate output, for another compiler to take as its input. */
+export type Handoff =
+    | {
+          /** The CE language id of the files. */
+          lang: string;
+          files: FiledataPair[];
+          mainFile: string;
+          /**
+           * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
+           * hand-off names it, e.g. in #line directives), or null.
+           */
+          lineSources?: {file: string; lines: (number | null)[]};
+      }
+    | {error: string};
+
 export type CompilationResult = {
     code: number;
     timedOut: boolean;
@@ -212,6 +228,7 @@ export type CompilationResult = {
     downloads?: BuildEnvDownloadInfo[];
     gccDumpOutput?: GccDumpOutput;
     languageId?: string;
+    handoff?: Handoff;
     asmKeywordTypes?: string[];
     result?: CompilationResult; // cmake inner result
 
