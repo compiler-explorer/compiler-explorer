@@ -697,7 +697,14 @@ export class CompileHandler implements ICompileHandler {
         const {upstream, ...backendOptions} = request.backendOptions;
         let source = request.source;
         if (upstream) {
-            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
+            const resolved = await CompileHandler.resolveUpstream(
+                env,
+                compiler,
+                upstream,
+                bypassCache,
+                depth,
+                onWaiting,
+            );
             if ('code' in resolved) return resolved;
             source = resolved.main;
             files = [...files, ...resolved.others];
@@ -722,6 +729,7 @@ export class CompileHandler implements ICompileHandler {
         upstream: UpstreamRequest,
         bypassCache: BypassCache,
         depth: number,
+        onWaiting?: OnWaiting,
     ): Promise<{main: string; others: FiledataPair[]} | CompilationResult> {
         // Each link is a compile: one request mustn't be able to ask for any number of them.
         if (depth >= MAX_CHAIN_LINKS) return failedResult(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
@@ -740,7 +748,7 @@ export class CompileHandler implements ICompileHandler {
             compiler,
             parsed,
             upstream.files ?? [],
-            undefined,
+            onWaiting,
             bypassCache,
             depth + 1,
         );
