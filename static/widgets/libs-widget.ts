@@ -281,13 +281,16 @@ export class LibsWidget {
         }
     }
 
-    /** Adds libraries to those in use, e.g. what a hand-off needs when a pane's language follows it. */
+    /**
+     * Adds libraries to those in use, in place of any other version of them, e.g. what a hand-off needs when a pane's
+     * language follows it. The pane saves its state and compiles itself.
+     */
     addLibs(libs: Lib[]) {
         for (const lib of libs) {
-            this.markLibrary(lib.name, lib.ver, true);
+            this.selectLibAndVersion(lib.name, lib.ver);
         }
         this.fullRefresh();
-        this.onChange();
+        this.updateButton();
     }
 
     initButtons() {
