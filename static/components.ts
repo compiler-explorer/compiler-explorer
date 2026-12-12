@@ -288,7 +288,7 @@ export function getDerivedEditor(
         componentName: DERIVED_EDITOR_COMPONENT_NAME,
         componentState: {
             lang: langId,
-            upstream: {compiler: compilerId},
+            upstream: {compiler: compilerId, output: 'handoff'},
         },
     };
 }
@@ -1407,7 +1407,10 @@ function validateComponentState(componentName: string, state: any): boolean {
             return true;
 
         case DERIVED_EDITOR_COMPONENT_NAME:
-            return typeof state.upstream?.compiler === 'number';
+            return (
+                typeof state.upstream?.compiler === 'number' &&
+                ['undefined', 'string'].includes(typeof state.upstream.output)
+            );
 
         case TREE_COMPONENT_NAME:
             // Tree states are flexible but must have valid properties

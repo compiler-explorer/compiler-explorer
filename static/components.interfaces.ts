@@ -139,10 +139,15 @@ export type PopulatedEditorState = StateWithId &
         source: string;
         options: unknown;
     };
-/** A read-only editor whose source is the hand-off of the upstream compiler pane; its text isn't saved. */
+/**
+ * Which compiler pane a derived editor takes its source from, and which of its outputs. Only the hand-off for now: no
+ * `output` means that too.
+ */
+export type DerivedEditorUpstream = {compiler: number; output?: string};
+/** A read-only editor whose source is an output of the upstream compiler pane; its text isn't saved. */
 export type DerivedEditorState = Partial<StateWithId> &
     StateWithLanguage & {
-        upstream: {compiler: number};
+        upstream: DerivedEditorUpstream;
     };
 
 type CmakeArgsState = {cmakeArgs: string};

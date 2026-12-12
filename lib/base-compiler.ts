@@ -193,6 +193,13 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
 });
 
+// The hand-off API is experimental: this says whether anyone uses it before it settles.
+const handoffRequestCounter = new PromClient.Counter({
+    name: 'ce_base_compiler_handoff_requests_total',
+    help: 'Compilation requests asking for a hand-off',
+    labelNames: ['compiler'],
+});
+
 export const c_default_target_description =
     'Change the target architecture of the compiler. ' +
     'Be aware that the architecture might not be fully supported by the compiler ' +
@@ -4050,6 +4057,7 @@ export class BaseCompiler {
         filters = {...this.getDefaultFilters(), ...filters};
         this.fixFiltersForCompiler(filters, options, files, backendOptions);
         this.fixBackendOptionsForCompiler(backendOptions);
+        if (backendOptions.produceHandoff) handoffRequestCounter.inc({compiler: this.compiler.id});
 
         const executeOptions: ExecutableExecutionOptions = {
             args: executeParameters.args || [],

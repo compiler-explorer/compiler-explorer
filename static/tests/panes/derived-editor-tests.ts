@@ -31,6 +31,7 @@ import type {CompilationResult} from '../../../types/compilation/compilation.int
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Editor} from '../../panes/editor.js';
+import {languagesService} from '../../services/languages.service.js';
 
 const cppfront = {
     name: 'cppfront',
@@ -49,6 +50,7 @@ const handoffResult = {
 } as unknown as CompilationResult;
 
 function makeEditor(compileOnChange = true) {
+    vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
     const editor = Object.create(DerivedEditor.prototype) as DerivedEditor;
     const emit = vi.fn();
     let text = '';
@@ -102,10 +104,26 @@ describe('Derived editor', () => {
         const {editor} = makeEditor();
         editor.onCompileResult(1, cppfront, {code: 1, handoff: {error: 'The compilation failed'}} as any);
         expect(editor.getUpstreamError()).toEqual('cppfront: The compilation failed');
-        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any);
-        expect(editor.getUpstreamError()).toEqual('cppfront hands on c, but this editor is C++');
+        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'zz'}} as any);
+        expect(editor.getUpstreamError()).toEqual("cppfront hands on zz, which this site doesn't have");
         editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult);
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
+    });
+
+    it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {
+        const {editor, emit} = makeEditor(false);
+        const order: string[] = [];
+        const setSource = (editor as any).setSource.getMockImplementation();
+        (editor as any).setSource.mockImplementation((text: string) => {
+            order.push('text');
+            setSource(text);
+        });
+        (editor as any).onLanguageChange = vi.fn(() => order.push('language'));
+        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...(handoffResult.handoff as any), lang: 'c'}} as any);
+        expect((editor as any).onLanguageChange).toHaveBeenCalledWith('c');
+        expect(order).toEqual(['text', 'language']);
+        expect(editor.getUpstreamError()).toBeUndefined();
+        expect(emit).toHaveBeenCalledWith('requestCompilation', 2, false);
     });
 
     it('has its compilers follow the upstream when they only compile on request', () => {
