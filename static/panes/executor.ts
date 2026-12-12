@@ -1306,12 +1306,11 @@ export class Executor extends Pane<ExecutorState> {
                 execArgs: this.executionArguments,
                 execStdin: this.executionStdin,
             };
-            // A language this pane hasn't had starts as a new pane on its editor would, e.g. with what a hand-off needs.
+            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+            // needs), and their options for a language it hasn't had.
             const remembered = this.infoByLang[this.currentLangId];
-            const start = remembered ? undefined : this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
             // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
-            // While the pane is still loading, it undefers once it has loaded.
-            const loading = this.deferCompiles;
             this.deferCompiles = true;
             this.initLangAndCompiler({
                 compilerName: '',
@@ -1323,7 +1322,7 @@ export class Executor extends Pane<ExecutorState> {
                 this.updateCompilersSelector(remembered ?? {options: start?.options});
                 this.updateCompilerUI();
                 this.updateState();
-                if (!loading) this.undefer();
+                this.undefer();
             });
         }
     }

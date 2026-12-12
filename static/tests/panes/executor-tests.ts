@@ -22,12 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {Executor} from '../../panes/executor.js';
 import {languagesService} from '../../services/languages.service.js';
 
 describe('Executor language change', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it("compiles the new source only once it has the new language's compiler", async () => {
         vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
         const executor = Object.create(Executor.prototype) as Executor;
