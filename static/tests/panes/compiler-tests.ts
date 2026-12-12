@@ -304,14 +304,14 @@ describe('Compiler language change', () => {
     it("starts a language it hasn't had as a new pane on its editor would", async () => {
         const compiler = compilerForEditor(false);
         const libs = [{name: 'nimbase', ver: '242'}];
-        const loadState = vi.fn();
+        const addLibs = vi.fn();
         Object.assign(compiler, {
             hub: {getEditorById: () => ({newPaneStart: () => ({libs, options: '-w'})})},
-            libsWidget: {loadState},
+            libsWidget: {addLibs},
         });
         compiler.onLanguageChange(1, 'c');
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
-        expect(loadState).toHaveBeenCalledWith({libs});
+        expect(addLibs).toHaveBeenCalledWith(libs);
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
     });
 

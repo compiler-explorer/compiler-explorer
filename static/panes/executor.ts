@@ -1297,6 +1297,8 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
+        // As for a compiler: one that arrives before the pane has its own language and compiler would reset them.
+        if (!this.initialStateLoaded) return;
         if (this.sourceEditorId === editorId && this.currentLangId) {
             const languages = languagesService.getLanguagesOrFail();
             const oldLangId = this.currentLangId;
@@ -1310,7 +1312,7 @@ export class Executor extends Pane<ExecutorState> {
                 execStdin: this.executionStdin,
             };
             // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
-            // needs), and their options for a language it hasn't had.
+            // needs), on top of its own, and their options for a language it hasn't had.
             const remembered = this.infoByLang[this.currentLangId];
             const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
             // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
@@ -1321,7 +1323,7 @@ export class Executor extends Pane<ExecutorState> {
                 lang: newLangId,
                 compiler: remembered?.compiler ?? '',
             }).then(() => {
-                if (start?.libs) this.libsWidget?.loadState({libs: start.libs});
+                if (start?.libs) this.libsWidget?.addLibs(start.libs);
                 this.updateCompilersSelector(remembered ?? {options: start?.options});
                 this.updateCompilerUI();
                 this.updateState();

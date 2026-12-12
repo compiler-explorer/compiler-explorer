@@ -221,6 +221,8 @@ export class LibsWidget {
                 this.markLibrary(lib.name, lib.ver, true);
             }
             this.loadState(state);
+            this.fullRefresh();
+            this.updateButton();
         });
 
         const searchInput = this.domRoot.find('.lib-search-input');
@@ -276,6 +278,16 @@ export class LibsWidget {
 
         for (const lib of stateLibsToLibs(state.libs)) {
             this.markLibrary(lib.name, lib.ver, true);
+        }
+    }
+
+    /**
+     * Adds libraries to those in use, in place of any other version of them, e.g. what a hand-off needs when a pane's
+     * language follows it. The pane saves its state and compiles itself.
+     */
+    addLibs(libs: Lib[]) {
+        for (const lib of libs) {
+            this.selectLibAndVersion(lib.name, lib.ver);
         }
         this.fullRefresh();
         this.updateButton();
