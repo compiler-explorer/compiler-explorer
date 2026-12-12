@@ -27,9 +27,11 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import type {NewPaneStart} from '../components.interfaces.js';
+import type {DerivedEditorUpstream, NewPaneStart} from '../components.interfaces.js';
+import {languagesService} from '../services/languages.service.js';
 import {EditorState} from './editor.interfaces.js';
 import {Editor} from './editor.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -43,10 +45,11 @@ import {MonacoPaneState} from './pane.interfaces.js';
  * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
  * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
  */
-export type DerivedEditorPaneState = EditorState & {upstream: {compiler: number}};
+export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstream};
 
 export class DerivedEditor extends Editor {
     private upstream = 0;
+    private upstreamOutput?: string;
     private upstreamName = '';
     private extraUnits: FiledataPair[] = [];
     private upstreamEditorId = 0;
@@ -55,13 +58,14 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
-    get upstreamCompiler(): number {
-        return this.upstream;
+    /** The compiler whose hand-off this takes: none for an output it doesn't support. */
+    get handoffCompiler(): number | undefined {
+        return this.unsupportedOutput() ? undefined : this.upstream;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initializeStateDependentProperties(state);
-        this.upstream = unwrap(state.upstream).compiler;
+        ({compiler: this.upstream, output: this.upstreamOutput} = unwrap(state.upstream));
         this.upstreamError = `Waiting for compiler #${this.upstream}`;
     }
 
@@ -69,7 +73,7 @@ export class DerivedEditor extends Editor {
         super.initialize(state);
         // Monaco hides diagnostics in a read-only editor unless told otherwise.
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
-        // The language is the upstream's to choose.
+        // The language is the upstream's to choose: it follows the hand-off's.
         this.selectize?.disable();
     }
 
@@ -80,18 +84,28 @@ export class DerivedEditor extends Editor {
         // Once the hub knows about this editor: the upstream has to compile again to hand on its output, and
         // findCompilers gets us its name and editor.
         this.container.on('open', () => {
-            this.eventHub.emit('derivedEditorOpen', this.upstream);
+            if (this.handoffCompiler) this.eventHub.emit('derivedEditorOpen', this.handoffCompiler);
             this.eventHub.emit('findCompilers');
         });
         // A link naming a compiler that isn't in it would otherwise wait for good.
         const layout = this.container.layoutManager;
         const checkUpstream = () => {
-            if (!layout.root.getComponentsByName('compiler').some((c: {id: number}) => c.id === this.upstream)) {
+            if (this.unsupportedOutput()) {
+                this.showError(
+                    `This link takes compiler #${this.upstream}'s ${this.upstreamOutput}, which isn't supported`,
+                );
+            } else if (!layout.root.getComponentsByName('compiler').some((c: {id: number}) => c.id === this.upstream)) {
                 this.showError(`Compiler #${this.upstream} isn't open`);
             }
         };
         if (layout.isInitialised) checkUpstream();
         else layout.on('initialised', checkUpstream);
+    }
+
+    // Only the hand-off so far. The field is there for another kind, so that a link that takes it doesn't show it as the
+    // hand-off.
+    private unsupportedOutput(): boolean {
+        return this.upstreamOutput !== undefined && this.upstreamOutput !== 'handoff';
     }
 
     override getUpstreamError(): string | undefined {
@@ -110,7 +124,7 @@ export class DerivedEditor extends Editor {
     override updateState(): void {
         super.updateState();
         const {source, ...state} = this.container.getState();
-        this.container.setState({...state, upstream: {compiler: this.upstream}});
+        this.container.setState({...state, upstream: {compiler: this.upstream, output: this.upstreamOutput}});
     }
 
     override updateEditorCode(): void {
@@ -153,6 +167,8 @@ export class DerivedEditor extends Editor {
             super.onCompileResult(compilerId, compiler, result);
             return;
         }
+        // checkUpstream has said so.
+        if (this.unsupportedOutput()) return;
         const handoff = result.handoff;
         if (!compiler.handoffLanguage) {
             this.showError(`${compiler.name} can't hand on its output`);
@@ -162,10 +178,6 @@ export class DerivedEditor extends Editor {
             if (result.code !== 0) this.showError(`${compiler.name}'s compilation failed`);
         } else if ('error' in handoff) {
             this.showError(`${compiler.name}: ${handoff.error}`);
-        } else if (handoff.lang !== this.currentLanguage?.id) {
-            this.showError(
-                `${compiler.name} hands on ${handoff.lang}, but this editor is ${this.currentLanguage?.name}`,
-            );
         } else {
             this.upstreamError = undefined;
             this.lineSources = handoff.lineSources;
@@ -173,7 +185,18 @@ export class DerivedEditor extends Editor {
             // Our compilers link the units too, so they have to compile again when only a unit changed.
             const unitsChanged = !_.isEqual(extraUnits, this.extraUnits);
             this.extraUnits = extraUnits;
-            this.show(handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '', unitsChanged);
+            const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
+            if (handoff.lang === this.currentLanguage?.id) {
+                this.show(source, unitsChanged);
+            } else if (!(handoff.lang in languagesService.getLanguagesOrFail())) {
+                this.showError(`${compiler.name} hands on ${handoff.lang}, which this site doesn't have`);
+            } else {
+                // A change of language like any editor's, so our compilers follow it. They get the new text with it.
+                this.setSource(source);
+                this.selectize?.setValue(handoff.lang, true);
+                this.onLanguageChange(handoff.lang as LanguageKey);
+                this.show(source, true);
+            }
         }
     }
 

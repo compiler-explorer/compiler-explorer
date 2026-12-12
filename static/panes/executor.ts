@@ -45,6 +45,7 @@ import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
 import * as LibUtils from '../lib-utils.js';
 import {LanguageLibs} from '../options.interfaces.js';
+import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
 import type {Theme} from '../themes.js';
@@ -252,7 +253,7 @@ export class Executor extends Pane<ExecutorState> {
         const result = await this.hub.compilerService.processFromLangAndCompiler(langId, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? '';
-        this.updateLibraries();
+        await this.updateLibraries();
     }
 
     close(): void {
@@ -1276,8 +1277,10 @@ export class Executor extends Pane<ExecutorState> {
         this.settings = _.clone(newSettings);
     }
 
+    // Never rejects, like the compiler's: a language change waits for it while compiles are deferred.
     async updateLibraries(): Promise<void> {
-        if (this.libsWidget) {
+        if (!this.libsWidget) return;
+        try {
             let filteredLibraries: LanguageLibs = {};
             if (this.compiler) {
                 filteredLibraries = await LibUtils.getSupportedLibraries(
@@ -1287,7 +1290,9 @@ export class Executor extends Pane<ExecutorState> {
                 );
             }
 
-            this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+            await this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+        } catch (e) {
+            SentryCapture(e, 'Executor.updateLibraries');
         }
     }
 
@@ -1304,14 +1309,24 @@ export class Executor extends Pane<ExecutorState> {
                 execArgs: this.executionArguments,
                 execStdin: this.executionStdin,
             };
-            const info = this.infoByLang[this.currentLangId];
-            this.initLangAndCompiler({compilerName: '', id: 0, lang: newLangId, compiler: info?.compiler ?? ''}).then(
-                () => {
-                    this.updateCompilersSelector(info);
-                    this.updateCompilerUI();
-                    this.updateState();
-                },
-            );
+            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+            // needs), and their options for a language it hasn't had.
+            const remembered = this.infoByLang[this.currentLangId];
+            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+            // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
+            this.deferCompiles = true;
+            this.initLangAndCompiler({
+                compilerName: '',
+                id: 0,
+                lang: newLangId,
+                compiler: remembered?.compiler ?? '',
+            }).then(() => {
+                if (start?.libs) this.libsWidget?.loadState({libs: start.libs});
+                this.updateCompilersSelector(remembered ?? {options: start?.options});
+                this.updateCompilerUI();
+                this.updateState();
+                this.undefer();
+            });
         }
     }
 
@@ -1336,7 +1351,7 @@ export class Executor extends Pane<ExecutorState> {
         });
     }
 
-    updateCompilersSelector(info: LangInfo | undefined): void {
+    updateCompilersSelector(info: Partial<LangInfo> | undefined): void {
         this.compilerPicker.update(this.currentLangId, this.compiler?.id ?? '');
         this.options = info?.options || '';
         this.optionsField.val(this.options);

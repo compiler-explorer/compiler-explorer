@@ -124,6 +124,15 @@ describe('Components validation', () => {
                 expect(fromGoldenLayoutConfig(config)).toEqual(config);
                 const noUpstream = {content: [{...getDerivedEditor(1, 'c++'), componentState: {lang: 'c++'}}]};
                 expect(() => fromGoldenLayoutConfig(noUpstream)).toThrow();
+                const badOutput = {
+                    content: [
+                        {
+                            ...getDerivedEditor(1, 'c++'),
+                            componentState: {lang: 'c++', upstream: {compiler: 1, output: 3}},
+                        },
+                    ],
+                };
+                expect(() => fromGoldenLayoutConfig(badOutput)).toThrow();
             });
 
             it('should accept valid editor component', () => {

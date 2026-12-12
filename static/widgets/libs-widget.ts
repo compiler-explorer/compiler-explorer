@@ -221,8 +221,6 @@ export class LibsWidget {
                 this.markLibrary(lib.name, lib.ver, true);
             }
             this.loadState(state);
-            this.fullRefresh();
-            this.updateButton();
         });
 
         const searchInput = this.domRoot.find('.lib-search-input');
@@ -279,6 +277,8 @@ export class LibsWidget {
         for (const lib of stateLibsToLibs(state.libs)) {
             this.markLibrary(lib.name, lib.ver, true);
         }
+        this.fullRefresh();
+        this.updateButton();
     }
 
     initButtons() {
