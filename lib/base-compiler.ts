@@ -4441,13 +4441,48 @@ export class BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
+        const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const files: FiledataPair[] = [];
+        // One limit for them all: the compilers that take a hand-off send it all back in their requests.
+        const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
+        let remaining = maxSize;
+        for (const file of outputs) {
+            const text = await this.readHandoffFile(result, file, remaining);
+            if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
+            if (typeof text !== 'string') return text;
+            remaining = Math.max(0, remaining - Buffer.byteLength(text));
+            files.push({filename: path.basename(file), contents: text});
+        }
+        return {
+            lang: unwrap(this.compiler.handoffLanguage),
+            files,
+            mainFile: files[0].filename,
+            lineSources: this.getHandoffLineSources(files[0].contents),
+        };
+    }
+
+    /** The files a compilation hands on, all in its directory: the main one first. */
+    protected async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<string[] | {error: string}> {
         if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
-        const maxSize = this.maxOutputSize();
+        return [outputFilename];
+    }
+
+    /** A hand-off file's text, with the compilation's directory masked, or undefined if it's over `maxSize` bytes. */
+    private async readHandoffFile(
+        result: CompilationResult,
+        filename: string,
+        maxSize: number,
+    ): Promise<string | {error: string} | undefined> {
         let text: string;
         try {
-            text = await utils.readOutputFile(outputFilename, maxSize, 'utf8');
+            text = await utils.readOutputFile(filename, maxSize, 'utf8');
         } catch (e) {
-            if (e instanceof utils.OutputFileTooLargeError) return {error: `The output is over ${maxSize} bytes`};
+            if (e instanceof utils.OutputFileTooLargeError) return undefined;
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
             return {error: "The compiler's output couldn't be read"};
@@ -4459,13 +4494,7 @@ export class BaseCompiler {
                 text = this.maskTempDir(text, dir, '');
             }
         }
-        const mainFile = path.basename(outputFilename);
-        return {
-            lang: unwrap(this.compiler.handoffLanguage),
-            files: [{filename: mainFile, contents: text}],
-            mainFile,
-            lineSources: this.getHandoffLineSources(text),
-        };
+        return text;
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */

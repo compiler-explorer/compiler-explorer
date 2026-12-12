@@ -105,5 +105,9 @@ describe('cppfront hand-off', () => {
         expect(await getHandoff({code: 1})).toEqual({error: 'The compilation failed'});
         expect(await getHandoff({}, {binary: true})).toEqual({error: 'Binary output cannot be handed on'});
         expect(await getHandoff({}, {}, 'missing.cpp')).toEqual({error: 'The compiler wrote no output file'});
+        vi.spyOn((compiler as any).env, 'ceProps').mockImplementation((key, dflt) =>
+            key === 'handoffMaxSize' ? 10 : dflt,
+        );
+        expect(await getHandoff({})).toEqual({error: 'The hand-off is over 10 bytes'});
     });
 });
