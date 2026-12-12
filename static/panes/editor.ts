@@ -59,7 +59,7 @@ import '../modes/_all';
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
-import {CompilationResult, UpstreamRequest} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
@@ -378,13 +378,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         return undefined;
     }
 
-    /**
-     * The request whose hand-off is this editor's source, for the panes on it to send in place of the source itself:
-     * only a derived editor has one.
-     */
-    getUpstreamRequest(): UpstreamRequest | undefined {
-        return undefined;
-    }
+    /** Lets a derived editor have a pane's request name its upstream's compile in place of sending the source. */
+    useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {}
 
     /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
     newPaneStart(): NewPaneStart | undefined {

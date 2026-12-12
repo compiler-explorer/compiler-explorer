@@ -31,7 +31,7 @@ import {
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {LanguageKey} from '../../types/languages.interfaces.js';
+import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
 import type {DerivedEditorUpstream, NewPaneStart} from '../components.interfaces.js';
@@ -116,8 +116,12 @@ export class DerivedEditor extends Editor {
         return this.upstreamError;
     }
 
-    override getUpstreamRequest(): UpstreamRequest | undefined {
-        return this.upstreamError ? undefined : this.upstreamRequest;
+    // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
+    // back. A remote compiler's server hasn't the upstream's compiler, so it gets the hand-off itself.
+    override useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {
+        if (!this.upstreamRequest || this.upstreamError || compiler?.remote) return;
+        request.source = '';
+        request.options.compilerOptions.upstream = this.upstreamRequest;
     }
 
     // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
@@ -171,7 +175,7 @@ export class DerivedEditor extends Editor {
         compiler: CompilerInfo,
         result: CompilationResult,
         source?: string,
-        language?: unknown,
+        language?: Language,
         request?: CompilationRequest,
     ): void {
         if (compilerId !== this.upstream) {
@@ -193,9 +197,9 @@ export class DerivedEditor extends Editor {
             this.showError(`${compiler.name}'s request is unknown`);
         } else {
             this.upstreamError = undefined;
-            // Our panes send this in place of the hand-off, and the server compiles it (usually a cache hit) to get it.
             const {bypassCache, ...upstreamRequest} = request;
-            this.upstreamRequest = upstreamRequest;
+            // Our server can't compile a remote upstream, so our panes send its hand-off.
+            this.upstreamRequest = compiler.remote ? undefined : upstreamRequest;
             this.lineSources = handoff.lineSources;
             const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
             if (handoff.lang === this.currentLanguage?.id) {

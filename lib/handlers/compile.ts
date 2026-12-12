@@ -45,6 +45,7 @@ import {
     FiledataPair,
     LegacyCompatibleActiveTool,
     UnparsedExecutionParams,
+    UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
@@ -54,7 +55,7 @@ import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/l
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {
@@ -209,7 +210,15 @@ const compilerOptionsSchema = z.object({
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
     produceHandoff: z.boolean().nullish(),
-    upstream: optionObject.nullish(),
+    upstream: z
+        .object({
+            compiler: z.string(),
+            source: z.string(),
+            options: optionObject,
+            lang: z.string().nullish(),
+            files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
+        })
+        .nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
@@ -234,6 +243,10 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
 }
 
 const MAX_CHAIN_LINKS = 8;
+
+function failedResult(text: string): CompilationResult {
+    return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
+}
 
 export class CompileHandler implements ICompileHandler {
     private compilersById: Partial<Record<LanguageKey, Record<string, BaseCompiler>>> = {};
@@ -667,46 +680,82 @@ export class CompileHandler implements ICompileHandler {
     }
 
     /**
-     * The source and files of a compile whose request names its `upstream`: the main file of that compile's hand-off,
-     * and its other files after the request's own. The upstream is compiled as its own request asked, so it is usually
-     * a cache hit. The downstream's cache key holds this resolved text, so a newer upstream compiler can't leave it
-     * stale. Gives a failed result if there's no hand-off to take.
+     * Compiles a parsed request, first resolving the `upstream` it names, if any: the main file of that compile's
+     * hand-off is the source, and its other files follow the request's own. The upstream is compiled as its own request
+     * asked, so it is usually a cache hit. The cache key holds the resolved text, not the upstream's request, so a newer
+     * upstream compiler can't leave the result stale, and upstreams that hand on the same text share it.
      */
-    static async resolveUpstream(
+    static async compileParsed(
         env: CompilationEnvironment,
+        compiler: BaseCompiler,
         request: ParsedRequest,
         files: FiledataPair[],
+        onWaiting?: OnWaiting,
+        bypassCache = request.bypassCache,
         depth = 0,
-    ): Promise<{source: string; files: FiledataPair[]} | CompilationResult> {
-        const upstream = request.backendOptions.upstream;
-        if (!upstream) return {source: request.source, files};
-        const failed = (text: string): CompilationResult => ({code: -1, timedOut: false, stdout: [], stderr: [{text}]});
-        // Each link is a compile: one request mustn't be able to ask for any number of them.
-        if (depth >= MAX_CHAIN_LINKS) return failed(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
-        const compiler = env.findCompiler(upstream.lang, upstream.compiler);
-        if (!compiler || compiler.getRemote()) return failed(`<No compiler ${upstream.compiler} here to hand on>`);
-        const parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
-        parsed.backendOptions.produceHandoff = true;
-        // The upstream can take its own source from further up a chain.
-        const input = await CompileHandler.resolveUpstream(env, parsed, upstream.files ?? [], depth + 1);
-        if ('code' in input) return input;
-        const result = await compiler.compile(
-            input.source,
-            parsed.options,
-            parsed.backendOptions,
-            parsed.filters,
-            request.bypassCache,
-            parsed.tools,
-            parsed.executeParameters,
-            parsed.libraries,
-            input.files,
+    ): Promise<CompilationResult> {
+        const {upstream, ...backendOptions} = request.backendOptions;
+        let source = request.source;
+        if (upstream) {
+            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
+            if ('code' in resolved) return resolved;
+            source = resolved.main;
+            files = [...files, ...resolved.others];
+        }
+        return compiler.compile(
+            source,
+            request.options,
+            backendOptions,
+            request.filters,
+            bypassCache,
+            request.tools,
+            request.executeParameters,
+            request.libraries,
+            files,
+            onWaiting,
         );
+    }
+
+    private static async resolveUpstream(
+        env: CompilationEnvironment,
+        downstream: BaseCompiler,
+        upstream: UpstreamRequest,
+        bypassCache: BypassCache,
+        depth: number,
+    ): Promise<{main: string; others: FiledataPair[]} | CompilationResult> {
+        // Each link is a compile: one request mustn't be able to ask for any number of them.
+        if (depth >= MAX_CHAIN_LINKS) return failedResult(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
+        const compiler = env.findCompiler(upstream.lang as LanguageKey, upstream.compiler);
+        if (!compiler || compiler.getRemote())
+            return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
+        let parsed: ParsedRequest;
+        try {
+            parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
+        } catch (error) {
+            return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
+        }
+        parsed.backendOptions.produceHandoff = true;
+        const result = await CompileHandler.compileParsed(
+            env,
+            compiler,
+            parsed,
+            upstream.files ?? [],
+            undefined,
+            bypassCache,
+            depth + 1,
+        );
+        const name = compiler.getInfo().name;
         const handoff = result.handoff;
-        if (!handoff) return failed(`<${compiler.getInfo().name} can't hand on its output>`);
-        if ('error' in handoff) return failed(`<${compiler.getInfo().name}: ${handoff.error}>`);
+        // No hand-off at all is a failure further up the chain (pass on its errors), or a compiler that has none to give.
+        if (!handoff)
+            return result.code === 0
+                ? failedResult(`<${name} can't hand on its output>`)
+                : {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+        if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
+        if (handoff.lang !== downstream.lang.id)
+            return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
         const main = handoff.files.find(file => file.filename === handoff.mainFile);
-        const others = handoff.files.filter(file => file !== main);
-        return {source: main?.contents ?? '', files: [...files, ...others]};
+        return {main: main?.contents ?? '', others: handoff.files.filter(file => file !== main)};
     }
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
@@ -930,8 +979,7 @@ export class CompileHandler implements ICompileHandler {
             return;
         }
 
-        const {source, options, backendOptions, filters, bypassCache, tools, executeParameters, libraries} =
-            parsedRequest;
+        const {source, backendOptions} = parsedRequest;
 
         let files: FiledataPair[] = [];
         if (req.body.files) files = req.body.files;
@@ -948,22 +996,7 @@ export class CompileHandler implements ICompileHandler {
             KnownBuildMethod.Compile,
         );
 
-        const work = CompileHandler.resolveUpstream(this.compilerEnv, parsedRequest, files)
-            .then(resolved =>
-                'code' in resolved
-                    ? resolved
-                    : compiler.compile(
-                          resolved.source,
-                          options,
-                          backendOptions,
-                          filters,
-                          bypassCache,
-                          tools,
-                          executeParameters,
-                          libraries,
-                          resolved.files,
-                      ),
-            )
+        const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
                 if (result.didExecute || result.execResult?.didExecute)
                     this.executeCounter.inc({language: compiler.lang.id});
