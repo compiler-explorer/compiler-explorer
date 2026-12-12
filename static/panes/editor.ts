@@ -1162,6 +1162,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         if (!this.awaitingInitialResults) {
             if (this.selection) {
+                const initialSelection = this.selection;
+
                 /*
                  * this setTimeout is a really crap workaround to fix #2150
                  * the TL;DR; is that we reach this point *before* GL has laid
@@ -1178,10 +1180,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                  * This is bad and I feel bad.
                  */
                 setTimeout(() => {
-                    if (this.selection) {
-                        this.editor.setSelection(this.selection);
-                        this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-                    }
+                    this.editor.setSelection(initialSelection);
+                    this.editor.revealLinesInCenter(initialSelection.startLineNumber, initialSelection.endLineNumber);
                 }, 500);
             }
             this.awaitingInitialResults = true;
