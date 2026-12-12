@@ -44,6 +44,7 @@ import {
     CONFORMANCE_VIEW_COMPONENT_NAME,
     ComponentConfig,
     ComponentStateMap,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     DragSourceFactory,
@@ -278,10 +279,13 @@ export function getEditor(langId: LanguageKey, id?: number): ComponentConfig<typ
 }
 
 /** Get a read-only editor whose source is the output of the given compiler. */
-export function getDerivedEditor(compilerId: number, langId: string): ComponentConfig<typeof EDITOR_COMPONENT_NAME> {
+export function getDerivedEditor(
+    compilerId: number,
+    langId: string,
+): ComponentConfig<typeof DERIVED_EDITOR_COMPONENT_NAME> {
     return {
         type: 'component',
-        componentName: EDITOR_COMPONENT_NAME,
+        componentName: DERIVED_EDITOR_COMPONENT_NAME,
         componentState: {
             lang: langId,
             upstream: {compiler: compilerId},
@@ -1401,6 +1405,9 @@ function validateComponentState(componentName: string, state: any): boolean {
         case EDITOR_COMPONENT_NAME:
             // Editor states are flexible but must have valid properties
             return true;
+
+        case DERIVED_EDITOR_COMPONENT_NAME:
+            return typeof state.upstream?.compiler === 'number';
 
         case TREE_COMPONENT_NAME:
             // Tree states are flexible but must have valid properties

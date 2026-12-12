@@ -52,6 +52,7 @@ export const COMPILER_COMPONENT_NAME = 'compiler' as const;
 export const EXECUTOR_COMPONENT_NAME = 'executor' as const;
 export const BENCHMARK_COMPONENT_NAME = 'benchmark' as const;
 export const EDITOR_COMPONENT_NAME = 'codeEditor' as const;
+export const DERIVED_EDITOR_COMPONENT_NAME = 'derivedEditor' as const;
 export const TREE_COMPONENT_NAME = 'tree' as const;
 export const OUTPUT_COMPONENT_NAME = 'output' as const;
 export const TOOL_COMPONENT_NAME = 'tool' as const;
@@ -411,7 +412,8 @@ export interface ComponentStateMap {
     [COMPILER_COMPONENT_NAME]: EmptyCompilerState | PopulatedCompilerState | CompilerForTreeState;
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
-    [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState | DerivedEditorState;
+    [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
+    [DERIVED_EDITOR_COMPONENT_NAME]: DerivedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;
     [TOOL_COMPONENT_NAME]: ToolViewState;

@@ -44,6 +44,7 @@ import {
     fromGoldenLayoutConfig,
     getBenchmark,
     getCompiler,
+    getDerivedEditor,
     toGoldenLayoutConfig,
 } from '../../static/components.js';
 import {DEFAULT_BENCHMARK_LIB} from '../../static/panes/benchmark-results.js';
@@ -116,6 +117,13 @@ describe('Components validation', () => {
                 };
                 const result = fromGoldenLayoutConfig(config);
                 expect(result).toEqual(config);
+            });
+
+            it('should accept a derived editor, and only with its upstream', () => {
+                const config = {content: [getDerivedEditor(1, 'c++')]};
+                expect(fromGoldenLayoutConfig(config)).toEqual(config);
+                const noUpstream = {content: [{...getDerivedEditor(1, 'c++'), componentState: {lang: 'c++'}}]};
+                expect(() => fromGoldenLayoutConfig(noUpstream)).toThrow();
             });
 
             it('should accept valid editor component', () => {

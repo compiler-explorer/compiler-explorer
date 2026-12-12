@@ -251,12 +251,11 @@ export class ClientStateNormalizer {
                     tree.fromJsonData(component.componentState);
                     break;
                 }
+                case 'derivedEditor':
+                    // Its source is another compiler's output, which a client state can't express (#10051).
+                    this.derivedSessionIds.add(component.componentState.id);
+                    break;
                 case 'codeEditor': {
-                    // A derived editor's source is another compiler's output, which a client state can't express (#10051).
-                    if (component.componentState.upstream) {
-                        this.derivedSessionIds.add(component.componentState.id);
-                        break;
-                    }
                     const session = this.normalized.findOrCreateSession(component.componentState.id);
                     session.language = component.componentState.lang;
                     session.source = component.componentState.source;

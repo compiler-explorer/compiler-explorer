@@ -36,13 +36,15 @@ import {MonacoPaneState} from './pane.interfaces.js';
 
 /**
  * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
- * ordinary panes: they send the hand-off's support files with their requests, and show the upstream's error rather
- * than compile while there's no hand-off.
+ * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
+ * rather than compile while there's no hand-off.
  *
  * When the hand-off maps its lines to the upstream's source (cppfront's #line directives), the compilers on this editor
  * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
  * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
  */
+export type DerivedEditorPaneState = EditorState & {upstream: {compiler: number}};
+
 export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamName = '';
@@ -56,13 +58,13 @@ export class DerivedEditor extends Editor {
         return this.upstream;
     }
 
-    override initializeStateDependentProperties(state: MonacoPaneState & EditorState): void {
+    override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initializeStateDependentProperties(state);
         this.upstream = unwrap(state.upstream).compiler;
         this.upstreamError = `Waiting for compiler #${this.upstream}`;
     }
 
-    override initialize(state: MonacoPaneState & EditorState): void {
+    override initialize(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initialize(state);
         // Monaco hides diagnostics in a read-only editor unless told otherwise.
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});

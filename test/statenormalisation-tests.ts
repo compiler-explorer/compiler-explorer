@@ -173,7 +173,7 @@ describe('Normalizing clientstate', () => {
                     content: [
                         component('codeEditor', {id: 1, lang: 'cpp2_cppfront', source: 'main: () = {}'}),
                         component('compiler', {id: 1, compiler: 'cppfront_trunk', source: 1, lang: 'cpp2_cppfront'}),
-                        component('codeEditor', {id: 2, lang: 'c++', upstream: {compiler: 1}}),
+                        component('derivedEditor', {id: 2, lang: 'c++', upstream: {compiler: 1}}),
                         component('compiler', {id: 2, compiler: 'g142', source: 2, lang: 'c++'}),
                     ],
                 },

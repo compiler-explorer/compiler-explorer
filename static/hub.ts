@@ -35,6 +35,7 @@ import {
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
     COMPILER_COMPONENT_NAME,
     CONFORMANCE_VIEW_COMPONENT_NAME,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     EDITOR_COMPONENT_NAME,
@@ -144,6 +145,9 @@ export class Hub {
 
         layout.registerComponentFactoryFunction(EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
             this.codeEditorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(DERIVED_EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.derivedEditorFactory(c, s),
         );
         layout.registerComponentFactoryFunction(COMPILER_COMPONENT_NAME, (c: GLC, s: any) =>
             this.compilerFactory(c, s),
@@ -479,7 +483,8 @@ export class Hub {
     }
 
     public hasOpenEditorsOrFiles() {
-        return this.editors.length > 1 || this.hasTree();
+        // A derived editor's source comes from another editor, so it doesn't count.
+        return this.editors.filter(editor => !(editor instanceof DerivedEditor)).length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {
@@ -525,9 +530,13 @@ export class Hub {
         _.defer(() => {
             this.updateCloseButtons(container);
         });
-        const editor = state.upstream
-            ? this.createPane(DerivedEditor, container, state)
-            : this.createPane(Editor, container, state);
+        const editor = this.createPane(Editor, container, state);
+        this.editors.push(editor);
+        return editor;
+    }
+
+    private derivedEditorFactory(container: GoldenLayout.Container, state: InferComponentState<DerivedEditor>): Editor {
+        const editor = this.createPane(DerivedEditor, container, state);
         this.editors.push(editor);
         return editor;
     }
