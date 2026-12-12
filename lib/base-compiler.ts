@@ -233,9 +233,17 @@ export type StartedExecution = {
  */
 export type OnWaiting = (watch?: WatchStatus) => void;
 
-/** Where a hand-off's extra units are cached. Needs a cache: with none, a chain can't have them. */
+/** Where a hand-off's extra units are cached, for a compile that finds its hand-off in the cache. */
 export function extraUnitsCacheKey(digest: string) {
     return {handoffExtraUnits: digest};
+}
+
+// The extra units of hand-offs this process has just made, for whoever compiled them: they're in no result.
+const madeExtraUnits = new WeakMap<Handoff, FiledataPair[]>();
+
+/** A hand-off's extra units, if this process made it rather than finding it in the cache. */
+export function madeExtraUnitsOf(handoff: Handoff): FiledataPair[] | undefined {
+    return madeExtraUnits.get(handoff);
 }
 
 export function completedExecution(result: CompilationResult): StartedExecution {
@@ -4513,6 +4521,7 @@ export class BaseCompiler {
             handoff.extraUnits = units.map(file => file.filename);
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
+            madeExtraUnits.set(handoff, units);
         }
         return handoff;
     }

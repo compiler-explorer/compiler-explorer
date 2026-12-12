@@ -28,6 +28,7 @@ import path from 'node:path';
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {unwrap} from '../lib/assert.js';
+import {madeExtraUnitsOf} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {NimCompiler} from '../lib/compilers/nim.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
@@ -98,6 +99,8 @@ describe('Nim', () => {
             extraUnitsDigest: expect.any(String),
             lineSources: {file: 'example.nim', lines: [null, null, 3, 3, null, null]},
         });
+        // Not in the result, but its compiler's caller can have them.
+        expect(madeExtraUnitsOf(handoff)).toEqual([{filename: '@psystem.nim.c', contents: 'int s;\n'}]);
         expect(
             await (compiler as any).getHandoff(
                 {code: 0, dirPath: dir, compilationOptions: ['js'], inputFilename: source},

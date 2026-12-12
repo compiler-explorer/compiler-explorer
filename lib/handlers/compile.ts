@@ -55,7 +55,7 @@ import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/l
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
-import {BaseCompiler, extraUnitsCacheKey, OnWaiting} from '../base-compiler.js';
+import {BaseCompiler, extraUnitsCacheKey, madeExtraUnitsOf, OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {
@@ -763,13 +763,13 @@ export class CompileHandler implements ICompileHandler {
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
             if (handoff.lang !== downstream.lang.id)
                 return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
-            const units: FiledataPair[] | null = handoff.extraUnitsDigest
-                ? await env.cacheGet(extraUnitsCacheKey(handoff.extraUnitsDigest))
-                : [];
+            if (!handoff.extraUnitsDigest) return {handoff, units: []};
+            const units: FiledataPair[] | null =
+                madeExtraUnitsOf(handoff) ?? (await env.cacheGet(extraUnitsCacheKey(handoff.extraUnitsDigest)));
             return {handoff, units};
         };
         let handedOn = await handOn(bypassCache);
-        // The units are cached apart from the result, so they can go first: compiling again caches them again.
+        // The units are cached apart from the result, so they can go first: compiling again makes them again.
         if ('units' in handedOn && !handedOn.units) handedOn = await handOn(BypassCache.Compilation);
         if (!('units' in handedOn)) return handedOn;
         const {handoff, units} = handedOn;
