@@ -428,18 +428,28 @@ describe('Compiler resend', () => {
         } as LanguageMap);
         const compilerInfo = {lang: 'c++'} as unknown as CompilerInfo;
         const lastResult = {code: 0} as unknown as CompilationResult;
+        const lastRequest = {source: 'int main() {}'};
         const emit = vi.fn();
         Object.assign(compiler, {
             id: 7,
             compiler: compilerInfo,
             currentLangId: 'c++',
             lastResult,
+            lastRequest,
             lastSource: 'int main() {}',
             source: 'int main() { return 0; }',
             eventHub: {emit},
         });
 
         expect(compiler.resendResult()).toBe(true);
-        expect(emit).toHaveBeenCalledWith('compileResult', 7, compilerInfo, lastResult, 'int main() {}', language);
+        expect(emit).toHaveBeenCalledWith(
+            'compileResult',
+            7,
+            compilerInfo,
+            lastResult,
+            'int main() {}',
+            language,
+            lastRequest,
+        );
     });
 });

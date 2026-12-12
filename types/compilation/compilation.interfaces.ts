@@ -138,6 +138,8 @@ export type CompilationRequestOptions = {
         produceHandoff?: boolean;
         // Files of the request to compile as translation units of their own, and link with the source.
         extraUnits?: string[];
+        // The compile whose hand-off is this compile's source and files, as that compile's own request.
+        upstream?: UpstreamRequest;
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
@@ -181,6 +183,10 @@ export type CompilationRequest = {
     files: FiledataPair[];
     bypassCache?: BypassCache;
 };
+
+/** A compile request, with what finds its compiler, whose hand-off another compile takes as its input. */
+export type UpstreamRequest = Pick<CompilationRequest, 'source' | 'compiler' | 'options'> &
+    Partial<Pick<CompilationRequest, 'lang' | 'files'>>;
 
 export type PPOutput = {
     numberOfLinesFiltered: number;

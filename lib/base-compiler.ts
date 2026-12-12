@@ -4482,7 +4482,7 @@ export class BaseCompiler {
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
-        // One limit for them all: the compilers that take a hand-off send it all back in their requests.
+        // One limit for them all: the whole hand-off is in the result, and cached with it.
         const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
         let remaining = maxSize;
         for (const file of [outputs.main, ...outputs.extraUnits]) {

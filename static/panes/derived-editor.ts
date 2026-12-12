@@ -25,9 +25,14 @@
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
-import {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationRequest,
+    CompilationResult,
+    FiledataPair,
+    UpstreamRequest,
+} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {LanguageKey} from '../../types/languages.interfaces.js';
+import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
 import type {DerivedEditorUpstream, NewPaneStart} from '../components.interfaces.js';
@@ -54,6 +59,7 @@ export class DerivedEditor extends Editor {
     private extraUnits: FiledataPair[] = [];
     private upstreamEditorId = 0;
     private upstreamError?: string;
+    private upstreamRequest?: UpstreamRequest;
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
@@ -112,8 +118,12 @@ export class DerivedEditor extends Editor {
         return this.upstreamError;
     }
 
-    override getExtraUnits(): FiledataPair[] {
-        return this.extraUnits;
+    // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
+    // back. A remote compiler's server hasn't the upstream's compiler, so it gets the hand-off itself.
+    override useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {
+        if (!this.upstreamRequest || this.upstreamError || compiler?.remote) return;
+        request.source = '';
+        request.options.compilerOptions.upstream = this.upstreamRequest;
     }
 
     // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
@@ -162,7 +172,14 @@ export class DerivedEditor extends Editor {
         }
     }
 
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
+    override onCompileResult(
+        compilerId: number,
+        compiler: CompilerInfo,
+        result: CompilationResult,
+        source?: string,
+        language?: Language,
+        request?: CompilationRequest,
+    ): void {
         if (compilerId !== this.upstream) {
             super.onCompileResult(compilerId, compiler, result);
             return;
@@ -178,8 +195,13 @@ export class DerivedEditor extends Editor {
             if (result.code !== 0) this.showError(`${compiler.name}'s compilation failed`);
         } else if ('error' in handoff) {
             this.showError(`${compiler.name}: ${handoff.error}`);
+        } else if (!request) {
+            this.showError(`${compiler.name}'s request is unknown`);
         } else {
             this.upstreamError = undefined;
+            const {bypassCache, ...upstreamRequest} = request;
+            // Our server can't compile a remote upstream, so our panes send its hand-off.
+            this.upstreamRequest = compiler.remote ? undefined : upstreamRequest;
             this.lineSources = handoff.lineSources;
             const extraUnits = handoff.files.filter(file => handoff.extraUnits?.includes(file.filename));
             // Our compilers link the units too, so they have to compile again when only a unit changed.

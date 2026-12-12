@@ -302,7 +302,11 @@ describe('A compilation worker given a request that waits on a remote execution'
     afterEach(() => vi.restoreAllMocks());
 
     it('says so before the result is sent', async () => {
-        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({
+            filters: {},
+            backendOptions: {},
+            bypassCache: 0,
+        } as any);
         const queue = {pop: async () => ({guid: 'one', headers: {}})} as any;
         let finishRun!: () => void;
         const compiler = {
@@ -335,7 +339,11 @@ describe('A compilation worker reporting its status', () => {
     afterEach(() => vi.restoreAllMocks());
 
     async function runWith(wantsStatus: boolean | undefined, compileMs = 0) {
-        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, bypassCache: 0} as any);
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({
+            filters: {},
+            backendOptions: {},
+            bypassCache: 0,
+        } as any);
         const queue = {pop: async () => ({guid: 'one', headers: {}, wantsStatus})} as any;
         const compiler = {
             lang: {id: 'c++'},

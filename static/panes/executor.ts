@@ -349,10 +349,8 @@ export class Executor extends Pane<ExecutorState> {
             });
             return;
         }
-        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
-        const upstreamError = editor?.getUpstreamError();
-        const extraUnits = editor?.getExtraUnits() ?? [];
-        if (extraUnits.length > 0) options.compilerOptions.extraUnits = extraUnits.map(file => file.filename);
+        const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        const upstreamError = sourceEditor?.getUpstreamError();
         this.hub.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -361,9 +359,10 @@ export class Executor extends Pane<ExecutorState> {
                     compiler: this.compiler ? this.compiler.id : '',
                     options: options,
                     lang: this.currentLangId,
-                    files: [...sourceAndFiles.files, ...extraUnits],
+                    files: sourceAndFiles.files,
                 };
                 if (bypassCache) request.bypassCache = bypassCache;
+                sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
                 } else if (upstreamError) {
