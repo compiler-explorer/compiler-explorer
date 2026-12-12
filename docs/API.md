@@ -197,12 +197,13 @@ or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": 
 to a compiler of that language with `compilerOptions.upstream` set to the upstream compile's own request (its
 `compiler`, `source` and `options`, and its `lang` and `files` if it has them), and with the upstream compiler's
 `handoffLibraries` (such as cppfront's, for its `cpp2util.h`) as `libraries`. The server compiles the upstream again
-(usually a cache hit, and never running it) and compiles its hand-off: the main file in place of `source`, and any other files after the
-request's own `files`. If there's no hand-off, or it isn't in the downstream compiler's language, the result says why.
-`upstream` can itself name an `upstream`, up to 8 deep. A project build can't take one. Both compilers must be ones this server compiles with itself
-(not ones on another environment, such as Windows): for those, send the hand-off's files yourself. `lineSources`, where present, gives for each
-line of the main file the line of the original source it came from, or `null`; `file` is the name the main file gives
-that source (in cppfront's `#line` directives), which is how a compiler of the main file reports its lines.
+(usually a cache hit, and never running it) and compiles its hand-off: the main file in place of `source`, and any other
+files after the request's own `files`. If there's no hand-off, or it isn't in the downstream compiler's language, the
+result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't take one. Both compilers
+must be ones this server compiles with itself (not ones on another environment, such as Windows): for those, send the
+hand-off's files yourself. `lineSources`, where present, gives for each line of the main file the line of the original
+source it came from, or `null`; `file` is the name the main file gives that source (in cppfront's `#line` directives),
+which is how a compiler of the main file reports its lines.
 
 To force a cache bypass, `bypassCache` can be set. This accepts an enum value according to:
 
