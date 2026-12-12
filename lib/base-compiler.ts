@@ -1506,6 +1506,25 @@ export class BaseCompiler {
         );
     }
 
+    /**
+     * The compiler's arguments with the request's extra translation units after its source, for a run that links. Only
+     * for that run: the other views of the source, and a run that stops at assembly or an object, take it alone.
+     */
+    protected withExtraUnits(
+        args: string[],
+        inputFilename: string,
+        backendOptions: Record<string, any>,
+        filters: ParseFiltersAndOutputOptions,
+    ): string[] {
+        const units: string[] = backendOptions.extraUnits ?? [];
+        if (units.length === 0 || !filters.binary || filters.binaryObject) return args;
+        const source = args.indexOf(this.filename(inputFilename));
+        if (source < 0) throw new Error(`${this.compiler.name} can't compile extra translation units`);
+        const dirPath = path.dirname(inputFilename);
+        const unitArgs = units.map(unit => this.filename(utils.resolveWithinDir(dirPath, unit)));
+        return [...args.slice(0, source + 1), ...unitArgs, ...args.slice(source + 1)];
+    }
+
     protected getLibLinkInfo(
         filters: ParseFiltersAndOutputOptions,
         libraries: SelectedLibraryVersion[],
@@ -2567,16 +2586,21 @@ export class BaseCompiler {
 
         const overrides = this.sanitizeCompilerOverrides(key.backendOptions.overrides || []);
 
-        const compilerArguments = _.compact(
-            this.prepareArguments(
-                key.options,
-                buildFilters,
-                key.backendOptions,
-                inputFilename,
-                outputFilename,
-                key.libraries,
-                overrides,
+        const compilerArguments = this.withExtraUnits(
+            _.compact(
+                this.prepareArguments(
+                    key.options,
+                    buildFilters,
+                    key.backendOptions,
+                    inputFilename,
+                    outputFilename,
+                    key.libraries,
+                    overrides,
+                ),
             ),
+            inputFilename,
+            key.backendOptions,
+            buildFilters,
         );
 
         const execOptions = this.getDefaultExecOptions();
@@ -3197,7 +3221,13 @@ export class BaseCompiler {
             clojureMacroExpResult,
             toolsResult,
         ] = await utils.allSettledOrThrow([
-            this.runCompiler(this.compiler.exe, options, inputFilenameSafe, execOptions, filters),
+            this.runCompiler(
+                this.compiler.exe,
+                this.withExtraUnits(options, inputFilename, backendOptions, filters),
+                inputFilenameSafe,
+                execOptions,
+                filters,
+            ),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
             makePp ? this.generatePP(inputFilename, options, backendOptions.producePp) : undefined,
             makeIr
@@ -4441,13 +4471,52 @@ export class BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
+        const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const files: FiledataPair[] = [];
+        // One limit for them all: the compilers that take a hand-off send it all back in their requests.
+        const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
+        let remaining = maxSize;
+        for (const file of [outputs.main, ...outputs.extraUnits]) {
+            const text = await this.readHandoffFile(result, file, remaining);
+            if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
+            if (typeof text !== 'string') return text;
+            remaining = Math.max(0, remaining - Buffer.byteLength(text));
+            files.push({filename: path.basename(file), contents: text});
+        }
+        const handoff: Handoff = {
+            lang: unwrap(this.compiler.handoffLanguage),
+            files,
+            mainFile: files[0].filename,
+            lineSources: this.getHandoffLineSources(files[0].contents),
+        };
+        if (outputs.extraUnits.length > 0) handoff.extraUnits = files.slice(1).map(file => file.filename);
+        return handoff;
+    }
+
+    /**
+     * The files a compilation hands on: its main output, and any other translation units to compile and link with it,
+     * all in the compilation's directory.
+     */
+    protected async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<{main: string; extraUnits: string[]} | {error: string}> {
         if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
-        const maxSize = this.maxOutputSize();
+        return {main: outputFilename, extraUnits: []};
+    }
+
+    private async readHandoffFile(
+        result: CompilationResult,
+        filename: string,
+        maxSize: number,
+    ): Promise<string | {error: string} | undefined> {
         let text: string;
         try {
-            text = await utils.readOutputFile(outputFilename, maxSize, 'utf8');
+            text = await utils.readOutputFile(filename, maxSize, 'utf8');
         } catch (e) {
-            if (e instanceof utils.OutputFileTooLargeError) return {error: `The output is over ${maxSize} bytes`};
+            if (e instanceof utils.OutputFileTooLargeError) return undefined;
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
             return {error: "The compiler's output couldn't be read"};
@@ -4459,13 +4528,7 @@ export class BaseCompiler {
                 text = this.maskTempDir(text, dir, '');
             }
         }
-        const mainFile = path.basename(outputFilename);
-        return {
-            lang: unwrap(this.compiler.handoffLanguage),
-            files: [{filename: mainFile, contents: text}],
-            mainFile,
-            lineSources: this.getHandoffLineSources(text),
-        };
+        return text;
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */

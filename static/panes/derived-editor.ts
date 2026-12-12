@@ -25,7 +25,7 @@
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
@@ -48,6 +48,7 @@ export type DerivedEditorPaneState = EditorState & {upstream: {compiler: number}
 export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamName = '';
+    private extraUnits: FiledataPair[] = [];
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private handoffStart?: NewPaneStart;
@@ -95,6 +96,10 @@ export class DerivedEditor extends Editor {
 
     override getUpstreamError(): string | undefined {
         return this.upstreamError;
+    }
+
+    override getExtraUnits(): FiledataPair[] {
+        return this.extraUnits;
     }
 
     // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
@@ -164,22 +169,27 @@ export class DerivedEditor extends Editor {
         } else {
             this.upstreamError = undefined;
             this.lineSources = handoff.lineSources;
-            this.show(handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '');
+            const extraUnits = handoff.files.filter(file => handoff.extraUnits?.includes(file.filename));
+            // Our compilers link the units too, so they have to compile again when only a unit changed.
+            const unitsChanged = !_.isEqual(extraUnits, this.extraUnits);
+            this.extraUnits = extraUnits;
+            this.show(handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '', unitsChanged);
         }
     }
 
     private showError(error: string): void {
         this.upstreamError = error;
         this.lineSources = undefined;
+        this.extraUnits = [];
         this.show(`<${error}>`);
     }
 
-    private show(source: string): void {
+    private show(source: string, force = false): void {
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
         // ours follow it even when they don't compile on every change.
-        if (this.maybeEmitChange() && !this.settings.compileOnChange) {
+        if (this.maybeEmitChange(force) && !this.settings.compileOnChange) {
             this.eventHub.emit('requestCompilation', this.id, false);
         }
     }

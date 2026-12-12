@@ -33,6 +33,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
 import * as utils from '../utils.js';
 import {NimParser} from './argument-parsers.js';
 
@@ -101,22 +102,49 @@ export class NimCompiler extends BaseCompiler {
     ) {
         const options = result.compilationOptions;
         const cacheDir = this.cacheDir(outputFilename);
-        try {
-            if (_.intersection(options!, ['js', 'check', '-c']).length > 0) filters.binary = false;
-            else {
-                filters.binary = true;
-                const objFile = unwrap(this.getCacheFile(options!, result.inputFilename!, cacheDir));
-                if (await utils.fileExists(objFile)) {
-                    await fs.rename(objFile, outputFilename);
-                } else {
-                    result.code = 1;
-                    result.stderr.push({text: 'Compiler did not generate a file'});
-                }
+        // The cache stays, for a hand-off of its C files: the compilation's directory goes with it.
+        if (_.intersection(options!, ['js', 'check', '-c']).length > 0) filters.binary = false;
+        else {
+            filters.binary = true;
+            const objFile = unwrap(this.getCacheFile(options!, result.inputFilename!, cacheDir));
+            if (await utils.fileExists(objFile)) {
+                await fs.rename(objFile, outputFilename);
+            } else {
+                result.code = 1;
+                result.stderr.push({text: 'Compiler did not generate a file'});
             }
-            return super.postProcess(result, outputFilename, filters);
-        } finally {
-            await fs.rm(cacheDir, {recursive: true, force: true});
         }
+        return super.postProcess(result, outputFilename, filters);
+    }
+
+    // nim writes a C file for each module, the standard library's included, and they're compiled and linked apart.
+    protected override async getHandoffOutputs(result: CompilationResult, outputFilename: string) {
+        const cacheDir = this.cacheDir(outputFilename);
+        const objFile = this.getCacheFile(result.compilationOptions ?? [], unwrap(result.inputFilename), cacheDir);
+        if (!objFile?.endsWith('.c.o')) return {error: 'Only C output can be handed on'};
+        const main = objFile.slice(0, -'.o'.length);
+        // Not there when the user's own --nimcache won.
+        if (!(await utils.fileExists(main))) return {error: 'The compiler wrote no output file'};
+        const extraUnits = (await fs.readdir(cacheDir))
+            .filter(file => file.endsWith('.c') && file !== path.basename(main))
+            .sort()
+            .map(file => path.join(cacheDir, file));
+        return {main, extraUnits};
+    }
+
+    // nim's #line directives name their file by a macro, defined at the top of the file.
+    protected override getHandoffLineSources(text: string) {
+        const files = new Map<string, string>();
+        for (const [, macro, file] of text.matchAll(/^#define (FX_\d+) (".*")$/gm)) files.set(macro, file);
+        const expanded = text.replace(/^(#line \d+ )(FX_\d+)$/gm, (line, directive, macro) =>
+            files.has(macro) ? directive + files.get(macro) : line,
+        );
+        const lines = new AsmParserCpp()
+            .process(expanded, {})
+            .asm.map(line =>
+                line.source?.file && path.basename(line.source.file) === this.compileFilename ? line.source.line : null,
+            );
+        return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
     }
 
     override getSharedLibraryPathsAsArguments(/*libraries*/) {

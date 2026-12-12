@@ -136,6 +136,8 @@ export type CompilationRequestOptions = {
         produceClojureMacroExp?: boolean;
         produceYul?: YulBackendOptions | null;
         produceHandoff?: boolean;
+        // Files of the request to compile as translation units of their own, and link with the source.
+        extraUnits?: string[];
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
@@ -192,6 +194,8 @@ export type Handoff =
           lang: string;
           files: FiledataPair[];
           mainFile: string;
+          /** Files to compile as translation units of their own, and link with the main file. */
+          extraUnits?: string[];
           /**
            * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
            * hand-off names it, e.g. in #line directives), or null.

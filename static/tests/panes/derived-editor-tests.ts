@@ -89,6 +89,16 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toBeUndefined();
     });
 
+    it("gives its compilers the hand-off's other translation units, until the upstream fails", () => {
+        const {editor} = makeEditor();
+        const unit = {filename: 'system.c', contents: 'int s;'};
+        const handoff = {...(handoffResult.handoff as any), files: [...(handoffResult.handoff as any).files, unit]};
+        editor.onCompileResult(1, cppfront, {code: 0, handoff: {...handoff, extraUnits: ['system.c']}} as any);
+        expect(editor.getExtraUnits()).toEqual([unit]);
+        editor.onCompileResult(1, cppfront, {code: 1} as CompilationResult);
+        expect(editor.getExtraUnits()).toEqual([]);
+    });
+
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
         const {editor} = makeEditor();
         editor.onCompiler(1, cppfront, '', 1);

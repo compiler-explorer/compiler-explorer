@@ -1426,7 +1426,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache: boolean) {
-        const upstreamError = this.hub.getEditorById(this.sourceEditorId ?? 0)?.getUpstreamError();
+        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        const upstreamError = editor?.getUpstreamError();
+        // Only a compilation that links uses them.
+        const linking = options.filters.execute || (options.filters.binary && !options.filters.binaryObject);
+        const extraUnits = linking ? (editor?.getExtraUnits() ?? []) : [];
+        if (extraUnits.length > 0) options.compilerOptions.extraUnits = extraUnits.map(file => file.filename);
         this.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -1435,7 +1440,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     compiler: this.compiler ? this.compiler.id : '',
                     options: options,
                     lang: this.currentLangId,
-                    files: sourceAndFiles.files,
+                    files: [...sourceAndFiles.files, ...extraUnits],
                     bypassCache: BypassCache.None,
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
