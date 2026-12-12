@@ -245,6 +245,16 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
 
 const MAX_CHAIN_LINKS = 8;
 
+/** A result as its requester gets it: without a hand-off's extra units, which can be hundreds of KB. */
+export function withoutExtraUnits(result: CompilationResult): CompilationResult {
+    const handoff = result.handoff;
+    if (!handoff || 'error' in handoff || !handoff.extraUnits) return result;
+    // The s3Key names the whole result, units and all.
+    const {s3Key, ...rest} = result;
+    const files = handoff.files.filter(file => !handoff.extraUnits?.includes(file.filename));
+    return {...rest, handoff: {...handoff, files}};
+}
+
 function failedResult(text: string): CompilationResult {
     return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
 }
@@ -619,6 +629,7 @@ export class CompileHandler implements ICompileHandler {
                 (unit: string) => !body.files?.some((file: FiledataPair) => file.filename === unit),
             );
             if (strayUnit !== undefined) throw new Error(`Extra unit ${strayUnit} is not one of the request's files`);
+            if (buildSystem && backendOptions.upstream) throw new Error("A project build can't take an upstream");
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
@@ -702,14 +713,7 @@ export class CompileHandler implements ICompileHandler {
         const {upstream, ...backendOptions} = request.backendOptions;
         let source = request.source;
         if (upstream) {
-            const resolved = await CompileHandler.resolveUpstream(
-                env,
-                compiler,
-                upstream,
-                bypassCache,
-                depth,
-                onWaiting,
-            );
+            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
             if ('code' in resolved) return resolved;
             source = resolved.main;
             files = [...files, ...resolved.others];
@@ -727,6 +731,8 @@ export class CompileHandler implements ICompileHandler {
             request.libraries,
             files,
             onWaiting,
+            // Only the last link runs: an upstream's run, if it asked for one, is no use to the chain.
+            depth === 0,
         );
     }
 
@@ -736,13 +742,14 @@ export class CompileHandler implements ICompileHandler {
         upstream: UpstreamRequest,
         bypassCache: BypassCache,
         depth: number,
-        onWaiting?: OnWaiting,
     ): Promise<{main: string; others: FiledataPair[]; extraUnits?: string[]} | CompilationResult> {
         // Each link is a compile: one request mustn't be able to ask for any number of them.
         if (depth >= MAX_CHAIN_LINKS) return failedResult(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
         const compiler = env.findCompiler(upstream.lang as LanguageKey, upstream.compiler);
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
+        const name = compiler.getInfo().name;
+        if (!compiler.getInfo().handoffLanguage) return failedResult(`<${name} can't hand on its output>`);
         let parsed: ParsedRequest;
         try {
             parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
@@ -755,17 +762,13 @@ export class CompileHandler implements ICompileHandler {
             compiler,
             parsed,
             upstream.files ?? [],
-            onWaiting,
+            undefined,
             bypassCache,
             depth + 1,
         );
-        const name = compiler.getInfo().name;
         const handoff = result.handoff;
-        // No hand-off at all is a failure further up the chain (pass on its errors), or a compiler that has none to give.
-        if (!handoff)
-            return result.code === 0
-                ? failedResult(`<${name} can't hand on its output>`)
-                : {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+        // A compiler with a handoffLanguage always gives one, so having none is a failure further up the chain.
+        if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
         if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
         if (handoff.lang !== downstream.lang.id)
             return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
@@ -1013,6 +1016,7 @@ export class CompileHandler implements ICompileHandler {
         );
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
+            .then(withoutExtraUnits)
             .then((result): RenderedResponse => {
                 if (result.didExecute || result.execResult?.didExecute)
                     this.executeCounter.inc({language: compiler.lang.id});

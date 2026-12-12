@@ -96,6 +96,7 @@ describe('Nim', () => {
                 {filename: '@psystem.nim.c', contents: 'int s;\n'},
             ],
             extraUnits: ['@psystem.nim.c'],
+            extraUnitsDigest: expect.any(String),
             lineSources: {file: 'example.nim', lines: [null, null, 3, 3, null, null]},
         });
         expect(

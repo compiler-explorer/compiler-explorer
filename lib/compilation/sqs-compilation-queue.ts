@@ -39,7 +39,7 @@ import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
-import {CompileHandler} from '../handlers/compile.js';
+import {CompileHandler, withoutExtraUnits} from '../handlers/compile.js';
 import {logger} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
@@ -625,12 +625,14 @@ export async function doOneCompilation(
                     KnownBuildMethod.Compile,
                 );
 
-                result = await CompileHandler.compileParsed(
-                    compilationEnvironment,
-                    compiler,
-                    parsedRequest,
-                    files,
-                    onRemoteWait,
+                result = withoutExtraUnits(
+                    await CompileHandler.compileParsed(
+                        compilationEnvironment,
+                        compiler,
+                        parsedRequest,
+                        files,
+                        onRemoteWait,
+                    ),
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {

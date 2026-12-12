@@ -28,7 +28,6 @@ import {unwrap} from '../../shared/assert.js';
 import {
     CompilationRequest,
     CompilationResult,
-    FiledataPair,
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
@@ -56,7 +55,7 @@ export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamOutput?: string;
     private upstreamName = '';
-    private extraUnits: FiledataPair[] = [];
+    private extraUnitsDigest?: string;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -203,10 +202,9 @@ export class DerivedEditor extends Editor {
             // Our server can't compile a remote upstream, so our panes send its hand-off.
             this.upstreamRequest = compiler.remote ? undefined : upstreamRequest;
             this.lineSources = handoff.lineSources;
-            const extraUnits = handoff.files.filter(file => handoff.extraUnits?.includes(file.filename));
             // Our compilers link the units too, so they have to compile again when only a unit changed.
-            const unitsChanged = !_.isEqual(extraUnits, this.extraUnits);
-            this.extraUnits = extraUnits;
+            const unitsChanged = handoff.extraUnitsDigest !== this.extraUnitsDigest;
+            this.extraUnitsDigest = handoff.extraUnitsDigest;
             const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
             if (handoff.lang === this.currentLanguage?.id) {
                 this.show(source, unitsChanged);
@@ -225,7 +223,7 @@ export class DerivedEditor extends Editor {
     private showError(error: string): void {
         this.upstreamError = error;
         this.lineSources = undefined;
-        this.extraUnits = [];
+        this.extraUnitsDigest = undefined;
         this.show(`<${error}>`);
     }
 

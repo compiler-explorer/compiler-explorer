@@ -200,8 +200,13 @@ export type Handoff =
           lang: string;
           files: FiledataPair[];
           mainFile: string;
-          /** Files to compile as translation units of their own, and link with the main file. */
+          /**
+           * Files to compile as translation units of their own, and link with the main file. Requesters don't get
+           * their contents: the server adds them to a compile that names this one as its upstream.
+           */
           extraUnits?: string[];
+          /** Changes when the extra units do. */
+          extraUnitsDigest?: string;
           /**
            * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
            * hand-off names it, e.g. in #line directives), or null.

@@ -4064,6 +4064,8 @@ export class BaseCompiler {
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
         onWaiting?: OnWaiting,
+        // False to compile without running, as asked or not; it can still use the result cached for a run.
+        execute = true,
     ) {
         const optionsError = this.checkOptions(options);
         if (optionsError) throw optionsError;
@@ -4099,7 +4101,7 @@ export class BaseCompiler {
 
         const adaptedRequest = this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files);
 
-        const doExecute = filters.execute;
+        const doExecute = filters.execute && execute;
         filters = Object.assign({}, filters);
         filters.execute = false;
 
@@ -4142,7 +4144,7 @@ export class BaseCompiler {
                 const res = await (async () => {
                     source = this.preProcess(source, filters);
 
-                    if (backendOptions.executorRequest) {
+                    if (backendOptions.executorRequest && execute) {
                         const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
                         return async () => {
                             const execResult = await this.waitForExecution(started, onWaiting);
@@ -4498,7 +4500,10 @@ export class BaseCompiler {
             mainFile: files[0].filename,
             lineSources: this.getHandoffLineSources(files[0].contents),
         };
-        if (outputs.extraUnits.length > 0) handoff.extraUnits = files.slice(1).map(file => file.filename);
+        if (outputs.extraUnits.length > 0) {
+            handoff.extraUnits = files.slice(1).map(file => file.filename);
+            handoff.extraUnitsDigest = utils.getHash(files.slice(1));
+        }
         return handoff;
     }
 
