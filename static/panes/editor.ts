@@ -50,6 +50,7 @@ import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
 import {languagesService} from '../services/languages.service.js';
 import {SiteSettings} from '../settings.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import {Alert} from '../widgets/alert.js';
 import * as loadSaveLib from '../widgets/load-save.js';
 import '../formatter-registry';
@@ -600,6 +601,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 item: this.renderSelectizeItem.bind(this),
             },
         });
+        highlightBestMatchOnSearch(this.selectize);
         this.selectize.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = unwrap(this.selectize).getOption(this.currentLanguage?.id ?? '');

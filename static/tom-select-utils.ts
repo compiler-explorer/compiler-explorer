@@ -48,3 +48,19 @@ export function replaceOptions(picker: TomSelect, options: TomOption[], clearFil
     picker.addOptions(options);
     picker.refreshOptions(false);
 }
+
+/**
+ * Make a search highlight its best match, so that typing part of a name and pressing Enter picks it.
+ *
+ * While the current selection still matches the search, tom-select keeps it highlighted, so Enter
+ * just reselects it: with C++ selected, typing "C" and pressing Enter leaves C++ selected. The
+ * options are ordered by how well they match, so this highlights the first one instead.
+ *
+ * @param picker the tom-select instance to update
+ */
+export function highlightBestMatchOnSearch(picker: TomSelect): void {
+    picker.on('type', (query: string) => {
+        const best = picker.selectable()[0];
+        if (query && best instanceof HTMLElement) picker.setActiveOption(best);
+    });
+}
