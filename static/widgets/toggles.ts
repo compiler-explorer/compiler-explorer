@@ -96,8 +96,10 @@ export class Toggles extends EventEmitter {
         button.toggleClass('active', isChecked);
         if (forcedState === undefined) {
             const bind = button.data('bind');
+            const before = this.get();
             if (isChecked) this.uncheckExclusivePartners(bind);
-            this.set(bind, isChecked);
+            this.state[bind] = isChecked;
+            this.emit('change', before, this.get());
         }
     }
 

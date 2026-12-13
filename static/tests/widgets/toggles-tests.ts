@@ -34,8 +34,8 @@ function makeToggles(state: Record<string, boolean>) {
     }
     const toggles = new Toggles(root, state);
     toggles.makeExclusive(['binaryObject', 'binary']);
-    const changes: Record<string, boolean>[] = [];
-    toggles.on('change', (_before, after) => changes.push(after));
+    const changes: Record<string, boolean>[][] = [];
+    toggles.on('change', (before, after) => changes.push([before, after]));
     const click = (bind: string) => root.find(`[data-bind="${bind}"]`).trigger('click');
     const isActive = (bind: string) => root.find(`[data-bind="${bind}"]`).hasClass('active');
     return {toggles, changes, click, isActive};
@@ -46,7 +46,12 @@ describe('Toggles exclusive groups', () => {
         const {toggles, changes, click, isActive} = makeToggles({binaryObject: true, binary: false, execute: true});
         click('binary');
         expect(toggles.get()).toEqual({binaryObject: false, binary: true, execute: true});
-        expect(changes).toEqual([{binaryObject: false, binary: true, execute: true}]);
+        expect(changes).toEqual([
+            [
+                {binaryObject: true, binary: false, execute: true},
+                {binaryObject: false, binary: true, execute: true},
+            ],
+        ]);
         expect(isActive('binaryObject')).toBe(false);
         expect(isActive('binary')).toBe(true);
     });
