@@ -28,7 +28,8 @@ html(lang="en")
       | (function () {
       |   try {
       |     var settings = window.localStorage.getItem("!{localStoragePrefix}settings") || '{}';
-      |     var theme = JSON.parse(settings).theme || 'system';
+      |     var embedTheme = !{embedded ? "new URLSearchParams(window.location.search).get('theme')" : 'null'};
+      |     var theme = embedTheme !== null ? embedTheme : JSON.parse(settings).theme || 'system';
       |     if (theme === 'system') {
       |       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       |         theme = 'dark';
@@ -41,6 +42,9 @@ html(lang="en")
       |     }
       |     if (theme === 'onedark') {
       |       theme = 'one-dark';
+      |     }
+      |     if (['default', 'dark', 'pink', 'one-dark'].indexOf(theme) === -1) {
+      |       theme = 'default';
       |     }
       |     document.documentElement.setAttribute('data-theme', theme);
       |
