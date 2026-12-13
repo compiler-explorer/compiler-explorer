@@ -66,6 +66,7 @@ export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamOutput?: string;
     private upstreamName = '';
+    private extraUnitsDigest?: string;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -209,9 +210,12 @@ export class DerivedEditor extends Editor {
             // Our server can't compile a remote upstream, so our panes send its hand-off.
             this.upstreamRequest = compiler.remote ? undefined : upstreamRequest;
             this.lineSources = handoff.lineSources;
+            // Our compilers link the units too, so they have to compile again when only a unit changed.
+            const unitsChanged = handoff.extraUnitsDigest !== this.extraUnitsDigest;
+            this.extraUnitsDigest = handoff.extraUnitsDigest;
             const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
             if (handoff.lang === this.currentLanguage?.id) {
-                this.show(source);
+                this.show(source, unitsChanged);
             } else if (!(handoff.lang in languagesService.getLanguagesOrFail())) {
                 this.showError(`${compiler.name} hands on ${handoff.lang}, which this site doesn't have`);
             } else {
@@ -227,15 +231,16 @@ export class DerivedEditor extends Editor {
     private showError(error: string): void {
         this.upstreamError = error;
         this.lineSources = undefined;
+        this.extraUnitsDigest = undefined;
         this.show(`<${error}>`);
     }
 
-    private show(source: string, changed = false): void {
+    private show(source: string, force = false): void {
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
         // ours follow it even when they don't compile on every change.
-        if ((this.maybeEmitChange() || changed) && !this.settings.compileOnChange) {
+        if (this.maybeEmitChange(force) && !this.settings.compileOnChange) {
             this.eventHub.emit('requestCompilation', this.id, false);
         }
     }

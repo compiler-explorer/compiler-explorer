@@ -30,11 +30,16 @@ import request from 'supertest';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {unwrap} from '../../lib/assert.js';
-import type {BaseCompiler} from '../../lib/base-compiler.js';
+import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
 import {fakeProps} from '../../lib/properties.js';
-import {ActiveTool, BypassCache, LegacyCompatibleActiveTool} from '../../types/compilation/compilation.interfaces.js';
+import {
+    ActiveTool,
+    BypassCache,
+    FiledataPair,
+    LegacyCompatibleActiveTool,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {makeCompilationEnvironment} from '../utils.js';
 
@@ -283,6 +288,14 @@ describe('Compiler tests', () => {
                 .expect('Content-Type', /json/)
                 .expect(400);
             expect(res.body.message).toContain('customOutputFilename');
+        });
+
+        it("rejects extra units that aren't among the request's files as a bad request", async () => {
+            await makeFakeWithExtraFilesJson('int main;', {compilerOptions: {extraUnits: ['../x.c']}}, [
+                {filename: 'x.c', contents: ''},
+            ])
+                .expect('Content-Type', /json/)
+                .expect(400, {error: true, message: "Extra unit ../x.c is not one of the request's files"});
         });
 
         it('passes known compilerOptions through unchanged and in request order', async () => {
@@ -650,9 +663,16 @@ describe('Compiler tests', () => {
     });
 
     describe('Chained compiles', () => {
+        afterEach(() => vi.restoreAllMocks());
+
         const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
 
-        async function compileDownstreamOf(handoff: unknown, canHandOn = true) {
+        async function compileDownstreamOf(
+            handoff: unknown,
+            canHandOn = true,
+            madeUnits?: FiledataPair[],
+            onlyWhenBypassing = false,
+        ) {
             await compileHandler.setCompilers(
                 [
                     {
@@ -668,7 +688,14 @@ describe('Compiler tests', () => {
                 null,
             );
             compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
-            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const up = unwrap(compileHandler.findCompiler('a', 'up'));
+            const upstreamCompile = vi.spyOn(up, 'compile');
+            // As a real compile that made its hand-off, rather than found it in the cache.
+            if (madeUnits)
+                upstreamCompile.mockImplementation((...args: any[]) => {
+                    if (args[10] && (!onlyWhenBypassing || args[4])) args[10].extraUnits = madeUnits;
+                    return FakeCompiler.prototype.compile.apply(up, args as any);
+                });
             const res = await request(app)
                 .post('/down/compile')
                 .set('Accept', 'application/json')
@@ -682,22 +709,50 @@ describe('Compiler tests', () => {
             return {body: res.body, upstreamCompile};
         }
 
+        const unitsHandoff = {
+            lang: 'b',
+            mainFile: 'out.cpp',
+            files: [{filename: 'out.cpp', contents: 'handed on'}],
+            extraUnits: ['out.c'],
+            extraUnitsDigest: 'digest',
+        };
+
         it("compiles the upstream's hand-off in place of the request's source", async () => {
-            const {body, upstreamCompile} = await compileDownstreamOf({
-                lang: 'b',
-                mainFile: 'out.cpp',
-                files: [
-                    {filename: 'out.cpp', contents: 'handed on'},
-                    {filename: 'out.h', contents: 'header'},
-                ],
-            });
+            const cacheGet = vi
+                .spyOn(compileHandler.compilerEnv, 'cacheGet')
+                .mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
+            expect(cacheGet).toHaveBeenCalledWith(extraUnitsCacheKey('digest'));
             expect(body.input.source).toEqual('handed on');
+            expect(body.input.backendOptions).toEqual({extraUnits: ['out.c']});
             expect(body.input.files).toEqual([
                 {filename: 'own.h', contents: 'own'},
-                {filename: 'out.h', contents: 'header'},
+                {filename: 'out.c', contents: 'unit'},
             ]);
-            // Without running it: the chain has no use for the upstream's run.
-            expect(upstreamCompile.mock.lastCall?.at(-1)).toBe(false);
+            // As an upstream, which isn't run.
+            expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it('takes extra units from an upstream compile that made them, with no cache', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit]);
+            expect(upstreamCompile).toHaveBeenCalledOnce();
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
+        });
+
+        it("compiles the upstream again when its extra units aren't cached", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit], true);
+            expect(upstreamCompile.mock.calls.map(call => call[4])).toEqual([0, BypassCache.Compilation]);
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
+        });
+
+        it("fails when compiling the upstream again doesn't make its extra units", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            expect(body.stderr).toEqual([{text: "<Upstream's extra units weren't kept>"}]);
         });
 
         it("fails with the upstream's hand-off error", async () => {
@@ -716,11 +771,15 @@ describe('Compiler tests', () => {
             expect(upstreamCompile).not.toHaveBeenCalled();
         });
 
-        it('rejects an upstream on a project build', async () => {
-            await request(app)
-                .post('/down/build/cmake')
-                .send({source: '', files: [], options: {compilerOptions: {upstream}}})
-                .expect(400);
+        it('rejects an upstream or extra units on a project build', async () => {
+            const files = [{filename: 'out.c', contents: 'unit'}];
+            for (const compilerOptions of [{upstream}, {extraUnits: ['out.c']}]) {
+                const res = await request(app)
+                    .post('/up/build/cmake')
+                    .send({source: '', files, options: {compilerOptions}})
+                    .expect(400);
+                expect(res.text).toContain("A project build can't take an upstream or extra units");
+            }
         });
     });
 

@@ -55,7 +55,7 @@ import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/l
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
-import {BaseCompiler, OnWaiting} from '../base-compiler.js';
+import {BaseCompiler, extraUnitsCacheKey, OnWaiting, UpstreamCompile} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {
@@ -210,6 +210,7 @@ const compilerOptionsSchema = z.object({
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
     produceHandoff: z.boolean().nullish(),
+    extraUnits: z.array(z.string()).nullish(),
     upstream: z
         .object({
             compiler: z.string(),
@@ -614,7 +615,12 @@ export class CompileHandler implements ICompileHandler {
                 buildSystem?.getBuildPath('.'),
             );
             if (filenameError) throw new Error(filenameError);
-            if (buildSystem && backendOptions.upstream) throw new Error("A project build can't take an upstream");
+            const strayUnit = backendOptions.extraUnits?.find(
+                (unit: string) => !body.files?.some((file: FiledataPair) => file.filename === unit),
+            );
+            if (strayUnit !== undefined) throw new Error(`Extra unit ${strayUnit} is not one of the request's files`);
+            if (buildSystem && (backendOptions.upstream || backendOptions.extraUnits))
+                throw new Error("A project build can't take an upstream or extra units");
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
@@ -694,6 +700,7 @@ export class CompileHandler implements ICompileHandler {
         onWaiting?: OnWaiting,
         bypassCache = request.bypassCache,
         depth = 0,
+        asUpstream?: UpstreamCompile,
     ): Promise<CompilationResult> {
         const {upstream, ...backendOptions} = request.backendOptions;
         let source = request.source;
@@ -702,6 +709,8 @@ export class CompileHandler implements ICompileHandler {
             if ('code' in resolved) return resolved;
             source = resolved.main;
             files = [...files, ...resolved.others];
+            if (resolved.extraUnits)
+                backendOptions.extraUnits = [...(backendOptions.extraUnits ?? []), ...resolved.extraUnits];
         }
         return compiler.compile(
             source,
@@ -714,8 +723,7 @@ export class CompileHandler implements ICompileHandler {
             request.libraries,
             files,
             onWaiting,
-            // Only the last link runs: an upstream's run, if it asked for one, is no use to the chain.
-            depth === 0,
+            asUpstream,
         );
     }
 
@@ -725,7 +733,7 @@ export class CompileHandler implements ICompileHandler {
         upstream: UpstreamRequest,
         bypassCache: BypassCache,
         depth: number,
-    ): Promise<{main: string; others: FiledataPair[]} | CompilationResult> {
+    ): Promise<{main: string; others: FiledataPair[]; extraUnits?: string[]} | CompilationResult> {
         // Each link is a compile: one request mustn't be able to ask for any number of them.
         if (depth >= MAX_UPSTREAMS)
             return failedResult(`<A chain can have at most ${MAX_UPSTREAMS} compilers above the last>`);
@@ -741,24 +749,40 @@ export class CompileHandler implements ICompileHandler {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
         }
         parsed.backendOptions.produceHandoff = true;
-        const result = await CompileHandler.compileParsed(
-            env,
-            compiler,
-            parsed,
-            upstream.files ?? [],
-            undefined,
-            bypassCache,
-            depth + 1,
-        );
-        const handoff = result.handoff;
-        // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means this
-        // link or one above it failed first: pass its errors on.
-        if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
-        if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
-        if (handoff.lang !== downstream.lang.id)
-            return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+        const handOn = async (bypass: BypassCache) => {
+            const made: UpstreamCompile = {};
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypass,
+                depth + 1,
+                made,
+            );
+            const handoff = result.handoff;
+            // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means
+            // this link or one above it failed first: pass its errors on.
+            if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
+            if (handoff.lang !== downstream.lang.id)
+                return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+            if (!handoff.extraUnitsDigest) return {handoff, units: []};
+            // Only a compile that made its hand-off has them: one found in the cache has them cached beside it.
+            const units: FiledataPair[] | null =
+                made.extraUnits ?? (await env.cacheGet(extraUnitsCacheKey(handoff.extraUnitsDigest)));
+            return {handoff, units};
+        };
+        let handedOn = await handOn(bypassCache);
+        // The units are cached apart from the result, so they can go first: compiling again makes them again.
+        if ('units' in handedOn && !handedOn.units) handedOn = await handOn(BypassCache.Compilation);
+        if (!('units' in handedOn)) return handedOn;
+        const {handoff, units} = handedOn;
+        if (!units) return failedResult(`<${name}'s extra units weren't kept>`);
         const main = handoff.files.find(file => file.filename === handoff.mainFile);
-        return {main: main?.contents ?? '', others: handoff.files.filter(file => file !== main)};
+        const others = [...handoff.files.filter(file => file !== main), ...units];
+        return {main: main?.contents ?? '', others, extraUnits: handoff.extraUnits};
     }
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {

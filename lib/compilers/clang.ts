@@ -44,7 +44,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {InstructionSet} from '../../types/instructionsets.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import {addArtifactToResult} from '../artifact-utils.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, UpstreamCompile} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {LLVMWin32Demangler} from '../demangler/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
@@ -247,6 +247,7 @@ export class ClangCompiler extends BaseCompiler {
         bypassCache: BypassCache,
         customBuildPath?: string,
         delayCaching?: boolean,
+        asUpstream?: UpstreamCompile,
     ) {
         const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
@@ -269,6 +270,7 @@ export class ClangCompiler extends BaseCompiler {
             bypassCache,
             customBuildPath,
             delayCaching,
+            asUpstream,
         );
     }
 
