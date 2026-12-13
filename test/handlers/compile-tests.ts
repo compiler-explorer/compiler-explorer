@@ -667,7 +667,12 @@ describe('Compiler tests', () => {
 
         const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
 
-        async function compileDownstreamOf(handoff: unknown, canHandOn = true, madeUnits?: FiledataPair[]) {
+        async function compileDownstreamOf(
+            handoff: unknown,
+            canHandOn = true,
+            madeUnits?: FiledataPair[],
+            onlyWhenBypassing = false,
+        ) {
             await compileHandler.setCompilers(
                 [
                     {
@@ -688,7 +693,7 @@ describe('Compiler tests', () => {
             // As a real compile that made its hand-off, rather than found it in the cache.
             if (madeUnits)
                 upstreamCompile.mockImplementation((...args: any[]) => {
-                    if (args[10]) args[10].extraUnits = madeUnits;
+                    if (args[10] && (!onlyWhenBypassing || args[4])) args[10].extraUnits = madeUnits;
                     return FakeCompiler.prototype.compile.apply(up, args as any);
                 });
             const res = await request(app)
@@ -738,9 +743,10 @@ describe('Compiler tests', () => {
 
         it("compiles the upstream again when its extra units aren't cached", async () => {
             vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
-            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit], true);
             expect(upstreamCompile.mock.calls.map(call => call[4])).toEqual([0, BypassCache.Compilation]);
-            expect(body.stderr).toEqual([{text: "<Upstream's extra units weren't kept>"}]);
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
         });
 
         it("fails with the upstream's hand-off error", async () => {
@@ -760,10 +766,11 @@ describe('Compiler tests', () => {
         });
 
         it('rejects an upstream on a project build', async () => {
-            await request(app)
+            const res = await request(app)
                 .post('/up/build/cmake')
                 .send({source: '', files: [], options: {compilerOptions: {upstream}}})
                 .expect(400);
+            expect(res.text).toContain("A project build can't take an upstream or extra units");
         });
     });
 

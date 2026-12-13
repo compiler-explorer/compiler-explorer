@@ -190,24 +190,25 @@ otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` (experimental: this and the `handoff` it gives may change) to get the
 compiler's intermediate output, for another compiler to take as its input. Only a compiler with a `handoffLanguage`
-(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffLibraries`) has one. The result then
-has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's `handoffMaxSize`),
-or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...", "lines": [...]}}`.
-`files` holds the intermediate exactly as the compiler wrote it, unaffected by `filters`. To compile it, send a request
-to a compiler of that language with `compilerOptions.upstream` set to the upstream compile's own request (its
-`compiler`, `source` and `options`, and its `lang` and `files` if it has them), and with the upstream compiler's
-`handoffLibraries` (such as cppfront's, for its `cpp2util.h`) as `libraries`. The server compiles the upstream again
-(usually a cache hit, and never running it) and compiles its hand-off: the main file in place of `source`, and any other
-files after the request's own `files`. If there's no hand-off, or it isn't in the downstream compiler's language, the
-result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't take one. Both compilers
-must be ones this server compiles with itself (not ones on another environment, such as Windows): for those, send the
-hand-off's main file yourself, which works only for a hand-off with no `extraUnits`. `lineSources`, where present, gives
-for each line of the main file the line of the original source it came from, or `null`; `file` is the name the main file
-gives that source (in cppfront's `#line` directives), which is how a compiler of the main file reports its lines. A
-hand-off may also have `extraUnits`, naming files that are translation units of their own (such as nim's C for each
-standard library module). They can be hundreds of KB, so the server keeps them: `files` leaves them out,
-`extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one as its `upstream`, which
-it links with the main file.
+(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffLibraries,handoffOptions`) has one. The
+result then has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's
+`handoffMaxSize`), or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...",
+"lines": [...]}}`. `files` holds the intermediate as the compiler wrote it, with its working directory taken out of
+paths, and unaffected by `filters`. To compile it, send a request to a compiler of that language with an empty `source`,
+with `compilerOptions.upstream` set to the upstream compile's own request (its `compiler`, `source` and `options`, and
+its `lang` and `files` if it has them), and with the upstream compiler's `handoffLibraries` (such as cppfront's, for its
+`cpp2util.h`) as `libraries` and its `handoffOptions` (such as `-std=c++20`) in `userArguments`. The server compiles the
+upstream again (usually a cache hit, and never running it) and compiles its hand-off: the main file in place of
+`source`, and any other files after the request's own `files`. If there's no hand-off, or it isn't in the downstream
+compiler's language, the result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't
+take one. Both compilers must be ones this server compiles with itself (not ones on another environment, such as
+Windows): for those, send the hand-off's main file yourself, which works only for a hand-off with no `extraUnits`.
+`lineSources`, where present, gives for each line of the main file the line of the original source it came from, or
+`null`; `file` is the name the main file gives that source (in cppfront's `#line` directives), which is how a compiler
+of the main file reports its lines. A hand-off may also have `extraUnits`, naming files that are translation units of
+their own (such as nim's C for each standard library module). They can be hundreds of KB, so the server keeps them:
+`files` leaves them out, `extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one
+as its `upstream`, which it links with the main file.
 
 Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
 of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A

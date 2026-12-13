@@ -33,7 +33,6 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
 import * as utils from '../utils.js';
 import {NimParser} from './argument-parsers.js';
 
@@ -139,12 +138,7 @@ export class NimCompiler extends BaseCompiler {
         const expanded = text.replace(/^(#line \d+ )(FX_\d+)$/gm, (line, directive, macro) =>
             files.has(macro) ? directive + files.get(macro) : line,
         );
-        const lines = new AsmParserCpp()
-            .process(expanded, {})
-            .asm.map(line =>
-                line.source?.file && path.basename(line.source.file) === this.compileFilename ? line.source.line : null,
-            );
-        return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
+        return this.lineSourcesFromDirectives(expanded);
     }
 
     override getSharedLibraryPathsAsArguments(/*libraries*/) {

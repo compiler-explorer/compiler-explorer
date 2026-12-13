@@ -243,7 +243,7 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
     return Object.fromEntries(Object.entries(input).filter(([key]) => Object.hasOwn(known, key)));
 }
 
-const MAX_CHAIN_LINKS = 8;
+const MAX_UPSTREAMS = 8;
 
 function failedResult(text: string): CompilationResult {
     return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
@@ -619,7 +619,8 @@ export class CompileHandler implements ICompileHandler {
                 (unit: string) => !body.files?.some((file: FiledataPair) => file.filename === unit),
             );
             if (strayUnit !== undefined) throw new Error(`Extra unit ${strayUnit} is not one of the request's files`);
-            if (buildSystem && backendOptions.upstream) throw new Error("A project build can't take an upstream");
+            if (buildSystem && (backendOptions.upstream || backendOptions.extraUnits))
+                throw new Error("A project build can't take an upstream or extra units");
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
@@ -734,7 +735,8 @@ export class CompileHandler implements ICompileHandler {
         depth: number,
     ): Promise<{main: string; others: FiledataPair[]; extraUnits?: string[]} | CompilationResult> {
         // Each link is a compile: one request mustn't be able to ask for any number of them.
-        if (depth >= MAX_CHAIN_LINKS) return failedResult(`<A chain can have at most ${MAX_CHAIN_LINKS} links>`);
+        if (depth >= MAX_UPSTREAMS)
+            return failedResult(`<A chain can have at most ${MAX_UPSTREAMS} compilers above the last>`);
         const compiler = env.findCompiler(upstream.lang as LanguageKey, upstream.compiler);
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
@@ -760,7 +762,8 @@ export class CompileHandler implements ICompileHandler {
                 made,
             );
             const handoff = result.handoff;
-            // A compiler with a handoffLanguage always gives one, so having none is a failure further up the chain.
+            // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means
+            // this link or one above it failed first: pass its errors on.
             if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
             if (handoff.lang !== downstream.lang.id)

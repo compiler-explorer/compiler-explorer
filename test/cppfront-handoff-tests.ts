@@ -55,7 +55,8 @@ describe('cppfront hand-off', () => {
             `#include "cpp2util.h"\n#line 1 "${source}"\nauto main() -> int{\n#line 3 "${source}"\n}\n`,
         );
         await fs.writeFile(path.join(dir, 'clean.cpp'), 'auto main() -> int{\n}\n');
-        await fs.writeFile(path.join(dir, 'jailed.cpp'), '#line 1 "/app/example.cpp2"\nauto main() -> int{\n');
+        await fs.writeFile(path.join(dir, 'example.cpp2'), '');
+        await fs.writeFile(path.join(dir, 'jailed.cpp'), '#line 1 "/app/example.cpp2"\nauto s = "/app/data";\n');
     });
 
     afterEach(() => {
@@ -78,11 +79,11 @@ describe('cppfront hand-off', () => {
         });
     });
 
-    it('names the source with no directory when the compiler ran in a jail', async () => {
+    it('names the source with no directory when the compiler ran in a jail, leaving other /app paths', async () => {
         vi.spyOn(exec, 'maybeRemapJailedDir').mockReturnValue('/app');
         const handoff = await getHandoff({}, {}, 'jailed.cpp');
         expect(handoff).toMatchObject({
-            files: [{filename: 'jailed.cpp', contents: '#line 1 "example.cpp2"\nauto main() -> int{\n'}],
+            files: [{filename: 'jailed.cpp', contents: '#line 1 "example.cpp2"\nauto s = "/app/data";\n'}],
         });
     });
 

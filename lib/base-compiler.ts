@@ -34,7 +34,7 @@ import {parseAllDocuments} from 'yaml';
 import {splitArguments, unique} from '../shared/common-utils.js';
 import {OptRemark} from '../static/panes/opt-view.interfaces.js';
 import {PPOptions} from '../static/panes/pp-view.interfaces.js';
-import {ParsedAsmResult, ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
+import {AsmResultSource, ParsedAsmResult, ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {CacheableValue} from '../types/cache.interfaces.js';
 import {ClangirBackendOptions} from '../types/compilation/clangir.interfaces.js';
 import {
@@ -135,6 +135,7 @@ import {ClientOptionsType, OptionsHandlerLibrary, VersionInfo} from './options-h
 import {Packager} from './packager.js';
 import type {IAsmParser} from './parsers/asm-parser.interfaces.js';
 import {AsmParser} from './parsers/asm-parser.js';
+import {AsmParserCpp} from './parsers/asm-parser-cpp.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
 import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
@@ -193,7 +194,7 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
 });
 
-// The hand-off API is experimental: this says whether anyone uses it before it settles.
+// The hand-off API is experimental: this counts the compilations that make one, for a chain's upstream or for the API.
 const handoffRequestCounter = new PromClient.Counter({
     name: 'ce_base_compiler_handoff_requests_total',
     help: 'Compilation requests asking for a hand-off',
@@ -4075,7 +4076,8 @@ export class BaseCompiler {
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
         onWaiting?: OnWaiting,
-        // Can still use the result cached for a run.
+        // Set when compiling as a chain's upstream: nothing is run, even if the request asks to, and the compilation
+        // cache is used as usual. A hand-off's extra units are put here.
         asUpstream?: UpstreamCompile,
     ) {
         const optionsError = this.checkOptions(options);
@@ -4085,8 +4087,9 @@ export class BaseCompiler {
         assert(utils.checkCustomOutputFilename(backendOptions.customOutputFilename) === null, 'Invalid filename');
 
         // The cache key is the request as it arrived, so that anything able to see the request (ce-router included)
-        // can compute it without knowing how this compiler adapts it below. It is a copy, so nothing done to the
-        // request from here on can change the key it is stored under.
+        // can compute it without knowing how this compiler adapts it below. A chained request is the exception: its
+        // source is its upstream's hand-off, resolved by CompileHandler.compileParsed, so the router misses on it. It is a
+        // copy, so nothing done to the request from here on can change the key it is stored under.
         const compilationCacheKey = structuredClone(
             this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files),
         );
@@ -4487,8 +4490,8 @@ export class BaseCompiler {
     }
 
     /**
-     * The intermediate exactly as the compiler wrote it, before any asm filtering, for another compiler to take as its
-     * input.
+     * The intermediate as the compiler wrote it, with its directory taken out of paths and before any asm filtering, for
+     * another compiler to take as its input.
      */
     protected async getHandoff(
         result: CompilationResult,
@@ -4555,13 +4558,20 @@ export class BaseCompiler {
             if (e instanceof utils.OutputFileTooLargeError) return undefined;
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
+            result.okToCache = false;
             return {error: "The compiler's output couldn't be read"};
         }
         // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as the
-        // compiler that takes it reports them, with no directory. In a jail the compiler saw its directory as /app.
+        // compiler that takes it reports them, with no directory.
         if (result.dirPath) {
-            for (const dir of new Set([result.dirPath, exec.maybeRemapJailedDir(result.dirPath)])) {
-                text = this.maskTempDir(text, dir, '');
+            text = this.maskTempDir(text, result.dirPath, '');
+            // In a jail the compiler saw its directory as /app, which the text may also use for other things (a string
+            // "/app/data"): only paths of the files in the directory lose it.
+            const jailDir = exec.maybeRemapJailedDir(result.dirPath);
+            if (jailDir !== result.dirPath) {
+                for (const entry of await fs.readdir(result.dirPath)) {
+                    text = text.replaceAll(path.posix.join(jailDir, entry), entry);
+                }
             }
         }
         return text;
@@ -4570,6 +4580,17 @@ export class BaseCompiler {
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
     protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
         return undefined;
+    }
+
+    /** The line of the user's source that a line of C or C++ output came from, by a #line directive naming it. */
+    protected userSourceLine(source: AsmResultSource | null | undefined): number | null {
+        return source?.file && path.basename(source.file) === this.compileFilename ? (source.line ?? null) : null;
+    }
+
+    /** Where each line of a C or C++ hand-off came from in the user's source, by its #line directives. */
+    protected lineSourcesFromDirectives(text: string): {file: string; lines: (number | null)[]} | undefined {
+        const lines = new AsmParserCpp().process(text, {}).asm.map(line => this.userSourceLine(line.source));
+        return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
     }
 
     async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {

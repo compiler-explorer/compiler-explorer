@@ -51,6 +51,8 @@ export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
     };
 }
 
+export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstream};
+
 /**
  * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
  * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
@@ -60,8 +62,6 @@ export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
  * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
  * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
  */
-export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstream};
-
 export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamOutput?: string;
