@@ -106,7 +106,7 @@ describe('API handling', () => {
         apiHandler.setLanguages(languages);
         apiHandler.setOptions({
             options: {
-                defaultCompiler: {},
+                defaultCompiler: {'c++': 'gcc900'},
                 defaultLibs: {},
                 compileOptions: {'c++': '-O2', pascal: '-O3'},
             },
@@ -189,7 +189,7 @@ describe('API handling', () => {
             .get('/api/languages')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [languages['c++'], languages.pascal]);
+            .expect(200, [{...languages['c++'], defaultCompiler: 'gcc900'}, languages.pascal]);
     });
     it('should include language default options in filtered JSON requests', async () => {
         await request(app)

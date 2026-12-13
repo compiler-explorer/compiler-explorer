@@ -15,10 +15,12 @@ the main **Compiler Explorer** site anyway).
 
 Returns a list of the currently supported languages, as pairs of languages IDs and their names.
 
-In JSON, request `?fields=id,defaultOptions` to include the configured default compiler options for each language.
-The optional `defaultOptions` field comes from the language's `defaultOptions` configuration property and is used when
-initializing a compiler pane without saved options. Requests without a `fields` parameter retain the existing default
-response fields.
+In JSON, each language has these fields by default: `['id', 'name', 'extensions', 'monaco', 'defaultCompiler']`.
+`defaultCompiler` is the ID of the compiler the site picks for a new pane in that language.
+
+Request `?fields=id,defaultOptions` to include the configured default compiler options for each language. The optional
+`defaultOptions` field comes from the language's `defaultOptions` configuration property and is used when initializing a
+compiler pane without saved options. Use `?fields=all` to see every available field.
 
 ### `GET /api/compilers` - return a list of compilers
 
