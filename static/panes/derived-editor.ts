@@ -40,6 +40,17 @@ import {EditorState} from './editor.interfaces.js';
 import {Editor} from './editor.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 
+/** What a new pane on a compiler's output starts with: e.g. cppfront's needs its cpp2util.h, and C++20. */
+export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
+    return {
+        // Only when there are some: libraries in a new pane's state replace the language's defaults.
+        libs: compiler.handoffLibraries?.length
+            ? compiler.handoffLibraries.map(lib => ({name: lib.id, ver: lib.version}))
+            : undefined,
+        options: compiler.handoffOptions,
+    };
+}
+
 /**
  * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
  * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
@@ -131,7 +142,6 @@ export class DerivedEditor extends Editor {
         request.options.compilerOptions.upstream = this.upstreamRequest;
     }
 
-    // What the upstream's output needs, e.g. cppfront's needs its cpp2util.h, and C++20.
     override newPaneStart(): NewPaneStart | undefined {
         return this.handoffStart;
     }
@@ -154,15 +164,7 @@ export class DerivedEditor extends Editor {
     override onCompiler(compilerId: number, compiler: CompilerInfo | null, options: string, editorId: number): void {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
-        this.handoffStart = compiler
-            ? {
-                  // Only when there are some: libraries in a new pane's state replace the language's defaults.
-                  libs: compiler.handoffLibraries?.length
-                      ? compiler.handoffLibraries.map(lib => ({name: lib.id, ver: lib.version}))
-                      : undefined,
-                  options: compiler.handoffOptions,
-              }
-            : undefined;
+        this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
         this.upstreamEditorId = editorId;
         this.updateTitle();
         // A hand-edited link could make a loop, where nothing ever compiles.

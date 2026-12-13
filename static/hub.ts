@@ -377,9 +377,10 @@ export class Hub {
         return this.editors.find(e => e.id === id);
     }
 
-    /** Whether an editor takes the output of the compiler pane. */
-    public hasDerivedEditor(compilerId: number): boolean {
-        return this.editors.some(editor => editor instanceof DerivedEditor && editor.handoffCompiler === compilerId);
+    /** The id of the editor that takes the output of the compiler pane, if there is one. */
+    public derivedEditorId(compilerId: number): number | undefined {
+        return this.editors.find(editor => editor instanceof DerivedEditor && editor.handoffCompiler === compilerId)
+            ?.id;
     }
 
     public removeEditor(id: number) {
