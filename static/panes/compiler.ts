@@ -3325,6 +3325,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.sourceEditorId ?? 0,
             this.sourceTreeId ?? 0,
             this.getSourceName(),
+            this.paneName,
         );
     }
 
