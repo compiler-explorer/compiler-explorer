@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {ItemConfig} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
@@ -48,7 +47,13 @@ import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
 import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
-import {COMPILER_COMPONENT_NAME, ComponentConfig, NewPaneStart, NewToolSettings} from '../components.interfaces.js';
+import {
+    COMPILER_COMPONENT_NAME,
+    ComponentConfig,
+    EXECUTOR_COMPONENT_NAME,
+    NewPaneStart,
+    NewToolSettings,
+} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
@@ -1003,8 +1008,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.handoffButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createDerivedEditor());
         });
-        this.domRoot.find('.compile-output').on('click', () => this.addOnOutput(Components.getCompiler));
-        this.domRoot.find('.execute-output').on('click', () => this.addOnOutput(Components.getExecutor));
+        this.addOnOutputButton(this.domRoot.find('.compile-output'), Components.getCompiler);
+        this.addOnOutputButton(this.domRoot.find('.execute-output'), Components.getExecutor);
 
         this.initToolButtons();
 
@@ -1930,21 +1935,33 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     /**
-     * Adds a pane that compiles this compiler's output. Its source is the editor that shows the output, which opens, if
-     * it isn't open already, as a tab behind this pane: there for reading, but not in the way.
+     * Makes the button add, when clicked or dragged, a pane that compiles this compiler's output. The pane's source is
+     * the editor that shows the output, which opens, if it isn't open already, as a tab behind this pane: there for
+     * reading, but not in the way.
      */
-    private addOnOutput(getPane: (editorId: number, lang: string, start?: NewPaneStart) => ItemConfig): void {
-        if (!this.compiler?.handoffLanguage) return;
-        const lang = this.compiler.handoffLanguage;
-        let editorId = this.hub.derivedEditorId(this.id);
-        if (editorId === undefined) {
-            editorId = this.hub.nextEditorId();
-            const editor = Components.getDerivedEditor(this.id, lang);
-            const stack = this.container.parent.parent;
-            stack.addChild({...editor, componentState: {...editor.componentState, id: editorId}});
-            stack.setActiveContentItem(this.container.parent);
-        }
-        this.hub.addToParentRowOrColumn(this.container, getPane(editorId, lang, handoffPaneStart(this.compiler)));
+    private addOnOutputButton<K extends typeof COMPILER_COMPONENT_NAME | typeof EXECUTOR_COMPONENT_NAME>(
+        button: JQuery<HTMLElement>,
+        getPane: (editorId: number, lang: string, start?: NewPaneStart) => ComponentConfig<K>,
+    ): void {
+        const pane = () => {
+            const compiler = unwrap(this.compiler);
+            const lang = unwrap(compiler.handoffLanguage);
+            return getPane(this.openOutputEditor(lang), lang, handoffPaneStart(compiler));
+        };
+        button.on('click', () => this.hub.addToParentRowOrColumn(this.container, pane()));
+        createDragSource(this.container.layoutManager, button, pane);
+    }
+
+    /** The id of the editor that shows this compiler's output, which opens behind this pane if it isn't open. */
+    private openOutputEditor(lang: string): number {
+        const open = this.hub.derivedEditorId(this.id);
+        if (open !== undefined) return open;
+        const id = this.hub.nextEditorId();
+        const editor = Components.getDerivedEditor(this.id, lang);
+        const stack = this.container.parent.parent;
+        stack.addChild({...editor, componentState: {...editor.componentState, id}});
+        stack.setActiveContentItem(this.container.parent);
+        return id;
     }
 
     onDerivedEditorOpen(compilerId: number): void {
