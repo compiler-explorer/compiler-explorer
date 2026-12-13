@@ -57,7 +57,14 @@ const languages = {'c++': {id: 'c++'}} as const;
 
 const SOURCE = '#include <cstdio>\nint main() { std::puts("hi"); return 0; }\n';
 
-const COMPILER_INFO = {id: 'g161', exe: '/dev/null', lang: 'c++' as const, options: '', supportsBinary: true};
+const COMPILER_INFO = {
+    id: 'g161',
+    exe: '/dev/null',
+    lang: 'c++' as const,
+    options: '',
+    supportsBinary: true,
+    supportsExecute: true,
+};
 
 // All the key holds of the compiler.
 const KEY_COMPILER = {id: 'g161'};
