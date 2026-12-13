@@ -37,7 +37,11 @@ function makeToggles(state: Record<string, boolean>) {
     const changes: Record<string, boolean>[][] = [];
     toggles.on('change', (before, after) => changes.push([before, after]));
     const click = (bind: string) => root.find(`[data-bind="${bind}"]`).trigger('click');
-    const isActive = (bind: string) => root.find(`[data-bind="${bind}"]`).hasClass('active');
+    const isActive = (bind: string) => {
+        const button = root.find(`[data-bind="${bind}"]`);
+        expect(button.attr('aria-pressed')).toBe(button.hasClass('active') ? 'true' : 'false');
+        return button.hasClass('active');
+    };
     return {toggles, changes, click, isActive};
 }
 

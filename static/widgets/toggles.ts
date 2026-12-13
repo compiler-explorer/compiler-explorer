@@ -94,6 +94,7 @@ export class Toggles extends EventEmitter {
 
         // Update the button's color
         button.toggleClass('active', isChecked);
+        button.attr('aria-pressed', isChecked ? 'true' : 'false');
         if (forcedState === undefined) {
             const bind = button.data('bind');
             const before = this.get();
