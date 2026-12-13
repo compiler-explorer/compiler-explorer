@@ -47,6 +47,7 @@ export function replaceOptions(picker: TomSelect, options: TomOption[], clearFil
     picker.clearOptions(clearFilter);
     picker.addOptions(options);
     picker.refreshOptions(false);
+    highlightBestMatch(picker);
 }
 
 /**
@@ -58,21 +59,41 @@ export function replaceOptions(picker: TomSelect, options: TomOption[], clearFil
  * by position because some pickers (the compiler picker, for one) list options by group and their
  * own order ahead of score. Ties go to the option shown first.
  *
+ * tom-select waits `refreshThrottle` (300ms by default) after a keystroke before it refreshes the
+ * list, so an Enter typed straight after the query would still pick the old highlight. Enter
+ * therefore refreshes the list first when it is behind the query.
+ *
  * @param picker the tom-select instance to update
  */
 export function highlightBestMatchOnSearch(picker: TomSelect): void {
-    picker.on('type', (query: string) => {
-        if (!query || !picker.currentResults) return;
-        const scores = new Map(picker.currentResults.items.map(item => [String(item.id), item.score]));
-        let best: HTMLElement | undefined;
-        let bestScore = Number.NEGATIVE_INFINITY;
-        for (const option of picker.selectable()) {
-            const score = scores.get((option as HTMLElement).dataset.value ?? '') ?? Number.NEGATIVE_INFINITY;
-            if (score > bestScore) {
-                best = option as HTMLElement;
-                bestScore = score;
-            }
+    picker.on('type', () => highlightBestMatch(picker));
+    picker.focus_node.addEventListener(
+        'keydown',
+        (event: KeyboardEvent) => {
+            if (event.key !== 'Enter' || !picker.isOpen || picker.inputValue() === picker.currentResults?.query) return;
+            picker.refreshOptions(false);
+            highlightBestMatch(picker);
+        },
+        {capture: true},
+    );
+}
+
+/**
+ * Highlight the shown option with the highest score for the current search, if there is a search.
+ *
+ * `replaceOptions` calls this too, since repainting the list resets the highlight.
+ */
+export function highlightBestMatch(picker: TomSelect): void {
+    if (!picker.inputValue() || !picker.currentResults) return;
+    const scores = new Map(picker.currentResults.items.map(item => [String(item.id), item.score]));
+    let best: HTMLElement | undefined;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const option of picker.selectable()) {
+        const score = scores.get((option as HTMLElement).dataset.value ?? '') ?? Number.NEGATIVE_INFINITY;
+        if (score > bestScore) {
+            best = option as HTMLElement;
+            bestScore = score;
         }
-        if (best) picker.setActiveOption(best);
-    });
+    }
+    if (best) picker.setActiveOption(best);
 }

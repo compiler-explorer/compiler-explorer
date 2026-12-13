@@ -77,4 +77,29 @@ describe('highlightBestMatchOnSearch', () => {
         expect((picker.selectable()[0] as HTMLElement).dataset.value).toBe('arm');
         expect(picker.activeOption?.dataset.value).toBe('gcc');
     });
+
+    it('refreshes a stale list before Enter picks', () => {
+        const select = document.createElement('select');
+        document.body.append(select);
+        const picker = new TomSelect(select, {
+            valueField: 'id',
+            labelField: 'name',
+            searchField: ['name'],
+            sortField: 'name',
+            options: [
+                {id: 'c', name: 'C'},
+                {id: 'objc++', name: 'Objective-C++'},
+            ],
+            items: ['objc++'],
+        });
+        highlightBestMatchOnSearch(picker);
+
+        picker.focus();
+        picker.open();
+        // Typed, but tom-select's 300ms refresh hasn't run yet.
+        picker.setTextboxValue('C');
+        picker.focus_node.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', keyCode: 13, bubbles: true}));
+
+        expect(picker.items).toEqual(['c']);
+    });
 });
