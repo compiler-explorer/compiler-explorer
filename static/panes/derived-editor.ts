@@ -40,15 +40,6 @@ import {EditorState} from './editor.interfaces.js';
 import {Editor} from './editor.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 
-/**
- * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
- * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
- * rather than compile while there's no hand-off.
- *
- * When the hand-off maps its lines to the upstream's source (cppfront's #line directives), the compilers on this editor
- * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
- * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
- */
 /** What a new pane on a compiler's output starts with: e.g. cppfront's needs its cpp2util.h, and C++20. */
 export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
     return {
@@ -60,6 +51,15 @@ export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
     };
 }
 
+/**
+ * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
+ * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
+ * rather than compile while there's no hand-off.
+ *
+ * When the hand-off maps its lines to the upstream's source (cppfront's #line directives), the compilers on this editor
+ * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
+ * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
+ */
 export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstream};
 
 export class DerivedEditor extends Editor {

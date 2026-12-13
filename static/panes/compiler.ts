@@ -2918,7 +2918,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gnatDebugTreeButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.gnatDebugButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
-        this.domRoot.find('.handoff-pane').toggle(!!this.compiler.handoffLanguage);
+        this.domRoot
+            .find('.compile-output, .execute-output, .create-derived-editor')
+            .toggle(!!this.compiler.handoffLanguage);
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,
