@@ -749,6 +749,12 @@ describe('Compiler tests', () => {
             expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
         });
 
+        it("fails when compiling the upstream again doesn't make its extra units", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            expect(body.stderr).toEqual([{text: "<Upstream's extra units weren't kept>"}]);
+        });
+
         it("fails with the upstream's hand-off error", async () => {
             const {body} = await compileDownstreamOf({error: 'The compilation failed'});
             expect(body).toEqual({
@@ -765,12 +771,15 @@ describe('Compiler tests', () => {
             expect(upstreamCompile).not.toHaveBeenCalled();
         });
 
-        it('rejects an upstream on a project build', async () => {
-            const res = await request(app)
-                .post('/up/build/cmake')
-                .send({source: '', files: [], options: {compilerOptions: {upstream}}})
-                .expect(400);
-            expect(res.text).toContain("A project build can't take an upstream or extra units");
+        it('rejects an upstream or extra units on a project build', async () => {
+            const files = [{filename: 'out.c', contents: 'unit'}];
+            for (const compilerOptions of [{upstream}, {extraUnits: ['out.c']}]) {
+                const res = await request(app)
+                    .post('/up/build/cmake')
+                    .send({source: '', files, options: {compilerOptions}})
+                    .expect(400);
+                expect(res.text).toContain("A project build can't take an upstream or extra units");
+            }
         });
     });
 
