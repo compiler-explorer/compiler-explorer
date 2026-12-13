@@ -202,6 +202,32 @@ describe('popular compiler arguments', () => {
 });
 
 describe('VC argument parser', () => {
+    it('should suggest optimization options in the order the help lists them', async () => {
+        const compiler = makeCompiler(
+            [
+                '                              -OPTIMIZATION-',
+                '',
+                '/O1 maximum optimizations (favor space) /O2 maximum optimizations (favor speed)',
+                '/Ob<n> inline expansion (default n=0)   /Od disable optimizations (default)',
+                '/Og enable global optimization          /Oi[-] enable intrinsic functions',
+                '/Os favor code space                    /Ot favor code speed',
+                '/Ox optimizations (favor speed)         /Oy[-] enable frame pointer omission',
+                '/favor:<blend|ATOM> select processor to optimize for, one of:',
+                '    blend - a combination of optimizations for several different x86 processors',
+                '/std:<c++14|c++17|c++20|c++latest> C++ standard version',
+                '/GL[-] enable whole program optimization',
+            ].join('\n'),
+        );
+        const result = await new VCParser(compiler).parse();
+        expect(Object.keys(result.possibleArguments.getPopularArguments())).toEqual([
+            '/O1',
+            '/O2',
+            '/Od',
+            '/Og',
+            '/Ox',
+        ]);
+    });
+
     it('Should extract stdversions', () => {
         const lines = [
             '   /helloWorld',

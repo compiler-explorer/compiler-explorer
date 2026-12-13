@@ -120,30 +120,22 @@ export class CompilerArguments implements ICompilerArguments {
         let arr = _.pairs(possibleArguments);
         arr.sort((a, b) => {
             if (!this.loadedFromFile && a[1].timesused === 0 && b[1].timesused === 0) {
-                // prefer optimization flags or standard if statistics are not available
-                if (a[1].description.includes('optimization')) {
-                    return -1;
-                }
-                if (b[1].description.includes('optimization')) {
-                    return 1;
-                }
-                if (a[1].description.includes('optimize')) {
-                    return -1;
-                }
-                if (b[1].description.includes('optimize')) {
-                    return 1;
-                }
-                if (a[1].description.includes('std')) {
-                    return -1;
-                }
-                if (b[1].description.includes('std')) {
-                    return 1;
-                }
+                // Prefer optimization flags or standard if statistics are not available. Options that rank
+                // equally keep the order the compiler's help lists them in, which usually puts the most
+                // useful ones (such as MSVC's /O1 and /O2) first.
+                return this.descriptionRank(b[1].description) - this.descriptionRank(a[1].description);
             }
             return b[1].timesused - a[1].timesused;
         });
         arr = _.first(arr, this.maxPopularArguments);
         return _.object(arr);
+    }
+
+    private descriptionRank(description: string): number {
+        if (description.includes('optimization')) return 3;
+        if (description.includes('optimize')) return 2;
+        if (description.includes('std')) return 1;
+        return 0;
     }
 
     populateOptions(options: PossibleArguments) {
