@@ -1539,8 +1539,7 @@ export class BaseCompiler {
     ): string[] {
         const units: string[] = backendOptions.extraUnits ?? [];
         if (units.length === 0 || !filters.binary || filters.binaryObject) return args;
-        const source = args.indexOf(this.filename(inputFilename));
-        if (source < 0) throw new Error(`${this.compiler.name} can't compile extra translation units`);
+        const source = this.sourceFileIndex(args, inputFilename);
         const dirPath = path.dirname(inputFilename);
         const unitArgs = units.map(unit => this.filename(utils.resolveWithinDir(dirPath, unit)));
         return [...args.slice(0, source + 1), ...unitArgs, ...args.slice(source + 1)];
