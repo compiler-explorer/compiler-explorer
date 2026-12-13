@@ -52,4 +52,29 @@ describe('highlightBestMatchOnSearch', () => {
 
         expect(picker.activeOption?.dataset.value).toBe('c');
     });
+
+    it('highlights the best-scoring match when the picker is not sorted by score', () => {
+        const select = document.createElement('select');
+        document.body.append(select);
+        const picker = new TomSelect(select, {
+            valueField: 'id',
+            labelField: 'name',
+            searchField: ['name'],
+            sortField: [{field: '$order'}, {field: '$score'}, {field: 'name'}],
+            options: [
+                {id: 'arm', name: 'ARM gcc 9.3 (legacy toolchain)'},
+                {id: 'gcc', name: 'gcc'},
+            ],
+            items: ['arm'],
+            refreshThrottle: 0,
+        });
+        highlightBestMatchOnSearch(picker);
+
+        picker.focus();
+        picker.setTextboxValue('gcc');
+        picker._onInput();
+
+        expect((picker.selectable()[0] as HTMLElement).dataset.value).toBe('arm');
+        expect(picker.activeOption?.dataset.value).toBe('gcc');
+    });
 });

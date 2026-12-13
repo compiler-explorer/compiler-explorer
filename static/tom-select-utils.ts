@@ -53,14 +53,26 @@ export function replaceOptions(picker: TomSelect, options: TomOption[], clearFil
  * Make a search highlight its best match, so that typing part of a name and pressing Enter picks it.
  *
  * While the current selection still matches the search, tom-select keeps it highlighted, so Enter
- * just reselects it: with C++ selected, typing "C" and pressing Enter leaves C++ selected. The
- * options are ordered by how well they match, so this highlights the first one instead.
+ * just reselects it: with C++ selected, typing "C" and pressing Enter leaves C++ selected. This
+ * highlights the shown option with the highest search score instead. It goes by score rather than
+ * by position because some pickers (the compiler picker, for one) list options by group and their
+ * own order ahead of score. Ties go to the option shown first.
  *
  * @param picker the tom-select instance to update
  */
 export function highlightBestMatchOnSearch(picker: TomSelect): void {
     picker.on('type', (query: string) => {
-        const best = picker.selectable()[0];
-        if (query && best instanceof HTMLElement) picker.setActiveOption(best);
+        if (!query || !picker.currentResults) return;
+        const scores = new Map(picker.currentResults.items.map(item => [String(item.id), item.score]));
+        let best: HTMLElement | undefined;
+        let bestScore = Number.NEGATIVE_INFINITY;
+        for (const option of picker.selectable()) {
+            const score = scores.get((option as HTMLElement).dataset.value ?? '') ?? Number.NEGATIVE_INFINITY;
+            if (score > bestScore) {
+                best = option as HTMLElement;
+                bestScore = score;
+            }
+        }
+        if (best) picker.setActiveOption(best);
     });
 }
