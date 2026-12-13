@@ -43,6 +43,9 @@ html(lang="en")
       |     if (theme === 'onedark') {
       |       theme = 'one-dark';
       |     }
+      |     if (['default', 'dark', 'pink', 'one-dark'].indexOf(theme) === -1) {
+      |       theme = 'default';
+      |     }
       |     document.documentElement.setAttribute('data-theme', theme);
       |
       |   } catch (e) {
