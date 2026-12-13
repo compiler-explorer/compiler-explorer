@@ -77,6 +77,35 @@ describe('Cfg view', () => {
         expect(Object.keys(view.functionSelector.options)).toEqual(['square(int):', 'main:']);
         expect(selected).toEqual(['square(int):']);
     });
+
+    it('drops the previous graph when the selected function is missing', async () => {
+        const view = Object.assign(Object.create(Cfg.prototype) as Cfg, {
+            blockContainer: document.createElement('div'),
+            svg: document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+            estimatedPNGSize: document.createElement('span'),
+            results: {},
+            renderGeneration: 0,
+            layout: {},
+        });
+
+        await view.selectFunction('main:');
+
+        expect(view.layout).toBeUndefined();
+    });
+});
+
+describe('Cfg view before any graph is drawn', () => {
+    it('ignores Reset View', () => {
+        const view = Object.create(Cfg.prototype) as Cfg;
+
+        expect(() => view.resetView(true)).not.toThrow();
+    });
+
+    it('exports no PNG', async () => {
+        const view = Object.create(Cfg.prototype) as Cfg;
+
+        await expect(view.exportPNG()).resolves.toBeUndefined();
+    });
 });
 
 describe('CFG wheel zoom', () => {

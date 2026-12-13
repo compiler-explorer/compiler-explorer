@@ -260,8 +260,8 @@ export class Win32Compiler extends BaseCompiler {
         [options, overrides] = this.fixIncompatibleOptions(options, userOptions, overrides);
         this.changeOptionsBasedOnOverrides(options, overrides);
 
-        // `/link` and all that follows must come after the filename
-        const linkIndex = userOptions.indexOf('/link');
+        // `/link` (or `-link`) and all that follows must come after the filename
+        const linkIndex = userOptions.findIndex(option => option === '/link' || option === '-link');
         let linkUserOptions: string[] = [];
         let compileUserOptions = userOptions;
         if (linkIndex !== -1) {
@@ -288,11 +288,9 @@ export class Win32Compiler extends BaseCompiler {
         userOptions: string[],
         overrides: ConfiguredOverrides,
     ): [string[], ConfiguredOverrides] {
-        // If userOptions contains anything starting with /source-charset or /execution-charset, remove /utf-8 from options
-        if (
-            userOptions.some(option => option.startsWith('/source-charset') || option.startsWith('/execution-charset'))
-        ) {
-            options = options.filter(option => option !== '/utf-8');
+        // cl.exe accepts either '/' or '-' as the option prefix, and rejects /utf-8 alongside an explicit charset
+        if (userOptions.some(option => /^[/-](source|execution)-charset/.test(option))) {
+            options = options.filter(option => option !== '/utf-8' && option !== '-utf-8');
         }
 
         // test for debug/release switches to override with, default is /MDd because libraries use that

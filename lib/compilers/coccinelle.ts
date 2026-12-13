@@ -60,7 +60,7 @@ export class CoccinelleCCompiler extends BaseCompiler {
         this.outputFilebase = 'output';
         this.joinSpatchStdinAndStderr = true;
         this.verbose = false;
-        this.permittedOptions = ['--debug', '--help', '--iso-limit=0', '--quiet', '--verbose', '--very-quiet.'];
+        this.permittedOptions = ['--debug', '--help', '--iso-limit=0', '--quiet', '--verbose', '--very-quiet'];
         // the output is the patched C or C++, which the asm parser would mangle
         this.asm = new AsmParserCpp();
         // ...

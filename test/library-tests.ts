@@ -22,7 +22,7 @@ import path from 'node:path';
 
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
@@ -613,9 +613,10 @@ describe('Caching a compilation whose libraries did not resolve', () => {
     function executeWith(libraries: {id: string; version: string}[]) {
         const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
         vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
-        vi.spyOn(compiler, 'doExecution').mockResolvedValue({okToCache: true} as any);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({okToCache: true} as any));
         return compiler
             .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
+            .then(started => started.finish())
             .then(() => put);
     }
 

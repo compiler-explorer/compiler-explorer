@@ -94,6 +94,18 @@ describe('Vim mode', () => {
         cy.get('.v-status').should('not.contain.text', 'INSERT');
     });
 
+    it('leaves visual mode on Escape', () => {
+        cy.focused().type('v');
+        cy.get('.v-status').should('contain.text', 'VISUAL');
+        cy.focused().type('{esc}');
+        cy.get('.v-status').should('not.contain.text', 'VISUAL');
+    });
+
+    it('enters insert mode on the Insert key', () => {
+        cy.focused().type('{insert}');
+        cy.get('.v-status').should('contain.text', 'INSERT');
+    });
+
     it('moves the cursor with G and gg', () => {
         cy.window().then((win: Cypress.AUTWindow) => {
             win.monaco.editor.getEditors()[0].setPosition({lineNumber: 2, column: 1});
@@ -164,6 +176,46 @@ describe('Compiler pane context menu', () => {
         cy.contains('.monaco-menu .action-label', 'View assembly documentation', {includeShadowDom: true}).should(
             'not.exist',
         );
+    });
+});
+
+describe('Quick fix popup', () => {
+    beforeEach(visitPage);
+
+    it('is wide enough for its title', () => {
+        waitForEditors();
+        setMonacoEditorContent('int main() {\n    return static_cast<int>(42);\n}\n');
+        cy.window()
+            .then(
+                (win: Cypress.AUTWindow) =>
+                    new Cypress.Promise<{clientWidth: number; scrollWidth: number}>(resolve => {
+                        // The popup closes when the editor loses focus, which can happen before the next Cypress
+                        // command runs, so measure the title as soon as it renders
+                        const observer = new win.MutationObserver(() => {
+                            const title = win.document.querySelector<HTMLElement>(
+                                '.action-widget .monaco-list-row.action .title',
+                            );
+                            if (title?.offsetParent) {
+                                observer.disconnect();
+                                resolve({clientWidth: title.clientWidth, scrollWidth: title.scrollWidth});
+                            }
+                        });
+                        observer.observe(win.document.body, {childList: true, subtree: true, attributes: true});
+                        const editor = win.monaco.editor.getEditors()[0];
+                        win.monaco.languages.registerCodeActionProvider(editor.getModel()!.getLanguageId(), {
+                            provideCodeActions: () => ({
+                                actions: [{title: 'Remove this redundant cast.', kind: 'quickfix', isPreferred: true}],
+                                dispose: () => {},
+                            }),
+                        });
+                        editor.setPosition({lineNumber: 2, column: 12});
+                        editor.focus();
+                        editor.trigger('test', 'editor.action.quickFix', {});
+                    }),
+            )
+            .then(({clientWidth, scrollWidth}) => {
+                expect(scrollWidth, 'width the title needs').to.be.at.most(clientWidth);
+            });
     });
 });
 

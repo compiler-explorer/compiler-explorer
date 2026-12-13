@@ -120,7 +120,7 @@ export class ClangCLCompiler extends Win32Compiler {
 
     protected optionsForIntermediate(options: string[]) {
         options = options.filter(option => option !== '/FA' && !option.startsWith('/Fa'));
-        const linkIdx = options.indexOf('/link');
+        const linkIdx = options.findIndex(option => option === '/link' || option === '-link');
         if (linkIdx !== -1) {
             return options.slice(0, linkIdx);
         }

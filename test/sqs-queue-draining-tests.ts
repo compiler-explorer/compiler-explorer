@@ -22,17 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import {SQS} from '@aws-sdk/client-sqs';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {SqsCompilationWorkerMode} from '../lib/compilation/sqs-compilation-queue.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {BaseExecutionTriple} from '../lib/execution/base-execution-triple.js';
 import {
     executionWorkerThreads,
     isAbandoned,
     resultToSend,
+    runWorkerLoop,
     SqsExecuteRequester,
     SqsWorkerMode,
+    tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
@@ -47,7 +51,7 @@ function makeFakeSqs(message?: {Body: string; Attributes?: Record<string, string
         sqs: {
             receiveMessage: async (params: any) => {
                 calls.push({op: 'receive', params});
-                return {Messages: message ? [{ReceiptHandle: 'handle-1', ...message}] : []};
+                return {$metadata: {}, Messages: message ? [{ReceiptHandle: 'handle-1', ...message}] : []};
             },
             deleteMessage: async (params: any) => calls.push({op: 'delete', params}),
             changeMessageVisibility: async (params: any) => calls.push({op: 'changeVisibility', params}),
@@ -118,6 +122,149 @@ describe('An execution worker receiving a message', () => {
         expect(await queue.pop()).toBeUndefined();
         expect(fake.calls.map(call => call.op)).toEqual(['receive', 'changeVisibility']);
         expect(fake.calls[1].params).toMatchObject({ReceiptHandle: 'handle-1', VisibilityTimeout: 0});
+    });
+});
+
+describe.each([
+    ['A compilation worker', makeCompilationQueue],
+    ['An execution worker', makeExecutionWorker],
+])('%s when the SDK retries its receive', (_, makeQueue) => {
+    it('gets the message the retry would otherwise strand until the visibility timeout', async () => {
+        // SQS dequeued the message for the first attempt, but its response was lost; the SDK then retries.
+        const bodies: string[] = [];
+        const requestHandler = {
+            handle: async (request: any) => {
+                bodies.push(request.body);
+                if (bodies.length === 1) throw Object.assign(new Error('socket hang up'), {code: 'ECONNRESET'});
+                const body = JSON.stringify({Messages: [{ReceiptHandle: 'h', Body: JSON.stringify({guid: 'g1'})}]});
+                return {response: {statusCode: 200, headers: {}, body: Buffer.from(body)}};
+            },
+        };
+        const queue = makeQueue(makeFakeSqs());
+        const credentials = {accessKeyId: 'a', secretAccessKey: 's'};
+        const sqs = new SQS({region: 'us-east-1', credentials, requestHandler, md5: false});
+        (queue as any).sqs = Object.assign(sqs, {deleteMessage: async () => {}});
+
+        expect((await queue.pop())?.guid).toEqual('g1');
+        const [first, retry] = bodies.map(body => JSON.parse(body).ReceiveRequestAttemptId);
+        expect(first).toBeTruthy();
+        expect(retry).toEqual(first);
+    });
+});
+
+describe('An execution worker thread', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it('survives a failed SQS receive and reports the failure', async () => {
+        const fake = makeFakeSqs();
+        fake.sqs.receiveMessage = async () => {
+            throw new Error('SQS is down');
+        };
+        const sender = {isReadyForNewMessages: () => true} as any;
+
+        const ok = await tryOneExecution(makeExecutionWorker(fake), {} as any, sender, {} as any);
+
+        expect(ok).toBe(false);
+    });
+
+    it('tries again after the error backoff, not the usual delay, and stops once draining', async () => {
+        vi.useFakeTimers();
+        const queue = makeExecutionWorker(makeFakeSqs());
+        const results = [false, true];
+        const runOnePass = vi.fn(async () => results.shift() ?? true);
+
+        const loop = runWorkerLoop(queue, 0, runOnePass);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(runOnePass).toHaveBeenCalledTimes(2);
+
+        queue.startDraining();
+        await vi.advanceTimersByTimeAsync(200);
+        await loop;
+        const callsWhenDrained = runOnePass.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(runOnePass).toHaveBeenCalledTimes(callsWhenDrained);
+    });
+
+    it('runs a message for the limit it asks for, cut to what its requester will still wait', async () => {
+        vi.useFakeTimers({now: 1_000_000});
+        const limits: number[] = [];
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockImplementation(async () => {
+            vi.advanceTimersByTime(1_000);
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async function (this: any) {
+            limits.push(this.timeoutMs);
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        const sender = {isReadyForNewMessages: () => true, send: vi.fn()} as any;
+        const environment = {ceProps: makeProps({binaryExecTimeoutMs: 20_000 as any})} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const run = (sentTimestampMs: number, queueWaitMs?: number) =>
+            tryOneExecution(
+                {
+                    pop: async () => ({
+                        guid: 'g',
+                        hash: 'h',
+                        params: {},
+                        timeoutMs: 30_000,
+                        queueWaitMs,
+                        sentTimestampMs,
+                    }),
+                } as any,
+                environment,
+                sender,
+                pool,
+            );
+
+        await run(Date.now());
+        // Queued for 10s: 32.5s wait, less 10s queued, 1s downloading and 1s for the reply.
+        await run(Date.now() - 10_000);
+        // Queued so long that the download used up the rest of the wait: not run, and nothing sent.
+        await run(Date.now() - 32_000);
+        // Queued for 10s of a 60s allowance: the whole run is left.
+        await run(Date.now() - 10_000, 60_000);
+        // Queued for 80s of a 60s allowance: 92.5s wait, less 80s queued, 1s downloading and 1s for the reply.
+        await run(Date.now() - 80_000, 60_000);
+
+        expect(limits).toEqual([30_000, 20_500, 30_000, 10_500]);
+        expect(sender.send).toHaveBeenCalledTimes(4);
+    });
+
+    it('says it is running before it runs, only to a requester that asked', async () => {
+        const order: string[] = [];
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockResolvedValue();
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async () => {
+            order.push('execute');
+            return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
+        });
+        vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
+        const sender = {
+            isReadyForNewMessages: () => true,
+            send: vi.fn(),
+            sendStatus: (guid: string, status: any) => order.push(`${guid} ${status.state}`),
+        } as any;
+        const environment = {ceProps: makeProps({})} as any;
+        const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
+        const run = (guid: string, wantsStatus?: boolean) =>
+            tryOneExecution(
+                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, wantsStatus})} as any,
+                environment,
+                sender,
+                pool,
+            );
+
+        await run('asked', true);
+        await run('did-not-ask');
+
+        expect(order).toEqual(['asked running', 'execute', 'execute']);
     });
 });
 

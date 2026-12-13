@@ -31,8 +31,42 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 
 export class LeanCompiler extends BaseCompiler {
-    // Flags that will be forwarded to `lean` instead of `leanc`.
-    private readonly leanFlags = new Set(['--profile', '--stats']);
+    // Lean frontend options that are forwarded to `lean` instead of `leanc`; everything else is a C compiler flag.
+    // This is a subset of the options in Lean's src/util/shell.cpp. Short options that clang also uses (-c, -o, -l, -s,
+    // -p, -E, -M, -MD, ...) are deliberately not listed. The options that choose an output or change what lean does
+    // (--c, --bc, --o, --i, --run, --stdin, --server, --worker, --print-*, --help, --version) are not listed either:
+    // Compiler Explorer passes its own --c= to read the generated C, and the others make no sense for a compile step.
+    private readonly leanFlags = new Set([
+        '--profile',
+        '--stats',
+        '--quiet',
+        '-q',
+        '--json',
+        '--exitOnPanic',
+        '--deps',
+        '--src-deps',
+        '--deps-json',
+        '--features',
+    ]);
+    // Options whose value is either joined with `=` or is the next argument. -D and -j are special: their value may
+    // also be joined directly to the option, see isJoinedLeanFlag.
+    private readonly leanFlagsWithValue = new Set([
+        '-D',
+        '-j',
+        '--memory',
+        '--threads',
+        '--tstack',
+        '--trust',
+        '--root',
+        '--plugin',
+        '--load-dynlib',
+        '--setup',
+        '--error',
+        '--incr-save',
+        '--incr-load',
+        '--incr-header-save',
+        '--debug',
+    ]);
 
     static get key() {
         return 'lean';
@@ -93,6 +127,13 @@ export class LeanCompiler extends BaseCompiler {
         return processedResult;
     }
 
+    private isJoinedLeanFlag(option: string): boolean {
+        if (option.length > 2 && (option.startsWith('-D') || option.startsWith('-j'))) return true;
+        if (option === '--timeout' || option.startsWith('--timeout=')) return true;
+        const [name, ...rest] = option.split('=');
+        return rest.length > 0 && this.leanFlagsWithValue.has(name);
+    }
+
     private partitionOptionsForSteps(
         options: string[],
         inputFilename: string,
@@ -110,8 +151,11 @@ export class LeanCompiler extends BaseCompiler {
                 leanOptions.push(option);
             } else if (option === inputFilename) {
                 leanOptions.push(option);
-            } else if (this.leanFlags.has(option)) {
+            } else if (this.leanFlags.has(option) || this.isJoinedLeanFlag(option)) {
                 leanOptions.push(option);
+            } else if (this.leanFlagsWithValue.has(option)) {
+                leanOptions.push(option);
+                if (i + 1 < options.length) leanOptions.push(options[++i]);
             } else {
                 leancOptions.push(option);
             }

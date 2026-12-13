@@ -1,4 +1,5 @@
 @use 'sass:color';
+@use 'form-check';
 @use 'custom-golden-layout-themes/pink';
 
 $logo-primary: #67c52a;
@@ -8,6 +9,8 @@ $lighter: #fae1fa;
 $base: #fac6fa;
 $dark: #e3a5e3;
 $darker: #e787e7;
+// ~3.8:1 against $base
+$check-accent: color.adjust($darker, $lightness: -30%);
 
 html[data-theme='pink'] {
 // Export as CSS custom properties for use in explorer.scss
@@ -37,10 +40,12 @@ body {
 .form-control,
 .input-group-text,
 .ts-wrapper .ts-control {
-    --bs-border-color: $dark;
+    --bs-border-color: #{$dark};
 }
 
-input {
+@include form-check.colours($border: $check-accent, $focus: $check-accent, $background: $lighter);
+
+input:not([type='checkbox']):not([type='radio']) {
     //color: #000 !important;
     background-color: $base;
     border: 0 !important;

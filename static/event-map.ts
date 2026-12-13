@@ -65,6 +65,7 @@ export type EventMap = {
         compilerId: number,
         compiler: CompilerInfo,
         result: CompilationResult,
+        source: string,
         language: Language | undefined,
     ) => void;
     compilerFavoriteChange: (compilerId: number) => void;

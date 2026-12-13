@@ -49,6 +49,8 @@ import {Packager} from '../packager.js';
 import {propsFor} from '../properties.js';
 import {addGoogleBenchmarkResults, googleBenchmarkArgs} from '../runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from '../runtime-tools/heaptrack-wrapper.js';
+import {addPerfAnnotation, getPerfSettings, recordWithPerf} from '../runtime-tools/perf.js';
+import {addPerfCounters, FlushWatcher} from '../runtime-tools/perf-counters.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
 import {ExecutablePackageCacheMiss, IExecutionEnvironment} from './execution-env.interfaces.js';
@@ -180,6 +182,10 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         return execOptions;
     }
 
+    setTimeoutMs(timeoutMs: number) {
+        this.timeoutMs = timeoutMs;
+    }
+
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {
         assert(this.buildResult);
         assert(this.dirPath);
@@ -216,6 +222,25 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         homeDir: string,
         extraConfiguration?: any,
     ): Promise<BasicExecutionResult> {
+        // Windows has no execute bit to check, and a bare program name is found through PATH.
+        const isExecutable =
+            process.platform === 'win32' ||
+            !path.isAbsolute(executable) ||
+            (await fs.access(executable, fs.constants.X_OK).then(
+                () => true,
+                () => false,
+            ));
+        if (!isExecutable) {
+            return {
+                ...utils.getEmptyExecutionResult(),
+                stderr: [
+                    {
+                        text: 'The compiler output is not an executable file. Options such as -c or -S stop the compiler before it links.',
+                    },
+                ],
+            };
+        }
+
         try {
             const execOptions: ExecutionOptions = {
                 maxOutput: this.maxExecOutputSize,
@@ -240,7 +265,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                 };
             }
 
-            return this.execBinaryMaybeWrapped(
+            return await this.execBinaryMaybeWrapped(
                 executable,
                 executeParameters.args as string[],
                 execOptions,
@@ -273,6 +298,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
+        execOptions.timeoutSubject = 'execution';
 
         if (executeParameters.runtimeTools) {
             LocalExecutionEnvironment.setEnvironmentVariablesFromRuntime(executeParameters.runtimeTools, execOptions);
@@ -343,9 +369,25 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
 
             return processed;
         }
-        const execResult: UnprocessedExecResult = await exec.sandbox(executable, runArgs, execOptions);
+        // Benchmarks are profiled wherever perf is set up, which is only on the hosts that run them for the site.
+        const perf = runWithGoogleBenchmark ? getPerfSettings(this.environment.ceProps) : undefined;
+        const annotateTimeoutMs = perf ? recordWithPerf(execOptions, perf, homeDir) : 0;
+        // The counts are told apart by benchmark with the times at which the program flushes its results file.
+        const watcher = perf?.counters.length ? new FlushWatcher(homeDir) : undefined;
+        let execResult: UnprocessedExecResult;
+        try {
+            execResult = await exec.sandbox(executable, runArgs, execOptions);
+        } finally {
+            watcher?.close();
+        }
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
+        if (perf) {
+            await Promise.all([
+                addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
+                watcher ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs, watcher, args) : undefined,
+            ]);
+        }
         return processed;
     }
 

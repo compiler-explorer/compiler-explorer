@@ -89,6 +89,8 @@ export function parseBenchmarkOutput(text: string, cpuModel: string | undefined)
     const output = parsed as {context?: Record<string, unknown>; benchmarks: unknown[]};
     if (typeof output.context !== 'object' || output.context === null) output.context = {};
     if (cpuModel) output.context.ce_cpu_model = cpuModel;
+    // The server's counts are added under this name later, so a program must not be able to write its own.
+    delete (output as Record<string, unknown>).ce_perf_counters;
     return JSON.stringify(output);
 }
 

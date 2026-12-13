@@ -38,6 +38,7 @@ import {
     FiledataPair,
     GccDumpFlags,
 } from '../../types/compilation/compilation.interfaces.js';
+import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
@@ -45,7 +46,7 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilerService} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
 import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
@@ -53,6 +54,7 @@ import * as LibUtils from '../lib-utils.js';
 import * as monacoConfig from '../monaco-config.js';
 import {LanguageLibs} from '../options.interfaces.js';
 import {options} from '../options.js';
+import {getRegisterToolTip, shouldShowRegisterToolTip} from '../register-tooltips.js';
 import {languagesService} from '../services/languages.service.js';
 import {toolsService} from '../services/tools.service.js';
 import {SiteSettings} from '../settings.js';
@@ -156,7 +158,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private sourceEditorId: number | null;
     originalCompilerId: string;
     originalLang?: string;
-    private infoByLang: Record<string, {compiler: string; options: string}>;
+    private infoByLang: Record<string, {compiler: string; options: string; overrides: ConfiguredOverrides}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
     private deviceViewOpen: boolean;
@@ -165,6 +167,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private source: string;
     private assembly: Assembly[];
     private lastResult: CompilationResult | null;
+    private lastSource = '';
     private lastTimeTaken: number;
     private previousScroll: number | null = null;
     private pendingRequestSentAt: number;
@@ -319,6 +322,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.source = '';
         this.assembly = [];
         this.lastResult = null;
+        this.lastSource = '';
 
         this.lastTimeTaken = 0;
         this.pendingRequestSentAt = 0;
@@ -1456,6 +1460,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
+    private requestProgress(): RequestProgress {
+        return {
+            onStatus: status => {
+                const description = describeRequestStatus(status, executionStatusWording);
+                if (description) this.compileInfoLabel.text(` - ${description}`);
+            },
+        };
+    }
+
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest) {
         if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -1469,7 +1482,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submitBuild(buildSystem, request)
+            .submitBuild(buildSystem, request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 this.onBuildResponse(request, x?.result, x?.localCacheHit ?? false);
@@ -1512,7 +1525,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.compilerService
-            .submit(request)
+            .submit(request, this.requestProgress())
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);
@@ -1723,7 +1736,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onBuildResponse(request: any, result: any, cached: boolean) {
-        result.source = this.source;
+        this.lastSource = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1812,13 +1825,19 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (this.compiler) {
             const languages = languagesService.getLanguagesOrFail();
-            this.eventHub.emit('compileResult', this.id, this.compiler, result, languages[this.currentLangId ?? '']);
+            this.eventHub.emit(
+                'compileResult',
+                this.id,
+                this.compiler,
+                result,
+                this.source,
+                languages[this.currentLangId ?? ''],
+            );
         }
     }
 
     onCompileResponse(request: any, result: any, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
+        this.lastSource = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -3214,6 +3233,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.needsCompile = true;
 
         await this.updateLibraries();
+        // Let the overrides catch up with the new compiler before they are saved and compiled with.
+        await this.compilerShared.updateState(this.getCurrentState());
         this.updateState();
         this.updateCompilerUI();
 
@@ -3361,6 +3382,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.id,
                     this.compiler,
                     this.lastResult,
+                    this.lastSource,
                     this.currentLangId ? languages[this.currentLangId] : undefined,
                 );
             }
@@ -3627,6 +3649,33 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 ];
                 this.updateDecorations();
             }
+            const isa = this.recentInstructionSet || this.compiler?.instructionSet;
+            if (this.settings.hoverShowAsmDoc && isa) {
+                const model = this.editor.getModel();
+                const lineNumber = e.target.position.lineNumber;
+                const lineContent = model && lineNumber <= model.getLineCount() ? model.getLineContent(lineNumber) : '';
+                const registerToolTip = shouldShowRegisterToolTip(
+                    this.getLineTokens(lineNumber),
+                    currentWord.startColumn,
+                    lineContent,
+                    currentWord.endColumn,
+                    model?.getLanguageId(),
+                )
+                    ? getRegisterToolTip(currentWord.word, isa)
+                    : null;
+                if (registerToolTip) {
+                    this.decorations.registerToolTip = [
+                        {
+                            range: range,
+                            options: {
+                                isWholeLine: false,
+                                hoverMessage: [{value: registerToolTip}],
+                            },
+                        },
+                    ];
+                    this.updateDecorations();
+                }
+            }
             const hoverShowAsmDoc = this.settings.hoverShowAsmDoc;
             if (
                 hoverShowAsmDoc &&
@@ -3756,6 +3805,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     ? this.compiler.id
                     : (languages[oldLangId as LanguageKey]?.defaultCompiler ?? ''),
                 options: this.options,
+                overrides: this.compilerShared.getOverrides(),
             };
 
             const info = this.infoByLang[this.currentLangId] || {};
@@ -3804,10 +3854,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             });
         });
     }
-    updateCompilersSelector(info: {options?: string}) {
+    updateCompilersSelector(info: {options?: string; overrides?: ConfiguredOverrides}) {
         if (this.compilerPicker instanceof CompilerPicker)
             this.compilerPicker.update(this.currentLangId ?? '', this.compiler?.id ?? '');
         this.options = info.options || '';
         this.optionsField.val(this.options);
+        this.compilerShared.setOverrides(info.overrides ?? []);
     }
 }

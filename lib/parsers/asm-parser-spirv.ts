@@ -106,7 +106,7 @@ export class SPIRVAsmParser extends AsmParser {
         const opExtDbg = /OpExtInst\s+%void\s+%\d+\s+Debug/;
         const opExtDbgLine =
             /^\s*%\w+\s+=\s+OpExtInst\s+%\w+\s+%\w+\s+DebugLine\s+(%\w+)\s+(%\w+)\s+(%\w+)(?:\s+(%\w+)\s+(%\w+))?/;
-        const opExtDbgNoLine = /OpExtInst.*DebugNoLine/;
+        const opExtDbgNoLine = /OpExtInst\s+%\w+\s+%\w+\s+DebugNoLine\b/;
         const opModuleProcessed = /OpModuleProcessed/;
         const opString = /OpString/;
         const opSource = /OpSource/;

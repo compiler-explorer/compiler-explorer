@@ -270,6 +270,12 @@
           - 'lib/compilers/julia.ts'
           - 'etc/config/julia.*.properties'
 
+'lang-koka':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/koka.ts'
+          - 'etc/config/koka.*.properties'
+
 'lang-kotlin':
   - changed-files:
       - any-glob-to-any-file:

@@ -85,9 +85,22 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
     let packageTarGz: Buffer;
     let zipSlipTarGz: Buffer;
     let sizedDirTarGz: Buffer;
+    let manyFilesTarGz: Buffer;
+    let manyDirsTarGz: Buffer;
+    let samePathTwiceTarGz: Buffer;
     const fileContents = crypto.randomBytes(64 * 1024).toString('hex');
+    const manyFiles: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) manyFiles[`include/file${i}.h`] = `// file ${i}\n`;
+    const manyDirs: Record<string, string> = {};
+    for (let i = 0; i < 6; i++) manyDirs[`dir${i}/file.h`] = `// file ${i}\n`;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
 
     beforeAll(async () => {
+        manyFilesTarGz = await makeTarGz(manyFiles);
+        manyDirsTarGz = await makeTarGz(manyDirs);
         packageTarGz = await makeTarGz({
             'include/somelib.h': fileContents,
             'empty.txt': '',
@@ -101,6 +114,13 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
             // Stays within the download path but escapes this library's own subdirectory.
             '../sibling.txt': 'sneaky',
         });
+        samePathTwiceTarGz = zlib.gzipSync(
+            Buffer.concat([
+                rawTarEntry('include/same.h', '0', 22, Buffer.from('// the earlier, longer')),
+                rawTarEntry('include/./same.h', '0', 9, Buffer.from('// latest')),
+                Buffer.alloc(1024),
+            ]),
+        );
         sizedDirTarGz = zlib.gzipSync(
             Buffer.concat([
                 rawTarEntry('ok.txt', '0', 2, Buffer.from('ok')),
@@ -119,6 +139,15 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
             } else if (req.url === '/sizeddir.tgz') {
                 res.writeHead(200, {'Content-Type': 'application/octet-stream'});
                 res.end(sizedDirTarGz);
+            } else if (req.url === '/manyfiles.tgz') {
+                res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+                res.end(manyFilesTarGz);
+            } else if (req.url === '/manydirs.tgz') {
+                res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+                res.end(manyDirsTarGz);
+            } else if (req.url === '/samepathtwice.tgz') {
+                res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+                res.end(samePathTwiceTarGz);
             } else if (req.url === '/chunked.tgz') {
                 // No Content-Length, so only the streaming byte count can enforce the cap.
                 res.writeHead(200, {'Content-Type': 'application/octet-stream'});
@@ -327,6 +356,87 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
         expect(Date.now() - start).toBeLessThan(1000);
     }, 10_000);
 
+    it('writes several files at once, up to maxConcurrentWrites', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const limit: number = (setup as any).maxConcurrentWrites;
+        const writeFile = fs.promises.writeFile;
+        let writing = 0;
+        let mostWriting = 0;
+        let openGate = () => {};
+        const gate = new Promise<void>(resolve => {
+            openGate = resolve;
+        });
+        vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args: Parameters<typeof writeFile>) => {
+            mostWriting = Math.max(mostWriting, ++writing);
+            // Hold every write until as many as allowed have started; one at a time, they never would.
+            if (writing === limit) openGate();
+            await gate;
+            await writeFile(...args);
+            writing--;
+        });
+        await setup.downloadAndExtractPackage('manylib', '1.0', downloadPath, `${baseUrl}/manyfiles.tgz`);
+        expect(mostWriting).toEqual(limit);
+        for (const [name, content] of Object.entries(manyFiles)) {
+            await expect(fs.promises.readFile(path.join(downloadPath, 'manylib', name), 'utf8')).resolves.toEqual(
+                content,
+            );
+        }
+    }, 10_000);
+
+    it('fails when a file cannot be written, even after the whole archive has been read', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const writeFile = fs.promises.writeFile;
+        vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args: Parameters<typeof writeFile>) => {
+            if (String(args[0]).endsWith('file39.h')) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                throw new Error('disk full');
+            }
+            await writeFile(...args);
+        });
+        await expect(
+            setup.downloadAndExtractPackage('manylib', '1.0', downloadPath, `${baseUrl}/manyfiles.tgz`),
+        ).rejects.toThrow('disk full');
+    }, 10_000);
+
+    it('keeps the last copy of a file the archive holds twice', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const writeFile = fs.promises.writeFile;
+        let first = true;
+        vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args: Parameters<typeof writeFile>) => {
+            if (first) {
+                first = false;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            await writeFile(...args);
+        });
+        await setup.downloadAndExtractPackage('twicelib', '1.0', downloadPath, `${baseUrl}/samepathtwice.tgz`);
+        await expect(
+            fs.promises.readFile(path.join(downloadPath, 'twicelib', 'include', 'same.h'), 'utf8'),
+        ).resolves.toEqual('// latest');
+    }, 10_000);
+
+    it('does not mistake slow extraction for a stalled download', async () => {
+        const downloadPath = await temp.mkdir('ce-conan-test');
+        const {fetchTimeoutMs} = setup as any;
+        (setup as any).fetchTimeoutMs = 200;
+        const mkdir = fs.promises.mkdir;
+        // The whole package arrives at once, then each of its directories takes a while to make.
+        vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (...args: Parameters<typeof mkdir>) => {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return mkdir(...args);
+        });
+        try {
+            await setup.downloadAndExtractPackage('dirslib', '1.0', downloadPath, `${baseUrl}/manydirs.tgz`);
+            for (const [name, content] of Object.entries(manyDirs)) {
+                await expect(fs.promises.readFile(path.join(downloadPath, 'dirslib', name), 'utf8')).resolves.toEqual(
+                    content,
+                );
+            }
+        } finally {
+            Object.assign(setup, {fetchTimeoutMs});
+        }
+    }, 10_000);
+
     it('gives up on a download that stalls', async () => {
         const downloadPath = await temp.mkdir('ce-conan-test');
         const {fetchTimeoutMs} = setup as any;
@@ -406,7 +516,13 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             .mockImplementation(async () => new Response('{}', {status: 200}) as Response);
         const setup = makeSetup({host: 'http://conan.invalid', maxLibraries: 2});
         // No builds match the empty search results, so nothing is downloaded.
-        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual([]);
+        await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [
+                {id: 'lib0', version: '1.0'},
+                {id: 'lib1', version: '1.0'},
+            ],
+        });
         expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
@@ -478,10 +594,37 @@ describe('BuildEnvSetupCeConanDirect library limits', () => {
             expect(error.message).toMatch(/^Library setup failed: Too many libraries selected/);
         });
 
-        it('skips a library conan does not have', async () => {
+        it('skips and reports a library conan does not have', async () => {
             const setup = makeSetup({host: 'http://conan.invalid'});
             vi.spyOn(setup, 'getAllPossibleBuilds').mockRejectedValue('Not found (http://conan.invalid/x)');
-            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual([]);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(1))).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [{id: 'lib0', version: '1.0'}],
+            });
+        });
+
+        it('reports only the libraries with no build matching the compiler', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid'});
+            stubLookups(setup, {});
+            vi.spyOn(setup, 'findBuildHash').mockImplementation(async (_key, builds: any) =>
+                'hash-lib0' in builds ? {hash: 'hash-lib0', buildType: 'Debug'} : undefined,
+            );
+            const download = {step: 'Download lib0', packageUrl: 'http://pkg/lib0', time: 1, libId: 'lib0'};
+            vi.spyOn(setup, 'downloadAndExtractPackage').mockResolvedValue(download);
+            await expect(setup.download(fakeKey, '/nonexistent', makeLibraryDetails(2))).resolves.toEqual({
+                downloads: [download],
+                unavailableLibraries: [{id: 'lib1', version: '1.0'}],
+            });
+        });
+
+        it('reports nothing unavailable when it was not asked to download', async () => {
+            const setup = makeSetup({host: 'http://conan.invalid', onlyonstaticliblink: true});
+            const search = vi.spyOn(setup, 'getAllPossibleBuilds');
+            await expect(setup.setup(fakeKey, '/nonexistent', makeLibraryDetails(1), false)).resolves.toEqual({
+                downloads: [],
+                unavailableLibraries: [],
+            });
+            expect(search).not.toHaveBeenCalled();
         });
 
         it('handles a failed download while later libraries are still being looked up', async () => {
@@ -564,11 +707,26 @@ describe('BuildEnvSetupCeConanDirect.findBuildHash', () => {
         });
     });
 
-    it('falls back to Debug when Release is asked for but not built', async () => {
+    it('does not fall back to Debug when Release is asked for but not built', async () => {
         const possibleBuilds = {debughash: await settingsFor('Debug')};
-        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toEqual({
-            hash: 'debughash',
-            buildType: 'Debug',
+        expect(await setup.findBuildHash(key, possibleBuilds, 'Release')).toBeUndefined();
+    });
+
+    it('reports the library as unavailable when Release is requested and only Debug is built', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({debughash: await settingsFor('Debug')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true, buildType: 'Release'}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
+        });
+    });
+
+    it('does not use the Release package when Debug is requested', async () => {
+        vi.spyOn(setup, 'getAllPossibleBuilds').mockResolvedValue({releasehash: await settingsFor('Release')} as any);
+        const details = {lib: {version: '1.0', packagedheaders: true}} as any;
+        await expect(setup.download(key, '/nonexistent', details)).resolves.toEqual({
+            downloads: [],
+            unavailableLibraries: [{id: 'lib', version: '1.0'}],
         });
     });
 
@@ -606,5 +764,66 @@ describe('Conan subclasses honour the requested build type', () => {
         });
         const setup = new BuildEnvSetupCeConanFortranDirect(compilerInfo, ce);
         expect((await setup.getConanBuildProperties(key, 'Release')).build_type).toEqual('Release');
+    });
+});
+
+describe('Arch detection for clang compilers', () => {
+    const ce = makeCompilationEnvironment({languages});
+    const key = {options: [] as string[]} as any;
+    const llcVersion =
+        '  Registered Targets:\n    x86    - 32-bit X86: Pentium-Pro and above\n    x86-64 - 64-bit X86: EM64T and AMD64\n';
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    let bindir: string;
+
+    afterEach(async () => {
+        if (platform) Object.defineProperty(process, 'platform', platform);
+        await fs.promises.rm(bindir, {recursive: true, force: true});
+    });
+
+    it.each([
+        {os: 'win32', compilerType: 'win32-mingw-clang', clang: 'clang++.exe', llc: 'llc.exe'},
+        {os: 'linux', compilerType: 'clang', clang: 'clang++', llc: 'llc'},
+    ] as const)(
+        'asks conan for x86_64 when $llc is next to a $compilerType compiler',
+        async ({os, compilerType, clang, llc}) => {
+            Object.defineProperty(process, 'platform', {value: os});
+            bindir = await temp.mkdir('ce-llc-test');
+            await fs.promises.writeFile(path.join(bindir, llc), '');
+            const compilerInfo = makeFakeCompilerInfo({
+                lang: 'c++',
+                compilerType,
+                exe: path.join(bindir, clang),
+                options: '',
+                buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+            });
+            const setup = new BuildEnvSetupCeConanDirect(compilerInfo, ce);
+            const exec = vi.fn().mockResolvedValue({code: 0, stdout: llcVersion, stderr: ''});
+
+            await setup.initialise(exec);
+
+            expect(exec).toHaveBeenCalledWith(path.join(bindir, llc), ['--version']);
+            expect((await setup.getConanBuildProperties(key, 'Debug')).arch).toEqual('x86_64');
+        },
+    );
+});
+
+describe('Option spellings used to pick the prebuilt library variant', () => {
+    const setup = new BuildEnvSetupCeConanDirect(
+        makeFakeCompilerInfo({
+            lang: 'c++',
+            compilerType: 'clang',
+            exe: '/opt/clang/bin/clang++',
+            options: '',
+            buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+        }),
+        makeCompilationEnvironment({languages}),
+    );
+
+    it('takes the last stdlib and target, in their separate spellings too', () => {
+        const key = {
+            options: ['-stdlib=libstdc++', '--stdlib', 'libc++', '--target=aarch64', '-target', 'i686-linux-gnu'],
+        } as any;
+        expect(setup.getLibcxx(key)).toEqual('libc++');
+        expect(setup.getTarget(key)).toEqual('i686-linux-gnu');
     });
 });

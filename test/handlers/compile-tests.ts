@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 import express, {Express} from 'express';
 import request from 'supertest';
@@ -120,7 +121,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -149,7 +149,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -178,7 +177,6 @@ describe('Compiler tests', () => {
                         id: 'newcompilerid',
                         alias: ['oldid1', 'oldid2'],
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -206,7 +204,6 @@ describe('Compiler tests', () => {
             [
                 {
                     compilerType: 'fake-for-test',
-                    exe: 'fake',
                     fakeResult: fakeResult || {},
                 },
             ],
@@ -220,7 +217,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -606,21 +602,18 @@ describe('Compiler tests', () => {
                         compilerType: 'fake-for-test',
                         id: 'a',
                         lang: 'a',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG A'}]},
                     },
                     {
                         compilerType: 'fake-for-test',
                         id: 'b',
                         lang: 'b',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG B'}]},
                     },
                     {
                         compilerType: 'fake-for-test',
                         id: 'a',
                         lang: 'b',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG B but A'}]},
                     },
                 ],
@@ -688,6 +681,29 @@ describe('Compiler tests', () => {
             expect(compiler).toBeNull();
             expect(stat).toHaveBeenCalledWith('/remote-only/compiler');
             expect(initialise).not.toHaveBeenCalled();
+        });
+
+        it('rejects a compiler whose exe is not on the PATH', async () => {
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise');
+
+            const compiler = await compileHandler.create({
+                ...makeCompiler(false),
+                exe: 'no-such-compiler-exe-on-path',
+            });
+
+            expect(compiler).toBeNull();
+            expect(initialise).not.toHaveBeenCalled();
+        });
+
+        it('resolves a compiler exe from the PATH and initialises it', async () => {
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise').mockResolvedValue({} as BaseCompiler);
+            const info = {...makeCompiler(false), exe: 'node'};
+
+            const compiler = await compileHandler.create(info);
+
+            expect(compiler).not.toBeNull();
+            expect(path.isAbsolute(info.exe)).toBe(true);
+            expect(initialise).toHaveBeenCalledOnce();
         });
     });
 });

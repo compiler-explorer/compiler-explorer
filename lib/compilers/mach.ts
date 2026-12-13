@@ -48,7 +48,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {InstructionSet} from '../../types/instructionsets.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {unwrap} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, completedExecution, StartedExecution} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {LlvmObjdumper} from '../objdumper/llvm.js';
@@ -617,10 +617,10 @@ export class MachCompiler extends BaseCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         const target = this.requestedTarget(key.options, key.backendOptions.overrides);
         if (target && !hostedSystems.has(target.sys)) {
-            return {
+            return completedExecution({
                 code: -1,
                 didExecute: false,
                 buildResult: {
@@ -636,7 +636,7 @@ export class MachCompiler extends BaseCompiler {
                 stdout: [],
                 execTime: 0,
                 timedOut: false,
-            };
+            });
         }
         return super.doExecution(key, executeParameters, bypassCache);
     }

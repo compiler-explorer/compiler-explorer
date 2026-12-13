@@ -259,6 +259,7 @@ export type CompilationResult = {
 
     retreivedFromCache?: boolean;
     retreivedFromCacheTime?: number;
+    buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
     execTime?: number;
@@ -266,8 +267,6 @@ export type CompilationResult = {
     objdumpTime?: number;
     parsingTime?: number;
     queueTime?: number;
-
-    source?: string; // todo: this is a crazy hack, we should get rid of it
 
     instructionSet?: InstructionSet;
 
@@ -280,9 +279,13 @@ export type CompilationResult = {
 
 export type ExecutionOptions = {
     timeoutMs?: number;
+    // What is running under `timeoutMs`, so that the message on timing out can say so.
+    timeoutSubject?: 'compilation' | 'execution';
     maxErrorOutput?: number;
     env?: Record<string, string>;
     wrapper?: any;
+    // Arguments for the wrapper, before the command it wraps.
+    wrapperArgs?: string[];
     maxOutput?: number;
     ldPath?: string[];
     appHome?: string;
@@ -396,5 +399,15 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // Set to 1 day to provide sufficient time for retrieval while ensuring
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
+
+/**
+ * How far a long request has got, reported while it is still under way so that the user can see what it is waiting
+ * for: queued for a compiler, compiling, then for a run on another machine, waiting for a host and running.
+ */
+export type RequestStatus = {
+    state: 'queued' | 'compiling' | 'waiting-for-host' | 'running';
+    /** How many others were already waiting when this one joined its queue, where that is known. */
+    queueDepth?: number;
+};
 
 export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;

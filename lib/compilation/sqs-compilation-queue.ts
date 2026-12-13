@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import crypto from 'node:crypto';
+
 import {S3} from '@aws-sdk/client-s3';
 import {SQS} from '@aws-sdk/client-sqs';
 import {Counter, Histogram} from 'prom-client';
@@ -32,6 +34,7 @@ import {
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
 import {awsCredentials} from '../aws.js';
+import type {OnWaiting} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -65,10 +68,14 @@ export type RemoteCompilationRequest = {
     queueTimeMs?: number;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
     sentTimestampMs?: number;
+    /** How long the requester waits for the result, from when it queued the request. Older producers don't send it. */
+    resultWaitMs?: number;
     /** SQS ApproximateReceiveCount: above 1 means an earlier receive never deleted the message. */
     receiveCount?: number;
     headers: Record<string, string | string[]>;
     queryStringParameters: Record<string, string>;
+    /** Whether the requester wants status frames while the request is under way. Older requesters can't take them. */
+    wantsStatus?: boolean;
 };
 
 export type S3OverflowMessage = {
@@ -85,6 +92,11 @@ const queueWaitHistogram = new Histogram({
     name: 'ce_sqs_compilation_queue_wait_seconds',
     help: 'Time a compilation request spent in SQS before a worker collected it',
     buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40, 60],
+});
+
+const skippedCounter = new Counter({
+    name: 'ce_sqs_compilations_skipped_total',
+    help: 'Number of SQS compilation requests dropped because their requester had stopped waiting',
 });
 
 const sqsCompileCounter = new Counter({
@@ -151,6 +163,54 @@ export function isJsonContentType(contentType: string | string[] | undefined): b
     return value?.split(';')[0].trim().toLowerCase() === 'application/json';
 }
 
+/**
+ * Whether a queued request's requester has already stopped waiting for it. One with any time left is compiled: whether
+ * it finishes in time can't be told in advance, and a result that misses the deadline is simply not sent. A request
+ * from a requester that didn't say how long it waits is always compiled.
+ */
+export function isTooLateToCompile(msg: RemoteCompilationRequest, nowMs: number): boolean {
+    const deadline = resultDeadlineMs(msg);
+    return deadline !== undefined && nowMs >= deadline;
+}
+
+/** When the requester stops waiting for a queued request's result, if it said how long it waits. */
+export function resultDeadlineMs(msg: RemoteCompilationRequest): number | undefined {
+    if (msg.sentTimestampMs === undefined || msg.resultWaitMs === undefined) return undefined;
+    return msg.sentTimestampMs + msg.resultWaitMs;
+}
+
+/**
+ * What a compilation spent its time on, for the line that logs how long it took: otherwise a slow compiler, a slow
+ * library download and a slow run all read the same. Times from a cached result are not this request's, so are left out.
+ */
+export function describeStepTimes(result: CompilationResult): string {
+    // A cached compilation can still run its executable afresh, so the run's times may be this request's.
+    const steps: [string, number | undefined][] = result.retreivedFromCache
+        ? [['compile from cache', undefined]]
+        : [
+              ['libraries', result.buildEnvSetupTime],
+              // A project build's steps, such as configure and build, in the order they ran.
+              ...(result.buildsteps ?? []).map((step): [string, number] => [step.step, step.execTime]),
+              ['compile', result.execTime],
+              ['objdump', result.objdumpTime],
+              ['parse', result.parsingTime],
+          ];
+    const exec = result.execResult;
+    const build = exec?.buildResult;
+    if (exec?.retreivedFromCache) {
+        steps.push(['run from cache', undefined]);
+    } else if (build?.packageDownloadAndUnzipTime !== undefined) {
+        // An executable unpacked from the package cache carries the times of the build that made it.
+        steps.push(['cached build download', build.packageDownloadAndUnzipTime], ['run', exec?.execTime]);
+    } else {
+        steps.push(['build libraries', build?.buildEnvSetupTime], ['build', build?.execTime], ['run', exec?.execTime]);
+    }
+    return steps
+        .filter(([step, ms]) => ms !== undefined || step.endsWith('from cache'))
+        .map(([step, ms]) => (ms === undefined ? step : `${step} ${ms}ms`))
+        .join(', ');
+}
+
 export class SqsCompilationQueueBase {
     protected sqs: SQS;
     protected s3: S3;
@@ -204,12 +264,18 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
 
     private async receiveMsg(url: string) {
         try {
-            return await this.sqs.receiveMessage({
+            const response = await this.sqs.receiveMessage({
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
                 MessageSystemAttributeNames: ['SentTimestamp', 'ApproximateReceiveCount'],
+                // The SDK quietly retries a receive whose response was lost. Without this, SQS hands that retry nothing
+                // and keeps the message it already dequeued invisible for the whole visibility timeout (#10035).
+                ReceiveRequestAttemptId: crypto.randomUUID(),
             });
+            const attempts = response.$metadata.attempts ?? 1;
+            if (attempts > 1) logger.warn(`Received from ${url} after ${attempts} attempts`);
+            return response;
         } catch (e) {
             logger.error(`Error retrieving compilation message from queue with URL: ${url}`);
             throw e;
@@ -360,7 +426,7 @@ export async function sendCompilationResultViaWebsocket(
     guid: string,
     result: CompilationResult,
     totalTimeMs: number,
-    sentTimestampMs?: number,
+    expiresAtMs?: number,
     request?: unknown,
 ) {
     try {
@@ -399,6 +465,8 @@ export async function sendCompilationResultViaWebsocket(
             if (s3Key) {
                 webResult = {
                     s3Key: s3Key,
+                    // The key is relative to the cache's path, which ce-router can't know: Windows caches under wincache/.
+                    s3Prefix: compilationEnvironment.sharedCachePrefix(),
                     okToCache: basicResult.okToCache,
                     execTime: basicResult.execTime,
                 };
@@ -426,7 +494,14 @@ export async function sendCompilationResultViaWebsocket(
             sentAs = 'inline';
         }
 
-        await persistentSender.send(guid, webResult, sentTimestampMs);
+        // Checked here, after any storing above, which can take a while for a large result. Sending would only hold up
+        // this worker: it takes no new work while a result waits for an acknowledgement.
+        const now = Date.now();
+        if (expiresAtMs !== undefined && now >= expiresAtMs) {
+            logger.info(`Not sending the result for ${guid}: its requester stopped waiting ${now - expiresAtMs}ms ago`);
+            return;
+        }
+        await persistentSender.send(guid, webResult, expiresAtMs);
         logger.info(
             `Successfully sent compilation result for ${guid} via WebSocket ` +
                 `(${resultSize} bytes, ${sentAs}, total time: ${totalTimeMs}ms)`,
@@ -436,10 +511,18 @@ export async function sendCompilationResultViaWebsocket(
     }
 }
 
-async function doOneCompilation(
+/** How long a compile runs before a requester that asked for statuses is told it is compiling. */
+const COMPILING_STATUS_DELAY_MS = 1000;
+
+/**
+ * `onWaiting` is called once the request is only waiting on a remote execution, and needs no worker thread for that.
+ * A requester that asked for them is sent that execution's statuses while it waits.
+ */
+export async function doOneCompilation(
     queue: SqsCompilationWorkerMode,
     compilationEnvironment: CompilationEnvironment,
     persistentSender: PersistentEventsSender,
+    onWaiting: () => void,
 ) {
     if (!persistentSender.isReadyForNewMessages()) {
         logger.debug(
@@ -461,11 +544,33 @@ async function doOneCompilation(
         // nobody collected the message until its requester had already given up.
         const queuedMs = msg.sentTimestampMs === undefined ? undefined : startTime - msg.sentTimestampMs;
         if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
+        // pop() has already deleted the message, so dropping it here is final. A worker that falls behind would
+        // otherwise spend its time on requests nobody can receive while every newer one waits and is abandoned in turn.
+        if (isTooLateToCompile(msg, startTime)) {
+            skippedCounter.inc();
+            logger.info(
+                `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
+                    `past the time its requester waits` +
+                    (msg.receiveCount === undefined ? '' : ` (receive #${msg.receiveCount})`),
+            );
+            return;
+        }
         logger.info(
             `Picked up ${compilationType} request ${msg.guid}` +
                 (queuedMs === undefined ? '' : ` after ${queuedMs}ms queued`) +
                 (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
         );
+
+        // Most compiles finish long before their requester could show this, so it is only sent for one still going.
+        const compilingStatus = msg.wantsStatus
+            ? setTimeout(() => persistentSender.sendStatus(msg.guid, {state: 'compiling'}), COMPILING_STATUS_DELAY_MS)
+            : undefined;
+        const onRemoteWait: OnWaiting = watch => {
+            // From here the remote run's own statuses say how it is going.
+            clearTimeout(compilingStatus);
+            onWaiting();
+            if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
+        };
 
         try {
             // Inside the try: an unknown build system is reported to the user like any other failed compilation.
@@ -499,7 +604,13 @@ async function doOneCompilation(
                     buildSystem.id,
                 );
 
-                result = await compiler.buildProject(buildSystem, files, parsedRequest, parsedRequest.bypassCache);
+                result = await compiler.buildProject(
+                    buildSystem,
+                    files,
+                    parsedRequest,
+                    parsedRequest.bypassCache,
+                    onRemoteWait,
+                );
 
                 if (result.didExecute || result.execResult?.didExecute) {
                     if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
@@ -524,6 +635,7 @@ async function doOneCompilation(
                     parsedRequest.executeParameters,
                     parsedRequest.libraries,
                     files,
+                    onRemoteWait,
                 );
 
                 if (result.didExecute || result.execResult?.didExecute) {
@@ -531,6 +643,7 @@ async function doOneCompilation(
                 }
             }
 
+            clearTimeout(compilingStatus);
             if (msg.queueTimeMs !== undefined) {
                 result.queueTime = msg.queueTimeMs;
             }
@@ -544,12 +657,15 @@ async function doOneCompilation(
                 msg.guid,
                 result,
                 duration,
-                msg.sentTimestampMs,
+                resultDeadlineMs(msg),
                 msg,
             );
 
-            logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms`);
+            logger.info(
+                `Completed ${compilationType} request ${msg.guid} in ${duration}ms (${describeStepTimes(result)})`,
+            );
         } catch (e: any) {
+            clearTimeout(compilingStatus);
             const endTime = Date.now();
             const duration = endTime - startTime;
             logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);
@@ -583,7 +699,7 @@ async function doOneCompilation(
                 msg.guid,
                 errorResult,
                 duration,
-                msg.sentTimestampMs,
+                resultDeadlineMs(msg),
                 msg,
             );
         }
@@ -620,15 +736,25 @@ export function startCompilationWorkerThread(
 
     logger.info(`Starting ${numThreads} compilation worker threads with ${pollIntervalMs}ms poll interval`);
 
+    const inFlight = new Set<Promise<void>>();
     const runThread = async (startDelayMs: number) => {
         await sleep(startDelayMs);
         while (!queue.isDraining()) {
-            try {
-                await doOneCompilation(queue, compilationEnvironment, persistentSender);
-            } catch (error) {
-                logger.error('Error in compilation worker thread:', error);
-                SentryCapture(error, 'compilation worker thread error');
-            }
+            // The thread is free again as soon as the request starts waiting on a remote execution. pop() has already
+            // deleted its message, so a node that stops before it finishes loses it: draining waits for inFlight.
+            let detach!: () => void;
+            const detached = new Promise<void>(resolve => {
+                detach = resolve;
+            });
+            const job = doOneCompilation(queue, compilationEnvironment, persistentSender, detach)
+                .catch(error => {
+                    logger.error('Error in compilation worker thread:', error);
+                    SentryCapture(error, 'compilation worker thread error');
+                })
+                .finally(detach);
+            inFlight.add(job);
+            job.finally(() => inFlight.delete(job));
+            await detached;
             await sleep(pollIntervalMs);
         }
     };
@@ -641,6 +767,7 @@ export function startCompilationWorkerThread(
         logger.info('Draining compilation worker - finishing open receives and running compilations');
         queue.startDraining();
         await Promise.allSettled(threads);
+        await Promise.allSettled(inFlight);
         logger.info('Compilation worker drained - closing persistent WebSocket connection');
         await persistentSender.close();
     });

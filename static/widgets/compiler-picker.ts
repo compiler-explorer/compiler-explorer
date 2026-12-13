@@ -52,7 +52,7 @@ export class CompilerPicker {
     compilerIsVisible: (ci: CompilerInfo) => boolean;
     popup: CompilerPickerPopup;
     toolbarPopoutButton: JQuery<HTMLElement>;
-    popupTooltip: JQuery<HTMLElement>;
+    popupTooltip: JQuery<HTMLElement> | null = null;
     private initNonce: number = 0;
     constructor(
         domRoot: JQuery,
@@ -166,8 +166,13 @@ export class CompilerPicker {
         });
 
         this.tomSelect.on('dropdown_open', () => {
+            const tomSelect = unwrap(this.tomSelect);
+            // TomSelect focuses its input while opening. If something takes the focus straight back (a modal's focus
+            // trap, say), the dropdown has already closed, and dropdown_close fired, by the time this runs.
+            if (!tomSelect.isOpen) return;
+
             // Prevent overflowing the window
-            const dropdown = unwrap(this.tomSelect).dropdown_content;
+            const dropdown = tomSelect.dropdown_content;
             dropdown.style.maxHeight = `${window.innerHeight - dropdown.getBoundingClientRect().top - 10}px`;
 
             this.popupTooltip = $(`
@@ -188,7 +193,8 @@ export class CompilerPicker {
         });
 
         this.tomSelect.on('dropdown_close', () => {
-            this.popupTooltip.remove();
+            this.popupTooltip?.remove();
+            this.popupTooltip = null;
             // scroll back to the selection on the next open
             const selection = unwrap(this.tomSelect).getOption(this.lastCompilerId);
             unwrap(this.tomSelect).setActiveOption(selection);

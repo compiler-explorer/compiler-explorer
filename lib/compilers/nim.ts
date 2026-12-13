@@ -53,12 +53,14 @@ export class NimCompiler extends BaseCompiler {
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
-        return [
+        const options = [
             '--debugger:native', // debugging info
-            '-o:' + outputFilename, //output file, only for js mode
-            '--nolinking', //disable linking, only compile to nimcache
-            '--nimcache:' + this.cacheDir(outputFilename), //output folder for the nimcache
+            '-o:' + outputFilename, // output file: the js file, or the linked executable when executing
         ];
+        // Without execution, postProcess picks up the object file nim leaves in the nimcache instead
+        if (!filters.execute) options.push('--nolinking');
+        options.push('--nimcache:' + this.cacheDir(outputFilename));
+        return options;
     }
 
     override filterUserOptions(userOptions: string[]) {

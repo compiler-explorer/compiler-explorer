@@ -124,6 +124,13 @@ export function patchVimIndentLine(vimMode: any): void {
     };
 }
 
+// monaco-vim only creates the Replace mode undo stack once a character has been replaced (or Replace mode left), so
+// Backspace straight after the first `R` since enabling Vim throws
+// (https://github.com/brijeshb42/monaco-vim/issues/178).
+export function patchVimReplaceStack(vimMode: any): void {
+    vimMode.replaceStack = [];
+}
+
 export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, EditorState> {
     private id: number;
     private ourCompilers: Record<string, boolean>;
@@ -465,16 +472,6 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.editor.onDidChangeCursorPosition(this.onDidChangeCursorPosition.bind(this));
 
         this.eventHub.on('initialised', this.maybeEmitChange, this);
-
-        $(document).on('keyup.editable', e => {
-            if ((e.target as any) === this.domRoot.find('.monaco-placeholder .inputarea')[0]) {
-                if (e.which === 27) {
-                    this.onEscapeKey();
-                } else if (e.which === 45) {
-                    this.onInsertKey(e);
-                }
-            }
-        });
     }
 
     sendEditor(): void {
@@ -514,43 +511,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.currentCursorPosition.hide();
     }
 
-    onEscapeKey(): void {
-        if ((this.editor as any).vimInUse) {
-            // The Vim property exists at runtime but isn't in the type definitions
-            const Vim = (monacoVim.VimMode as any).Vim;
-            const currentState = Vim.maybeInitVimState_(this.vimMode);
-            if (currentState.insertMode) {
-                Vim.exitInsertMode(this.vimMode);
-            } else if (currentState.visualMode) {
-                Vim.exitVisualMode(this.vimMode, false);
-            }
-        }
-    }
-
-    onInsertKey(event: JQuery.TriggeredEvent<Document, undefined, Document, Document>): void {
-        if ((this.editor as any).vimInUse) {
-            // The Vim property exists at runtime but isn't in the type definitions
-            const Vim = (monacoVim.VimMode as any).Vim;
-            const currentState = Vim.maybeInitVimState_(this.vimMode);
-            if (!currentState.insertMode) {
-                const insertEvent = {
-                    preventDefault: event.preventDefault,
-                    stopPropagation: event.stopPropagation,
-                    browserEvent: {
-                        key: 'i',
-                        defaultPrevented: false,
-                    },
-                    keyCode: 39,
-                };
-                this.vimMode.handleKeyDown(insertEvent);
-            }
-        }
-    }
-
     enableVim(): void {
         const statusElem = this.domRoot.find('.v-status')[0];
         const vimMode = monacoVim.initVimMode(this.editor, statusElem);
         patchVimIndentLine(vimMode);
+        patchVimReplaceStack(vimMode);
         this.vimMode = vimMode;
         this.vimFlag.prop('class', 'btn btn-info');
         (this.editor as any).vimInUse = true;
@@ -716,14 +681,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     handleCtrlS(event: JQuery.KeyDownEvent<HTMLElement, undefined, HTMLElement, HTMLElement>): void {
         event.preventDefault();
-        if (this.settings.enableCtrlStree && this.hub.hasTree()) {
-            const trees = this.hub.trees;
-            // todo: change when multiple trees are used
-            if (trees && trees.length > 0) {
-                trees[0].multifileService.includeByEditorId(this.id).then(() => {
-                    trees[0].refresh();
-                });
-            }
+        const tree = this.hub.getTree();
+        if (this.settings.enableCtrlStree && tree) {
+            tree.multifileService.includeByEditorId(this.id).then(() => {
+                tree.refresh();
+            });
         } else {
             if (this.settings.enableCtrlS === 'true') {
                 if (this.currentLanguage) loadSave.setMinimalOptions(this.getSource() ?? '', this.currentLanguage);
@@ -1563,15 +1525,15 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         const widgets = _.compact(
             output.map(obj => {
                 if (!obj.tag) return undefined;
+                const tree = this.hub.getTree();
 
-                const trees = this.hub.trees;
-                if (trees && trees.length > 0) {
+                if (tree) {
                     if (obj.tag.file) {
-                        if (this.id !== trees[0].multifileService.getEditorIdByFilename(obj.tag.file)) {
+                        if (this.id !== tree.multifileService.getEditorIdByFilename(obj.tag.file)) {
                             return undefined;
                         }
                     } else {
-                        if (this.id !== trees[0].multifileService.getMainSourceEditorId()) {
+                        if (this.id !== tree.multifileService.getMainSourceEditorId()) {
                             return undefined;
                         }
                     }

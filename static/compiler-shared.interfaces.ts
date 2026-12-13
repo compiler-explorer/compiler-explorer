@@ -30,5 +30,6 @@ import type {ExecutorState} from './panes/executor.interfaces.js';
 export interface ICompilerShared {
     updateState(state: CompilerState | ExecutorState): Promise<void>;
     getOverrides(): ConfiguredOverrides;
+    setOverrides(overrides: ConfiguredOverrides): void;
     getRuntimeTools(): ConfiguredRuntimeTools | undefined;
 }

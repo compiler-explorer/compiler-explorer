@@ -70,9 +70,9 @@ export class Cc65Compiler extends BaseCompiler {
         return ['-g', '-S', '-c', '-o', this.filename(outputFilename)];
     }
 
+    // The flags already include the configured options: createCmakeExecParams adds them.
     override getCompilerEnvironmentVariables(compilerflags: string) {
-        const allOptions = (this.compiler.options + ' ' + compilerflags).trim();
-        return {...this.cmakeBaseEnv, CFLAGS: allOptions};
+        return {...this.cmakeBaseEnv, CFLAGS: compilerflags};
     }
 
     override async getCmakeBaseEnv() {

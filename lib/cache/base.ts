@@ -106,6 +106,10 @@ export abstract class BaseCache implements Cache {
         return false;
     }
 
+    get sharedPrefix(): string | undefined {
+        return undefined;
+    }
+
     async putShared(key: string, value: Buffer, ttlDays: number, creator?: string): Promise<string | undefined> {
         return undefined;
     }

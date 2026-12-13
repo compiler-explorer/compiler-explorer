@@ -28,7 +28,7 @@ import path from 'node:path';
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
 import {NvccCompiler} from '../lib/compilers/nvcc.js';
@@ -421,6 +421,28 @@ describe('Per-request temp directory cleanup', () => {
             expect(dirs).toHaveLength(1);
             await vi.waitFor(async () => expect(await utils.dirExists(dirs[0])).toBe(false));
         });
+
+        it('runs identical concurrent probes once', async () => {
+            (compiler as any).mtime = new Date();
+            const result = {code: 0, okToCache: true, stdout: 'v1'} as any;
+            const execSpy = vi.spyOn(compiler, 'exec').mockResolvedValue(result);
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            expect(await Promise.all([probe(), probe()])).toEqual([result, result]);
+            expect(execSpy).toHaveBeenCalledOnce();
+        });
+
+        it('runs a probe again after it failed', async () => {
+            (compiler as any).mtime = new Date();
+            const execSpy = vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            await expect(probe()).rejects.toThrow('cannot spawn');
+            expect(execSpy).toHaveBeenCalledTimes(2);
+        });
     });
 });
 
@@ -605,7 +627,10 @@ describe('afterCompilation with an execution under way', () => {
         vi.spyOn(compiler, 'handleExecution').mockImplementation(async () => {
             await new Promise(resolve => setTimeout(resolve, 20));
             executionFinished = true;
-            return {...executedFine, buildResult: {...compiledResult(buildDir), downloads: []}} as any;
+            return completedExecution({
+                ...executedFine,
+                buildResult: {...compiledResult(buildDir), downloads: []},
+            } as any);
         });
         vi.spyOn(compiler, 'extractDeviceCode').mockRejectedValue(new Error('device code fell over'));
 
@@ -613,6 +638,20 @@ describe('afterCompilation with an execution under way', () => {
 
         expect(executionFinished).toBe(true);
         expect(await utils.dirExists(buildDir)).toBe(false);
+        await fs.rm(compileDir, {recursive: true, force: true});
+    });
+
+    it('cancels a remote execution instead of waiting for it when the compilation side throws', async () => {
+        const compileDir = await compiler.newTempDir();
+        const cancel = vi.fn();
+        const finish = vi.fn();
+        vi.spyOn(compiler, 'handleExecution').mockResolvedValue({remote: true, finish, cancel});
+        vi.spyOn(compiler, 'extractDeviceCode').mockRejectedValue(new Error('device code fell over'));
+
+        await expect(afterCompilationExecuting(compiledResult(compileDir))).rejects.toThrow('device code fell over');
+
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(finish).not.toHaveBeenCalled();
         await fs.rm(compileDir, {recursive: true, force: true});
     });
 

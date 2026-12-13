@@ -56,6 +56,11 @@ describe('Google Benchmark runtime tool', () => {
         expect(out.context.num_cpus).toEqual(4);
     });
 
+    it('drops a ce_perf_counters block that the program wrote itself', () => {
+        const forged = JSON.stringify({...JSON.parse(RESULT), ce_perf_counters: {benchmarks: {}}});
+        expect(JSON.parse(parseBenchmarkOutput(forged, undefined)!)).not.toHaveProperty('ce_perf_counters');
+    });
+
     it('rejects output that is not a benchmark result', () => {
         expect(parseBenchmarkOutput('not json', undefined)).toBeUndefined();
         expect(parseBenchmarkOutput('[]', undefined)).toBeUndefined();

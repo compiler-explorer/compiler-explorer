@@ -33,7 +33,7 @@ vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
 import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
 import {CompilerService} from '../../compiler-service.js';
-import {Editor, patchVimIndentLine} from '../../panes/editor.js';
+import {Editor, patchVimIndentLine, patchVimReplaceStack} from '../../panes/editor.js';
 import {compilersService} from '../../services/compilers.service.js';
 import {type LanguageMap, languagesService} from '../../services/languages.service.js';
 
@@ -75,11 +75,11 @@ const tree = {
     },
 };
 
-function pane(id: number, trees: any[] = []) {
+function pane(id: number, tree?: unknown) {
     const view = Object.create(Editor.prototype) as Editor;
     Object.assign(view, {
         id,
-        hub: {trees},
+        hub: {getTree: () => tree},
         editor: {getModel: () => null},
         getTokenSpan: () => ({colBegin: 0, colEnd: 0}),
         currentLanguage: {extensions: ['.rs']},
@@ -99,13 +99,13 @@ describe('Editor diagnostics', () => {
     });
 
     it('marks the editor holding the file a diagnostic names, subdirectories included', () => {
-        expect(marked(pane(1, [tree]))).toEqual([[9, 'error[E0308]: mismatched types']]);
-        expect(marked(pane(2, [tree]))).toEqual([[1, 'note: function defined here']]);
+        expect(marked(pane(1, tree))).toEqual([[9, 'error[E0308]: mismatched types']]);
+        expect(marked(pane(2, tree))).toEqual([[1, 'note: function defined here']]);
     });
 
     it('marks no editor of a tree for a file the crate does not hold', () => {
         // b/mod.rs shares a basename with a/mod.rs and with the standard library's vec/mod.rs
-        expect(marked(pane(3, [tree]))).toEqual([]);
+        expect(marked(pane(3, tree))).toEqual([]);
     });
 
     it('still marks a single editor for a file named other than the compiled one', () => {
@@ -185,6 +185,39 @@ describe('vim indentation', () => {
         expect(indent._selection.startLineNumber).toBe(3);
         expect(indent._opts.isUnshift).toBe(false);
         expect(unindent._opts.isUnshift).toBe(true);
+    });
+});
+
+describe('vim replace mode', () => {
+    async function makeVimMode() {
+        const {VimMode} = await vi.importActual<any>('monaco-vim');
+        const editor = {
+            getPosition: () => new monaco.Position(1, 2),
+            getModel: () => ({getValueInRange: () => 'b'}),
+            executeEdits: vi.fn(),
+            setPosition: vi.fn(),
+        };
+        const vimMode = Object.assign(Object.create(VimMode.prototype), {editor});
+        patchVimReplaceStack(vimMode);
+        const event = {preventDefault: vi.fn(), stopPropagation: vi.fn()};
+        return {vimMode, editor, event};
+    }
+
+    it('ignores Backspace before anything has been replaced', async () => {
+        const {vimMode, editor, event} = await makeVimMode();
+
+        expect(() => vimMode.handleReplaceMode('Backspace', event)).not.toThrow();
+        expect(editor.executeEdits).not.toHaveBeenCalled();
+    });
+
+    it('restores the replaced character on Backspace', async () => {
+        const {vimMode, editor, event} = await makeVimMode();
+
+        vimMode.handleReplaceMode("'x'", event);
+        vimMode.handleReplaceMode('Backspace', event);
+
+        const texts = editor.executeEdits.mock.calls.map(([, edits]) => edits[0].text);
+        expect(texts).toEqual(['x', 'b']);
     });
 });
 

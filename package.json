@@ -19,6 +19,7 @@
   "main": "./app.ts",
   "dependencies": {
     "@ambrus-toth/abi-explorer-share-link": "0.1.1",
+    "@aws-sdk/client-cloudwatch": "^3.1179.0",
     "@aws-sdk/client-dynamodb": "^3.1179.0",
     "@aws-sdk/client-ec2": "^3.1179.0",
     "@aws-sdk/client-s3": "^3.1179.0",
@@ -156,7 +157,7 @@
     "debugger": "cross-env NODE_ENV=DEV node --import=tsx --inspect-brk app.ts",
     "debug": "cross-env NODE_ENV=DEV node --no-warnings=ExperimentalWarning --import=tsx app.ts --debug",
     "start": "npm run webpack && cross-env NODE_ENV=LOCAL node --no-warnings=ExperimentalWarning --import=tsx app.ts",
-    "sentry": "npx -p @sentry/cli sentry-cli",
+    "sentry": "npx -p @sentry/cli@3 sentry-cli",
     "update-browserslist": "npx update-browserslist-db@latest",
     "prepare": "husky",
     "ts-compile": "tsc",

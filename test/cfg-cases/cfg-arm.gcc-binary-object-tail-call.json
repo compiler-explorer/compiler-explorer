@@ -1,0 +1,60 @@
+{
+  "asm": [
+    {
+      "text": "f(int):",
+      "source": null
+    },
+    {
+      "text": " cbnz\tw0, 8 <f(int)+0x8>",
+      "address": 0,
+      "source": 3
+    },
+    {
+      "text": " ret",
+      "address": 4,
+      "source": 5
+    },
+    {
+      "text": " b\t0 <g(int)>",
+      "address": 8,
+      "source": 3
+    },
+    {
+      "text": "    R_AARCH64_JUMP26 g(int)",
+      "address": 8,
+      "source": 3
+    }
+  ],
+  "cfg": {
+    "f(int):": {
+      "nodes": [
+        {
+          "id": "f(int):",
+          "label": "f(int):\n cbnz\tw0, 8 <f(int)+0x8>"
+        },
+        {
+          "id": "4",
+          "label": "4:\n ret"
+        },
+        {
+          "id": "8",
+          "label": "8:\n b\t0 <g(int)>\n    R_AARCH64_JUMP26 g(int)"
+        }
+      ],
+      "edges": [
+        {
+          "from": "f(int):",
+          "to": "8",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "f(int):",
+          "to": "4",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    }
+  }
+}

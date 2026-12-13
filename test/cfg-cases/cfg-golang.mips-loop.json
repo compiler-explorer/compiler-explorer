@@ -1,0 +1,430 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $-4-16",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Sum.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOVW    main.xs(FP), R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    main.xs+4(FP), R2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    $0, R3",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc36",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc20:",
+      "source": null
+    },
+    {
+      "text": "        ADDU    $4, R4, R4",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        ADDU    $-1, R2, R2",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    R1, R3",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    R4, R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc36:",
+      "source": null
+    },
+    {
+      "text": "        BLEZ main_Sum_pc92",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    R1, R4",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    (R1), R1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVW    $10, R5",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        SGT     R1, R5, R6",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        BEQ main_Sum_pc80",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        ADDU    R3, R1, R1",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc20",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_Sum_pc80:",
+      "source": null
+    },
+    {
+      "text": "        SUBU    R1, R3, R1",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JMP     main_Sum_pc20",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_Sum_pc92:",
+      "source": null
+    },
+    {
+      "text": "        MOVW    R3, main.~r0+12(FP)",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        JMP     (R31)",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "TEXT    main.Square(SB), LEAF|NOFRAME|ABIInternal, $-4-8",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Square.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOVW    main.x(FP), R1",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MUL     R1, R1, R1",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOVW    R1, main.~r0+4(FP)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JMP     (R31)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "TEXT    main.main(SB), LEAF|NOFRAME|ABIInternal, $-4-0",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        JMP     (R31)",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    },
+    {
+      "text": "        NOOP",
+      "source": {
+        "file": null,
+        "line": 19
+      }
+    }
+  ],
+  "cfg": {
+    "main.Sum": {
+      "nodes": [
+        {
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $-4-16\n        FUNCDATA        $0, gclocals·kX4bwiXK7mpLFRO/ju1zqQ==(SB)\n        FUNCDATA        $1, gclocals·YeUK6n5S8X3IB0iLvWMeNg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        MOVW    main.xs(FP), R1\n        MOVW    main.xs+4(FP), R2\n        MOVW    $0, R3\n        JMP     main_Sum_pc36\n        NOOP"
+        },
+        {
+          "id": "main_Sum_pc20:",
+          "label": "main_Sum_pc20:\n        ADDU    $4, R4, R4\n        ADDU    $-1, R2, R2\n        MOVW    R1, R3\n        MOVW    R4, R1"
+        },
+        {
+          "id": "main_Sum_pc36:",
+          "label": "main_Sum_pc36:\n        BLEZ main_Sum_pc92\n        NOOP"
+        },
+        {
+          "id": "main_Sum_pc36:@18",
+          "label": "main_Sum_pc36:@18\n        MOVW    R1, R4\n        MOVW    (R1), R1\n        MOVW    $10, R5\n        SGT     R1, R5, R6\n        BEQ main_Sum_pc80\n        NOOP"
+        },
+        {
+          "id": "main_Sum_pc36:@24",
+          "label": "main_Sum_pc36:@24\n        ADDU    R3, R1, R1\n        JMP     main_Sum_pc20\n        NOOP"
+        },
+        {
+          "id": "main_Sum_pc80:",
+          "label": "main_Sum_pc80:\n        SUBU    R1, R3, R1\n        JMP     main_Sum_pc20\n        NOOP"
+        },
+        {
+          "id": "main_Sum_pc92:",
+          "label": "main_Sum_pc92:\n        MOVW    R3, main.~r0+12(FP)\n        JMP     (R31)\n        NOOP"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Sum:",
+          "to": "main_Sum_pc36:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc20:",
+          "to": "main_Sum_pc36:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_Sum_pc36:",
+          "to": "main_Sum_pc92:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc36:",
+          "to": "main_Sum_pc36:@18",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc36:@18",
+          "to": "main_Sum_pc80:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc36:@18",
+          "to": "main_Sum_pc36:@24",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc36:@24",
+          "to": "main_Sum_pc20:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc80:",
+          "to": "main_Sum_pc20:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Square": {
+      "nodes": [
+        {
+          "id": "main.Square:",
+          "label": "main.Square:\nTEXT    main.Square(SB), LEAF|NOFRAME|ABIInternal, $-4-8\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $5, main.Square.arginfo1(SB)\n        MOVW    main.x(FP), R1\n        MUL     R1, R1, R1\n        MOVW    R1, main.~r0+4(FP)\n        JMP     (R31)\n        NOOP"
+        }
+      ],
+      "edges": []
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), LEAF|NOFRAME|ABIInternal, $-4-0\n        FUNCDATA        $0, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        FUNCDATA        $1, gclocals·NLxIdQ3ruFNQk7Per4isfw==(SB)\n        JMP     (R31)\n        NOOP"
+        }
+      ],
+      "edges": []
+    }
+  }
+}
