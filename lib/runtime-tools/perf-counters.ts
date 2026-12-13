@@ -60,9 +60,18 @@ const CLOCK_EVENT = 'syscalls:sys_enter_clock_gettime';
 const CLOCK_MEMBER = 'clock';
 
 export type PerfCounter = PerfCounterInfo & {
-    // The name perf knows the event by, for example l1d.replacement.
+    // The event as perf names it, without modifiers: instructions, or cpu/l1d.replacement,period=0/. An event from
+    // perf's tables for the CPU comes with a sampling period of its own, which perf keeps for a member of a group, so
+    // that the event would interrupt the program every so many events as well as being counted. Naming it through its
+    // PMU with period=0 leaves it only counted.
     event: string;
 };
+
+// The event, counted in user space only. A modifier goes straight after the closing slash of an event that is named
+// through its PMU, and after a colon otherwise.
+function inUserSpace(event: string): string {
+    return event.endsWith('/') ? `${event}u` : `${event}:u`;
+}
 
 export function getPerfCounters(ceProps: PropertyGetter): PerfCounter[] {
     return ceProps<string>('perfCounters', '')
@@ -88,7 +97,7 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
         // also record the kernel's symbols, which an unprivileged user can't read, and warn about it in the program's
         // stderr.
         `${CLOCK_EVENT}:u`,
-        ...perf.counters.map(counter => `${counter.event}:u`),
+        ...perf.counters.map(counter => inUserSpace(counter.event)),
     ];
     // The :S makes every sample of the leader carry the value of each member, so the counts are exact, per thread.
     return [
@@ -173,13 +182,15 @@ function parseTimeNs(token: string): bigint {
     return BigInt(seconds) * 1_000_000_000n + BigInt(fraction.padEnd(9, '0').slice(0, 9));
 }
 
-// perf prints the event with its modifiers, or inside a PMU name, so only what it is called is compared.
+// perf prints the event with its modifiers, or inside a PMU name, so only what it is called is compared. An event
+// that is named through its PMU ends with a slash, and its modifiers follow that.
 function eventMatches(printed: string, event: string): boolean {
     return (
         printed === event ||
         printed.startsWith(`${event}:`) ||
         printed.startsWith(`${event}/`) ||
-        printed.includes(`/${event}/`)
+        printed.includes(`/${event}/`) ||
+        (event.endsWith('/') && printed.startsWith(event))
     );
 }
 

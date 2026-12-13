@@ -176,6 +176,52 @@ describe('perf script parsing', () => {
         expect(parsePerfScript(text, counters)![0].deltas.get('instructions')).toEqual(12);
     });
 
+    it('reads events that are named through their PMU with period=0, as perf prints them', () => {
+        // Two samples of a c8i host's counting group, as perf script printed them.
+        const text = [
+            '   3297   364.863037:    1006609                    task-clock/period=1000000/u: ',
+            '   3297   364.863037:    1338915                                 instructions:u: ',
+            '   3297   364.863037:       2252        cpu/mem_load_retired.l1_miss,period=0/u: ',
+            '   3297   364.863037:        403        cpu/mem_load_retired.l2_miss,period=0/u: ',
+            '   3297   364.863037:        275 cpu/dtlb_load_misses.walk_completed,period=0/u: ',
+            '   3297   364.863037:        579      cpu/itlb_misses.walk_completed,period=0/u: ',
+            '   3297   364.864036:     999564                    task-clock/period=1000000/u: ',
+            '   3297   364.864036:          5               syscalls:sys_enter_clock_gettime: ',
+            '   3297   364.864036:    5595185                                 instructions:u: ',
+            '   3297   364.864036:        118        cpu/mem_load_retired.l1_miss,period=0/u: ',
+            '   3297   364.864036:          2        cpu/mem_load_retired.l2_miss,period=0/u: ',
+            '   3297   364.864036:          1 cpu/dtlb_load_misses.walk_completed,period=0/u: ',
+            '   3297   364.864036:         22      cpu/itlb_misses.walk_completed,period=0/u: ',
+            '',
+        ].join('\n');
+        const event = (id: string, name: string): PerfCounter => ({id, event: name, name: id, description: ''});
+        const samples = parsePerfScript(text, [
+            event('instructions', 'instructions'),
+            event('l1d', 'cpu/mem_load_retired.l1_miss,period=0/'),
+            event('l2', 'cpu/mem_load_retired.l2_miss,period=0/'),
+            event('dtlb', 'cpu/dtlb_load_misses.walk_completed,period=0/'),
+            event('itlb', 'cpu/itlb_misses.walk_completed,period=0/'),
+        ])!;
+        expect(samples.map(sample => Object.fromEntries(sample.deltas))).toEqual([
+            {timer: 1006609, clock: 0, instructions: 1338915, l1d: 2252, l2: 403, dtlb: 275, itlb: 579},
+            {timer: 999564, clock: 5, instructions: 5595185, l1d: 118, l2: 2, dtlb: 1, itlb: 22},
+        ]);
+    });
+
+    it('keeps events apart whose names through the PMU start alike', () => {
+        const text = [
+            '1 5.000000001: 1000000 task-clock/period=1000000/u:',
+            '1 5.000000001: 7 cpu/l2_rqsts.miss,period=0/u:',
+            '1 5.000000001: 9 cpu/l2_rqsts.miss_rate,period=0/u:',
+        ].join('\n');
+        const event = (id: string, name: string): PerfCounter => ({id, event: name, name: id, description: ''});
+        const both = [event('rate', 'cpu/l2_rqsts.miss_rate,period=0/'), event('miss', 'cpu/l2_rqsts.miss,period=0/')];
+        const deltas = parsePerfScript(text, both)![0].deltas;
+        expect([deltas.get('miss'), deltas.get('rate')]).toEqual([7, 9]);
+        // An event of the group only: one that merely starts like it is refused.
+        expect(parsePerfScript(text, [both[1]])).toBeUndefined();
+    });
+
     it('reads nothing as no samples', () => {
         expect(parsePerfScript('', counters)).toEqual([]);
         expect(parsePerfScript('\n\n', counters)).toEqual([]);
@@ -583,6 +629,15 @@ describe('perf counters in the run', () => {
         // The annotating perf is the rest, as it is without counters.
         expect(args.slice(12, 15)).toEqual(['record', '-q', '-e']);
         expect(args.slice(-3)).toEqual(['-o', path.join('/tmp/home', 'perf.data'), '--']);
+    });
+
+    it('puts the modifier of an event that is named through its PMU after the slash', () => {
+        const l1d = {...counters[1], event: 'cpu/mem_load_retired.l1_miss,period=0/'};
+        const args = countersWrapperArgs({...settings, counters: [counters[0], l1d]}, '/tmp/home');
+        expect(args[args.indexOf('-e') + 1]).toEqual(
+            '{task-clock/period=1000000/u,syscalls:sys_enter_clock_gettime:u,instructions:u,' +
+                'cpu/mem_load_retired.l1_miss,period=0/u}:S',
+        );
     });
 
     it('points the counting perf, and only that one, at a copy of tracefs where one is set', () => {
