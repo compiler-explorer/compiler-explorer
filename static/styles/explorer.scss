@@ -1396,6 +1396,12 @@ html[data-theme='one-dark'] {
     cursor: pointer;
 }
 
+// A compiler's list of panes can be longer than the window is tall.
+.new-pane-dropdown {
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
 .read-only-note {
     display: none;
     align-items: center;
