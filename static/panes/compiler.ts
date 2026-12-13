@@ -2512,6 +2512,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     override registerButtons(state: CompilerCurrentState) {
         super.registerButtons(state);
         this.filters = new Toggles(this.domRoot.find('.filters'), patchOldFilters(state.filters));
+        // Compiling to an object and linking to a binary can't both be on, so ticking one unticks the other.
+        this.filters.makeExclusive(['binaryObject', 'binary']);
 
         this.optButton = this.domRoot.find('.btn.view-optimization');
         this.stackUsageButton = this.domRoot.find('.btn.view-stack-usage');
@@ -2775,12 +2777,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         formatFilterTitle(this.filterIntelButton, this.filterIntelTitle);
 
-        // Disable binaryObject support on compilers that don't work with it or if binary is selected
-        this.filterBinaryObjectButton.prop('disabled', !this.compiler.supportsBinaryObject || filters.binary);
+        // Disable binaryObject support on compilers that don't work with it
+        this.filterBinaryObjectButton.prop('disabled', !this.compiler.supportsBinaryObject);
         formatFilterTitle(this.filterBinaryObjectButton, this.filterBinaryObjectTitle);
 
-        // Disable binary support on compilers that don't work with it or if binaryObject is selected
-        this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary || filters.binaryObject);
+        // Disable binary support on compilers that don't work with it
+        this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary);
         formatFilterTitle(this.filterBinaryButton, this.filterBinaryTitle);
 
         this.filterExecuteButton.prop('disabled', !this.compiler.supportsBinary && !this.compiler.supportsExecute);

@@ -40,6 +40,7 @@ export class Toggles extends EventEmitter {
     private readonly buttons: JQuery;
     private readonly state: Record<string, boolean> = {};
     private readonly hidden: Set<string> = new Set();
+    private readonly exclusiveGroups: string[][] = [];
 
     constructor(root: JQuery, state: Record<string, boolean> | undefined) {
         super();
@@ -49,7 +50,7 @@ export class Toggles extends EventEmitter {
         for (const element of this.buttons) {
             const widget = $(element);
             const button = widget.find('button');
-            const checkbox = widget.find('input:checkbox');
+            const checkbox = widget.find('input[type=checkbox]');
             const bind = button.data('bind');
 
             // copy relevant parts of the state
@@ -94,7 +95,30 @@ export class Toggles extends EventEmitter {
         // Update the button's color
         button.toggleClass('active', isChecked);
         if (forcedState === undefined) {
-            this.set(button.data('bind'), isChecked);
+            const bind = button.data('bind');
+            if (isChecked) this.uncheckExclusivePartners(bind);
+            this.set(bind, isChecked);
+        }
+    }
+
+    // Makes the given toggles mutually exclusive: turning one of them on turns the others off.
+    makeExclusive(keys: string[]) {
+        this.exclusiveGroups.push(keys);
+    }
+
+    private uncheckExclusivePartners(key: string) {
+        for (const group of this.exclusiveGroups) {
+            if (!group.includes(key)) continue;
+            for (const element of this.buttons) {
+                const button = $(element).find('button');
+                const bind = button.data('bind');
+                if (bind !== key && group.includes(bind) && this.state[bind]) {
+                    // Update the display and the state without emitting a change of its own, so that
+                    // listeners see the whole switch as a single change.
+                    this.updateButtonDisplay(button, $(element).find('input[type=checkbox]'), false);
+                    this.state[bind] = false;
+                }
+            }
         }
     }
 
