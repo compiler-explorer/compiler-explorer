@@ -61,6 +61,8 @@ export type Options = {
     benchmarkWarning: string;
     mobileViewer: boolean;
     readOnly: boolean;
+    // The theme an embedding page asked for with the `theme` URL parameter, which overrides the viewer's setting.
+    theme?: string;
     policies: {
         cookies: {
             enabled: boolean;

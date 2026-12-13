@@ -87,7 +87,7 @@ export function createRenderHandlers(
         extra: Record<string, any>,
         urlOptions?: Record<string, any>,
     ): RenderConfig => {
-        const urlOptionsAllowed = ['readOnly', 'hideEditorToolbars', 'language'];
+        const urlOptionsAllowed = ['readOnly', 'hideEditorToolbars', 'language', 'theme'];
         const filteredUrlOptions = _.mapObject(_.pick(urlOptions || {}, urlOptionsAllowed), val =>
             utils.toProperty(val),
         );
