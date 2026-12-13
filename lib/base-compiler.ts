@@ -193,6 +193,8 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
 });
 
+const UNREADABLE_HANDOFF = "The compiler's output couldn't be read";
+
 // The hand-off API is experimental: this counts the compilations that make one, for a chain's upstream or for the API.
 const handoffRequestCounter = new PromClient.Counter({
     name: 'ce_base_compiler_handoff_requests_total',
@@ -4321,6 +4323,10 @@ export class BaseCompiler {
             if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
                 result.okToCache = false;
             }
+            // Nor one whose hand-off couldn't be read, which may be read next time.
+            if (result.handoff && 'error' in result.handoff && result.handoff.error === UNREADABLE_HANDOFF) {
+                result.okToCache = false;
+            }
 
             if (result.okToCache && !delayCaching) {
                 await this.env.cachePut(compilationCacheKey, result, undefined);
@@ -4489,30 +4495,28 @@ export class BaseCompiler {
         filename: string,
         maxSize: number,
     ): Promise<string | {error: string} | undefined> {
-        let text: string;
         try {
-            text = await utils.readOutputFile(filename, maxSize, 'utf8');
+            let text = await utils.readOutputFile(filename, maxSize, 'utf8');
+            // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as
+            // the compiler that takes it reports them, with no directory.
+            if (result.dirPath) {
+                text = this.maskTempDir(text, result.dirPath, '');
+                // In a jail the compiler saw its directory as /app, which the text may also use for other things (a
+                // string "/app/data"): only paths of the files in the directory lose it.
+                const jailDir = exec.maybeRemapJailedDir(result.dirPath);
+                if (jailDir !== result.dirPath) {
+                    for (const entry of await fs.readdir(result.dirPath)) {
+                        text = text.replaceAll(path.posix.join(jailDir, entry), entry);
+                    }
+                }
+            }
+            return text;
         } catch (e) {
             if (e instanceof utils.OutputFileTooLargeError) return undefined;
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
-            result.okToCache = false;
-            return {error: "The compiler's output couldn't be read"};
+            return {error: UNREADABLE_HANDOFF};
         }
-        // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as the
-        // compiler that takes it reports them, with no directory.
-        if (result.dirPath) {
-            text = this.maskTempDir(text, result.dirPath, '');
-            // In a jail the compiler saw its directory as /app, which the text may also use for other things (a string
-            // "/app/data"): only paths of the files in the directory lose it.
-            const jailDir = exec.maybeRemapJailedDir(result.dirPath);
-            if (jailDir !== result.dirPath) {
-                for (const entry of await fs.readdir(result.dirPath)) {
-                    text = text.replaceAll(path.posix.join(jailDir, entry), entry);
-                }
-            }
-        }
-        return text;
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
