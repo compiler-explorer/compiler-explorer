@@ -336,6 +336,10 @@ export class Sharing extends SharingBase {
                 // Off any prev click handlers to avoid multiple events triggering after opening the modal more than once
                 .off('click')
                 .on('click', () => updatePermaLink());
+            embedsettings
+                .find('select')
+                .off('change')
+                .on('change', () => updatePermaLink());
         } else {
             embedsettings.hide();
         }
@@ -461,10 +465,12 @@ export class Sharing extends SharingBase {
                     done(null, window.location.origin + root + '#' + serialiseState(config), false);
                     return;
                 case LinkType.Embed: {
-                    const options: Record<string, boolean> = {};
+                    const options: Record<string, boolean | string> = {};
                     $('#sharelinkdialog input:checked').each((i, element) => {
                         options[$(element).data('option')] = true;
                     });
+                    const theme = $('#share-select-theme').val();
+                    if (theme) options.theme = String(theme);
                     done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
                     return;
                 }
@@ -505,7 +511,7 @@ export class Sharing extends SharingBase {
         config: any,
         root: string,
         isReadOnly: boolean,
-        extraOptions: Record<string, boolean>,
+        extraOptions: Record<string, boolean | string>,
     ): string {
         const embedUrl = Sharing.getEmbeddedUrl(config, root, isReadOnly, extraOptions);
         // The attributes must be double quoted, the full url's rison contains single quotes

@@ -609,7 +609,8 @@ export class Themer {
         if (options.mobileViewer && newSettings.theme === 'real-dark') {
             newSettings.theme = 'darkplus';
         }
-        const newTheme = newSettings.theme && newSettings.theme in themes ? themes[newSettings.theme] : themes.default;
+        const themeId = options.embedded && options.theme ? options.theme : newSettings.theme;
+        const newTheme = themeId && themeId in themes ? themes[themeId as Themes] : themes.default;
         if (!newTheme.monaco) newTheme.monaco = 'vs';
         this.setTheme(newTheme);
     }

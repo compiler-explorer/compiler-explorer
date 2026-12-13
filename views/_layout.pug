@@ -28,7 +28,8 @@ html(lang="en")
       | (function () {
       |   try {
       |     var settings = window.localStorage.getItem("!{localStoragePrefix}settings") || '{}';
-      |     var theme = JSON.parse(settings).theme || 'system';
+      |     var embedTheme = !{embedded ? "new URLSearchParams(window.location.search).get('theme')" : 'null'};
+      |     var theme = embedTheme || JSON.parse(settings).theme || 'system';
       |     if (theme === 'system') {
       |       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       |         theme = 'dark';
