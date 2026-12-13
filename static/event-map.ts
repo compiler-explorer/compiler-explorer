@@ -59,6 +59,7 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     compilerClose: (compilerId: number, treeId: boolean | number) => void;
     compileResult: (
@@ -98,6 +99,7 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     executorClose: (executorId: number) => void;
     executorOpen: (executorId: number, editorId: boolean | number) => void;

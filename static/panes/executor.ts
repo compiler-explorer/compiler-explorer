@@ -1151,6 +1151,7 @@ export class Executor extends Pane<ExecutorState> {
             this.sourceEditorId ?? -1,
             this.sourceTreeId ?? -1,
             this.getSourceName(),
+            this.paneName,
         );
     }
 
