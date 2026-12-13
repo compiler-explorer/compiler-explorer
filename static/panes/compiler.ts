@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {ItemConfig} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
@@ -47,7 +48,7 @@ import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
 import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
-import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
+import {COMPILER_COMPONENT_NAME, ComponentConfig, NewPaneStart, NewToolSettings} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
@@ -68,6 +69,7 @@ import {LibsWidget} from '../widgets/libs-widget.js';
 import * as TimingWidget from '../widgets/timing-info-widget.js';
 import {Toggles} from '../widgets/toggles.js';
 import {CompilerCurrentState, CompilerState} from './compiler.interfaces.js';
+import {handoffPaneStart} from './derived-editor.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './gccdump-view.interfaces.js';
 import {LeanCOptions} from './leanc-view.interfaces.js';
 import type {OptPipelineKind} from './opt-pipeline.interfaces.js';
@@ -1001,6 +1003,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.handoffButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createDerivedEditor());
         });
+        this.domRoot.find('.compile-output').on('click', () => this.addOnOutput(Components.getCompiler));
+        this.domRoot.find('.execute-output').on('click', () => this.addOnOutput(Components.getExecutor));
 
         this.initToolButtons();
 
@@ -1333,7 +1337,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 produceClojureMacroExp: this.clojureMacroExpViewOpen,
                 produceYul: this.yulViewOpen ? this.yulOptions : null,
                 // Only while an editor takes this compiler's output, so other requests (and their cache keys) are unchanged.
-                produceHandoff: this.hub.hasDerivedEditor(this.id) || undefined,
+                produceHandoff: this.hub.derivedEditorId(this.id) !== undefined || undefined,
                 overrides: this.getCurrentState().overrides,
                 // Only for a compiler whose output depends on it, so the request (and the cache key) for any other compiler
                 // is the same whatever the theme.
@@ -1923,6 +1927,24 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 this.compile();
             }
         }
+    }
+
+    /**
+     * Adds a pane that compiles this compiler's output. Its source is the editor that shows the output, which opens, if
+     * it isn't open already, as a tab behind this pane: there for reading, but not in the way.
+     */
+    private addOnOutput(getPane: (editorId: number, lang: string, start?: NewPaneStart) => ItemConfig): void {
+        if (!this.compiler?.handoffLanguage) return;
+        const lang = this.compiler.handoffLanguage;
+        let editorId = this.hub.derivedEditorId(this.id);
+        if (editorId === undefined) {
+            editorId = this.hub.nextEditorId();
+            const editor = Components.getDerivedEditor(this.id, lang);
+            const stack = this.container.parent.parent;
+            stack.addChild({...editor, componentState: {...editor.componentState, id: editorId}});
+            stack.setActiveContentItem(this.container.parent);
+        }
+        this.hub.addToParentRowOrColumn(this.container, getPane(editorId, lang, handoffPaneStart(this.compiler)));
     }
 
     onDerivedEditorOpen(compilerId: number): void {
@@ -2896,7 +2918,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gnatDebugTreeButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.gnatDebugButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
-        this.handoffButton.toggle(!!this.compiler.handoffLanguage);
+        this.domRoot.find('.handoff-pane').toggle(!!this.compiler.handoffLanguage);
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,

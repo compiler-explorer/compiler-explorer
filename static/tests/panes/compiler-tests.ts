@@ -256,7 +256,7 @@ describe('Compiler language change', () => {
             getActiveTools: vi.fn(() => []),
             compileFromEditorSource: vi.fn(),
             optPipelineViewOpenCount: vi.fn(),
-            hub: {hasDerivedEditor: () => false, getEditorById: () => undefined},
+            hub: {derivedEditorId: () => undefined, getEditorById: () => undefined},
             compilerShared: {getOverrides: vi.fn(() => []), setOverrides: vi.fn()},
         });
         return compiler;
