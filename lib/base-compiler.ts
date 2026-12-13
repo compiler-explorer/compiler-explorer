@@ -193,7 +193,7 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
 });
 
-// The hand-off API is experimental: this says whether anyone uses it before it settles.
+// The hand-off API is experimental: this counts the compilations that make one, for a chain's upstream or for the API.
 const handoffRequestCounter = new PromClient.Counter({
     name: 'ce_base_compiler_handoff_requests_total',
     help: 'Compilation requests asking for a hand-off',
@@ -4034,7 +4034,7 @@ export class BaseCompiler {
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
         onWaiting?: OnWaiting,
-        // False to compile without running, as asked or not; it can still use the result cached for a run.
+        // False to compile without running, even if the request asks to run. The compilation cache is used as usual.
         execute = true,
     ) {
         const optionsError = this.checkOptions(options);
@@ -4044,8 +4044,9 @@ export class BaseCompiler {
         assert(utils.checkCustomOutputFilename(backendOptions.customOutputFilename) === null, 'Invalid filename');
 
         // The cache key is the request as it arrived, so that anything able to see the request (ce-router included)
-        // can compute it without knowing how this compiler adapts it below. It is a copy, so nothing done to the
-        // request from here on can change the key it is stored under.
+        // can compute it without knowing how this compiler adapts it below. A chained request is the exception: its
+        // source is its upstream's hand-off, resolved by CompileHandler.compileParsed, so the router misses on it. It is a
+        // copy, so nothing done to the request from here on can change the key it is stored under.
         const compilationCacheKey = structuredClone(
             this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files),
         );
@@ -4442,8 +4443,8 @@ export class BaseCompiler {
     }
 
     /**
-     * The intermediate exactly as the compiler wrote it, before any asm filtering, for another compiler to take as its
-     * input.
+     * The intermediate as the compiler wrote it, with its directory taken out of paths and before any asm filtering, for
+     * another compiler to take as its input.
      */
     protected async getHandoff(
         result: CompilationResult,
@@ -4495,13 +4496,20 @@ export class BaseCompiler {
             if (e instanceof utils.OutputFileTooLargeError) return undefined;
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
+            result.okToCache = false;
             return {error: "The compiler's output couldn't be read"};
         }
         // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as the
-        // compiler that takes it reports them, with no directory. In a jail the compiler saw its directory as /app.
+        // compiler that takes it reports them, with no directory.
         if (result.dirPath) {
-            for (const dir of new Set([result.dirPath, exec.maybeRemapJailedDir(result.dirPath)])) {
-                text = this.maskTempDir(text, dir, '');
+            text = this.maskTempDir(text, result.dirPath, '');
+            // In a jail the compiler saw its directory as /app, which the text may also use for other things (a string
+            // "/app/data"): only paths of the files in the directory lose it.
+            const jailDir = exec.maybeRemapJailedDir(result.dirPath);
+            if (jailDir !== result.dirPath) {
+                for (const entry of await fs.readdir(result.dirPath)) {
+                    text = text.replaceAll(path.posix.join(jailDir, entry), entry);
+                }
             }
         }
         return text;

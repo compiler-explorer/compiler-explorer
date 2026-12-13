@@ -394,7 +394,7 @@ export class Conformance extends Pane<ConformanceViewState> {
                 asm: [],
                 code: -1,
                 stdout: [],
-                stderr: [{text: upstreamError}],
+                stderr: [{text: `<${upstreamError}>`}],
                 timedOut: false,
             });
             return;
