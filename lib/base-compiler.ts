@@ -54,6 +54,7 @@ import {
     ExecutionParams,
     FiledataPair,
     GccDumpOptions,
+    Handoff,
     LibsAndOptions,
     TEMP_STORAGE_TTL_DAYS,
     WEBSOCKET_SIZE_THRESHOLD,
@@ -190,6 +191,15 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     name: 'ce_base_compiler_execution_queue_seconds',
     help: 'Time requests spent in the queue pending execution',
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
+});
+
+const UNREADABLE_HANDOFF = "The compiler's output couldn't be read";
+
+// The hand-off API is experimental: this counts the compilations that make one, for a chain's upstream or for the API.
+const handoffRequestCounter = new PromClient.Counter({
+    name: 'ce_base_compiler_handoff_requests_total',
+    help: 'Compilation requests asking for a hand-off',
+    labelNames: ['compiler'],
 });
 
 export const c_default_target_description =
@@ -4012,6 +4022,7 @@ export class BaseCompiler {
         } else {
             delete backendOptions.darkBackgroundColours;
         }
+        if (!this.compiler.handoffLanguage) delete backendOptions.produceHandoff;
     }
 
     async compile(
@@ -4025,6 +4036,8 @@ export class BaseCompiler {
         libraries: SelectedLibraryVersion[],
         files: FiledataPair[],
         onWaiting?: OnWaiting,
+        // False to compile without running, even if the request asks to run. The compilation cache is used as usual.
+        execute = true,
     ) {
         const optionsError = this.checkOptions(options);
         if (optionsError) throw optionsError;
@@ -4033,8 +4046,9 @@ export class BaseCompiler {
         assert(utils.checkCustomOutputFilename(backendOptions.customOutputFilename) === null, 'Invalid filename');
 
         // The cache key is the request as it arrived, so that anything able to see the request (ce-router included)
-        // can compute it without knowing how this compiler adapts it below. It is a copy, so nothing done to the
-        // request from here on can change the key it is stored under.
+        // can compute it without knowing how this compiler adapts it below. A chained request is the exception: its
+        // source is its upstream's hand-off, resolved by CompileHandler.compileParsed, so the router misses on it. It is a
+        // copy, so nothing done to the request from here on can change the key it is stored under.
         const compilationCacheKey = structuredClone(
             this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files),
         );
@@ -4048,6 +4062,7 @@ export class BaseCompiler {
         filters = {...this.getDefaultFilters(), ...filters};
         this.fixFiltersForCompiler(filters, options, files, backendOptions);
         this.fixBackendOptionsForCompiler(backendOptions);
+        if (backendOptions.produceHandoff) handoffRequestCounter.inc({compiler: this.compiler.id});
 
         const executeOptions: ExecutableExecutionOptions = {
             args: executeParameters.args || [],
@@ -4059,7 +4074,7 @@ export class BaseCompiler {
 
         const adaptedRequest = this.getCacheKey(source, options, backendOptions, filters, tools, libraries, files);
 
-        const doExecute = filters.execute;
+        const doExecute = filters.execute && execute;
         filters = Object.assign({}, filters);
         filters.execute = false;
 
@@ -4102,7 +4117,7 @@ export class BaseCompiler {
                 const res = await (async () => {
                     source = this.preProcess(source, filters);
 
-                    if (backendOptions.executorRequest) {
+                    if (backendOptions.executorRequest && execute) {
                         const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
                         return async () => {
                             const execResult = await this.waitForExecution(started, onWaiting);
@@ -4234,6 +4249,10 @@ export class BaseCompiler {
 
             const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
+            if (backendOptions.produceHandoff) {
+                result.handoff = await this.getHandoff(result, compilationInfo.outputFilename, filters);
+            }
+
             result.tools = _.union(
                 result.tools || [],
                 await utils.allSettledOrThrow(this.runToolsOfType(tools, 'postcompilation', compilationInfo)),
@@ -4302,6 +4321,10 @@ export class BaseCompiler {
             // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
             // without one.
             if (result.okToCache && this.hasUnresolvedLibraries(compilationCacheKey.libraries)) {
+                result.okToCache = false;
+            }
+            // Nor one whose hand-off couldn't be read, which may be read next time.
+            if (result.handoff && 'error' in result.handoff && result.handoff.error === UNREADABLE_HANDOFF) {
                 result.okToCache = false;
             }
 
@@ -4423,6 +4446,82 @@ export class BaseCompiler {
 
     protected isOutputLikelyLlvmIr(compilerOptions: string[]): boolean {
         return compilerOptions.includes('-emit-llvm') || compilerOptions.includes('-mlir-to-llvmir');
+    }
+
+    /**
+     * The intermediate as the compiler wrote it, with its directory taken out of paths and before any asm filtering, for
+     * another compiler to take as its input.
+     */
+    protected async getHandoff(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<Handoff> {
+        if (result.code !== 0) return {error: 'The compilation failed'};
+        const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const files: FiledataPair[] = [];
+        // One limit for them all: the whole hand-off is in the result, and cached with it.
+        const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
+        let remaining = maxSize;
+        for (const file of outputs) {
+            const text = await this.readHandoffFile(result, file, remaining);
+            if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
+            if (typeof text !== 'string') return text;
+            remaining = Math.max(0, remaining - Buffer.byteLength(text));
+            files.push({filename: path.basename(file), contents: text});
+        }
+        return {
+            lang: unwrap(this.compiler.handoffLanguage),
+            files,
+            mainFile: files[0].filename,
+            lineSources: this.getHandoffLineSources(files[0].contents),
+        };
+    }
+
+    /** The files a compilation hands on, all in its directory: the main one first. */
+    protected async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<string[] | {error: string}> {
+        if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
+        return [outputFilename];
+    }
+
+    /** A hand-off file's text, with the compilation's directory masked, or undefined if it's over `maxSize` bytes. */
+    private async readHandoffFile(
+        result: CompilationResult,
+        filename: string,
+        maxSize: number,
+    ): Promise<string | {error: string} | undefined> {
+        try {
+            let text = await utils.readOutputFile(filename, maxSize, 'utf8');
+            // The same source hands on the same text, and names the files it came from (e.g. in #line directives) as
+            // the compiler that takes it reports them, with no directory.
+            if (result.dirPath) {
+                text = this.maskTempDir(text, result.dirPath, '');
+                // In a jail the compiler saw its directory as /app, which the text may also use for other things (a
+                // string "/app/data"): only paths of the files in the directory lose it.
+                const jailDir = exec.maybeRemapJailedDir(result.dirPath);
+                if (jailDir !== result.dirPath) {
+                    for (const entry of await fs.readdir(result.dirPath)) {
+                        text = text.replaceAll(path.posix.join(jailDir, entry), entry);
+                    }
+                }
+            }
+            return text;
+        } catch (e) {
+            if (e instanceof utils.OutputFileTooLargeError) return undefined;
+            if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {error: 'The compiler wrote no output file'};
+            logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
+            return {error: UNREADABLE_HANDOFF};
+        }
+    }
+
+    /** Where each line of a hand-off came from in the user's source, if the class can tell. */
+    protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
+        return undefined;
     }
 
     async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
@@ -4669,13 +4768,8 @@ but nothing was dumped. Possible causes are:
                       )
                     : '';
                 // RTL dumps repeat the absolute path of the source, and of any other user file
-                // (multi-file compiles), on every insn location. Mask the temp dir as we do for
-                // other compiler output, so they read as /app/example.cpp rather than the scratch
-                // directory. Literal split/join, because this runs over the whole dump and
-                // TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but GCC
-                // may print either separator, so mask both spellings.
-                let content = trimmed.split(rootDir + path.sep).join('/app/');
-                if (path.sep !== '/') content = content.split(rootDir.replaceAll(path.sep, '/') + '/').join('/app/');
+                // (multi-file compiles), on every insn location.
+                const content = this.maskTempDir(trimmed, rootDir);
                 // Skip passes that produced nothing for this source (e.g. an empty ipa-clones
                 // file, or a pass whose only output was header functions we trimmed away). This
                 // is the real "remove empty GCC dumps" behaviour: keep the drop-down to passes
@@ -4893,6 +4987,16 @@ but nothing was dumped. Possible causes are:
             logger.error('Error during post-processing: ', result);
         }
         return result;
+    }
+
+    /**
+     * Masks the temporary directory in a whole output as for other compiler output, so it reads /app/example.cpp. A
+     * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
+     * may print either separator, so mask both spellings.
+     */
+    protected maskTempDir(text: string, dirPath: string, mask = '/app/'): string {
+        const masked = text.split(dirPath + path.sep).join(mask);
+        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join(mask);
     }
 
     /** Throws if `filename` is not inside `dirPath`. */
