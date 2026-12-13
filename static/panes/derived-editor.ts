@@ -80,6 +80,12 @@ export class DerivedEditor extends Editor {
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
         // The language is the upstream's to choose: it follows the hand-off's.
         this.selectize?.disable();
+        this.domRoot.addClass('derived-editor');
+    }
+
+    // Loading a file would write over the upstream's output, so there's no Save/Load button.
+    override initLoadSaver(): void {
+        this.domRoot.find('.load-save').remove();
     }
 
     override registerCallbacks(): void {
