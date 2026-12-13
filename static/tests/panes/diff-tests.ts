@@ -263,3 +263,18 @@ describe('Diff contents', () => {
         expect(seen).toEqual(['int x;', '']);
     });
 });
+
+describe('Diff labels', () => {
+    it('uses the name of a renamed compiler pane, and the generated label otherwise', () => {
+        const diff = makeDiff();
+        openCompilers(diff, GCC, CLANG);
+        selectRhs(diff, 2);
+        expect(diff.getPaneTag()).toBe('Editor #1 x86-64 gcc vs Editor #1 x86-64 clang');
+
+        diff.onCompiler(1, GCC, '', 1, 0, undefined, 'Version A');
+        expect(diff.getPaneTag()).toBe('Version A vs Editor #1 x86-64 clang');
+
+        diff.onCompiler(1, GCC, '', 1, 0, undefined, undefined);
+        expect(diff.getPaneTag()).toBe('Editor #1 x86-64 gcc vs Editor #1 x86-64 clang');
+    });
+});
