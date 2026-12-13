@@ -610,7 +610,10 @@ export class Themer {
             newSettings.theme = 'darkplus';
         }
         const themeId = options.embedded && options.theme ? options.theme : newSettings.theme;
-        const newTheme = themeId && Object.hasOwn(themes, themeId) ? themes[themeId as Themes] : themes.default;
+        const newTheme =
+            themeId && Object.prototype.hasOwnProperty.call(themes, themeId)
+                ? themes[themeId as Themes]
+                : themes.default;
         if (!newTheme.monaco) newTheme.monaco = 'vs';
         this.setTheme(newTheme);
     }
