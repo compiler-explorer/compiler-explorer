@@ -29,7 +29,7 @@ html(lang="en")
       |   try {
       |     var settings = window.localStorage.getItem("!{localStoragePrefix}settings") || '{}';
       |     var embedTheme = !{embedded ? "new URLSearchParams(window.location.search).get('theme')" : 'null'};
-      |     var theme = embedTheme || JSON.parse(settings).theme || 'system';
+      |     var theme = embedTheme !== null ? embedTheme : JSON.parse(settings).theme || 'system';
       |     if (theme === 'system') {
       |       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       |         theme = 'dark';

@@ -609,7 +609,7 @@ export class Themer {
         if (options.mobileViewer && newSettings.theme === 'real-dark') {
             newSettings.theme = 'darkplus';
         }
-        const themeId = options.embedded && options.theme ? options.theme : newSettings.theme;
+        const themeId = options.embedded && options.theme !== undefined ? options.theme : newSettings.theme;
         const newTheme =
             themeId && Object.prototype.hasOwnProperty.call(themes, themeId)
                 ? themes[themeId as Themes]
