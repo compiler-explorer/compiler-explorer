@@ -4511,7 +4511,8 @@ export class BaseCompiler {
         // One limit for them all: the whole hand-off is cached, in the result and beside it.
         const maxSize = this.env.ceProps('handoffMaxSize', 16 * 1024 * 1024);
         let remaining = maxSize;
-        for (const file of [outputs.main, ...outputs.extraUnits]) {
+        const headers = outputs.headers ?? [];
+        for (const file of [outputs.main, ...headers, ...outputs.extraUnits]) {
             const text = await this.readHandoffFile(result, file, remaining);
             if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
             if (typeof text !== 'string') return text;
@@ -4527,8 +4528,8 @@ export class BaseCompiler {
         if (outputs.extraUnits.length > 0) {
             // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
             // compile naming this one as its upstream needs them.
-            const units = files.slice(1);
-            handoff.files = [files[0]];
+            const units = files.slice(1 + headers.length);
+            handoff.files = files.slice(0, 1 + headers.length);
             handoff.extraUnits = units.map(file => file.filename);
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
@@ -4538,14 +4539,14 @@ export class BaseCompiler {
     }
 
     /**
-     * The files a compilation hands on: its main output, and any other translation units to compile and link with it,
-     * all in the compilation's directory.
+     * The files a compilation hands on: its main output, any headers that go beside it, and any other translation
+     * units to compile and link with it.
      */
     protected async getHandoffOutputs(
         result: CompilationResult,
         outputFilename: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<{main: string; extraUnits: string[]} | {error: string}> {
+    ): Promise<{main: string; headers?: string[]; extraUnits: string[]} | {error: string}> {
         if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
         return {main: outputFilename, extraUnits: []};
     }

@@ -66,7 +66,7 @@ export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamOutput?: string;
     private upstreamName = '';
-    private extraUnitsDigest?: string;
+    private besideMain?: string;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -210,12 +210,15 @@ export class DerivedEditor extends Editor {
             // Our server can't compile a remote upstream, so our panes send its hand-off.
             this.upstreamRequest = compiler.remote ? undefined : upstreamRequest;
             this.lineSources = handoff.lineSources;
-            // Our compilers link the units too, so they have to compile again when only a unit changed.
-            const unitsChanged = handoff.extraUnitsDigest !== this.extraUnitsDigest;
-            this.extraUnitsDigest = handoff.extraUnitsDigest;
+            // Our compilers also take the files beside the main one and link the units, so they have to compile again
+            // when only those changed.
+            const others = handoff.files.filter(file => file.filename !== handoff.mainFile);
+            const besideMain = JSON.stringify([others, handoff.extraUnitsDigest]);
+            const besideChanged = besideMain !== this.besideMain;
+            this.besideMain = besideMain;
             const source = handoff.files.find(file => file.filename === handoff.mainFile)?.contents ?? '';
             if (handoff.lang === this.currentLanguage?.id) {
-                this.show(source, unitsChanged);
+                this.show(source, besideChanged);
             } else if (!(handoff.lang in languagesService.getLanguagesOrFail())) {
                 this.showError(`${compiler.name} hands on ${handoff.lang}, which this site doesn't have`);
             } else {
@@ -231,7 +234,7 @@ export class DerivedEditor extends Editor {
     private showError(error: string): void {
         this.upstreamError = error;
         this.lineSources = undefined;
-        this.extraUnitsDigest = undefined;
+        this.besideMain = undefined;
         this.show(`<${error}>`);
     }
 
