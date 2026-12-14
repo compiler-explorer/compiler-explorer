@@ -108,7 +108,7 @@ export class NexiumCompiler extends BaseCompiler {
         if (!filters?.binary && result.truncated) {
             result.code = 1;
             result.stdout = '';
-            result.stderr = `<No output: generated C was over ${execOptions.maxOutput} bytes>`;
+            result.stderr = `<No output: nx printed over ${execOptions.maxOutput} bytes>`;
         } else if (!filters?.binary && result.code === 0) {
             // emit-c prints the C: it becomes the output file the base class reads
             const outputFilename = this.getOutputFilename(dir, this.outputFilebase);
