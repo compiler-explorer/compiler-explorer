@@ -22,11 +22,19 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {NexiumCompiler} from '../lib/compilers/nexium.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo, makeFakeParseFiltersAndOutputOptions} from './utils.js';
+import {
+    makeCompilationEnvironment,
+    makeFakeCompilerInfo,
+    makeFakeParseFiltersAndOutputOptions,
+    newTempDir,
+} from './utils.js';
 
 describe('Nexium C view filters', () => {
     let nexium: NexiumCompiler;
@@ -64,5 +72,48 @@ describe('Nexium C view filters', () => {
 
     it('hides preprocessor lines with the directives filter', async () => {
         expect((await view({directives: true})).filter((line: string) => line.startsWith('#'))).toEqual([]);
+    });
+});
+
+describe('Nexium emit-c', () => {
+    it('takes C as big as any output file from stdout', async () => {
+        const ce = makeCompilationEnvironment({languages: {nexium: {id: 'nexium' as LanguageKey}}});
+        const nexium = new NexiumCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'nexium' as LanguageKey}), ce);
+        const exec = vi.spyOn(nexium, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: 'int x;',
+            stderr: '',
+            filenameTransform: (name: string) => name,
+        } as any);
+        const dir = newTempDir();
+        await nexium.runCompiler('nx', ['emit-c', path.join(dir, 'example.nx')], path.join(dir, 'example.nx'), {
+            env: {},
+        } as any);
+        expect(exec.mock.calls[0][2].maxOutput).toEqual((nexium as any).maxOutputSize());
+        expect(await fs.readFile(path.join(dir, 'output.c'), 'utf8')).toEqual('int x;');
+    });
+
+    it('fails, rather than showing part of it, when the C is bigger still', async () => {
+        const ce = makeCompilationEnvironment({languages: {nexium: {id: 'nexium' as LanguageKey}}});
+        const nexium = new NexiumCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'nexium' as LanguageKey}), ce);
+        vi.spyOn(nexium, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: 'int x;\n[Truncated]',
+            stderr: '',
+            truncated: true,
+            filenameTransform: (name: string) => name,
+        } as any);
+        const dir = newTempDir();
+        const result = await nexium.runCompiler(
+            'nx',
+            ['emit-c', path.join(dir, 'example.nx')],
+            path.join(dir, 'example.nx'),
+            {
+                env: {},
+            } as any,
+        );
+        expect(result.code).toEqual(1);
+        expect(result.stdout).toEqual([]);
+        await expect(fs.access(path.join(dir, 'output.c'))).rejects.toThrow();
     });
 });
