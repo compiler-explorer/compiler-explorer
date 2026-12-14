@@ -357,6 +357,17 @@ describe('Compiler execution', () => {
         ]);
     });
 
+    it('compiles extra units after the source, only when linking', () => {
+        const args = ['-o', 'out', '/tmp/dir/example.c', '-lfoo'];
+        const withUnits = (filters: Record<string, boolean>, extraUnits = ['other.c']) =>
+            (compiler as any).withExtraUnits(args, '/tmp/dir/example.c', {extraUnits}, filters);
+        const unit = path.join('/tmp/dir', 'other.c');
+        expect(withUnits({binary: true})).toEqual(['-o', 'out', '/tmp/dir/example.c', unit, '-lfoo']);
+        expect(withUnits({})).toEqual(args);
+        expect(withUnits({binary: true, binaryObject: true})).toEqual(args);
+        expect(() => withUnits({binary: true}, ['../escape.c'])).toThrow();
+    });
+
     it('win32 compiler should handle spaces in options correctly', () => {
         const userOptions: string[] = [];
         const filters = makeFakeParseFiltersAndOutputOptions({});

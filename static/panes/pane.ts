@@ -161,6 +161,7 @@ export abstract class Pane<S> {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ): void;
 
     /**

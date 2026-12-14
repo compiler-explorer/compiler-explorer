@@ -47,7 +47,13 @@ import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
 import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
-import {COMPILER_COMPONENT_NAME, ComponentConfig, NewToolSettings} from '../components.interfaces.js';
+import {
+    COMPILER_COMPONENT_NAME,
+    ComponentConfig,
+    EXECUTOR_COMPONENT_NAME,
+    NewPaneStart,
+    NewToolSettings,
+} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
@@ -68,6 +74,7 @@ import {LibsWidget} from '../widgets/libs-widget.js';
 import * as TimingWidget from '../widgets/timing-info-widget.js';
 import {Toggles} from '../widgets/toggles.js';
 import {CompilerCurrentState, CompilerState} from './compiler.interfaces.js';
+import {handoffPaneStart} from './derived-editor.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './gccdump-view.interfaces.js';
 import {LeanCOptions} from './leanc-view.interfaces.js';
 import type {OptPipelineKind} from './opt-pipeline.interfaces.js';
@@ -161,6 +168,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private infoByLang: Record<string, {compiler: string; options: string; overrides: ConfiguredOverrides}>;
     private deferCompiles: boolean;
     private needsCompile: boolean;
+    // Whether a deferred compile was asked for by name (requestCompilation), rather than as a side effect.
+    private compileRequested = false;
     private deviceViewOpen: boolean;
     private options: string;
     private optionsChangedBeforeInitialStateLoad = false;
@@ -168,6 +177,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private assembly: Assembly[];
     private lastResult: CompilationResult | null;
     private lastSource = '';
+    private lastRequest?: CompilationRequest;
     private lastTimeTaken: number;
     private previousScroll: number | null = null;
     private pendingRequestSentAt: number;
@@ -217,6 +227,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private cfgButton: JQuery<HTMLButtonElement>;
     private explainButton: JQuery<HTMLButtonElement>;
     private executorButton: JQuery<HTMLButtonElement>;
+    private handoffButton: JQuery<HTMLButtonElement>;
     private benchmarkButton: JQuery<HTMLButtonElement>;
     private libsButton: JQuery<HTMLButtonElement>;
     private compileInfoLabel: JQuery<HTMLElement>;
@@ -811,6 +822,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
         const createExecutor = () => createExecutorLike(Components.getExecutorWith);
+        const createDerivedEditor = () => Components.getDerivedEditor(this.id, this.compiler?.handoffLanguage ?? '');
         const createBenchmark = () => createExecutorLike(Components.getBenchmarkWith);
 
         // Note that the .d.ts file lies in more than 1 way!
@@ -991,6 +1003,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.executorButton.on('click', () => {
             this.hub.addToParentRowOrColumn(this.container, createExecutor());
         });
+
+        createDragSource(this.container.layoutManager, this.handoffButton, () => createDerivedEditor());
+        this.handoffButton.on('click', () => {
+            this.hub.addToParentRowOrColumn(this.container, createDerivedEditor());
+        });
+        this.addOnOutputButton(this.domRoot.find('.compile-output'), Components.getCompiler);
+        this.addOnOutputButton(this.domRoot.find('.execute-output'), Components.getExecutor);
 
         this.initToolButtons();
 
@@ -1280,6 +1299,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
 
         this.needsCompile = false;
+        this.compileRequested = false;
         this.compileInfoLabel.text(' - Compiling...');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
@@ -1321,6 +1341,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 produceLeanC: this.leanCViewOpen ? this.leanCOptions : null,
                 produceClojureMacroExp: this.clojureMacroExpViewOpen,
                 produceYul: this.yulViewOpen ? this.yulOptions : null,
+                // Only while an editor takes this compiler's output, so other requests (and their cache keys) are unchanged.
+                produceHandoff: this.hub.derivedEditorId(this.id) !== undefined || undefined,
                 overrides: this.getCurrentState().overrides,
                 // Only for a compiler whose output depends on it, so the request (and the cache key) for any other compiler
                 // is the same whatever the theme.
@@ -1417,6 +1439,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache: boolean) {
+        const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
         this.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -1429,8 +1452,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     bypassCache: BypassCache.None,
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
+                // Read with the upstream's request, not before the expansion: either may change meanwhile.
+                const upstreamError = sourceEditor?.getUpstreamError();
+                sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                } else if (upstreamError) {
+                    this.onCompileResponse(request, this.errorResult(`<${upstreamError}>`), false);
                 } else {
                     this.sendCompile(request);
                 }
@@ -1737,6 +1765,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     onBuildResponse(request: any, result: any, cached: boolean) {
         this.lastSource = this.source;
+        this.lastRequest = undefined;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1832,12 +1861,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 result,
                 this.source,
                 languages[this.currentLangId ?? ''],
+                this.lastRequest,
             );
         }
     }
 
     onCompileResponse(request: any, result: any, cached: boolean): void {
         this.lastSource = this.source;
+        this.lastRequest = request;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -1901,6 +1932,40 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 this.compile();
             }
         }
+    }
+
+    /**
+     * Makes the button add, when clicked or dragged, a pane that compiles this compiler's output. The pane's source is
+     * the editor that shows the output, which opens, if it isn't open already, as a tab behind this pane: there for
+     * reading, but not in the way.
+     */
+    private addOnOutputButton<K extends typeof COMPILER_COMPONENT_NAME | typeof EXECUTOR_COMPONENT_NAME>(
+        button: JQuery<HTMLElement>,
+        getPane: (editorId: number, lang: string, start?: NewPaneStart) => ComponentConfig<K>,
+    ): void {
+        const pane = () => {
+            const compiler = unwrap(this.compiler);
+            const lang = unwrap(compiler.handoffLanguage);
+            return getPane(this.openOutputEditor(lang), lang, handoffPaneStart(compiler));
+        };
+        button.on('click', () => this.hub.addToParentRowOrColumn(this.container, pane()));
+        createDragSource(this.container.layoutManager, button, pane);
+    }
+
+    /** The id of the editor that shows this compiler's output, which opens behind this pane if it isn't open. */
+    private openOutputEditor(lang: string): number {
+        const open = this.hub.derivedEditorId(this.id);
+        if (open !== undefined) return open;
+        const id = this.hub.nextEditorId();
+        const editor = Components.getDerivedEditor(this.id, lang);
+        const stack = this.container.parent.parent;
+        stack.addChild({...editor, componentState: {...editor.componentState, id}});
+        stack.setActiveContentItem(this.container.parent);
+        return id;
+    }
+
+    onDerivedEditorOpen(compilerId: number): void {
+        if (compilerId === this.id) this.compile();
     }
 
     onCompilerFlagsChange(compilerId: number, compilerFlags: string): void {
@@ -2512,6 +2577,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     override registerButtons(state: CompilerCurrentState) {
         super.registerButtons(state);
         this.filters = new Toggles(this.domRoot.find('.filters'), patchOldFilters(state.filters));
+        // Compiling to an object and linking to a binary can't both be on, so ticking one unticks the other.
+        this.filters.makeExclusive(['binaryObject', 'binary']);
 
         this.optButton = this.domRoot.find('.btn.view-optimization');
         this.stackUsageButton = this.domRoot.find('.btn.view-stack-usage');
@@ -2540,6 +2607,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.cfgButton = this.domRoot.find('.btn.view-cfg');
         this.explainButton = this.domRoot.find('.btn.view-explain');
         this.executorButton = this.domRoot.find('.create-executor');
+        this.handoffButton = this.domRoot.find('.create-derived-editor');
         this.benchmarkButton = this.domRoot.find('.create-benchmark');
         this.libsButton = this.domRoot.find('.btn.show-libs');
 
@@ -2775,12 +2843,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         formatFilterTitle(this.filterIntelButton, this.filterIntelTitle);
 
-        // Disable binaryObject support on compilers that don't work with it or if binary is selected
-        this.filterBinaryObjectButton.prop('disabled', !this.compiler.supportsBinaryObject || filters.binary);
+        // Disable binaryObject support on compilers that don't work with it
+        this.filterBinaryObjectButton.prop('disabled', !this.compiler.supportsBinaryObject);
         formatFilterTitle(this.filterBinaryObjectButton, this.filterBinaryObjectTitle);
 
-        // Disable binary support on compilers that don't work with it or if binaryObject is selected
-        this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary || filters.binaryObject);
+        // Disable binary support on compilers that don't work with it
+        this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary);
         formatFilterTitle(this.filterBinaryButton, this.filterBinaryTitle);
 
         this.filterExecuteButton.prop('disabled', !this.compiler.supportsBinary && !this.compiler.supportsExecute);
@@ -2869,6 +2937,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gnatDebugTreeButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.gnatDebugButton.toggle(!!this.compiler.supportsGnatDebugViews);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
+        this.domRoot
+            .find('.compile-output, .execute-output, .create-derived-editor')
+            .toggle(!!this.compiler.handoffLanguage);
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,
@@ -3008,6 +3079,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('compilerSetDecorations', this.onCompilerSetDecorations, this);
         this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
         this.eventHub.on('requestCompilation', this.onRequestCompilation, this);
+        this.eventHub.on('derivedEditorOpen', this.onDerivedEditorOpen, this);
 
         this.eventHub.on('toolSettingsChange', this.onToolSettingsChange, this);
         this.eventHub.on('toolOpened', this.onToolOpened, this);
@@ -3253,6 +3325,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.sourceEditorId ?? 0,
             this.sourceTreeId ?? 0,
             this.getSourceName(),
+            this.paneName,
         );
     }
 
@@ -3384,6 +3457,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.lastResult,
                     this.lastSource,
                     this.currentLangId ? languages[this.currentLangId] : undefined,
+                    this.lastRequest,
                 );
             }
             return true;
@@ -3502,6 +3576,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     onRequestCompilation(editorId: number | boolean, treeId: number | boolean): void {
         if (editorId === this.sourceEditorId || (treeId && treeId === this.sourceTreeId)) {
+            if (this.deferCompiles) this.compileRequested = true;
             this.compile();
         }
     }
@@ -3808,15 +3883,21 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 overrides: this.compilerShared.getOverrides(),
             };
 
-            const info = this.infoByLang[this.currentLangId] || {};
+            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+            // needs), on top of its own, and their options for a language it hasn't had.
+            const remembered = this.infoByLang[this.currentLangId];
+            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+            const info = remembered ?? {options: start?.options};
             this.deferCompiles = true;
-            this.initLangAndCompiler({lang: newLangId, compiler: info.compiler}).then(() => {
+            this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler}).then(() => {
+                if (start?.libs) this.libsWidget?.addLibs(start.libs);
                 this.updateCompilersSelector(info);
                 this.updateState();
                 this.updateCompilerUI();
                 this.setAssembly({asm: this.fakeAsm('')});
-                // The libraries widget asks for a compile whenever its language changes, whatever compileOnChange says
-                if (!this.settings.compileOnChange) this.needsCompile = false;
+                // The libraries widget asks for a compile whenever its language changes, whatever compileOnChange says.
+                // One that was asked for, e.g. by a derived editor whose language followed its hand-off, still happens.
+                if (!this.settings.compileOnChange && !this.compileRequested) this.needsCompile = false;
                 this.undefer();
                 this.sendCompiler();
             });

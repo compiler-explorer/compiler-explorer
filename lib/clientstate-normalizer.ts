@@ -63,6 +63,7 @@ export type GoldenLayoutRootStruct = {
 
 export class ClientStateNormalizer {
     normalized = new ClientState();
+    private derivedSessionIds = new Set<number | null>();
     rootContent: Array<BasicGoldenLayoutStruct> | undefined;
 
     fromGoldenLayoutContent(content: BasicGoldenLayoutStruct[]) {
@@ -250,6 +251,10 @@ export class ClientStateNormalizer {
                     tree.fromJsonData(component.componentState);
                     break;
                 }
+                case 'derivedEditor':
+                    // Its source is another compiler's output, which a client state can't express (#10051).
+                    this.derivedSessionIds.add(component.componentState.id);
+                    break;
                 case 'codeEditor': {
                     const session = this.normalized.findOrCreateSession(component.componentState.id);
                     session.language = component.componentState.lang;
@@ -365,6 +370,8 @@ export class ClientStateNormalizer {
         if (globj.content) {
             this.fromGoldenLayoutContent(globj.content);
         }
+        // Leave out derived editors, and the compilers on them (#10051): as ordinary sessions, they'd compile the wrong code.
+        this.normalized.sessions = this.normalized.sessions.filter(session => !this.derivedSessionIds.has(session.id));
     }
 }
 

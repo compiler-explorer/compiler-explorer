@@ -25,6 +25,7 @@
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
+import {ClangCompiler} from '../lib/compilers/clang.js';
 import {DefaultObjdumper} from '../lib/objdumper/default.js';
 import {LlvmObjdumper} from '../lib/objdumper/llvm.js';
 import type {CompilationResult, ExecutionOptions} from '../types/compilation/compilation.interfaces.js';
@@ -508,5 +509,53 @@ describe('End-to-end: compiler args to objdumper selection', () => {
         expect(objdumperInfo).not.toBeNull();
         expect(objdumperInfo!.exe).toBe('llvm-objdump');
         expect(objdumperInfo!.cls).toBe(LlvmObjdumper);
+    });
+});
+
+class TestableClangCompiler extends ClangCompiler {
+    public testGetObjdumperForResult(result: CompilationResult) {
+        return this.getObjdumperForResult(result);
+    }
+}
+
+describe('Clang objdumper selection', () => {
+    let compiler: TestableClangCompiler;
+
+    beforeAll(() => {
+        compiler = new TestableClangCompiler(
+            makeFakeCompilerInfo({
+                exe: '/usr/bin/clang++',
+                lang: 'c++',
+                ldPath: [],
+                objdumper: 'objdump',
+                objdumperType: 'default',
+                llvmObjdumper: 'llvm-objdump',
+                instructionSet: 'amd64',
+                supportsTargetIs: true,
+            }),
+            makeCompilationEnvironment({languages}),
+        );
+    });
+
+    function objdumperFor(compilationOptions: string[]) {
+        return compiler.testGetObjdumperForResult({compilationOptions, instructionSet: 'amd64'} as CompilationResult);
+    }
+
+    it.each([
+        [['-O2', '-target', 'aarch64']],
+        [['--target', 'riscv64-linux-gnu']],
+        [['--target=armv7-linux-gnueabihf']],
+        [['--target=x86_64-linux-gnu', '-target', 'aarch64-linux-gnu']],
+    ])('uses llvm-objdump for a non-x86 target in %j', options => {
+        expect(objdumperFor(options)).toEqual({exe: 'llvm-objdump', cls: LlvmObjdumper});
+    });
+
+    it.each([
+        [['-O2']],
+        [['-target', 'x86_64-pc-windows-msvc']],
+        [['--target=i686-linux-gnu']],
+        [['-target', 'aarch64', '--target=x86_64-linux-gnu']],
+    ])('keeps the default objdumper for %j', options => {
+        expect(objdumperFor(options)).toEqual({exe: 'objdump', cls: DefaultObjdumper});
     });
 });

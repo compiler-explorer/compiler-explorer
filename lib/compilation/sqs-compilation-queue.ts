@@ -625,15 +625,10 @@ export async function doOneCompilation(
                     KnownBuildMethod.Compile,
                 );
 
-                result = await compiler.compile(
-                    parsedRequest.source,
-                    parsedRequest.options,
-                    parsedRequest.backendOptions,
-                    parsedRequest.filters,
-                    parsedRequest.bypassCache,
-                    parsedRequest.tools,
-                    parsedRequest.executeParameters,
-                    parsedRequest.libraries,
+                result = await CompileHandler.compileParsed(
+                    compilationEnvironment,
+                    compiler,
+                    parsedRequest,
                     files,
                     onRemoteWait,
                 );
