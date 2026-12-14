@@ -27,7 +27,7 @@ import _ from 'underscore';
 
 import {unwrapString} from '../../shared/assert.js';
 import {unique} from '../../shared/common-utils.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -388,18 +388,21 @@ export class Conformance extends Pane<ConformanceViewState> {
         if (compilerId === '') return;
         compilerEntry.compilationOptions.displaySpinner();
 
-        const upstreamError = this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.getUpstreamError();
-        if (upstreamError) {
-            this.onCompileResponse(compilerEntry, {
-                asm: [],
-                code: -1,
-                stdout: [],
-                stderr: [{text: `<${upstreamError}>`}],
-                timedOut: false,
-            });
-            return;
-        }
-        this.expandToFiles().then(expanded => {
+        const sourceEditor = this.hub.getEditorById(this.compilerInfo.editorId ?? 0);
+        this.expandToFiles().then(async expanded => {
+            // Read with the upstream's request, as a compiler pane does.
+            const compiler = await this.hub.compilerService.findCompiler(this.langId, compilerId);
+            const upstreamError = sourceEditor?.getUpstreamError(compiler);
+            if (upstreamError) {
+                this.onCompileResponse(compilerEntry, {
+                    asm: [],
+                    code: -1,
+                    stdout: [],
+                    stderr: [{text: `<${upstreamError}>`}],
+                    timedOut: false,
+                });
+                return;
+            }
             const request = {
                 source: expanded.source,
                 compiler: compilerId,
@@ -419,6 +422,8 @@ export class Conformance extends Pane<ConformanceViewState> {
                     version: item.ver,
                 });
             });
+            // It sets only the source and compilerOptions.upstream, which this request has as a pane's does.
+            sourceEditor?.useUpstream(request as unknown as CompilationRequest, compiler);
 
             // This error function ensures that the user will know we had a problem (As we don't save asm)
             this.compilerService

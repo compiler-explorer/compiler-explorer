@@ -110,6 +110,26 @@ describe('Derived editor', () => {
         expect(remote).toEqual(request());
     });
 
+    it("refuses a remote compile of a hand-off with files beside the main one, which can't go with it", () => {
+        const {editor} = makeEditor();
+        const withUnits = {
+            ...handoffResult,
+            handoff: {...(handoffResult.handoff as object), extraUnitsDigest: 'abc'},
+        } as unknown as CompilationResult;
+        editor.onCompiler(1, cppfront, '', 1);
+        editor.onCompileResult(1, cppfront, withUnits, '', undefined, upstreamRequest);
+        expect(editor.getUpstreamError({name: 'gcc'} as CompilerInfo)).toBeUndefined();
+        expect(editor.getUpstreamError({name: 'MSVC', remote: {}} as CompilerInfo)).toMatch(
+            /^MSVC compiles on another/,
+        );
+        const remoteCppfront = {...cppfront, remote: {}} as CompilerInfo;
+        editor.onCompileResult(1, remoteCppfront, withUnits, '', undefined, upstreamRequest);
+        expect(editor.getUpstreamError({name: 'gcc'} as CompilerInfo)).toMatch(/^cppfront compiles on another/);
+        // The main file alone can go, as before.
+        editor.onCompileResult(1, remoteCppfront, handoffResult, '', undefined, upstreamRequest);
+        expect(editor.getUpstreamError({name: 'gcc'} as CompilerInfo)).toBeUndefined();
+    });
+
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
         const {editor} = makeEditor();
         editor.onCompiler(1, cppfront, '', 1);

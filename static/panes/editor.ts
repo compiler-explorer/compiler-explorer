@@ -373,8 +373,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
     }
 
-    /** Why the panes on this editor shouldn't compile it: only a derived editor has a reason. */
-    getUpstreamError(): string | undefined {
+    /** Why a pane on this editor with that compiler shouldn't compile it: only a derived editor has a reason. */
+    getUpstreamError(compiler?: CompilerInfo | null): string | undefined {
         return undefined;
     }
 

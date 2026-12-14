@@ -70,6 +70,8 @@ export class DerivedEditor extends Editor {
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
+    // Whether the hand-off has files beside the main one, or units to link.
+    private handsOnFiles = false;
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
@@ -130,8 +132,14 @@ export class DerivedEditor extends Editor {
         return this.upstreamOutput !== undefined && this.upstreamOutput !== 'handoff';
     }
 
-    override getUpstreamError(): string | undefined {
-        return this.upstreamError;
+    override getUpstreamError(compiler?: CompilerInfo | null): string | undefined {
+        if (this.upstreamError || !this.handsOnFiles) return this.upstreamError;
+        // Without the upstream's request, a pane sends this editor's text, and the files beside it don't go with it.
+        if (!this.upstreamRequest)
+            return `${this.upstreamName} compiles on another server, so the other files it hands on can't be compiled`;
+        if (compiler?.remote)
+            return `${compiler.name} compiles on another server, which can't get the other files ${this.upstreamName} hands on`;
+        return undefined;
     }
 
     // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
@@ -213,6 +221,7 @@ export class DerivedEditor extends Editor {
             // Our compilers also take the files beside the main one and link the units, so they have to compile again
             // when only those changed.
             const others = handoff.files.filter(file => file.filename !== handoff.mainFile);
+            this.handsOnFiles = others.length > 0 || !!handoff.extraUnitsDigest;
             const besideMain = JSON.stringify([others, handoff.extraUnitsDigest]);
             const besideChanged = besideMain !== this.besideMain;
             this.besideMain = besideMain;
@@ -233,6 +242,7 @@ export class DerivedEditor extends Editor {
 
     private showError(error: string): void {
         this.upstreamError = error;
+        this.handsOnFiles = false;
         this.lineSources = undefined;
         this.besideMain = undefined;
         this.show(`<${error}>`);

@@ -1453,7 +1453,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
-                const upstreamError = sourceEditor?.getUpstreamError();
+                const upstreamError = sourceEditor?.getUpstreamError(this.compiler);
                 sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
