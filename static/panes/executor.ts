@@ -88,6 +88,8 @@ export class Executor extends Pane<ExecutorState> {
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
+    // The request in flight. A response to any other request is no longer wanted.
+    private pendingRequest?: CompilationRequest;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     protected options: string;
     private lastResult: CompilationResult | null;
@@ -365,9 +367,9 @@ export class Executor extends Pane<ExecutorState> {
                 const upstreamError = sourceEditor?.getUpstreamError();
                 sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
-                    this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                    this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {
-                    this.onCompileResponse(request, this.errorResult(`<${upstreamError}>`), false);
+                    this.answerNow(request, this.errorResult(`<${upstreamError}>`));
                 } else {
                     this.sendCompile(request);
                 }
@@ -507,8 +509,20 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
+    // Answers without asking the server. The response to a request still in flight would arrive after this and replace
+    // it, so it's dropped, along with any request waiting behind it.
+    private answerNow(request: CompilationRequest, result: CompilationResult): void {
+        this.pendingRequest = undefined;
+        this.nextRequest = null;
+        this.onCompileResponse(request, result, false);
+    }
+
     sendCompile(request: CompilationRequest): void {
-        const onCompilerResponse = this.onCompileResponse.bind(this);
+        const onCompilerResponse = (request: CompilationRequest, result: CompilationResult, cached: boolean) => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.onCompileResponse(request, result, cached);
+        };
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -520,8 +534,7 @@ export class Executor extends Pane<ExecutorState> {
             this.eventHub.emit('executeCompiling', this.id, this.compiler);
         }
         this.pendingRequestSentAt = Date.now();
-        // After a short delay, give the user some indication that we're working on their
-        // compilation.
+        this.pendingRequest = request;
         this.hub.compilerService
             .submit(request, this.requestProgress())
             .then((x: any) => {
