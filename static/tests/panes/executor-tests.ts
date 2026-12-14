@@ -32,11 +32,11 @@ describe('Executor language change', () => {
         vi.restoreAllMocks();
     });
 
-    it("compiles the new source only once it has the new language's compiler", async () => {
+    const executorForEditor = () => {
         vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
         const executor = Object.create(Executor.prototype) as Executor;
-        let compilerOf = 'g++';
         const compiled: string[] = [];
+        const state = {compilerOf: 'g++', compiled};
         Object.assign(executor, {
             initialStateLoaded: true,
             librariesLoaded: true,
@@ -49,19 +49,42 @@ describe('Executor language change', () => {
             hub: {getEditorById: () => undefined},
             initLangAndCompiler: vi.fn(async () => {
                 await Promise.resolve();
-                compilerOf = 'gcc';
+                state.compilerOf = 'gcc';
             }),
             updateCompilersSelector: vi.fn(),
             updateCompilerUI: vi.fn(),
             updateState: vi.fn(),
             compile: function (this: any) {
                 if (this.deferCompiles) this.needsCompile = true;
-                else compiled.push(compilerOf);
+                else compiled.push(state.compilerOf);
             },
         });
+        return {executor, compiled};
+    };
+
+    it("compiles the new source only once it has the new language's compiler", async () => {
+        const {executor, compiled} = executorForEditor();
         // The editor broadcasts the new language, then its new source, before the compiler for that language loads
         executor.onLanguageChange(1, 'c');
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+
+    it('waits for its libraries to load, so it keeps the ones its editor starts panes with', async () => {
+        const {executor, compiled} = executorForEditor();
+        const libs = [{name: 'nimbase', ver: '242'}];
+        const addLibs = vi.fn();
+        Object.assign(executor, {
+            librariesLoaded: false,
+            hub: {getEditorById: () => ({newPaneStart: () => ({libs})})},
+            libsWidget: {addLibs},
+        });
+        executor.onLanguageChange(1, 'c');
+        expect(executor.initLangAndCompiler).not.toHaveBeenCalled();
+        (executor as any).onLibrariesLoaded();
+        // The editor resends its source when the pane announces itself, once its libraries have loaded
+        executor.onEditorChange(1, 'int main() {}', 'c');
+        await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+        expect(addLibs).toHaveBeenCalledWith(libs);
     });
 });

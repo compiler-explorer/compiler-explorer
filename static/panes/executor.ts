@@ -203,11 +203,7 @@ export class Executor extends Pane<ExecutorState> {
         try {
             await this.initLibraries(state);
         } finally {
-            this.librariesLoaded = true;
-            const newLangId = this.languageChangeWhileLoading;
-            this.languageChangeWhileLoading = undefined;
-            switching = !!newLangId && newLangId !== this.currentLangId;
-            if (newLangId && switching) this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
+            switching = this.onLibrariesLoaded();
         }
         this.updateCompilerInfo();
         this.updateState();
@@ -1308,6 +1304,16 @@ export class Executor extends Pane<ExecutorState> {
         } catch (e) {
             SentryCapture(e, 'Executor.updateLibraries');
         }
+    }
+
+    /** Applies a change of language that waited for our libraries, saying whether there was one. */
+    private onLibrariesLoaded(): boolean {
+        this.librariesLoaded = true;
+        const newLangId = this.languageChangeWhileLoading;
+        this.languageChangeWhileLoading = undefined;
+        if (!newLangId || newLangId === this.currentLangId) return false;
+        this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
+        return true;
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
