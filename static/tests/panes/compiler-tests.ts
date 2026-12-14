@@ -30,11 +30,13 @@ import type {CompilationResult} from '../../../types/compilation/compilation.int
 import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {CompilerShared} from '../../compiler-shared.js';
+import type {Library} from '../../options.interfaces.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
 import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
+import {libsService} from '../../services/libs.service.js';
 
 const platform = vi.hoisted(() => ({isMacintosh: false}));
 
@@ -451,5 +453,35 @@ describe('Compiler resend', () => {
             language,
             lastRequest,
         );
+    });
+});
+
+describe('Compiler libraries', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("still gets a libraries widget when its first library list can't be fetched", async () => {
+        Object.assign(window, {compilerExplorerOptions: {}});
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({});
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({});
+        const fmt: Library = {
+            name: 'fmt',
+            dependencies: [],
+            versions: {'1': {alias: [], hidden: false, libId: 'fmt', used: false, version: '1'}},
+        };
+        vi.spyOn(libsService, 'getLibsForLang').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({fmt});
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {
+            currentLangId: 'c++',
+            compiler: {id: 'g162', name: 'x86-64 gcc 16.2', libsArr: []},
+            libsButton: $('<button>'),
+            onLibsChanged: vi.fn(),
+        });
+
+        await compiler.initLibraries({libs: [{name: 'fmt', ver: '1'}]});
+        await compiler.updateLibraries();
+
+        expect((compiler as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);
     });
 });

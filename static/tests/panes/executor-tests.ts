@@ -22,10 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {Library} from '../../options.interfaces.js';
 import {Executor} from '../../panes/executor.js';
+import {compilersService} from '../../services/compilers.service.js';
 import {languagesService} from '../../services/languages.service.js';
+import {libsService} from '../../services/libs.service.js';
 
 describe('Executor language change', () => {
     afterEach(() => {
@@ -62,5 +66,35 @@ describe('Executor language change', () => {
         executor.onLanguageChange(1, 'c');
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+});
+
+describe('Executor libraries', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("still gets a libraries widget when its first library list can't be fetched", async () => {
+        Object.assign(window, {compilerExplorerOptions: {}});
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({});
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({});
+        const fmt: Library = {
+            name: 'fmt',
+            dependencies: [],
+            versions: {'1': {alias: [], hidden: false, libId: 'fmt', used: false, version: '1'}},
+        };
+        vi.spyOn(libsService, 'getLibsForLang').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({fmt});
+        const executor = Object.create(Executor.prototype) as Executor;
+        Object.assign(executor, {
+            currentLangId: 'c++',
+            compiler: {id: 'g162', name: 'x86-64 gcc 16.2', libsArr: []},
+            libsButton: $('<button>'),
+            onLibsChanged: vi.fn(),
+        });
+
+        await executor.initLibraries({libs: [{name: 'fmt', ver: '1'}]} as any);
+        await executor.updateLibraries();
+
+        expect((executor as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);
     });
 });
