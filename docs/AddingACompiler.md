@@ -172,6 +172,14 @@ Once you've done that, running `make` should pick up the configuration and durin
 being run and its version being extracted. If you don't, check for any errors, and try running with
 `make EXTRA_ARGS='--debug'` to see (a lot of) debug output.
 
+Be aware that a local instance caches the output of the commands it runs to probe a compiler at startup (its version,
+its supported arguments and targets, and so on) on disk in `out/compiler-cache` (set by `compilerCacheConfig`), and that
+this cache survives restarts. The cache key is the compiler's path, its modification time, the arguments and the
+execution options. Results are cached even when the command fails, so if you change something the key does not cover,
+such as the program a wrapper script calls or a file the compiler reads, CE keeps returning the old output, errors
+included. While experimenting with a compiler, delete `out/compiler-cache` before each restart, or start CE with
+`make EXTRA_ARGS='--no-cache'`, which turns this cache off along with the compilation result cache.
+
 If you're looking to add other language compilers for another language, obviously create the
 `etc/config/LANG.local.properties` in the above steps, and run with `make EXTRA_ARGS='--language LANG'` (e.g.
 `etc/config/rust.local.properties` and `make EXTRA_ARGS='--language Rust'`).
