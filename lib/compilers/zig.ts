@@ -28,6 +28,7 @@ import Semver from 'semver';
 import _ from 'underscore';
 
 import type {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {CompilerOutputOptions, ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -78,8 +79,34 @@ export class ZigCompiler extends BaseCompiler {
         backendOptions: Record<string, any>,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
-        // The C is the output: there's no machine code to disassemble.
-        if (this.writesC(options)) filters.binary = filters.binaryObject = false;
+        if (this.writesC(options)) {
+            // The C is the output: there's no machine code to disassemble, nor a control flow graph to draw from it.
+            filters.binary = filters.binaryObject = false;
+            delete backendOptions.produceCfg;
+        }
+    }
+
+    override prepareArguments(
+        userOptions: string[],
+        filters: ParseFiltersAndOutputOptions,
+        backendOptions: Record<string, any>,
+        inputFilename: string,
+        outputFilename: string,
+        libraries: SelectedLibraryVersion[],
+        overrides: ConfiguredOverrides,
+    ) {
+        // What runs is the program, whatever the options ask to be shown.
+        if (filters.execute && this.writesC(userOptions))
+            userOptions = userOptions.filter(option => !option.startsWith('-ofmt='));
+        return super.prepareArguments(
+            userOptions,
+            filters,
+            backendOptions,
+            inputFilename,
+            outputFilename,
+            libraries,
+            overrides,
+        );
     }
 
     override getSharedLibraryPathsAsArguments(): string[] {

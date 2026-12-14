@@ -37,13 +37,28 @@ describe('Zig C output', () => {
         new ZigCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'zig', semver, handoffLanguage: 'c'}), ce);
 
     it('writes C with libc and a panic handler that needs nothing linked in, from 0.11', () => {
-        const zig = makeZig('0.15.2');
-        const c = zig.optionsForFilter({}, '/tmp/x/output.s', ['-ofmt=c']);
-        expect(c).toEqual(expect.arrayContaining(['-lc', '-femit-bin=output.s']));
-        expect(c).not.toContain('-fllvm');
-        expect(zig.preProcess('', {}, ['-ofmt=c'])).not.toContain('zig_panic');
-        expect(zig.optionsForFilter({}, '/tmp/x/output.s', ['-ofmt=c', '-ofmt=elf'])).toContain('-femit-asm=output.s');
+        for (const semver of ['0.11.0', 'trunk']) {
+            const zig = makeZig(semver);
+            const c = zig.optionsForFilter({}, '/tmp/x/output.s', ['-ofmt=c']);
+            expect(c).toEqual(expect.arrayContaining(['-lc', '-femit-bin=output.s']));
+            expect(c).not.toContain('-fllvm');
+            expect(zig.preProcess('', {}, ['-ofmt=c'])).not.toContain('zig_panic');
+            expect(zig.optionsForFilter({}, '/tmp/x/output.s', ['-ofmt=c', '-ofmt=elf'])).toContain(
+                '-femit-asm=output.s',
+            );
+        }
         expect(makeZig('0.10.0').preProcess('', {}, ['-ofmt=c'])).toContain('zig_panic');
+    });
+
+    it('shows C, but builds machine code to run', () => {
+        const zig = makeZig('0.15.2');
+        const filters = {binary: true, binaryObject: true};
+        const backendOptions = {produceCfg: {asm: true}};
+        zig.fixFiltersForCompiler(filters, ['-ofmt=c'], [], backendOptions);
+        expect(filters).toEqual({binary: false, binaryObject: false});
+        expect(backendOptions).toEqual({});
+        const build = zig.prepareArguments(['-ofmt=c'], {binary: true, execute: true}, {}, 'a.zig', 'output', [], []);
+        expect(build).not.toContain('-ofmt=c');
     });
 
     it('hands on only C output', async () => {
