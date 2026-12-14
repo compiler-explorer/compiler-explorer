@@ -34,6 +34,9 @@ mixin newPaneButton(classId, text, title, label, icon)
     .read-only-note.btn-group-sm(title="Another compiler's output: edit its source instead")
       span.fas.fa-lock
       span.hideable Read-only
+      button.btn.btn-sm.btn-light.detach.ms-1(title="Make this an ordinary editor holding the current text; it no longer follows the compiler")
+        span.fas.fa-unlink
+        span.hideable Detach
     .btn-group.btn-group-sm.mx-auto
       button.btn.btn-sm.btn-outline-info.ctrlSNothing(disabled=true style="display: none")
         span.fas.fa-smile

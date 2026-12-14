@@ -143,6 +143,27 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
+    it('becomes an ordinary editor holding its text when detached, which a saved layout opens as one', () => {
+        const {editor} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        const config = {componentName: 'derivedEditor'};
+        Object.assign(editor, {
+            editor: {updateOptions: vi.fn()},
+            domRoot: {removeClass: vi.fn()},
+            container: {parent: {config}},
+            updateState: vi.fn(),
+        });
+        editor.detach();
+        expect(config.componentName).toEqual('codeEditor');
+        expect((editor as any).editor.updateOptions).toHaveBeenCalledWith({readOnly: false});
+        // Its panes send its text, and it no longer follows the upstream.
+        const request = {source: 'copy', options: {compilerOptions: {}}} as any;
+        editor.useUpstream(request, {} as CompilerInfo);
+        expect(request.source).toEqual('copy');
+        expect(editor.getUpstreamError()).toBeUndefined();
+        expect(editor.handoffCompiler).toBeFalsy();
+    });
+
     it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {
         const {editor, emit} = makeEditor(false);
         const order: string[] = [];

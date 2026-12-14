@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import GoldenLayout from 'golden-layout';
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
@@ -34,7 +35,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import type {DerivedEditorUpstream, NewPaneStart} from '../components.interfaces.js';
+import {type DerivedEditorUpstream, EDITOR_COMPONENT_NAME, type NewPaneStart} from '../components.interfaces.js';
 import {languagesService} from '../services/languages.service.js';
 import {EditorState} from './editor.interfaces.js';
 import {Editor} from './editor.js';
@@ -73,6 +74,11 @@ export class DerivedEditor extends Editor {
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
+    private detached = false;
+
+    get isDetached(): boolean {
+        return this.detached;
+    }
 
     /** The compiler whose hand-off this takes: none for an output it doesn't support. */
     get handoffCompiler(): number | undefined {
@@ -92,6 +98,32 @@ export class DerivedEditor extends Editor {
         // The language is the upstream's to choose: it follows the hand-off's.
         this.selectize?.disable();
         this.domRoot.addClass('derived-editor');
+        this.domRoot.find('.detach').on('click', () => this.detach());
+    }
+
+    /**
+     * Makes this an ordinary editor holding its current text, e.g. to hand-edit generated C or keep a snapshot. Its
+     * panes stay, and compile that text from now on. With no upstream, every override here leaves it to the editor.
+     */
+    detach(): void {
+        this.detached = true;
+        this.upstream = 0;
+        this.upstreamEditorId = 0;
+        this.upstreamError = undefined;
+        this.upstreamRequest = undefined;
+        this.handoffStart = undefined;
+        this.lineSources = undefined;
+        this.besideMain = undefined;
+        this.editor.updateOptions({readOnly: false});
+        this.selectize?.enable();
+        this.domRoot.removeClass('derived-editor');
+        // So a saved layout opens it as an editor.
+        (this.container.parent.config as GoldenLayout.ComponentConfig).componentName = EDITOR_COMPONENT_NAME;
+        this.updateTitle();
+        this.updateState();
+        this.numberUsedLines();
+        // Our panes were sending the upstream's request: they send the text now.
+        this.maybeEmitChange(true);
     }
 
     // Loading a file would write over the upstream's output, so there's no Save/Load button.
@@ -148,6 +180,7 @@ export class DerivedEditor extends Editor {
 
     override updateState(): void {
         super.updateState();
+        if (this.detached) return;
         const {source, ...state} = this.container.getState();
         this.container.setState({...state, upstream: {compiler: this.upstream, output: this.upstreamOutput}});
     }
@@ -157,7 +190,7 @@ export class DerivedEditor extends Editor {
     }
 
     override getPaneName(): string {
-        if (this.paneName) return this.paneName;
+        if (this.paneName || this.detached) return super.getPaneName();
         return `${this.currentLanguage?.name} from ${this.upstreamName || 'compiler'} (Compiler #${this.upstream})`;
     }
 
