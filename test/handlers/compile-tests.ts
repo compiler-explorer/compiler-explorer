@@ -750,6 +750,7 @@ describe('Compiler tests', () => {
                     line({file: 'example.c', mainsource: true}),
                     line({file: 'header.h', mainsource: false}),
                 ],
+                devices: {gpu: {code: 0, asm: [line({file: 'example.up', mainsource: true})]}},
             });
             expect(body.input.filters.dontMaskFilenames).toBe(true);
             expect(body.asm.map((asm: {source: object}) => asm.source)).toEqual([
@@ -758,6 +759,7 @@ describe('Compiler tests', () => {
                 {file: 'example.c', line: 2, mainsource: false},
                 {file: 'header.h', line: 2, mainsource: false},
             ]);
+            expect(body.devices.gpu.asm[0].source).toEqual({file: null, line: 2});
         });
 
         it('takes extra units from an upstream compile that made them, with no cache', async () => {

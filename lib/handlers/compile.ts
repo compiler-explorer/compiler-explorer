@@ -747,7 +747,11 @@ export class CompileHandler implements ICompileHandler {
             onWaiting,
             asUpstream,
         );
-        return upstreamFile ? {...result, asm: inUpstreamNumbering(result.asm, upstreamFile)} : result;
+        if (!upstreamFile) return result;
+        const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
+        const renumbered = renumber(result);
+        if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
+        return renumbered;
     }
 
     private static async resolveUpstream(
