@@ -4509,7 +4509,7 @@ export class BaseCompiler {
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
         // One limit for them all: the whole hand-off is cached, in the result and beside it.
-        const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
+        const maxSize = this.env.ceProps('handoffMaxSize', 16 * 1024 * 1024);
         let remaining = maxSize;
         for (const file of [outputs.main, ...outputs.extraUnits]) {
             const text = await this.readHandoffFile(result, file, remaining);
