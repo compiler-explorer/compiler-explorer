@@ -375,7 +375,7 @@ export class Executor extends Pane<ExecutorState> {
                 }
             })
             .catch(error => {
-                this.onCompileResponse(
+                this.answerNow(
                     {
                         source: this.source,
                         compiler: this.compiler?.id || '',
@@ -386,7 +386,6 @@ export class Executor extends Pane<ExecutorState> {
                     this.errorResult(
                         'Failed to expand includes: ' + (error instanceof Error ? error.message : String(error)),
                     ),
-                    false,
                 );
             });
     }

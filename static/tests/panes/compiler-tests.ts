@@ -458,7 +458,7 @@ describe('Compiler answering without the server', () => {
     it('drops the response to a request still in flight, which would replace the answer', async () => {
         const compiler = Object.create(Compiler.prototype) as Compiler;
         let respond: (value: unknown) => void = () => {};
-        const onCompileResponse = vi.fn(function (this: any) {
+        const onCompileResponse = vi.fn(function (this: any, request: unknown) {
             this.pendingRequestSentAt = 0;
         });
         Object.assign(compiler, {
