@@ -382,25 +382,57 @@ export class ClientStateNormalizer {
         this.nestDerivedSessions(globj.content ?? []);
     }
 
-    // A derived editor's session goes in its upstream compiler's downstream. One whose upstream isn't there, or which is
-    // its own upstream, is left out: as an ordinary session, it would compile the wrong code.
+    // A derived editor's session goes in its upstream compiler's downstream. One whose chain of upstreams doesn't lead to
+    // an ordinary editor or a tree is left out: as an ordinary session, it would compile the wrong code.
     private nestDerivedSessions(content: BasicGoldenLayoutStruct[]) {
+        const panes = new Map<number, GoldenLayoutComponentStruct>();
+        const collect = (items: Array<BasicGoldenLayoutStruct | GoldenLayoutComponentStruct>) => {
+            for (const item of items) {
+                if ('componentName' in item) {
+                    const id = item.componentState?.id;
+                    if (item.componentName === 'compiler' && !panes.has(id)) panes.set(id, item);
+                } else if ('content' in item && Array.isArray(item.content)) {
+                    collect(item.content);
+                }
+            }
+        };
+        collect(content);
         const upstreamOf = (sessionId: number) => {
             const compilerId = this.derivedEditors.get(sessionId);
-            return compilerId == null ? null : this.findCompilerInGoldenLayout(content, compilerId);
+            return compilerId == null ? undefined : panes.get(compilerId);
         };
+
+        // Whether each derived editor's chain leads to an ordinary editor or a tree, found once per editor.
+        const rooted = new Map<number, boolean>();
+        const isRooted = (start: number) => {
+            const path = new Set<number>();
+            let id = start;
+            let result = false;
+            for (;;) {
+                const known = rooted.get(id);
+                if (known !== undefined) {
+                    result = known;
+                    break;
+                }
+                if (path.has(id)) break;
+                path.add(id);
+                const upstream = upstreamOf(id);
+                if (!upstream) break;
+                const {source, tree} = upstream.componentState;
+                if (!source || !this.derivedEditors.has(source)) {
+                    result = !!(source || tree);
+                    break;
+                }
+                id = source;
+            }
+            for (const seen of path) rooted.set(seen, result);
+            return result;
+        };
+
         for (const [sessionId, compilerId] of this.derivedEditors) {
             const upstream = upstreamOf(sessionId);
-            if (compilerId === null || !upstream) continue;
-            const seen = new Set([sessionId]);
-            let source = upstream.componentState.source;
-            while (source && this.derivedEditors.has(source) && !seen.has(source)) {
-                seen.add(source);
-                source = upstreamOf(source)?.componentState.source;
-            }
-            if (source && seen.has(source)) continue;
+            if (compilerId === null || !upstream || !isRooted(sessionId)) continue;
             const {source: editorId, tree: treeId} = upstream.componentState;
-            if (!editorId && !treeId) continue;
             const owner = editorId
                 ? this.normalized.findOrCreateSession(editorId)
                 : this.normalized.findOrCreateTree(treeId);
@@ -1298,7 +1330,6 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             if (!hasOtherPanes || !extraRow) return;
 
             const treeCompilerCount = state.trees[0].compilers.length;
-            const treeExecutorCount = state.trees[0].executors.length;
 
             for (let idxSession = 0; idxSession < state.sessions.length; idxSession++) {
                 const session = state.sessions[idxSession];
@@ -1345,11 +1376,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
 
                     for (let idxExecutor = 0; idxExecutor < session.executors.length; idxExecutor++) {
                         const executor = session.executors[idxExecutor];
-                        const executorComponent = this.createExecutorComponent(
-                            session,
-                            executor,
-                            treeExecutorCount + idxExecutor + 1,
-                        );
+                        const executorComponent = this.createExecutorComponent(session, executor);
                         rightStack.content.push(executorComponent);
                     }
 
@@ -1543,7 +1570,8 @@ function withDownstreamSessions(state: ClientState): ClientState {
         sessions: state.sessions.map(session => copySession(session)),
     });
 
-    const compilers = [...result.trees, ...result.sessions].flatMap(owner => owner.compilers);
+    // Only the first tree is laid out.
+    const compilers = [...result.trees.slice(0, 1), ...result.sessions].flatMap(owner => owner.compilers);
     for (let i = 0; i < compilers.length; i++) {
         for (const downstream of compilers[i].downstream ?? []) {
             const session = copySession(downstream, {id: null, upstream: compilers[i]});

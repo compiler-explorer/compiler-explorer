@@ -369,6 +369,7 @@ describe('Trees', () => {
         const chained = (id: string) => ({id, downstream: [{language: 'c', compilers: [{id: 'cg142'}]}]});
         data.trees[0].compilers = [{...data.trees[0].compilers[0], ...chained('g103')}];
         data.trees[0].compilers[0].downstream[0].compilers[0] = chained('cg142');
+        data.trees[0].compilers[0].downstream[0].executors = [{compiler: {id: 'cg142'}}];
         const gl = new ClientStateGoldenifier();
         gl.fromClientState(new ClientState(data));
 
@@ -385,6 +386,8 @@ describe('Trees', () => {
             .filter(c => c.componentName === 'derivedEditor')
             .map(c => c.componentState.upstream.compiler);
         expect(upstreams).toEqual(compilerIds.slice(0, 2));
+        const executor = all.find(c => c.componentName === 'executor');
+        expect(executor.componentState.source).toEqual(ids('derivedEditor')[0]);
     });
 
     it('ClientState to GL', () => {
