@@ -84,6 +84,7 @@ function makeEditor(compileOnChange = true) {
         numberUsedLines: vi.fn(),
         updateTitle: vi.fn(),
         hub: {editors: [], getEditorById: () => undefined},
+        domRoot: {find: () => ({prop: vi.fn()}), removeClass: vi.fn()},
     });
     return {editor, emit};
 }
@@ -149,13 +150,14 @@ describe('Derived editor', () => {
         const config = {componentName: 'derivedEditor'};
         Object.assign(editor, {
             editor: {updateOptions: vi.fn()},
-            domRoot: {removeClass: vi.fn()},
+            loadSaveButton: {toggle: vi.fn(), off: () => ({on: vi.fn()})},
             container: {parent: {config}},
             updateState: vi.fn(),
         });
         editor.detach();
         expect(config.componentName).toEqual('codeEditor');
         expect((editor as any).editor.updateOptions).toHaveBeenCalledWith({readOnly: false});
+        expect((editor as any).loadSaveButton.toggle).toHaveBeenCalledWith(true);
         // Its panes send its text, and it no longer follows the upstream.
         const request = {source: 'copy', options: {compilerOptions: {}}} as any;
         editor.useUpstream(request, {} as CompilerInfo);

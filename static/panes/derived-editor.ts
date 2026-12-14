@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import GoldenLayout from 'golden-layout';
+import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
@@ -93,6 +94,8 @@ export class DerivedEditor extends Editor {
 
     override initialize(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initialize(state);
+        // Where no editor can be edited (an embedded read-only link, the mobile viewer), neither can a detached one.
+        if (this.editor.getOption(monaco.editor.EditorOption.readOnly)) this.domRoot.find('.detach').remove();
         // Monaco hides diagnostics in a read-only editor unless told otherwise.
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
         // The language is the upstream's to choose: it follows the hand-off's.
@@ -117,18 +120,23 @@ export class DerivedEditor extends Editor {
         this.editor.updateOptions({readOnly: false});
         this.selectize?.enable();
         this.domRoot.removeClass('derived-editor');
+        this.initLoadSaver();
         // So a saved layout opens it as an editor.
         (this.container.parent.config as GoldenLayout.ComponentConfig).componentName = EDITOR_COMPONENT_NAME;
         this.updateTitle();
         this.updateState();
         this.numberUsedLines();
-        // Our panes were sending the upstream's request: they send the text now.
-        this.maybeEmitChange(true);
+        // Our panes were sending the upstream's request, and showing lines in the upstream source's numbering: they
+        // compile the text now, even when they don't compile on every change.
+        if (this.maybeEmitChange(true) && !this.settings.compileOnChange) {
+            this.eventHub.emit('requestCompilation', this.id, false);
+        }
     }
 
-    // Loading a file would write over the upstream's output, so there's no Save/Load button.
+    // Loading a file would write over the upstream's output, so there's no Save/Load button until it's detached.
     override initLoadSaver(): void {
-        this.domRoot.find('.load-save').remove();
+        this.loadSaveButton.toggle(this.detached);
+        if (this.detached) super.initLoadSaver();
     }
 
     override registerCallbacks(): void {
@@ -186,7 +194,8 @@ export class DerivedEditor extends Editor {
     }
 
     override updateEditorCode(): void {
-        if (this.upstreamError) this.setSource(`<${this.upstreamError}>`);
+        if (this.detached) super.updateEditorCode();
+        else if (this.upstreamError) this.setSource(`<${this.upstreamError}>`);
     }
 
     override getPaneName(): string {
@@ -272,6 +281,8 @@ export class DerivedEditor extends Editor {
     }
 
     private show(source: string, force = false): void {
+        // A detached copy of an error message is no use to anyone.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
