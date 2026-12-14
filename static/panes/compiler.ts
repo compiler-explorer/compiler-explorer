@@ -401,8 +401,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.compiler?.id ?? '',
             this.onCompilerChange.bind(this),
         );
-        await this.initLibraries(state);
-        this.sendCompiler();
+        // Also when they fail to load: the next change of language would otherwise wait for good.
+        let switching = false;
+        try {
+            await this.initLibraries(state);
+        } finally {
+            switching = this.onLibrariesLoaded();
+        }
+        // A change of language that waited announces the new compiler, and undefers once it has it.
+        if (!switching) this.sendCompiler();
         this.updateCompilerInfo();
         this.updateButtons();
         // initPanerButtons() ran before this.compiler was resolved, so populate the tools menu now.
@@ -418,19 +425,18 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // The initial compilerOpen fires synchronously before postInit completes,
             // so the editorChange arrives before currentLangId is set and gets ignored.
             this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
-            this.undefer();
+            if (!switching) this.undefer();
         }
-
-        this.onLibrariesLoaded();
     }
 
-    private onLibrariesLoaded(): void {
+    /** Applies a change of language that waited for our libraries, saying whether there was one. */
+    private onLibrariesLoaded(): boolean {
         this.librariesLoaded = true;
         const newLangId = this.languageChangeWhileLoading;
         this.languageChangeWhileLoading = undefined;
-        if (newLangId && newLangId !== this.currentLangId) {
-            this.onLanguageChange(this.sourceEditorId ?? false, newLangId, this.sourceTreeId ?? false);
-        }
+        if (!newLangId || newLangId === this.currentLangId) return false;
+        this.onLanguageChange(this.sourceEditorId ?? false, newLangId, this.sourceTreeId ?? false);
+        return true;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & CompilerState) {

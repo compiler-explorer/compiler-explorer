@@ -198,7 +198,17 @@ export class Executor extends Pane<ExecutorState> {
             this.compilerIsVisible,
         );
 
-        await this.initLibraries(state);
+        // As for a compiler: also when they fail to load, and a change that waited undefers once it has its compiler.
+        let switching = false;
+        try {
+            await this.initLibraries(state);
+        } finally {
+            this.librariesLoaded = true;
+            const newLangId = this.languageChangeWhileLoading;
+            this.languageChangeWhileLoading = undefined;
+            switching = !!newLangId && newLangId !== this.currentLangId;
+            if (newLangId && switching) this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
+        }
         this.updateCompilerInfo();
         this.updateState();
 
@@ -208,14 +218,8 @@ export class Executor extends Pane<ExecutorState> {
 
         if (!this.hub.deferred) {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
-            this.undefer();
+            if (!switching) this.undefer();
         }
-
-        this.librariesLoaded = true;
-        const newLangId = this.languageChangeWhileLoading;
-        this.languageChangeWhileLoading = undefined;
-        if (newLangId && newLangId !== this.currentLangId)
-            this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
     }
 
     override initializeCompilerInfo(state: PaneState) {
