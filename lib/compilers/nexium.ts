@@ -95,6 +95,8 @@ export class NexiumCompiler extends BaseCompiler {
         // nx keeps its caches and generated C beside the program
         execOptions.env['NX_NO_UPDATE_CHECK'] = '1';
         execOptions.env['NX_OFFLINE'] = '1';
+        // emit-c prints the C, whose inlined runtime alone is about 100 KB: it may be as big as any output file.
+        if (!filters?.binary) execOptions.maxOutput = this.maxOutputSize();
 
         // `nx <command> [options] file` : the base class appends the file last,
         // but nx wants it right after the command
