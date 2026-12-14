@@ -3315,8 +3315,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.sendCompiler();
     }
 
+    // Also without a compiler, e.g. when a link's compiler and its language have both gone: a derived editor on our
+    // output would otherwise wait for one.
     sendCompiler(): void {
-        if (!this.compiler) return;
         this.eventHub.emit(
             'compiler',
             this.id,
