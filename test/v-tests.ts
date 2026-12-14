@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 
 import {VCompiler} from '../lib/compilers/v.js';
@@ -38,8 +40,12 @@ describe('VCompiler', () => {
     const keyFor = (options: string[]) => ({options, backendOptions: {}}) as unknown as CacheKey;
 
     it("names each request's output file after its own backend", () => {
-        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-b', 'js']))).toEqual('/tmp/x/output.js');
-        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor([]))).toEqual('/tmp/x/output.c');
-        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-native']))).toEqual('/tmp/x/output');
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-b', 'js']))).toEqual(
+            path.join('/tmp/x', 'output.js'),
+        );
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor([]))).toEqual(path.join('/tmp/x', 'output.c'));
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-native']))).toEqual(
+            path.join('/tmp/x', 'output'),
+        );
     });
 });
