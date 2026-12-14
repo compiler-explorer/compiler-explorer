@@ -34,7 +34,7 @@ import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 describe('VCompiler', () => {
     const languages = {v: {id: 'v' as LanguageKey}};
     const compiler = new VCompiler(
-        makeFakeCompilerInfo({exe: '/fake/v', lang: languages.v.id}),
+        makeFakeCompilerInfo({exe: '/fake/v', lang: languages.v.id, handoffLanguage: 'c'}),
         makeCompilationEnvironment({languages}),
     );
     const keyFor = (options: string[]) => ({options, backendOptions: {}}) as unknown as CacheKey;
@@ -47,5 +47,14 @@ describe('VCompiler', () => {
         expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-native']))).toEqual(
             path.join('/tmp/x', 'output'),
         );
+    });
+
+    it('hands on only C output', async () => {
+        const handoff = await (compiler as any).getHandoff(
+            {code: 0, compilationOptions: ['-b', 'js']},
+            'output.js',
+            {},
+        );
+        expect(handoff).toEqual({error: 'Only C output (the default -b c) can be handed on'});
     });
 });
