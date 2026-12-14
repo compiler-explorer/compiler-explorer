@@ -337,7 +337,9 @@ export class Conformance extends Pane<ConformanceViewState> {
     }
 
     onEditorChange(editorId: number, newSource: string, langId: string): void {
-        if (editorId === this.compilerInfo.editorId && this.source !== newSource) {
+        // Also for the same text: a derived editor sends it again when only the files beside it changed. A request
+        // that hasn't changed is answered from the compiler service's cache.
+        if (editorId === this.compilerInfo.editorId) {
             this.langId = langId;
             this.source = newSource;
             this.sourceNeedsExpanding = true;
@@ -391,7 +393,8 @@ export class Conformance extends Pane<ConformanceViewState> {
         const sourceEditor = this.hub.getEditorById(this.compilerInfo.editorId ?? 0);
         this.expandToFiles().then(async expanded => {
             // Read with the upstream's request, as a compiler pane does.
-            const compiler = await this.hub.compilerService.findCompiler(this.langId, compilerId);
+            // Without it, the compiler counts as one on this server, which gives the server's own error if it isn't.
+            const compiler = await this.hub.compilerService.findCompiler(this.langId, compilerId).catch(() => null);
             const upstreamError = sourceEditor?.getUpstreamError(compiler);
             if (upstreamError) {
                 this.onCompileResponse(compilerEntry, {
