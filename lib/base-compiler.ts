@@ -4157,7 +4157,7 @@ export class BaseCompiler {
                 const start = performance.now();
                 compilationQueueTimeHistogram.observe((start - queueTime) / 1000);
                 const res = await (async () => {
-                    source = this.preProcess(source, filters);
+                    source = this.preProcess(source, filters, options);
 
                     if (backendOptions.executorRequest && !asUpstream) {
                         const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
@@ -4509,7 +4509,7 @@ export class BaseCompiler {
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
         // One limit for them all: the whole hand-off is cached, in the result and beside it.
-        const maxSize = this.env.ceProps('handoffMaxSize', 4 * 1024 * 1024);
+        const maxSize = this.env.ceProps('handoffMaxSize', 16 * 1024 * 1024);
         let remaining = maxSize;
         for (const file of [outputs.main, ...outputs.extraUnits]) {
             const text = await this.readHandoffFile(result, file, remaining);
@@ -4970,7 +4970,7 @@ but nothing was dumped. Possible causes are:
         return this.handlePostProcessResult(result, await this.exec('bash', ['-c', postCommand], {maxOutput: maxSize}));
     }
 
-    preProcess(source: string, filters: CompilerOutputOptions): string {
+    preProcess(source: string, filters: CompilerOutputOptions, options: string[] = []): string {
         if (filters.binary && !this.stubRe.test(source)) {
             source += `\n${this.stubText}\n`;
         }
