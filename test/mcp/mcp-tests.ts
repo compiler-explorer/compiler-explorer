@@ -1118,6 +1118,7 @@ describe('MCP compile tool', () => {
         const baseCompiler = compileHandler.findCompiler('cpp2_cppfront' as any, 'cppfront_trunk');
         const compileSpy = vi.spyOn(baseCompiler!, 'compile');
         Object.assign(baseCompiler!, {
+            lang: {id: 'c++'},
             getInfo: () => ({
                 handoffLanguage: 'c++',
                 handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],

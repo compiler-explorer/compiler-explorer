@@ -294,7 +294,9 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         `Compiler "${resolvedCompilerId}" runs on another server, so its output can't be handed on.`,
                     );
                 const nextId = downstream.compiler ?? apiHandler.getDefaultCompilerFor(lang as LanguageKey);
-                const next = nextId ? compileHandler.findCompiler(lang as LanguageKey, nextId) : undefined;
+                // findCompiler falls back to other languages, which the hand-off can't be.
+                const found = nextId ? compileHandler.findCompiler(lang as LanguageKey, nextId) : undefined;
+                const next = found?.lang.id === lang ? found : undefined;
                 if (!nextId || !next)
                     return toolError(
                         `${nextId ? `Compiler "${nextId}" not found` : 'No downstream compiler given and no default'} for language "${lang}", which "${resolvedCompilerId}" hands on. Call list_compilers with this language to find a valid id.`,

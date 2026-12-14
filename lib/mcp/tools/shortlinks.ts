@@ -61,8 +61,11 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
         libraries: (savedCompiler.libs ?? [])
             .filter(l => l.id !== undefined && l.ver !== undefined)
             .map(l => ({id: l.id as string, version: l.ver as string})),
+        // One level, as `compile` takes.
         ...(savedCompiler.downstream?.length && {
-            downstream: savedCompiler.downstream.flatMap(session => (session.compilers ?? []).map(toCompileReady)),
+            downstream: savedCompiler.downstream.flatMap(session =>
+                (session.compilers ?? []).map(({downstream, ...compiler}) => toCompileReady(compiler)),
+            ),
         }),
     };
 }
