@@ -28,6 +28,7 @@ import {describe, expect, it} from 'vitest';
 
 import {VCompiler} from '../lib/compilers/v.js';
 import {CacheKey} from '../types/compilation/compilation.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -56,5 +57,16 @@ describe('VCompiler', () => {
             {},
         );
         expect(handoff).toEqual({error: 'Only C output (the default -b c) can be handed on'});
+    });
+
+    it('disassembles a wasm module, with its function names', () => {
+        const filters = {libraryCode: true} as ParseFiltersAndOutputOptions;
+        compiler.fixFiltersForCompiler(filters, ['-b', 'wasm'], [], {});
+        expect(filters).toEqual({binaryObject: true, libraryCode: false});
+        expect(compiler.optionsForFilter({labels: true}, 'output.wasm', ['-b', 'wasm'])).toContain('-g');
+
+        const cFilters = {libraryCode: true} as ParseFiltersAndOutputOptions;
+        compiler.fixFiltersForCompiler(cFilters, [], [], {});
+        expect(cFilters).toEqual({libraryCode: true});
     });
 });
