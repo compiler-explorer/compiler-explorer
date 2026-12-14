@@ -92,4 +92,28 @@ describe('Nexium emit-c', () => {
         expect(exec.mock.calls[0][2].maxOutput).toEqual((nexium as any).maxOutputSize());
         expect(await fs.readFile(path.join(dir, 'output.c'), 'utf8')).toEqual('int x;');
     });
+
+    it('fails, rather than showing part of it, when the C is bigger still', async () => {
+        const ce = makeCompilationEnvironment({languages: {nexium: {id: 'nexium' as LanguageKey}}});
+        const nexium = new NexiumCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'nexium' as LanguageKey}), ce);
+        vi.spyOn(nexium, 'exec').mockResolvedValue({
+            code: 0,
+            stdout: 'int x;\n[Truncated]',
+            stderr: '',
+            truncated: true,
+            filenameTransform: (name: string) => name,
+        } as any);
+        const dir = newTempDir();
+        const result = await nexium.runCompiler(
+            'nx',
+            ['emit-c', path.join(dir, 'example.nx')],
+            path.join(dir, 'example.nx'),
+            {
+                env: {},
+            } as any,
+        );
+        expect(result.code).toEqual(1);
+        expect(result.stdout).toEqual([]);
+        await expect(fs.access(path.join(dir, 'output.c'))).rejects.toThrow();
+    });
 });
