@@ -727,6 +727,11 @@ export class CompileHandler implements ICompileHandler {
         );
     }
 
+    /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
+    compileHere(compiler: BaseCompiler, request: ParsedRequest) {
+        return CompileHandler.compileParsed(this.compilerEnv, compiler, request, []);
+    }
+
     private static async resolveUpstream(
         env: CompilationEnvironment,
         downstream: BaseCompiler,

@@ -43,8 +43,15 @@ type CompileReadyCompiler = {
     compiler: string;
     options: string;
     libraries: Array<{id: string; version: string}>;
+    /** The compilers compiling this one's hand-off: what `compile` takes as its `downstream`. */
+    downstream?: CompileReadyCompiler[];
 };
-type SavedCompiler = {id?: string; options?: string; libs?: Array<{id?: string; ver?: string}>};
+type SavedCompiler = {
+    id?: string;
+    options?: string;
+    libs?: Array<{id?: string; ver?: string}>;
+    downstream?: SavedSession[];
+};
 type SavedSession = {language?: string; source?: string; compilers?: SavedCompiler[]};
 
 function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
@@ -54,6 +61,9 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
         libraries: (savedCompiler.libs ?? [])
             .filter(l => l.id !== undefined && l.ver !== undefined)
             .map(l => ({id: l.id as string, version: l.ver as string})),
+        ...(savedCompiler.downstream?.length && {
+            downstream: savedCompiler.downstream.flatMap(session => (session.compilers ?? []).map(toCompileReady)),
+        }),
     };
 }
 
@@ -154,7 +164,8 @@ export function registerShortlinkTools(
     server.tool(
         'get_shortlink_info',
         'Retrieve source and compiler config from a CE short URL. Compiler entries are returned in the ' +
-            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}). Multi-pane shortlinks " +
+            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); a compiler whose output other " +
+            "compilers compile lists them as its `downstream`, each in the shape of `compile`'s `downstream`. Multi-pane shortlinks " +
             '(executors, conformance views, CMake trees, per-compiler filters/tools) are flattened — only ' +
             'the basic compile inputs survive.',
         {

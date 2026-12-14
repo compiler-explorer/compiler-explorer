@@ -307,7 +307,14 @@ describe('MCP shortlink tool', () => {
                         {
                             language: 'c++',
                             source: 'int main(){}',
-                            compilers: [{id: 'g161', options: '-O2', libs: [{id: 'boost', ver: '188'}]}],
+                            compilers: [
+                                {
+                                    id: 'g161',
+                                    options: '-O2',
+                                    libs: [{id: 'boost', ver: '188'}],
+                                    downstream: [{language: 'c++', compilers: [{id: 'clang', options: '-O1'}]}],
+                                },
+                            ],
                         },
                     ],
                 }),
@@ -322,6 +329,7 @@ describe('MCP shortlink tool', () => {
             compiler: 'g161',
             options: '-O2',
             libraries: [{id: 'boost', version: '188'}],
+            downstream: [{compiler: 'clang', options: '-O1', libraries: []}],
         });
     });
 });
@@ -875,6 +883,18 @@ describe('MCP compile tool', () => {
         };
         return {
             findCompiler: () => fakeBaseCompiler,
+            compileHere: (compiler: typeof fakeBaseCompiler, r: any) =>
+                compiler.compile(
+                    r.source,
+                    r.options,
+                    r.backendOptions,
+                    r.filters,
+                    r.bypassCache,
+                    r.tools,
+                    r.executeParameters,
+                    r.libraries,
+                    [],
+                ),
         } as unknown as CompileHandler;
     }
 
@@ -1089,6 +1109,49 @@ describe('MCP compile tool', () => {
         // human "1.88.0" should have been normalised to id "188" before reaching it.
         const passedLibraries = compileSpy.mock.calls[0][7];
         expect(passedLibraries).toEqual([{id: 'boost', version: '188'}]);
+    });
+
+    it("compiles a downstream on the first compiler's hand-off, with its libraries and options", async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const findCompilerSpy = vi.spyOn(compileHandler, 'findCompiler');
+        const baseCompiler = compileHandler.findCompiler('cpp2_cppfront' as any, 'cppfront_trunk');
+        const compileSpy = vi.spyOn(baseCompiler!, 'compile');
+        Object.assign(baseCompiler!, {
+            getInfo: () => ({
+                handoffLanguage: 'c++',
+                handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],
+                handoffOptions: '-std=c++20',
+            }),
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'main: () = {}',
+            language: 'cpp2_cppfront',
+            compiler: 'cppfront_trunk',
+            downstream: {compiler: 'g161'},
+        });
+        expect(result.isError).toBeUndefined();
+        expect(findCompilerSpy).toHaveBeenLastCalledWith('c++', 'g161');
+        const [source, options, backendOptions, , , , , libraries] = compileSpy.mock.calls[0];
+        expect([source, options, libraries]).toEqual(['', ['-std=c++20'], [{id: 'cpp2util', version: 'trunk'}]]);
+        expect(backendOptions.upstream).toMatchObject({
+            compiler: 'cppfront_trunk',
+            lang: 'cpp2_cppfront',
+            source: 'main: () = {}',
+        });
+    });
+
+    it("refuses a downstream for a compiler that doesn't hand on its output", async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        Object.assign(compileHandler.findCompiler('c++' as any, 'g161')!, {getInfo: () => ({})});
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({source: 'x', language: 'c++', compiler: 'g161', downstream: {}});
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toMatch(/handoffLanguage/);
     });
 
     it('passes the binary filters through to the compiler', async () => {

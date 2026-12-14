@@ -86,6 +86,13 @@ compile diagnostics move to `buildResult`. Output is line-capped (defaults: 500 
 caps to retrieve more. Read-only from the connector's point of view; sandbox effects
 do not escape the call.
 
+A compiler with a `handoffLanguage` in `list_compilers` (cppfront's C++, Nim's C, ...) can
+have its output compiled by a second compiler: give that one as `downstream`
+(`{compiler, options, libraries}`, all optional; the options and libraries default to the
+ones the hand-off needs). `execute`, `stdin`, `filters` and the caps then apply to the
+second compile, whose result is returned. If the first compile fails, its errors are
+returned instead.
+
 ### `lookup_asm_instruction`
 
 Retrieve documentation for an assembly mnemonic in a given instruction set
@@ -103,7 +110,8 @@ hash). Marked as a write tool with `idempotentHint: true`.
 Resolve an `https://godbolt.org/z/<id>` URL (or just the id) back into source plus
 compiler config. The returned compiler entries use the same shape `compile` accepts
 (`{compiler, options, libraries:[{id, version}]}`), so a shortlink can be re-compiled
-without translation. Multi-pane shortlinks (executors, conformance views, CMake trees)
+without translation. A compiler whose output other compilers compile lists them as its
+`downstream`, in the shape `compile`'s `downstream` takes. Multi-pane shortlinks (executors, conformance views, CMake trees)
 are flattened to the basic compile inputs. Read-only.
 
 ## Notes for tool authors
