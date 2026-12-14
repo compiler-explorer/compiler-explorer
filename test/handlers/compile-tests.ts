@@ -672,6 +672,7 @@ describe('Compiler tests', () => {
             canHandOn = true,
             madeUnits?: FiledataPair[],
             onlyWhenBypassing = false,
+            downstreamResult: object = {code: 0},
         ) {
             await compileHandler.setCompilers(
                 [
@@ -683,7 +684,7 @@ describe('Compiler tests', () => {
                         handoffLanguage: canHandOn ? 'b' : undefined,
                         fakeResult: {code: 0, handoff},
                     },
-                    {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: {code: 0}},
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: downstreamResult},
                 ],
                 null,
             );
@@ -731,6 +732,32 @@ describe('Compiler tests', () => {
             ]);
             // As an upstream, which isn't run.
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
+            const handoff = {
+                lang: 'b',
+                mainFile: 'out.c',
+                files: [{filename: 'out.c', contents: 'handed on'}],
+                lineSources: {file: 'example.up', lines: [null, 1]},
+            };
+            const line = (source: object) => ({text: 'x', source: {line: 2, ...source}});
+            const {body} = await compileDownstreamOf(handoff, true, undefined, false, {
+                code: 0,
+                asm: [
+                    line({file: '/app/example.up', mainsource: true}),
+                    line({file: 'example.up'}),
+                    line({file: 'example.c', mainsource: true}),
+                    line({file: 'header.h', mainsource: false}),
+                ],
+            });
+            expect(body.input.filters.dontMaskFilenames).toBe(true);
+            expect(body.asm.map((asm: {source: object}) => asm.source)).toEqual([
+                {file: null, line: 2},
+                {file: null, line: 2},
+                {file: 'example.c', line: 2, mainsource: false},
+                {file: 'header.h', line: 2, mainsource: false},
+            ]);
         });
 
         it('takes extra units from an upstream compile that made them, with no cache', async () => {
