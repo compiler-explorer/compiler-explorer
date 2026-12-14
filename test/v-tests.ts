@@ -22,17 +22,39 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 
 import {VCompiler} from '../lib/compilers/v.js';
+import {CacheKey} from '../types/compilation/compilation.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
-describe('V hand-off', () => {
+describe('VCompiler', () => {
+    const languages = {v: {id: 'v' as LanguageKey}};
+    const compiler = new VCompiler(
+        makeFakeCompilerInfo({exe: '/fake/v', lang: languages.v.id, handoffLanguage: 'c'}),
+        makeCompilationEnvironment({languages}),
+    );
+    const keyFor = (options: string[]) => ({options, backendOptions: {}}) as unknown as CacheKey;
+
+    it("names each request's output file after its own backend", () => {
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-b', 'js']))).toEqual(
+            path.join('/tmp/x', 'output.js'),
+        );
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor([]))).toEqual(path.join('/tmp/x', 'output.c'));
+        expect(compiler.getOutputFilename('/tmp/x', 'output', keyFor(['-native']))).toEqual(
+            path.join('/tmp/x', 'output'),
+        );
+    });
+
     it('hands on only C output', async () => {
-        const ce = makeCompilationEnvironment({languages: {v: {id: 'v' as LanguageKey}}});
-        const v = new VCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'v', handoffLanguage: 'c'}), ce);
-        const handoff = await (v as any).getHandoff({code: 0, compilationOptions: ['-b', 'js']}, 'output.js', {});
+        const handoff = await (compiler as any).getHandoff(
+            {code: 0, compilationOptions: ['-b', 'js']},
+            'output.js',
+            {},
+        );
         expect(handoff).toEqual({error: 'Only C output (the default -b c) can be handed on'});
     });
 });
