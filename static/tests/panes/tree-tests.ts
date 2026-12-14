@@ -139,4 +139,17 @@ describe('Tree editors', () => {
         (tree as any).onEditorOpen(2);
         expect(addFileForEditorId).not.toHaveBeenCalled();
     });
+
+    it('drops one that a layout saved earlier has as a file', () => {
+        const tree = Object.create(Tree.prototype) as Tree;
+        const removeFileByFileId = vi.fn();
+        Object.assign(tree, {
+            hub: {getEditorById: () => Object.create(DerivedEditor.prototype)},
+            multifileService: {getFileByEditorId: () => ({fileId: 4}), removeFileByFileId},
+            refresh: vi.fn(),
+            updateState: vi.fn(),
+        });
+        (tree as any).onEditorOpen(2);
+        expect(removeFileByFileId).toHaveBeenCalledWith(4);
+    });
 });

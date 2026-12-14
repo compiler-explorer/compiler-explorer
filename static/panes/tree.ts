@@ -353,10 +353,17 @@ export class Tree {
     }
 
     private onEditorOpen(editorId: number) {
-        // Another compiler's output isn't a file of the project: building the tree would compile it without the files
-        // it needs, and without the upstream's errors.
-        if (this.hub.getEditorById(editorId) instanceof DerivedEditor) return;
         const file = this.multifileService.getFileByEditorId(editorId);
+        // Another compiler's output isn't a file of the project: building the tree would compile it without the files
+        // it needs, and without the upstream's errors. A layout saved before this knew may have it as one.
+        if (this.hub.getEditorById(editorId) instanceof DerivedEditor) {
+            if (file) {
+                this.multifileService.removeFileByFileId(file.fileId);
+                this.refresh();
+                this.updateState();
+            }
+            return;
+        }
         if (!file) this.multifileService.addFileForEditorId(editorId);
         this.refresh();
         this.sendChangesToAllEditors();
