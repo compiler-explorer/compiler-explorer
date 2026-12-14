@@ -465,9 +465,11 @@ export class Executor extends Pane<ExecutorState> {
         return executionStatusWording;
     }
 
-    private requestProgress(): RequestProgress {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
         return {
             onStatus: status => {
+                if (!isCurrent()) return;
                 const description = describeRequestStatus(status, this.statusWording());
                 if (description) this.compileTimeLabel.text(` - ${description}`);
             },
@@ -513,6 +515,7 @@ export class Executor extends Pane<ExecutorState> {
     // it, so it's dropped, along with any request waiting behind it.
     private answerNow(request: CompilationRequest, result: CompilationResult): void {
         this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
         this.nextRequest = null;
         this.onCompileResponse(request, result, false);
     }
@@ -536,7 +539,10 @@ export class Executor extends Pane<ExecutorState> {
         this.pendingRequestSentAt = Date.now();
         this.pendingRequest = request;
         this.hub.compilerService
-            .submit(request, this.requestProgress())
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })

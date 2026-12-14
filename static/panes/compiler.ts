@@ -1491,9 +1491,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
-    private requestProgress(): RequestProgress {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
         return {
             onStatus: status => {
+                if (!isCurrent()) return;
                 const description = describeRequestStatus(status, executionStatusWording);
                 if (description) this.compileInfoLabel.text(` - ${description}`);
             },
@@ -1546,6 +1548,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private answerNow(request: CompilationRequest, result: CompilationResult): void {
         clearTimeout(this.pendingProgress);
         this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
         this.nextRequest = null;
         this.onCompileResponse(request, result, false);
     }
@@ -1571,7 +1574,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const progress = this.makeCompilingPlaceholderTimeout();
         this.pendingProgress = progress;
         this.compilerService
-            .submit(request, this.requestProgress())
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);
