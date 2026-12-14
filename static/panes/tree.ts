@@ -359,6 +359,11 @@ export class Tree {
         if (this.hub.getEditorById(editorId) instanceof DerivedEditor) {
             if (file) {
                 this.multifileService.removeFileByFileId(file.fileId);
+                for (const compilerId in this.ourCompilers) {
+                    const id = Number.parseInt(compilerId, 10);
+                    this.eventHub.emit('treeCompilerEditorExcludeChange', this.id, editorId, id);
+                }
+                if (file.isIncluded) this.sendCompileRequests();
                 this.refresh();
                 this.updateState();
             }

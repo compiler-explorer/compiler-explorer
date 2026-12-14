@@ -143,13 +143,22 @@ describe('Tree editors', () => {
     it('drops one that a layout saved earlier has as a file', () => {
         const tree = Object.create(Tree.prototype) as Tree;
         const removeFileByFileId = vi.fn();
+        const emit = vi.fn();
         Object.assign(tree, {
+            id: 1,
             hub: {getEditorById: () => Object.create(DerivedEditor.prototype)},
-            multifileService: {getFileByEditorId: () => ({fileId: 4}), removeFileByFileId},
+            eventHub: {emit},
+            ourCompilers: {3: true},
+            multifileService: {getFileByEditorId: () => ({fileId: 4, isIncluded: true}), removeFileByFileId},
             refresh: vi.fn(),
             updateState: vi.fn(),
         });
         (tree as any).onEditorOpen(2);
         expect(removeFileByFileId).toHaveBeenCalledWith(4);
+        // Its compilers stop showing the editor their results, and build again without it.
+        expect(emit.mock.calls).toEqual([
+            ['treeCompilerEditorExcludeChange', 1, 2, 3],
+            ['requestCompilation', false, 1],
+        ]);
     });
 });
