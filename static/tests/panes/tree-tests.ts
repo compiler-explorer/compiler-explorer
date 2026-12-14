@@ -26,6 +26,7 @@ import $ from 'jquery';
 import {describe, expect, it, vi} from 'vitest';
 
 import {MultifileFile} from '../../multifile-service.js';
+import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Tree} from '../../panes/tree.js';
 
 const rowTemplate = `<div>
@@ -122,5 +123,20 @@ describe('Tree dropped files', () => {
         await dropped;
 
         await vi.waitFor(() => expect(added).toEqual(['a.cpp', 'b.cpp']));
+    });
+});
+
+describe('Tree editors', () => {
+    it("doesn't take another compiler's output as one of its files", () => {
+        const tree = Object.create(Tree.prototype) as Tree;
+        const addFileForEditorId = vi.fn();
+        Object.assign(tree, {
+            hub: {getEditorById: () => Object.create(DerivedEditor.prototype)},
+            multifileService: {getFileByEditorId: () => undefined, addFileForEditorId},
+            refresh: vi.fn(),
+            sendChangesToAllEditors: vi.fn(),
+        });
+        (tree as any).onEditorOpen(2);
+        expect(addFileForEditorId).not.toHaveBeenCalled();
     });
 });

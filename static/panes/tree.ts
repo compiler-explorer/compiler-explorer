@@ -44,6 +44,7 @@ import {Settings, SiteSettings} from '../settings.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
+import {DerivedEditor} from './derived-editor.js';
 
 export interface TreeState extends MultifileServiceState {
     id: number;
@@ -352,6 +353,9 @@ export class Tree {
     }
 
     private onEditorOpen(editorId: number) {
+        // Another compiler's output isn't a file of the project: building the tree would compile it without the files
+        // it needs, and without the upstream's errors.
+        if (this.hub.getEditorById(editorId) instanceof DerivedEditor) return;
         const file = this.multifileService.getFileByEditorId(editorId);
         if (!file) this.multifileService.addFileForEditorId(editorId);
         this.refresh();
