@@ -364,6 +364,20 @@ describe('Benchmark panes', () => {
 });
 
 describe('Trees', () => {
+    it('Should give compilers beside a tree ids apart from its own', () => {
+        const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
+        data.sessions = [{id: 9, language: 'c++', source: '', compilers: [{id: 'g142', _internalid: 1}]}];
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(new ClientState(data));
+
+        const components = (item: any): any[] =>
+            item.componentState ? [item] : (item.content ?? []).flatMap(components);
+        const ids = components(gl.golden)
+            .filter(c => c.componentName === 'compiler')
+            .map(c => c.componentState.id);
+        expect(new Set(ids).size).toEqual(ids.length);
+    });
+
     it('Should give a chain under a tree ids of its own', () => {
         const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
         const chained = (id: string) => ({id, downstream: [{language: 'c', compilers: [{id: 'cg142'}]}]});
