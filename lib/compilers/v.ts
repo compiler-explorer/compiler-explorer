@@ -71,9 +71,10 @@ export class VCompiler extends BaseCompiler {
         backendOptions: Record<string, any>,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
-        // The wasm backend writes a binary module, which can only be shown disassembled. The module has no line
+        // The wasm and native backends write a binary, which can only be shown disassembled. It has no line
         // information, so the library code filter, which keeps only functions with source lines, would hide all of it.
-        if (this.getBackendFromOptions(options) === 'wasm') {
+        const backend = this.getBackendFromOptions(options);
+        if (backend === 'wasm' || backend === 'native') {
             filters.binaryObject = true;
             filters.libraryCode = false;
         }
