@@ -328,6 +328,9 @@ describe('Compiler language change', () => {
         compiler.onLanguageChange(1, 'c');
         expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
         (compiler as any).onLibrariesLoaded();
+        // The page finishing its layout mustn't let it compile before it has the new compiler
+        (compiler as any).onInitialised();
+        expect((compiler as any).deferCompiles).toBe(true);
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
         expect(addLibs).toHaveBeenCalledWith(libs);
     });

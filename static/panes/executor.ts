@@ -101,6 +101,8 @@ export class Executor extends Pane<ExecutorState> {
     // As for a compiler: a change of our editor's language waits for our libraries to load, or loses some.
     private librariesLoaded = false;
     private languageChangeWhileLoading?: string;
+    // As for a compiler: set while a change of language waits for its compiler.
+    private switchingLanguage = false;
     private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
@@ -199,14 +201,14 @@ export class Executor extends Pane<ExecutorState> {
         );
 
         // As for a compiler: also when they fail to load, and a change that waited undefers once it has its compiler.
-        let switching = false;
         try {
             await this.initLibraries(state);
         } finally {
-            switching = this.onLibrariesLoaded();
+            this.onLibrariesLoaded();
         }
+        const switching = this.switchingLanguage;
         this.updateCompilerInfo();
-        this.updateState();
+        if (!switching) this.updateState();
 
         if (this.sourceTreeId) {
             this.compile();
@@ -1065,7 +1067,7 @@ export class Executor extends Pane<ExecutorState> {
             }
         });
 
-        this.eventHub.on('initialised', this.undefer, this);
+        this.eventHub.on('initialised', this.onInitialised, this);
 
         if (MutationObserver !== undefined) {
             new MutationObserver(this.resize.bind(this)).observe(this.execStdinField[0], {
@@ -1306,14 +1308,17 @@ export class Executor extends Pane<ExecutorState> {
         }
     }
 
-    /** Applies a change of language that waited for our libraries, saying whether there was one. */
-    private onLibrariesLoaded(): boolean {
+    /** Applies a change of language that waited for our libraries. */
+    private onLibrariesLoaded() {
         this.librariesLoaded = true;
         const newLangId = this.languageChangeWhileLoading;
         this.languageChangeWhileLoading = undefined;
-        if (!newLangId || newLangId === this.currentLangId) return false;
-        this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
-        return true;
+        if (newLangId && newLangId !== this.currentLangId)
+            this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
+    }
+
+    private onInitialised() {
+        if (!this.switchingLanguage) this.undefer();
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
@@ -1341,12 +1346,14 @@ export class Executor extends Pane<ExecutorState> {
             const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
             // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
             this.deferCompiles = true;
+            this.switchingLanguage = true;
             this.initLangAndCompiler({
                 compilerName: '',
                 id: 0,
                 lang: newLangId,
                 compiler: remembered?.compiler ?? '',
             }).then(() => {
+                this.switchingLanguage = false;
                 if (start?.libs) this.libsWidget?.addLibs(start.libs);
                 this.updateCompilersSelector(remembered ?? {options: start?.options});
                 this.updateCompilerUI();

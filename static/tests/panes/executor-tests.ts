@@ -82,6 +82,9 @@ describe('Executor language change', () => {
         executor.onLanguageChange(1, 'c');
         expect(executor.initLangAndCompiler).not.toHaveBeenCalled();
         (executor as any).onLibrariesLoaded();
+        // The page finishing its layout mustn't let it compile before it has the new compiler
+        (executor as any).onInitialised();
+        expect((executor as any).deferCompiles).toBe(true);
         // The editor resends its source when the pane announces itself, once its libraries have loaded
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));

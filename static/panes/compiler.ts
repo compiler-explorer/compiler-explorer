@@ -202,6 +202,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     // the libraries the editor starts panes with (what a hand-off needs), or have the libraries' own load clear them.
     private librariesLoaded = false;
     private languageChangeWhileLoading?: LanguageKey;
+    // Set while a change of language waits for its compiler: until then, nothing may compile or save our state.
+    private switchingLanguage = false;
     private filters: Toggles;
     private optButton: JQuery<HTMLButtonElement>;
     private stackUsageButton: JQuery<HTMLButtonElement>;
@@ -402,19 +404,19 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.onCompilerChange.bind(this),
         );
         // Also when they fail to load: the next change of language would otherwise wait for good.
-        let switching = false;
         try {
             await this.initLibraries(state);
         } finally {
-            switching = this.onLibrariesLoaded();
+            this.onLibrariesLoaded();
         }
-        // A change of language that waited announces the new compiler, and undefers once it has it.
+        // A change of language that waited announces the new compiler, saves our state and undefers once it has it.
+        const switching = this.switchingLanguage;
         if (!switching) this.sendCompiler();
         this.updateCompilerInfo();
         this.updateButtons();
         // initPanerButtons() ran before this.compiler was resolved, so populate the tools menu now.
         this.initToolButtons();
-        this.updateState();
+        if (!switching) this.updateState();
 
         if (this.sourceTreeId) {
             this.compile();
@@ -429,14 +431,17 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    /** Applies a change of language that waited for our libraries, saying whether there was one. */
-    private onLibrariesLoaded(): boolean {
+    /** Applies a change of language that waited for our libraries. */
+    private onLibrariesLoaded() {
         this.librariesLoaded = true;
         const newLangId = this.languageChangeWhileLoading;
         this.languageChangeWhileLoading = undefined;
-        if (!newLangId || newLangId === this.currentLangId) return false;
-        this.onLanguageChange(this.sourceEditorId ?? false, newLangId, this.sourceTreeId ?? false);
-        return true;
+        if (newLangId && newLangId !== this.currentLangId)
+            this.onLanguageChange(this.sourceEditorId ?? false, newLangId, this.sourceTreeId ?? false);
+    }
+
+    private onInitialised() {
+        if (!this.switchingLanguage) this.undefer();
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & CompilerState) {
@@ -3191,7 +3196,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('languageChange', this.onLanguageChange, this);
         this.eventHub.on('themeChange', this.onThemeChange, this);
 
-        this.eventHub.on('initialised', this.undefer, this);
+        this.eventHub.on('initialised', this.onInitialised, this);
 
         // Dismiss on any click that isn't either in the opening element, inside
         // the popover or on any alert
@@ -3914,7 +3919,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
             const info = remembered ?? {options: start?.options};
             this.deferCompiles = true;
+            this.switchingLanguage = true;
             this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler}).then(() => {
+                this.switchingLanguage = false;
                 if (start?.libs) this.libsWidget?.addLibs(start.libs);
                 this.updateCompilersSelector(info);
                 this.updateState();
