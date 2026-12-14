@@ -106,21 +106,26 @@ describe('Chained compilers', () => {
 
     it("shows the upstream's failure instead of compiling", () => {
         compileOutput();
-        setMonacoEditorContent('int square(int num) { return num * ; }');
-        cy.contains('span.lm_title', 'C from').click();
-        monacoEditorTextShouldContain(derivedEditor(), 'compilation failed', 20000);
-        downstreamCompiler().find('.monaco-editor').should('not.contain.text', 'square:');
+        cy.get('@downstreamCompile.all').then(before => {
+            setMonacoEditorContent('int square(int num) { return num * ; }');
+            cy.contains('span.lm_title', 'C from').click();
+            monacoEditorTextShouldContain(derivedEditor(), 'compilation failed', 20000);
+            downstreamCompiler().find('.monaco-editor').should('not.contain.text', 'square:');
+            cy.get('@downstreamCompile.all').should('have.length', before.length);
+        });
     });
 
     it('executes the output', () => {
         setupAndWaitForCompilation();
         setMonacoEditorContent('#include <stdio.h>\nint main(void) { puts("from the chain"); return 0; }');
         openPaneFromCompiler('execute-output');
+        cy.wait('@downstreamCompile').its('request.body.lang').should('equal', 'c');
         findPane('Executor').find('.execution-stdout', {timeout: 20000}).should('contain.text', 'from the chain');
     });
 
     it('keeps the chain across a reload', () => {
         compileOutput();
+        cy.wait('@downstreamCompile');
         cy.reload();
         monacoEditorTextShouldContain(downstreamCompiler().find('.monaco-editor'), 'square:', 20000);
         cy.wait('@downstreamCompile');
