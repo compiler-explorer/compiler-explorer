@@ -159,29 +159,78 @@ describe('Normalizing clientstate', () => {
         expect(compilers[0].filters).toEqual(new ClientStateCompilerOptions());
     });
 
-    it('Should leave out derived editors and their compilers', () => {
-        const component = (componentName: string, componentState: object) => ({
-            type: 'component',
-            componentName,
-            componentState,
-        });
-        const normalizer = new ClientStateNormalizer();
-        normalizer.fromGoldenLayout({
+    const component = (componentName: string, componentState: object) => ({
+        type: 'component',
+        componentName,
+        componentState,
+    });
+    const chainLayout = (...more: object[]) =>
+        ({
             content: [
                 {
                     type: 'row',
                     content: [
                         component('codeEditor', {id: 1, lang: 'cpp2_cppfront', source: 'main: () = {}'}),
                         component('compiler', {id: 1, compiler: 'cppfront_trunk', source: 1, lang: 'cpp2_cppfront'}),
-                        component('derivedEditor', {id: 2, lang: 'c++', upstream: {compiler: 1}}),
+                        component('derivedEditor', {id: 2, lang: 'c++', upstream: {compiler: 1, output: 'handoff'}}),
                         component('compiler', {id: 2, compiler: 'g142', source: 2, lang: 'c++'}),
+                        ...more,
                     ],
                 },
             ],
-        } as unknown as GoldenLayoutRootStruct);
+        }) as unknown as GoldenLayoutRootStruct;
+
+    it('Should nest derived editors under their upstream compiler', () => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(chainLayout());
+
+        const sessions = normalizer.normalized.sessions;
+        expect(sessions.map(session => session.id)).toEqual([1]);
+        const downstream = sessions[0].compilers[0].downstream!;
+        expect(downstream.map(session => session.language)).toEqual(['c++']);
+        expect(downstream[0].compilers.map(compiler => compiler.id)).toEqual(['g142']);
+    });
+
+    it('Should leave out derived editors whose upstream is missing or a cycle', () => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(
+            chainLayout(
+                component('derivedEditor', {id: 3, lang: 'c', upstream: {compiler: 9}}),
+                component('derivedEditor', {id: 4, lang: 'c', upstream: {compiler: 5}}),
+                component('compiler', {id: 5, compiler: 'cg142', source: 4, lang: 'c'}),
+            ),
+        );
 
         expect(normalizer.normalized.sessions.map(session => session.id)).toEqual([1]);
-        expect(normalizer.normalized.sessions[0].compilers.map(compiler => compiler.id)).toEqual(['cppfront_trunk']);
+        expect(normalizer.normalized.sessions[0].compilers[0].downstream!.length).toEqual(1);
+    });
+
+    it('Should round-trip a chain through a layout', () => {
+        const state = new ClientState({
+            sessions: [
+                {
+                    id: 1,
+                    language: 'cpp2_cppfront',
+                    source: 'main: () = {}',
+                    compilers: [
+                        {
+                            id: 'cppfront_trunk',
+                            downstream: [{language: 'c++', compilers: [{id: 'g142', options: '-O2'}]}],
+                        },
+                    ],
+                },
+            ],
+        });
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(state);
+
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(gl.golden);
+        const compiler = normalizer.normalized.sessions[0].compilers[0];
+        expect(compiler.id).toEqual('cppfront_trunk');
+        expect(compiler.downstream![0].compilers.map(c => [c.id, c.options])).toEqual([['g142', '-O2']]);
+        // The state given to the goldenifier is left as it was.
+        expect(state.sessions.length).toEqual(1);
     });
 });
 

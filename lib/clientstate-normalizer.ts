@@ -63,7 +63,8 @@ export type GoldenLayoutRootStruct = {
 
 export class ClientStateNormalizer {
     normalized = new ClientState();
-    private derivedSessionIds = new Set<number | null>();
+    // Each derived editor's id, and the id of the compiler whose hand-off it shows.
+    private derivedEditors = new Map<number, number>();
     rootContent: Array<BasicGoldenLayoutStruct> | undefined;
 
     fromGoldenLayoutContent(content: BasicGoldenLayoutStruct[]) {
@@ -251,10 +252,16 @@ export class ClientStateNormalizer {
                     tree.fromJsonData(component.componentState);
                     break;
                 }
-                case 'derivedEditor':
-                    // Its source is another compiler's output, which a client state can't express (#10051).
-                    this.derivedSessionIds.add(component.componentState.id);
+                case 'derivedEditor': {
+                    const {id, lang, upstream} = component.componentState;
+                    const session = this.normalized.findOrCreateSession(id);
+                    session.language = lang;
+                    // Only the hand-off can be chained so far.
+                    if (upstream.output === undefined || upstream.output === 'handoff') {
+                        this.derivedEditors.set(id, upstream.compiler);
+                    }
                     break;
+                }
                 case 'codeEditor': {
                     const session = this.normalized.findOrCreateSession(component.componentState.id);
                     session.language = component.componentState.lang;
@@ -370,13 +377,61 @@ export class ClientStateNormalizer {
         if (globj.content) {
             this.fromGoldenLayoutContent(globj.content);
         }
-        // Leave out derived editors, and the compilers on them (#10051): as ordinary sessions, they'd compile the wrong code.
-        this.normalized.sessions = this.normalized.sessions.filter(session => !this.derivedSessionIds.has(session.id));
+        this.nestDerivedSessions(globj.content ?? []);
+    }
+
+    // A derived editor's session goes in its upstream compiler's downstream. One whose upstream isn't there, or which is
+    // its own upstream, is left out: as an ordinary session, it would compile the wrong code.
+    private nestDerivedSessions(content: BasicGoldenLayoutStruct[]) {
+        const upstreamOf = (sessionId: number) => {
+            const compilerId = this.derivedEditors.get(sessionId);
+            return compilerId === undefined ? null : this.findCompilerInGoldenLayout(content, compilerId);
+        };
+        for (const [sessionId, compilerId] of this.derivedEditors) {
+            const upstream = upstreamOf(sessionId);
+            if (!upstream) continue;
+            const seen = new Set([sessionId]);
+            let source = upstream.componentState.source;
+            while (source && this.derivedEditors.has(source) && !seen.has(source)) {
+                seen.add(source);
+                source = upstreamOf(source)?.componentState.source;
+            }
+            if (source && seen.has(source)) continue;
+            const {source: editorId, tree: treeId} = upstream.componentState;
+            const owner = editorId
+                ? this.normalized.findOrCreateSession(editorId)
+                : this.normalized.findOrCreateTree(treeId);
+            const compiler = owner.findOrCreateCompiler(compilerId);
+            const session = this.normalized.findSessionById(sessionId);
+            if (session) (compiler.downstream ??= []).push(session);
+        }
+        this.normalized.sessions = this.normalized.sessions.filter(
+            session => !this.derivedEditors.has(session.id ?? 0),
+        );
     }
 }
 
 class GoldenLayoutComponents {
+    // The compiler panes made so far, and the derived editors to point at them once their ids are known.
+    protected compilerPanes = new Map<ClientStateCompiler, GoldenLayoutComponentStruct>();
+    protected derivedEditors: {editor: GoldenLayoutComponentStruct; upstream: ClientStateCompiler}[] = [];
+
     createSourceComponent(session: ClientStateSession, customSessionId?: number): GoldenLayoutComponentStruct {
+        if (session.upstream) {
+            const editor = {
+                type: 'component',
+                componentName: 'derivedEditor',
+                componentState: {
+                    id: customSessionId || session.id,
+                    lang: session.language,
+                    upstream: {compiler: 0, output: 'handoff'},
+                },
+                isClosable: true,
+                reorderEnabled: true,
+            };
+            this.derivedEditors.push({editor, upstream: session.upstream});
+            return editor;
+        }
         const editor = {
             type: 'component',
             componentName: 'codeEditor',
@@ -585,7 +640,7 @@ class GoldenLayoutComponents {
         customSessionId?: number,
         idxCompiler?: number,
     ) {
-        return {
+        const pane = {
             type: 'component',
             componentName: 'compiler',
             componentState: {
@@ -601,6 +656,8 @@ class GoldenLayoutComponents {
             isClosable: true,
             reorderEnabled: true,
         };
+        this.compilerPanes.set(compiler, pane);
+        return pane;
     }
 
     createCompilerComponentForTree(
@@ -609,7 +666,7 @@ class GoldenLayoutComponents {
         customTreeId: number | null,
         idxCompiler?: number,
     ) {
-        return {
+        const pane = {
             type: 'component',
             componentName: 'compiler',
             componentState: {
@@ -626,6 +683,8 @@ class GoldenLayoutComponents {
             isClosable: true,
             reorderEnabled: true,
         };
+        this.compilerPanes.set(compiler, pane);
+        return pane;
     }
 
     // Executor overrides can be stored on the executor itself or on its compiler (which is where
@@ -1179,6 +1238,24 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
     }
 
     fromClientState(state: ClientState) {
+        this.layoutFromClientState(withDownstreamSessions(state));
+        this.linkDerivedEditors();
+    }
+
+    // Points each derived editor at its upstream's pane. Panes the layout left without an id get one, as the page would
+    // otherwise number them itself, possibly reusing the ids given here.
+    private linkDerivedEditors() {
+        if (this.derivedEditors.length === 0) return;
+        const panes = [...this.compilerPanes.values()];
+        let nextId = Math.max(0, ...panes.map(pane => pane.componentState.id ?? 0)) + 1;
+        for (const pane of panes) pane.componentState.id ??= nextId++;
+        for (const {editor, upstream} of this.derivedEditors) {
+            const pane = this.compilerPanes.get(upstream);
+            if (pane) editor.componentState.upstream.compiler = pane.componentState.id;
+        }
+    }
+
+    private layoutFromClientState(state: ClientState) {
         this.golden = {
             settings: {
                 hasHeaders: true,
@@ -1427,6 +1504,28 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             }
         }
     }
+}
+
+/**
+ * The state with each compiler's downstream sessions as sessions of their own, after the others, each fed by its
+ * upstream compiler. The state's own sessions are left as they are.
+ */
+function withDownstreamSessions(state: ClientState): ClientState {
+    const editorIds = [
+        ...state.sessions.map(session => session.id ?? 0),
+        ...state.trees.flatMap(tree => tree.files.map(file => file.editorId)),
+    ];
+    let nextId = Math.max(0, ...editorIds) + 1;
+    const sessions = [...state.sessions];
+    const compilers = [...state.sessions, ...state.trees].flatMap(owner => owner.compilers);
+    for (let i = 0; i < compilers.length; i++) {
+        for (const downstream of compilers[i].downstream ?? []) {
+            const session = Object.assign(new ClientStateSession(), downstream, {id: nextId++, upstream: compilers[i]});
+            sessions.push(session);
+            compilers.push(...session.compilers);
+        }
+    }
+    return Object.assign(new ClientState(), state, {sessions});
 }
 
 // Decode a base64/inline client-state buffer into a raw config object, transparently
