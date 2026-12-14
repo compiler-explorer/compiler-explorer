@@ -4157,7 +4157,7 @@ export class BaseCompiler {
                 const start = performance.now();
                 compilationQueueTimeHistogram.observe((start - queueTime) / 1000);
                 const res = await (async () => {
-                    source = this.preProcess(source, filters);
+                    source = this.preProcess(source, filters, options);
 
                     if (backendOptions.executorRequest && !asUpstream) {
                         const started = await this.handleExecution(adaptedRequest, executeOptions, bypassCache);
@@ -4970,7 +4970,7 @@ but nothing was dumped. Possible causes are:
         return this.handlePostProcessResult(result, await this.exec('bash', ['-c', postCommand], {maxOutput: maxSize}));
     }
 
-    preProcess(source: string, filters: CompilerOutputOptions): string {
+    preProcess(source: string, filters: CompilerOutputOptions, options: string[] = []): string {
         if (filters.binary && !this.stubRe.test(source)) {
             source += `\n${this.stubText}\n`;
         }
