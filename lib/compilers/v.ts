@@ -82,6 +82,17 @@ export class VCompiler extends BaseCompiler {
         }
     }
 
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        if (this.getBackendFromOptions(result.compilationOptions ?? []) !== 'c') {
+            return {error: 'Only C output (the default -b c) can be handed on'};
+        }
+        return super.getHandoffOutputs(result, outputFilename, filters);
+    }
+
     override getSharedLibraryPathsAsArguments(libraries: SelectedLibraryVersion[], libDownloadPath?: string) {
         return [];
     }
