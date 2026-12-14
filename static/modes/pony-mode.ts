@@ -89,7 +89,8 @@ monaco.languages.setMonarchTokensProvider('pony', {
             [/\/\*/, 'comment', '@comment'],
             [/"""/, 'string', '@docstring'],
             [/"/, 'string', '@string'],
-            [/'(?:[^\\']|\\(?:[\\'"0abefnrtv]|x[0-9a-fA-F]{2}))'/, 'string'],
+            // A character literal may hold several characters or escapes, which Pony packs into one integer.
+            [/'(?:[^\\']|\\.)+'/, 'string'],
             [/#(?:read|send|share|alias|any)\b/, 'keyword'],
             [/[A-Z]\w*'*/, 'type.identifier'],
             [/[a-z_]\w*'*/, {cases: {'@keywords': 'keyword', '@capabilities': 'keyword', '@default': 'identifier'}}],
