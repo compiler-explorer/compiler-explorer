@@ -1199,7 +1199,7 @@ export class Executor extends Pane<ExecutorState> {
             options: this.options,
             execArgs: this.executionArguments,
             execStdin: this.executionStdin,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId,
             compilationPanelShown: !this.panelCompilation.hasClass('d-none'),
             compilerOutShown: !this.compilerOutputSection.hasClass('d-none'),

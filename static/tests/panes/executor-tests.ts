@@ -90,9 +90,18 @@ describe('Executor libraries', () => {
             compiler: {id: 'g162', name: 'x86-64 gcc 16.2', libsArr: []},
             libsButton: $('<button>'),
             onLibsChanged: vi.fn(),
+            panelCompilation: $('<div>'),
+            compilerOutputSection: $('<div>'),
+            panelArgs: $('<div>'),
+            panelStdin: $('<div>'),
+            toggleWrapButton: {get: () => ({wrap: false})},
+            paneRenaming: {addState: vi.fn()},
+            fontScale: {addState: vi.fn()},
+            compilerShared: {getOverrides: () => [], getRuntimeTools: () => []},
         });
 
         await executor.initLibraries({libs: [{name: 'fmt', ver: '1'}]} as any);
+        expect(executor.getCurrentState().libs).toEqual([{name: 'fmt', ver: '1'}]);
         await executor.updateLibraries();
 
         expect((executor as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);

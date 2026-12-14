@@ -477,9 +477,15 @@ describe('Compiler libraries', () => {
             compiler: {id: 'g162', name: 'x86-64 gcc 16.2', libsArr: []},
             libsButton: $('<button>'),
             onLibsChanged: vi.fn(),
+            compilerInfo: {},
+            paneRenaming: {addState: vi.fn()},
+            fontScale: {addState: vi.fn()},
+            filters: {get: () => ({})},
+            compilerShared: {getOverrides: () => [], getRuntimeTools: () => []},
         });
 
         await compiler.initLibraries({libs: [{name: 'fmt', ver: '1'}]});
+        expect(compiler.getCurrentState().libs).toEqual([{name: 'fmt', ver: '1'}]);
         await compiler.updateLibraries();
 
         expect((compiler as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);

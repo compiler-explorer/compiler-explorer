@@ -795,6 +795,13 @@ export class LibsWidget {
         return result;
     }
 
+    // The libraries to save with the pane: the saved state's own, as given, until they could be applied.
+    getLibsToSave(): Lib[] | undefined {
+        if (this.unappliedState === null) return this.get();
+        const libs = this.unappliedState.libs;
+        return libs === undefined ? undefined : stateLibsToLibs(libs);
+    }
+
     listUsedLibs(): Record<string, string> {
         const libs: Record<string, string> = {};
         const currentAvailableLibs = this.availableLibs[this.currentLangId][this.currentCompilerId];
