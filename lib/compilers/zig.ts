@@ -27,16 +27,21 @@ import path from 'node:path';
 import Semver from 'semver';
 import _ from 'underscore';
 
+import type {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {CompilerOutputOptions, ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
 import {asSafeVer} from '../utils.js';
 import {ZigParser} from './argument-parsers.js';
 
 export class ZigCompiler extends BaseCompiler {
     private readonly self_hosted_cli: boolean;
+    // Before 0.11, zig's C output can't be built: its panic handler (see preProcess) has no @trap.
+    private readonly c_backend: boolean;
 
     static get key() {
         return 'zig';
@@ -57,13 +62,58 @@ export class ZigCompiler extends BaseCompiler {
             this.compiler.irArg = ['--emit', 'llvm-ir'];
         }
         this.compiler.minIrArgs = ['--emit llvm-ir', '-femit-llvm-ir'];
+        this.c_backend =
+            this.compiler.semver === 'trunk' ||
+            !!(this.compiler.semver && Semver.gte(asSafeVer(this.compiler.semver), '0.11.0', true));
+    }
+
+    /** Whether the options ask for C instead of machine code. */
+    private writesC(options: string[]): boolean {
+        return this.c_backend && options.findLast(option => option.startsWith('-ofmt=')) === '-ofmt=c';
+    }
+
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
+        if (this.writesC(options)) {
+            // The C is the output: there's no machine code to disassemble, nor a control flow graph to draw from it.
+            filters.binary = filters.binaryObject = false;
+            delete backendOptions.produceCfg;
+        }
+    }
+
+    override prepareArguments(
+        userOptions: string[],
+        filters: ParseFiltersAndOutputOptions,
+        backendOptions: Record<string, any>,
+        inputFilename: string,
+        outputFilename: string,
+        libraries: SelectedLibraryVersion[],
+        overrides: ConfiguredOverrides,
+    ) {
+        // What runs is the program, whatever the options ask to be shown.
+        if (filters.execute && this.writesC(userOptions))
+            userOptions = userOptions.filter(option => !option.startsWith('-ofmt='));
+        return super.prepareArguments(
+            userOptions,
+            filters,
+            backendOptions,
+            inputFilename,
+            outputFilename,
+            libraries,
+            overrides,
+        );
     }
 
     override getSharedLibraryPathsAsArguments(): string[] {
         return [];
     }
 
-    override preProcess(source: string): string {
+    override preProcess(source: string, filters: CompilerOutputOptions, options: string[]): string {
         if (Semver.eq(asSafeVer(this.compiler.semver), '0.2.0', true)) {
             source += '\n';
             source += 'extern fn zig_panic() noreturn;\n';
@@ -93,15 +143,17 @@ export class ZigCompiler extends BaseCompiler {
             source += '    zig_panic();\n';
             source += '}\n';
         } else {
+            // C output is compiled and linked by another compiler, where nothing defines zig_panic.
+            const writesC = this.writesC(options);
             source += '\n';
-            source += 'extern fn zig_panic() noreturn;\n';
+            if (!writesC) source += 'extern fn zig_panic() noreturn;\n';
             source +=
                 'pub fn panic(msg: []const u8, error_return_trace: ' +
                 '?*@import("std").builtin.StackTrace, ret_addr: ?usize) noreturn {\n';
             source += '    _ = msg;\n';
             source += '    _ = error_return_trace;\n';
             source += '    _ = ret_addr;\n';
-            source += '    zig_panic();\n';
+            source += writesC ? '    @trap();\n' : '    zig_panic();\n';
             source += '}\n';
         }
 
@@ -119,13 +171,14 @@ export class ZigCompiler extends BaseCompiler {
         // strip '.s' if we aren't executing
         const name = filters.execute ? desiredName : desiredName.slice(0, -2);
 
+        const writesC = this.writesC(userOptions);
         // '-fno-strip' doesn't work on versions 0.7.0 - 0.9.0
         if (this.compiler.semver) {
             const ver = asSafeVer(this.compiler.semver);
             if (Semver.gt(ver, '0.9.0', true) || Semver.lt(ver, '0.7.0', true)) {
                 options.push('-fno-strip');
             }
-            if (Semver.gte(ver, '0.11.0', true) && !filters.binary) {
+            if (Semver.gte(ver, '0.11.0', true) && !filters.binary && !writesC) {
                 // Ensures assembtly dump, not needed up to 0.14.1 but added just in case
                 // (as of Jul 2025 needed for trunk)
                 options.push('-fllvm');
@@ -140,6 +193,9 @@ export class ZigCompiler extends BaseCompiler {
 
             if (filters.binary) {
                 options.push('-femit-bin=' + desiredName);
+            } else if (writesC) {
+                // The C is the "binary". With libc, a main is exported for the C compiler's start code to call.
+                options.push('-lc', '-femit-bin=' + desiredName);
             } else {
                 options.push('-fno-emit-bin', '-femit-asm=' + desiredName);
             }
@@ -169,6 +225,20 @@ export class ZigCompiler extends BaseCompiler {
             if (filters.intel) options = options.concat('-mllvm', '--x86-asm-syntax=intel');
         }
         return options;
+    }
+
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        if (!this.writesC(options)) return super.processAsm(result, filters, options);
+        return {...new AsmParserCpp().process(result.asm, filters), languageId: 'c'};
+    }
+
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        if (!this.writesC(result.compilationOptions ?? [])) return {error: 'Only C output (-ofmt=c) can be handed on'};
+        return super.getHandoffOutputs(result, outputFilename, filters);
     }
 
     override getIncludeArguments(libraries: SelectedLibraryVersion[]) {
