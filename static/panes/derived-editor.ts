@@ -126,6 +126,8 @@ export class DerivedEditor extends Editor {
         this.updateTitle();
         this.updateState();
         this.numberUsedLines();
+        // It counts as an editor now, so one that was the only editor can be closed.
+        for (const editor of this.hub.editors) this.hub.updateCloseButtons(editor.container);
         // Our panes were sending the upstream's request, and showing lines in the upstream source's numbering: they
         // compile the text now, even when they don't compile on every change.
         if (this.maybeEmitChange(true) && !this.settings.compileOnChange) {

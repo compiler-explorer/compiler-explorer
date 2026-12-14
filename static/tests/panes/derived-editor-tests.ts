@@ -153,6 +153,7 @@ describe('Derived editor', () => {
             loadSaveButton: {toggle: vi.fn(), off: () => ({on: vi.fn()})},
             container: {parent: {config}},
             updateState: vi.fn(),
+            hub: {editors: [], updateCloseButtons: vi.fn()},
         });
         editor.detach();
         expect(config.componentName).toEqual('codeEditor');
