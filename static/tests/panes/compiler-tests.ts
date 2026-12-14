@@ -236,6 +236,7 @@ describe('Compiler language change', () => {
         const compiler = Object.create(Compiler.prototype) as Compiler;
         Object.assign(compiler, {
             initialStateLoaded: true,
+            librariesLoaded: true,
             deferCompiles: false,
             needsCompile: false,
             sourceEditorId: 1,
@@ -313,6 +314,22 @@ describe('Compiler language change', () => {
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
         expect(addLibs).toHaveBeenCalledWith(libs);
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
+    });
+
+    it('waits for its libraries to load, so it keeps the ones its editor starts panes with', async () => {
+        const compiler = compilerForEditor(false);
+        const libs = [{name: 'nimbase', ver: '242'}];
+        const addLibs = vi.fn();
+        Object.assign(compiler, {
+            librariesLoaded: false,
+            hub: {getEditorById: () => ({newPaneStart: () => ({libs})})},
+            libsWidget: {addLibs},
+        });
+        compiler.onLanguageChange(1, 'c');
+        expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
+        (compiler as any).onLibrariesLoaded();
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
+        expect(addLibs).toHaveBeenCalledWith(libs);
     });
 
     it('still compiles when asked to while switching, whatever compileOnChange says', async () => {

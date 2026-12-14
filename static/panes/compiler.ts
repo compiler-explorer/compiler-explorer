@@ -198,6 +198,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private recentInstructionSet: InstructionSet | null;
     private currentLangId: string | null;
     private initialStateLoaded: boolean;
+    // A change of our editor's language that arrives while our libraries load waits for them: before, it would lose
+    // the libraries the editor starts panes with (what a hand-off needs), or have the libraries' own load clear them.
+    private librariesLoaded = false;
+    private languageChangeWhileLoading?: LanguageKey;
     private filters: Toggles;
     private optButton: JQuery<HTMLButtonElement>;
     private stackUsageButton: JQuery<HTMLButtonElement>;
@@ -415,6 +419,17 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // so the editorChange arrives before currentLangId is set and gets ignored.
             this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
             this.undefer();
+        }
+
+        this.onLibrariesLoaded();
+    }
+
+    private onLibrariesLoaded(): void {
+        this.librariesLoaded = true;
+        const newLangId = this.languageChangeWhileLoading;
+        this.languageChangeWhileLoading = undefined;
+        if (newLangId && newLangId !== this.currentLangId) {
+            this.onLanguageChange(this.sourceEditorId ?? false, newLangId, this.sourceTreeId ?? false);
         }
     }
 
@@ -3871,6 +3886,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             (this.sourceEditorId && this.sourceEditorId === editorId) ||
             (this.sourceTreeId && this.sourceTreeId === treeId)
         ) {
+            if (!this.librariesLoaded) {
+                this.languageChangeWhileLoading = newLangId;
+                return;
+            }
             const languages = languagesService.getLanguagesOrFail();
             const oldLangId = this.currentLangId ?? '';
             this.currentLangId = newLangId;

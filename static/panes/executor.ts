@@ -98,6 +98,9 @@ export class Executor extends Pane<ExecutorState> {
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
     private initialStateLoaded = false;
+    // As for a compiler: a change of our editor's language waits for our libraries to load, or loses some.
+    private librariesLoaded = false;
+    private languageChangeWhileLoading?: string;
     private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
@@ -207,6 +210,12 @@ export class Executor extends Pane<ExecutorState> {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
             this.undefer();
         }
+
+        this.librariesLoaded = true;
+        const newLangId = this.languageChangeWhileLoading;
+        this.languageChangeWhileLoading = undefined;
+        if (newLangId && newLangId !== this.currentLangId)
+            this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
     }
 
     override initializeCompilerInfo(state: PaneState) {
@@ -1301,6 +1310,10 @@ export class Executor extends Pane<ExecutorState> {
         // As for a compiler: one that arrives before the pane has its own language and compiler would reset them.
         if (!this.initialStateLoaded) return;
         if (this.sourceEditorId === editorId && this.currentLangId) {
+            if (!this.librariesLoaded) {
+                this.languageChangeWhileLoading = newLangId;
+                return;
+            }
             const languages = languagesService.getLanguagesOrFail();
             const oldLangId = this.currentLangId;
             this.currentLangId = newLangId;
