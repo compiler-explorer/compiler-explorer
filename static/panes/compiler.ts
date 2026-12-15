@@ -183,6 +183,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
+    // The request in flight, and its "Compiling..." timer. A response to any other request is no longer wanted.
+    private pendingRequest?: CompilationRequest;
+    private pendingProgress?: ReturnType<typeof setTimeout>;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     private decorations: Decorations;
     private prevDecorations: string[];
@@ -1456,15 +1459,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 const upstreamError = sourceEditor?.getUpstreamError();
                 sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
-                    this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                    this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {
-                    this.onCompileResponse(request, this.errorResult(`<${upstreamError}>`), false);
+                    this.answerNow(request, this.errorResult(`<${upstreamError}>`));
                 } else {
                     this.sendCompile(request);
                 }
             })
             .catch(error => {
-                this.onCompileResponse(
+                this.answerNow(
                     {
                         source: this.source,
                         compiler: this.compiler?.id || '',
@@ -1473,7 +1476,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                         files: [],
                     },
                     this.errorResult('Failed to expand includes: ' + error.message),
-                    false,
                 );
             });
     }
@@ -1488,9 +1490,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
-    private requestProgress(): RequestProgress {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
         return {
             onStatus: status => {
+                if (!isCurrent()) return;
                 const description = describeRequestStatus(status, executionStatusWording);
                 if (description) this.compileInfoLabel.text(` - ${description}`);
             },
@@ -1538,8 +1542,22 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             });
     }
 
+    // Answers without asking the server. The response to a request still in flight would arrive after this and replace
+    // it, so it's dropped, along with any request waiting behind it.
+    private answerNow(request: CompilationRequest, result: CompilationResult): void {
+        clearTimeout(this.pendingProgress);
+        this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
+        this.nextRequest = null;
+        this.onCompileResponse(request, result, false);
+    }
+
     sendCompile(request: CompilationRequest) {
-        const onCompilerResponse = this.onCompileResponse.bind(this);
+        const onCompilerResponse = (request: CompilationRequest, result: CompilationResult, cached: boolean) => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.onCompileResponse(request, result, cached);
+        };
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -1549,11 +1567,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
         this.pendingRequestSentAt = Date.now();
+        this.pendingRequest = request;
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
+        this.pendingProgress = progress;
         this.compilerService
-            .submit(request, this.requestProgress())
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);
