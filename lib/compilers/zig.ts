@@ -190,6 +190,10 @@ export class ZigCompiler extends BaseCompiler {
             const outputDir = path.dirname(outputFilename);
             // -fno-strip: Do not strip debug info
             options.push('--cache-dir', outputDir, '--name', name);
+            // Without a target, zig builds for the CPU of whichever machine runs it, so the same request would give
+            // different output on different hosts. Plain x86_64-linux would mean musl, which zig builds from source for
+            // -lc and which takes too long to finish here, so name the gnu ABI.
+            if (!userOptions.includes('-target')) options.push('-target', 'x86_64-linux-gnu');
 
             if (filters.binary) {
                 options.push('-femit-bin=' + desiredName);

@@ -473,3 +473,28 @@ describe('Compiler announcing its compiler', () => {
         expect(emit).toHaveBeenCalledWith('compiler', 3, null, undefined, 1, 0, 'Editor #1', undefined);
     });
 });
+
+describe('Compiler answering without the server', () => {
+    it('drops the response to a request still in flight, which would replace the answer', async () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        let respond: (value: unknown) => void = () => {};
+        const onCompileResponse = vi.fn(function (this: any, request: unknown) {
+            this.pendingRequestSentAt = 0;
+        });
+        Object.assign(compiler, {
+            pendingRequestSentAt: 0,
+            eventHub: {emit: vi.fn()},
+            compilerService: {submit: () => new Promise(resolve => (respond = resolve))},
+            makeCompilingPlaceholderTimeout: () => undefined,
+            requestProgress: () => undefined,
+            onCompileResponse,
+        });
+        const inFlight = {source: 'good'} as any;
+        const upstreamError = {source: ''} as any;
+        compiler.sendCompile(inFlight);
+        (compiler as any).answerNow(upstreamError, {code: -1});
+        respond({result: {code: 0}});
+        await Promise.resolve();
+        expect(onCompileResponse.mock.calls.map(call => call[0])).toEqual([upstreamError]);
+    });
+});
