@@ -25,11 +25,24 @@
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 
+import {
+    DEFAULT_BENCHMARK_ARGS,
+    DEFAULT_BENCHMARK_LIB,
+    findNoop,
+    hardwareNote,
+    linkedDebugLibrary,
+    looksOptimised,
+    looksOptimisedAway,
+    parseBenchmarkJson,
+    resultsNotice,
+} from '../../../shared/benchmark-results.js';
 import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {Remote} from '../../../types/compiler.interfaces.js';
+import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
+import {ArtifactType} from '../../../types/tool.interfaces.js';
 import type {BaseCompiler} from '../../base-compiler.js';
 import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
@@ -89,12 +102,91 @@ export function effectiveBinaryFilters(
     return {applied, dropped, droppedByOptions};
 }
 
+export function noBenchmarkSupport(language: string): string {
+    return `Language "${language}" has no benchmark mode: it needs Google Benchmark, which only some languages (such as C++) have.`;
+}
+
+// Four significant figures is plenty for a timing, and keeps the JSON short.
+function sig(value: number): number {
+    return Number(value.toPrecision(4));
+}
+
+/**
+ * What a benchmark run found, in the shape the tool returns: Google Benchmark's results (decoded from the artifact the
+ * benchmark pane reads) and the warnings the pane would show beside them. Times are nanoseconds per iteration; with
+ * repetitions they are medians, and the stddevs are over the repetitions.
+ */
+export function summariseBenchmark(
+    result: CompilationResult,
+    userArguments: string,
+): {benchmark?: Record<string, unknown>; warnings: string[]} {
+    // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither is
+    // there if the build failed, and then buildResult says why.
+    const exec = result.execResult ?? (result.didExecute ? result : undefined);
+    if (!exec) return {warnings: []};
+    const artifact = exec.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
+    // A sub-server's JSON is only as well formed as it chooses to be.
+    const parsed =
+        typeof artifact?.content === 'string'
+            ? parseBenchmarkJson(Buffer.from(artifact.content, 'base64').toString('utf8'))
+            : undefined;
+    const rows = parsed?.rows ?? [];
+
+    const warnings: string[] = [];
+    const notice = resultsNotice(exec, !!artifact, rows.length);
+    if (notice) warnings.push(notice);
+    if (!looksOptimised(userArguments)) {
+        warnings.push('The options have no optimisation flag such as -O2, so this times an unoptimised build.');
+    }
+    if (parsed && rows.length > 0 && linkedDebugLibrary(parsed.context)) {
+        warnings.push(
+            'This ran with a Debug build of Google Benchmark, usually because the compiler has no Release one. ' +
+                'Most timings are unaffected, but calls into the library, such as PauseTiming, are slower.',
+        );
+    }
+    const noop = findNoop(rows);
+    const optimisedAway = rows.filter(row => looksOptimisedAway(row, noop)).map(row => row.name);
+    if (optimisedAway.length > 0) {
+        warnings.push(
+            `Within 1.5x of the Noop benchmark, so probably optimised away: ${optimisedAway.join(', ')}. ` +
+                'benchmark::DoNotOptimize on the result would keep it.',
+        );
+    }
+    const hardware = hardwareNote(parsed?.hardware);
+    if (hardware) warnings.push(hardware);
+    if (!parsed) return {warnings};
+
+    const results = rows.map(row => {
+        const hw = row.hardware;
+        let hardwarePerIteration: Record<string, number> | undefined;
+        if (hw?.kind === 'counts') {
+            hardwarePerIteration = {};
+            for (const [id, count] of hw.counts) hardwarePerIteration[id] = sig((count / hw.cpuNs) * row.cpuTime);
+        }
+        return {
+            name: row.name,
+            cpuTimeNs: sig(row.cpuTime),
+            realTimeNs: sig(row.realTime),
+            ...(row.cpuStddev !== undefined && {cpuStddevNs: sig(row.cpuStddev)}),
+            ...(row.realStddev !== undefined && {realStddevNs: sig(row.realStddev)}),
+            ...(row.iterations !== undefined && {iterations: row.iterations}),
+            ...(Object.keys(row.counters).length > 0 && {counters: {...row.counters}}),
+            ...(hardwarePerIteration && {hardwarePerIteration}),
+            ...(hw?.kind === 'counts' && hw.approximate && {hardwareApproximate: true}),
+            ...(hw?.kind === 'unavailable' && {hardwareUnavailable: hw.reason}),
+        };
+    });
+    const {cpuModel, numCpus, libraryBuildType} = parsed.context;
+    return {benchmark: {cpuModel, numCpus, libraryBuildType, results}, warnings};
+}
+
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
     server.tool(
         'compile',
         'Compile source code and return assembly output, stdout, and stderr. Set filters.binary or ' +
             'filters.binaryObject to get the disassembled binary (with addresses and opcode bytes) instead ' +
-            "of the compiler's assembly output.",
+            "of the compiler's assembly output. To time code, set benchmark rather than execute: it runs a " +
+            'Google Benchmark program on dedicated benchmark hosts and returns its parsed results.',
         {
             source: z.string().describe('Source code to compile'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust", "python")'),
@@ -114,6 +206,24 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         'top-level `stdout`/`stderr`; compile diagnostics move to `buildResult.stdout`/`stderr`.',
                 ),
             stdin: z.string().optional().describe('Standard input for execution (requires execute=true)'),
+            executeArgs: z
+                .string()
+                .optional()
+                .describe(
+                    'Command-line arguments for the program when it runs (e.g. "--benchmark_filter=BM_sort"). With ' +
+                        `benchmark, these replace the default "${DEFAULT_BENCHMARK_ARGS}".`,
+                ),
+            benchmark: z
+                .boolean()
+                .optional()
+                .describe(
+                    'Run the program under Google Benchmark on the dedicated benchmark hosts, as the Benchmark pane ' +
+                        'does; implies execute. The source must be a Google Benchmark program (BENCHMARK(...) and ' +
+                        'BENCHMARK_MAIN(); the library is linked for you, as a Release build). Results come back in ' +
+                        '`benchmark` (times in ns per iteration, medians over repetitions) with any `warnings`, such ' +
+                        'as a missing -O flag or a benchmark that was optimised away. Runs must finish within about a ' +
+                        'minute, build and queueing included.',
+                ),
             filters: z
                 .object({
                     intel: z.boolean().optional().describe('Use Intel assembly syntax (default: true)'),
@@ -194,6 +304,8 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             options,
             execute,
             stdin,
+            executeArgs,
+            benchmark,
             filters,
             libraries,
             maxAsmLines,
@@ -203,6 +315,28 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             // Normalise library versions: accept either the version id ("188") or the
             // human form ("1.88.0"). Surface unknown-library / unknown-version errors
             // here, rather than letting the compile pipeline fail opaquely.
+            if (executeArgs !== undefined && !execute && !benchmark) {
+                return {
+                    content: [
+                        {type: 'text', text: 'executeArgs needs execute or benchmark: nothing runs without them.'},
+                    ],
+                    isError: true,
+                };
+            }
+            if (benchmark) {
+                if (!apiHandler.languages[language as LanguageKey]?.supportsBenchmark) {
+                    return {content: [{type: 'text', text: noBenchmarkSupport(language)}], isError: true};
+                }
+                // Like the pane, link Google Benchmark optimised (#9673), keeping a version the caller chose.
+                const requested = libraries ?? [];
+                const own = requested.find(lib => lib.id === DEFAULT_BENCHMARK_LIB.name);
+                libraries = own
+                    ? requested.map(lib => (lib === own ? {...lib, buildType: 'Release' as const} : lib))
+                    : [
+                          ...requested,
+                          {id: DEFAULT_BENCHMARK_LIB.name, version: DEFAULT_BENCHMARK_LIB.ver, buildType: 'Release'},
+                      ];
+            }
             let normalisedLibraries: LibraryRequest[] = libraries ?? [];
             if (libraries && libraries.length > 0) {
                 let knownLibraries: ReturnType<ApiHandler['getLibrariesAsArray']>;
@@ -248,14 +382,14 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 source,
                 options: {
                     userArguments: options || '',
-                    compilerOptions: {executorRequest: !!execute},
+                    compilerOptions: {executorRequest: !!(execute || benchmark)},
                     filters: filters || {},
                     tools: [],
                     libraries: normalisedLibraries,
                     executeParameters: {
-                        args: [],
+                        args: executeArgs ?? (benchmark ? DEFAULT_BENCHMARK_ARGS : ''),
                         stdin: stdin || '',
-                        runtimeTools: [],
+                        runtimeTools: benchmark ? [{name: RuntimeToolType.googlebenchmark, options: []}] : [],
                     },
                 },
             };
@@ -375,6 +509,12 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                             stderrTotalLines: execStderr.totalLines,
                         }),
                     };
+                }
+
+                if (benchmark) {
+                    const summary = summariseBenchmark(result, body.options.userArguments);
+                    if (summary.benchmark) output.benchmark = summary.benchmark;
+                    if (summary.warnings.length > 0) output.warnings = summary.warnings;
                 }
 
                 if (asm.truncated || stdout.truncated || stderr.truncated || execTruncated || buildTruncated) {
