@@ -1262,6 +1262,20 @@ describe('MCP compile tool', () => {
             expect(libraries).toEqual([{id: 'benchmark', version: '191', buildType: 'Release'}]);
         });
 
+        it('passes executeArgs to a plain execute, splitting them as the executor pane does', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compileSpy = vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile');
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            await toolHandlers.compile({source: 'x', language: 'c++', execute: true, executeArgs: '"a b" c'});
+            const [, , backendOptions, , , , executeParameters, libraries] = compileSpy.mock.calls[0];
+            expect(backendOptions).toMatchObject({executorRequest: true});
+            expect(executeParameters.args).toEqual(['a b', 'c']);
+            expect(executeParameters.runtimeTools).toEqual([]);
+            expect(libraries).toEqual([]);
+        });
+
         it('refuses a language without Google Benchmark, and executeArgs with nothing to run', async () => {
             const {fakeServer, toolHandlers} = makeFakeServer();
             const compileHandler = makeCompileHandler([]);
