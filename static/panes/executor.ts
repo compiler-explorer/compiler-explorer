@@ -55,7 +55,8 @@ import {ExecutionCompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
 import {CompilerVersionInfo, setCompilerVersionPopoverForPane} from '../widgets/compiler-version-info.js';
 import {FontScale} from '../widgets/fontscale.js';
-import {LibsWidget} from '../widgets/libs-widget.js';
+import {Lib, WidgetState} from '../widgets/libs-widget.interfaces.js';
+import {LibsWidget, stateLibsToLibs} from '../widgets/libs-widget.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
 import * as TimingWidget from '../widgets/timing-info-widget.js';
 import {Toggles} from '../widgets/toggles.js';
@@ -127,6 +128,8 @@ export class Executor extends Pane<ExecutorState> {
     private toggleStdin: JQuery<HTMLElement>;
     private toggleCompilerOut: JQuery<HTMLElement>;
     private libsWidget?: LibsWidget;
+    // The saved libraries of a pane whose library list couldn't be fetched, until a later fetch builds its widget.
+    private unloadedLibsState: WidgetState | null = null;
     private infoByLang: Record<string, LangInfo | undefined>;
     protected compiler: CompilerInfo | null;
     originalCompilerId: string;
@@ -936,21 +939,41 @@ export class Executor extends Pane<ExecutorState> {
         this.compile();
     }
 
-    async initLibraries(state: PaneState & ExecutorState): Promise<void> {
-        this.libsWidget = new LibsWidget(
-            this.currentLangId,
-            this.compiler,
-            this.libsButton,
-            state,
-            this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
+    // Never rejects, so the pane finishes setting up without its libraries widget when the library list can't be
+    // fetched. It keeps the saved libraries, and the next updateLibraries tries again.
+    async initLibraries(state: WidgetState): Promise<void> {
+        try {
+            const libs = await LibUtils.getSupportedLibraries(
                 this.compiler ? this.compiler.libsArr : [],
                 this.currentLangId,
                 this.compiler?.remote ?? undefined,
-            ),
-        );
-        // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
-        await this.libsWidget.stateLoaded;
+            );
+            this.unloadedLibsState = null;
+            this.libsWidget = new LibsWidget(
+                this.currentLangId,
+                this.compiler,
+                this.libsButton,
+                state,
+                this.onLibsChanged.bind(this),
+                libs,
+            );
+            // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
+            await this.libsWidget.stateLoaded;
+        } catch (e) {
+            if (!this.libsWidget) this.unloadedLibsState = state;
+            SentryCapture(e, 'Executor.initLibraries');
+        }
+    }
+
+    // Like the widget's addLibs, for a pane whose widget is still waiting for its library list.
+    private addLibs(libs: Lib[]): void {
+        if (this.unloadedLibsState) {
+            const names = new Set(libs.map(lib => lib.name));
+            const kept = stateLibsToLibs(this.unloadedLibsState.libs).filter(lib => !names.has(lib.name));
+            this.unloadedLibsState = {libs: [...kept, ...libs]};
+        } else {
+            this.libsWidget?.addLibs(libs);
+        }
     }
 
     onFontScale(): void {
@@ -1210,7 +1233,7 @@ export class Executor extends Pane<ExecutorState> {
             options: this.options,
             execArgs: this.executionArguments,
             execStdin: this.executionStdin,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.get() ?? this.unloadedLibsState?.libs,
             lang: this.currentLangId,
             compilationPanelShown: !this.panelCompilation.hasClass('d-none'),
             compilerOutShown: !this.compilerOutputSection.hasClass('d-none'),
@@ -1298,6 +1321,7 @@ export class Executor extends Pane<ExecutorState> {
 
     // Never rejects, like the compiler's: a language change waits for it while compiles are deferred.
     async updateLibraries(): Promise<void> {
+        if (this.unloadedLibsState) return this.initLibraries(this.unloadedLibsState);
         if (!this.libsWidget) return;
         try {
             let filteredLibraries: LanguageLibs = {};
@@ -1342,7 +1366,7 @@ export class Executor extends Pane<ExecutorState> {
                 lang: newLangId,
                 compiler: remembered?.compiler ?? '',
             }).then(() => {
-                if (start?.libs) this.libsWidget?.addLibs(start.libs);
+                if (start?.libs) this.addLibs(start.libs);
                 this.updateCompilersSelector(remembered ?? {options: start?.options});
                 this.updateCompilerUI();
                 this.updateState();

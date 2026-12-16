@@ -69,8 +69,8 @@ import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
-import {WidgetState} from '../widgets/libs-widget.interfaces.js';
-import {LibsWidget} from '../widgets/libs-widget.js';
+import {Lib, WidgetState} from '../widgets/libs-widget.interfaces.js';
+import {LibsWidget, stateLibsToLibs} from '../widgets/libs-widget.js';
 import * as TimingWidget from '../widgets/timing-info-widget.js';
 import {Toggles} from '../widgets/toggles.js';
 import {CompilerCurrentState, CompilerState} from './compiler.interfaces.js';
@@ -271,6 +271,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
     private libsWidget: LibsWidget | null;
+    // The saved libraries of a pane whose library list couldn't be fetched, until a later fetch builds its widget.
+    private unloadedLibsState: WidgetState | null = null;
     private isLabelCtxKey: monaco.editor.IContextKey<boolean>;
     private revealJumpStackHasElementsCtxKey: monaco.editor.IContextKey<boolean>;
     private isAsmKeywordCtxKey: monaco.editor.IContextKey<boolean>;
@@ -2680,26 +2682,47 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.compile();
     }
 
+    // Never rejects, so the pane finishes setting up without its libraries widget when the library list can't be
+    // fetched. It keeps the saved libraries, and the next updateLibraries tries again.
     async initLibraries(state: WidgetState): Promise<void> {
-        this.libsWidget = new LibsWidget(
-            this.currentLangId ?? '',
-            this.compiler,
-            this.libsButton,
-            state,
-            this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
+        try {
+            const libs = await LibUtils.getSupportedLibraries(
                 this.compiler ? this.compiler.libsArr : [],
                 this.currentLangId ?? '',
                 this.compiler?.remote,
-            ),
-        );
-        // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
-        await this.libsWidget.stateLoaded;
+            );
+            this.unloadedLibsState = null;
+            this.libsWidget = new LibsWidget(
+                this.currentLangId ?? '',
+                this.compiler,
+                this.libsButton,
+                state,
+                this.onLibsChanged.bind(this),
+                libs,
+            );
+            // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
+            await this.libsWidget.stateLoaded;
+        } catch (e) {
+            if (!this.libsWidget) this.unloadedLibsState = state;
+            SentryCapture(e, 'Compiler.initLibraries');
+        }
+    }
+
+    // Like the widget's addLibs, for a pane whose widget is still waiting for its library list.
+    private addLibs(libs: Lib[]): void {
+        if (this.unloadedLibsState) {
+            const names = new Set(libs.map(lib => lib.name));
+            const kept = stateLibsToLibs(this.unloadedLibsState.libs).filter(lib => !names.has(lib.name));
+            this.unloadedLibsState = {libs: [...kept, ...libs]};
+        } else {
+            this.libsWidget?.addLibs(libs);
+        }
     }
 
     // Never rejects: callers await this while compiles are deferred, and a failed library fetch must not leave
     // the pane unable to compile. On failure the libs widget just keeps its previous state.
     async updateLibraries(): Promise<void> {
+        if (this.unloadedLibsState) return this.initLibraries(this.unloadedLibsState);
         if (!this.libsWidget) return;
         try {
             let filteredLibraries: LanguageLibs = {};
@@ -3402,7 +3425,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // NB must *not* be effective filters
             filters: this.filters.get(),
             wantOptInfo: this.wantOptInfo,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.get() ?? this.unloadedLibsState?.libs,
             lang: this.currentLangId ?? undefined,
             selection: this.selection,
             flagsViewOpen: this.flagsViewOpen,
@@ -3913,7 +3936,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             const info = remembered ?? {options: start?.options};
             this.deferCompiles = true;
             this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler}).then(() => {
-                if (start?.libs) this.libsWidget?.addLibs(start.libs);
+                if (start?.libs) this.addLibs(start.libs);
                 this.updateCompilersSelector(info);
                 this.updateState();
                 this.updateCompilerUI();

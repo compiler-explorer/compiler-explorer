@@ -22,10 +22,31 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {Executor} from '../../panes/executor.js';
 import {languagesService} from '../../services/languages.service.js';
+
+const libs = vi.hoisted(() => ({
+    fetch: vi.fn(),
+    widgetStates: [] as unknown[],
+}));
+
+vi.mock('../../lib-utils.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../lib-utils.js')>()),
+    getSupportedLibraries: libs.fetch,
+}));
+
+vi.mock('../../widgets/libs-widget.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../widgets/libs-widget.js')>()),
+    LibsWidget: class {
+        stateLoaded = Promise.resolve();
+        constructor(_lang: string, _compiler: unknown, _button: unknown, state: unknown) {
+            libs.widgetStates.push(state);
+        }
+    },
+}));
 
 describe('Executor language change', () => {
     afterEach(() => {
@@ -62,5 +83,40 @@ describe('Executor language change', () => {
         executor.onLanguageChange(1, 'c');
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+});
+
+describe('Executor library list that fails to load', () => {
+    afterEach(() => {
+        libs.fetch.mockReset();
+        libs.widgetStates.length = 0;
+    });
+
+    it('sets up without a libraries widget, keeps the saved libraries, and builds it on the next update', async () => {
+        const executor = Object.create(Executor.prototype) as Executor;
+        Object.assign(executor, {compiler: null, currentLangId: 'c++', libsButton: $('<button>')});
+        const saved = {
+            libs: [
+                {name: 'fmt', ver: '10'},
+                {name: 'cpp2util', ver: 'old'},
+            ],
+        };
+
+        libs.fetch.mockRejectedValueOnce(new Error('offline'));
+        await executor.initLibraries(saved);
+        expect(libs.widgetStates).toEqual([]);
+
+        // What a hand-off needs replaces another version of the same library
+        Reflect.get(executor, 'addLibs').call(executor, [{name: 'cpp2util', ver: 'trunk'}]);
+        libs.fetch.mockResolvedValueOnce({});
+        await executor.updateLibraries();
+        expect(libs.widgetStates).toEqual([
+            {
+                libs: [
+                    {name: 'fmt', ver: '10'},
+                    {name: 'cpp2util', ver: 'trunk'},
+                ],
+            },
+        ]);
     });
 });

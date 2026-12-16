@@ -45,6 +45,26 @@ vi.mock('../../utils.js', async importOriginal => ({
     },
 }));
 
+const libs = vi.hoisted(() => ({
+    fetch: vi.fn(),
+    widgetStates: [] as unknown[],
+}));
+
+vi.mock('../../lib-utils.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../lib-utils.js')>()),
+    getSupportedLibraries: libs.fetch,
+}));
+
+vi.mock('../../widgets/libs-widget.js', async importOriginal => ({
+    ...(await importOriginal<typeof import('../../widgets/libs-widget.js')>()),
+    LibsWidget: class {
+        stateLoaded = Promise.resolve();
+        constructor(_lang: string, _compiler: unknown, _button: unknown, state: unknown) {
+            libs.widgetStates.push(state);
+        }
+    },
+}));
+
 vi.mock('../../widgets/compiler-picker.js', () => ({
     CompilerPicker: class {
         update = vi.fn();
@@ -476,5 +496,40 @@ describe('Compiler answering without the server', () => {
         respond({result: {code: 0}});
         await Promise.resolve();
         expect(onCompileResponse.mock.calls.map(call => call[0])).toEqual([upstreamError]);
+    });
+});
+
+describe('Compiler library list that fails to load', () => {
+    afterEach(() => {
+        libs.fetch.mockReset();
+        libs.widgetStates.length = 0;
+    });
+
+    it('sets up without a libraries widget, keeps the saved libraries, and builds it on the next update', async () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {compiler: null, currentLangId: 'c++', libsButton: $('<button>')});
+        const saved = {
+            libs: [
+                {name: 'fmt', ver: '10'},
+                {name: 'cpp2util', ver: 'old'},
+            ],
+        };
+
+        libs.fetch.mockRejectedValueOnce(new Error('offline'));
+        await compiler.initLibraries(saved);
+        expect(libs.widgetStates).toEqual([]);
+
+        // What a hand-off needs replaces another version of the same library
+        Reflect.get(compiler, 'addLibs').call(compiler, [{name: 'cpp2util', ver: 'trunk'}]);
+        libs.fetch.mockResolvedValueOnce({});
+        await compiler.updateLibraries();
+        expect(libs.widgetStates).toEqual([
+            {
+                libs: [
+                    {name: 'fmt', ver: '10'},
+                    {name: 'cpp2util', ver: 'trunk'},
+                ],
+            },
+        ]);
     });
 });
