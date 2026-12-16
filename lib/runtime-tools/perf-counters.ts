@@ -117,8 +117,8 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
     ];
 }
 
-// No real Google Benchmark program has this many benchmarks, but a program that rewrites its results file in a loop can
-// make any number of flushes, and each one costs time to attribute.
+// No real Google Benchmark program writes its results file this often, but a program that rewrites it in a loop can
+// raise any number of events, and each one costs time to note and to attribute.
 export const MAX_FLUSHES = 10000;
 
 // The size of the results file just after the program wrote to it, on the same clock that perf stamps its samples with.
@@ -128,8 +128,9 @@ export type Flush = {timeNs: bigint; size: number};
 export class FlushWatcher {
     readonly flushes: Flush[] = [];
     failed = false;
-    // Set when the program flushed more often than a benchmark run can, after which nothing more is recorded.
+    // Set when the program wrote more often than a benchmark run can, after which nothing more is recorded.
     overflowed = false;
+    private events = 0;
     private readonly watcher?: fs.FSWatcher;
 
     constructor(
@@ -139,7 +140,7 @@ export class FlushWatcher {
         try {
             // Only writes: creating the file raises a 'rename', well before the header is written.
             this.watcher = fs.watch(homeDir, (event, filename) => {
-                if (event !== 'change' || filename !== BenchmarkOutputFilename) return;
+                if (event !== 'change' || filename !== BenchmarkOutputFilename || this.overflowed) return;
                 const timeNs = process.hrtime.bigint();
                 try {
                     this.note(timeNs, fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename)).size);
@@ -160,14 +161,13 @@ export class FlushWatcher {
 
     note(timeNs: bigint, size: number): void {
         if (this.overflowed) return;
-        // The kernel can raise one write's event more than once, and a later event can cover several writes.
-        if (size === this.flushes[this.flushes.length - 1]?.size) return;
-        if (this.flushes.length >= this.maxFlushes) {
+        if (++this.events > this.maxFlushes) {
             this.overflowed = true;
             this.close();
             return;
         }
-        this.flushes.push({timeNs, size});
+        // The kernel can raise one write's event more than once, and a later event can cover several writes.
+        if (size !== this.flushes[this.flushes.length - 1]?.size) this.flushes.push({timeNs, size});
     }
 
     close(): void {
@@ -409,7 +409,8 @@ export function attributeSlices(
         const finished = i < progress.length ? progress[i].finished : runNames.all.length;
         const names = runNames.all.slice(started, finished);
         started = finished;
-        const owners = names.filter(name => !isNegligible(finalCpuNs.get(name)));
+        // One that failed stopped at the first iteration that failed, and has no CPU time to tell from the results.
+        const owners = names.filter(name => !runNames.failed.has(name) && !isNegligible(finalCpuNs.get(name)));
         for (const name of names) {
             if (runNames.failed.has(name)) continue;
             if (isNegligible(finalCpuNs.get(name))) benchmarks[name] = {unavailable: 'too-short'};

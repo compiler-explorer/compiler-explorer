@@ -520,14 +520,18 @@ describe('perf counter attribution', () => {
             expect(block.benchmarks!.C).toMatchObject({cpuNs: 40000000});
         });
 
-        it('gives a benchmark skipped before its loop an empty window', () => {
+        it('gives the window to the benchmark before one skipped before its loop, if both finished in it', () => {
             const [header, afterFirst, afterThird] = flushesOf(first, third);
-            const block = attribute(
-                [[...first, ...third]],
-                [header, afterFirst, afterFirst + 1000n, afterThird],
-                ['A', 'Skipped', 'C'],
+            const block = attributeSlices(
+                sliceSamples(samplesOf([...first, ...third])),
+                [
+                    {timeNs: header, finished: 0},
+                    {timeNs: afterFirst, finished: 2},
+                    {timeNs: afterThird, finished: 3},
+                ],
+                {all: ['A', 'Skipped', 'C'], failed: new Set(['Skipped'])},
+                counters,
                 new Map(),
-                ['Skipped'],
             );
             expect(Object.keys(block.benchmarks!)).toEqual(['A', 'C']);
             expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
@@ -1092,9 +1096,10 @@ describe('flush watcher', () => {
         expect(watcher.overflowed).toBe(false);
     });
 
-    it('stops recording, and says so, once the program has flushed more often than a benchmark run could', () => {
+    it('stops recording, and says so, once the program has written more often than a benchmark run could', () => {
         const watcher = new FlushWatcher(dir, 3);
-        for (let i = 0; i < 10; i++) watcher.note(BigInt(i), i);
+        // Writes that leave the size alone count too.
+        for (let i = 0; i < 10; i++) watcher.note(BigInt(i), i < 2 ? i : 2);
         expect(watcher.flushes).toHaveLength(3);
         expect(watcher.overflowed).toBe(true);
         expect(MAX_FLUSHES).toBeGreaterThan(1000);
