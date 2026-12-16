@@ -141,9 +141,10 @@ export class FlushWatcher {
             // Only writes: creating the file raises a 'rename', well before the header is written.
             this.watcher = fs.watch(homeDir, (event, filename) => {
                 if (event !== 'change' || filename !== BenchmarkOutputFilename || this.overflowed) return;
-                const timeNs = process.hrtime.bigint();
                 try {
-                    this.note(timeNs, fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename)).size);
+                    // The time after the size, so that every benchmark the size counts had finished by then.
+                    const {size} = fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename));
+                    this.note(process.hrtime.bigint(), size);
                 } catch {
                     // The program removed the file, which leaves nothing to note.
                 }
