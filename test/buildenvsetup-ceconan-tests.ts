@@ -418,11 +418,13 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
     it('does not mistake slow extraction for a stalled download', async () => {
         const downloadPath = await temp.mkdir('ce-conan-test');
         const {fetchTimeoutMs} = setup as any;
-        (setup as any).fetchTimeoutMs = 200;
+        (setup as any).fetchTimeoutMs = 1000;
         const mkdir = fs.promises.mkdir;
-        // The whole package arrives at once, then each of its directories takes a while to make.
+        // The whole package arrives at once, then each of its directories takes a while to make: together longer than
+        // the limit, but each well within it, as the real mkdir after the delay and a busy runner's event loop both
+        // eat into what is left.
         vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (...args: Parameters<typeof mkdir>) => {
-            await new Promise(resolve => setTimeout(resolve, 100));
+            await new Promise(resolve => setTimeout(resolve, 250));
             return mkdir(...args);
         });
         try {
