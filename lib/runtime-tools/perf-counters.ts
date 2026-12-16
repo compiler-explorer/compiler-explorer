@@ -205,14 +205,19 @@ export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): 
         const entries = added.startsWith(',') ? added.slice(1) : added;
         const parsed = parseJson(readTo === 0 ? `${added}]}` : `{"benchmarks": [${entries}]}`);
         if (typeof parsed !== 'object' || parsed === null) continue;
-        for (const name of runNamesOf(parsed).all) {
-            // A report written in two parts can name the same benchmark in both.
-            if (name === finished[finished.length - 1]) continue;
+        const before = finished.length;
+        for (const entry of resultEntries(parsed)) {
+            const name = entry.run_name ?? entry.name;
+            if (typeof name !== 'string') continue;
+            // A report written in two parts names its benchmark in both, but a second run of the same benchmark starts
+            // again from its first repetition.
+            if (name === finished[finished.length - 1] && !startsRun(entry)) continue;
             if (name !== runNames[finished.length]) return undefined;
             finished.push(name);
         }
         readTo = size;
-        progress.push({timeNs, finished: finished.length});
+        // A write part way through a report finishes nothing, and the benchmark's slices go on to the next.
+        if (progress.length === 0 || finished.length > before) progress.push({timeNs, finished: finished.length});
     }
     return progress;
 }
@@ -409,8 +414,7 @@ export function attributeSlices(
         const finished = i < progress.length ? progress[i].finished : runNames.all.length;
         const names = runNames.all.slice(started, finished);
         started = finished;
-        // One that failed stopped at the first iteration that failed, and has no CPU time to tell from the results.
-        const owners = names.filter(name => !runNames.failed.has(name) && !isNegligible(finalCpuNs.get(name)));
+        const owners = names.filter(name => !isNegligible(finalCpuNs.get(name)));
         for (const name of names) {
             if (runNames.failed.has(name)) continue;
             if (isNegligible(finalCpuNs.get(name))) benchmarks[name] = {unavailable: 'too-short'};
@@ -460,6 +464,10 @@ function isFailed(entry: any): boolean {
     return entry.error_occurred === true || entry.skipped === true;
 }
 
+function startsRun(entry: any): boolean {
+    return entry.run_type === 'iteration' && entry.repetition_index === 0;
+}
+
 function resultEntries(benchmarkJson: {benchmarks?: unknown}): any[] {
     if (!Array.isArray(benchmarkJson.benchmarks)) return [];
     return benchmarkJson.benchmarks.filter(
@@ -489,9 +497,14 @@ export function finalCpuNsOf(benchmarkJson: {benchmarks?: unknown}): Map<string,
     const totals = new Map<string, number>();
     const unknown = new Set<string>();
     for (const entry of resultEntries(benchmarkJson)) {
-        if (entry.run_type === 'aggregate' || isFailed(entry)) continue;
+        if (entry.run_type === 'aggregate') continue;
         const name = entry.run_name ?? entry.name;
         if (typeof name !== 'string') continue;
+        // One that failed before its loop ran no timed code, and says so with no iterations.
+        if (isFailed(entry)) {
+            if (entry.iterations === 0) totals.set(name, totals.get(name) ?? 0);
+            continue;
+        }
         const unit = NS_PER_UNIT[entry.time_unit ?? 'ns'];
         const threads = entry.threads ?? 1;
         if (

@@ -520,7 +520,7 @@ describe('perf counter attribution', () => {
             expect(block.benchmarks!.C).toMatchObject({cpuNs: 40000000});
         });
 
-        it('gives the window to the benchmark before one skipped before its loop, if both finished in it', () => {
+        it('gives the window to the benchmark before one that failed before its loop, if both finished in it', () => {
             const [header, afterFirst, afterThird] = flushesOf(first, third);
             const block = attributeSlices(
                 sliceSamples(samplesOf([...first, ...third])),
@@ -531,7 +531,7 @@ describe('perf counter attribution', () => {
                 ],
                 {all: ['A', 'Skipped', 'C'], failed: new Set(['Skipped'])},
                 counters,
-                new Map(),
+                new Map([['Skipped', 0]]),
             );
             expect(Object.keys(block.benchmarks!)).toEqual(['A', 'C']);
             expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
@@ -978,12 +978,15 @@ describe('the CPU time of the final runs', () => {
                 {run_name: 'Skipped', iterations: 10, cpu_time: 7, skipped: true},
                 {run_name: 'BM', run_type: 'aggregate', aggregate_name: 'BigO', iterations: 10, cpu_time: 7},
                 {run_name: 'Old', big_o: 'N', iterations: 10, cpu_time: 7},
+                // Failed before its loop, which is no time at all.
+                {run_name: 'Early', iterations: 0, error_occurred: true},
             ],
         });
         expect([...times]).toEqual([
             ['A', 4e6],
             ['B', 3e7],
             ['C', 70],
+            ['Early', 0],
         ]);
     });
 
@@ -1024,13 +1027,33 @@ describe('progress from the results file', () => {
         expect(progress(header.length, end('NaN}', 2), end('NaN}', 3), end('NaN}', 4), text.length)).toEqual([
             {timeNs: 0n, finished: 0},
             {timeNs: 1n, finished: 2},
-            {timeNs: 2n, finished: 2},
             {timeNs: 3n, finished: 3},
         ]);
     });
 
     it('passes over a write that stopped part way through an entry', () => {
         expect(progress(header.length + 5, end('"B"'), end('NaN}', 4))).toEqual([{timeNs: 2n, finished: 3}]);
+    });
+
+    it('notes no progress for a write part way through a report', () => {
+        const afterA = end('NaN}', 2);
+        expect(progress(header.length, afterA + 2, end('NaN}', 4))).toEqual([
+            {timeNs: 0n, finished: 0},
+            {timeNs: 2n, finished: 3},
+        ]);
+    });
+
+    it('refuses a second run of a benchmark under the same name', () => {
+        const run = (name: string, repetition: number) =>
+            `    {"run_name": "${name}", "run_type": "iteration", "repetition_index": ${repetition}}`;
+        const twice = header + [run('A', 0), run('A', 1), run('A', 0)].join(',\n');
+        const sizes = [header.length, twice.length];
+        const flushes = sizes.map((size, i) => ({timeNs: BigInt(i), size}));
+        expect(progressOf(Buffer.from(twice), flushes, ['A'])).toBeUndefined();
+        const once = header + [run('A', 0), run('A', 1)].join(',\n');
+        expect(progressOf(Buffer.from(once), [{timeNs: 0n, size: once.length}], ['A'])).toEqual([
+            {timeNs: 0n, finished: 1},
+        ]);
     });
 
     it('refuses a file that Google Benchmark did not write as it went', () => {
