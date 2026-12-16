@@ -337,6 +337,21 @@ describe('MCP shortlink tool', () => {
         ]);
     });
 
+    it('reads a benchmark pane saved without arguments as having the defaults', async () => {
+        const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
+        (storageHandler.expandId as any).mockResolvedValue({
+            config: JSON.stringify({
+                sessions: [{language: 'c++', source: 'x', executors: [{compiler: {id: 'g161'}, benchmark: {}}]}],
+            }),
+        });
+        registerShortlinkTools(fakeServer, storageHandler, fakeApiHandler, 'https://example.org', req);
+
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].benchmarks[0].executeArgs).toBe(
+            '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true',
+        );
+    });
+
     it('returns the expanded config for get_shortlink_info in compile-ready shape', async () => {
         const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
         // Saved config uses the legacy shape: compilers[].id / .libs[].ver

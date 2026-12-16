@@ -226,11 +226,15 @@ export function registerShortlinkTools(
                         language: s.language,
                         source: s.source,
                         compilers: (s.compilers ?? []).map(toCompileReady),
-                        // Benchmark panes, in the shape compile takes with benchmark: true.
+                        // Benchmark panes, in the shape compile takes with benchmark: true. A pane saved without
+                        // arguments opens with the defaults, so that is what it would run.
                         ...(s.executors?.some(e => e.benchmark) && {
                             benchmarks: s.executors
                                 .filter(e => e.benchmark)
-                                .map(e => ({...toCompileReady(e.compiler ?? {}), executeArgs: e.arguments ?? ''})),
+                                .map(e => ({
+                                    ...toCompileReady(e.compiler ?? {}),
+                                    executeArgs: e.arguments ?? DEFAULT_BENCHMARK_ARGS,
+                                })),
                         }),
                     })),
                 };
