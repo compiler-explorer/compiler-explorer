@@ -36,7 +36,8 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
-import {BenchmarkOutputFilename} from './google-benchmark.js';
+import {readOutputFile} from '../utils.js';
+import {BenchmarkOutputFilename, MAX_BENCHMARK_OUTPUT, parseJson} from './google-benchmark.js';
 import type {PerfSettings} from './perf.js';
 
 // Beside perf.data, in the program's home directory, so that the read-back can run jailed like the annotation does.
@@ -116,16 +117,16 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
     ];
 }
 
-// One flush of the results file can raise several events, so those this close after the one before are one flush.
-const FLUSH_COLLAPSE_NS = 1_000_000n;
-
 // No real Google Benchmark program has this many benchmarks, but a program that rewrites its results file in a loop can
 // make any number of flushes, and each one costs time to attribute.
 export const MAX_FLUSHES = 10000;
 
-/** Notes when the program flushes its results file, on the same clock that perf stamps its samples with. */
+// The size of the results file just after the program wrote to it, on the same clock that perf stamps its samples with.
+export type Flush = {timeNs: bigint; size: number};
+
+/** Notes when the program writes to its results file, and how big the file then is. */
 export class FlushWatcher {
-    readonly flushes: bigint[] = [];
+    readonly flushes: Flush[] = [];
     failed = false;
     // Set when the program flushed more often than a benchmark run can, after which nothing more is recorded.
     overflowed = false;
@@ -138,7 +139,13 @@ export class FlushWatcher {
         try {
             // Only writes: creating the file raises a 'rename', well before the header is written.
             this.watcher = fs.watch(homeDir, (event, filename) => {
-                if (event === 'change' && filename === BenchmarkOutputFilename) this.note(process.hrtime.bigint());
+                if (event !== 'change' || filename !== BenchmarkOutputFilename) return;
+                const timeNs = process.hrtime.bigint();
+                try {
+                    this.note(timeNs, fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename)).size);
+                } catch {
+                    // The program removed the file, which leaves nothing to note.
+                }
             });
             // An error event nobody listens for would be thrown out of the event loop.
             this.watcher.on('error', e => {
@@ -151,21 +158,63 @@ export class FlushWatcher {
         }
     }
 
-    note(timeNs: bigint): void {
+    note(timeNs: bigint, size: number): void {
         if (this.overflowed) return;
-        const previous = this.flushes[this.flushes.length - 1];
-        if (previous !== undefined && timeNs - previous <= FLUSH_COLLAPSE_NS) return;
+        // The kernel can raise one write's event more than once, and a later event can cover several writes.
+        if (size === this.flushes[this.flushes.length - 1]?.size) return;
         if (this.flushes.length >= this.maxFlushes) {
             this.overflowed = true;
             this.close();
             return;
         }
-        this.flushes.push(timeNs);
+        this.flushes.push({timeNs, size});
     }
 
     close(): void {
         this.watcher?.close();
     }
+}
+
+// A write that stopped part way through an entry is read again with the next, so a program that writes its results file
+// a little at a time could make this read much more than the file.
+const MAX_PARSED_BYTES = 32 * 1024 * 1024;
+
+// By this time, the first `finished` benchmarks had finished.
+export type Progress = {timeNs: bigint; finished: number};
+
+/**
+ * How many benchmarks had finished at each flush. Google Benchmark writes a benchmark's entries to the results file
+ * only once it has finished, so the file as it was at a flush lists those that had: the header, closed off, and after
+ * that, what each flush added. A write that stopped part way through an entry is not a flush, and what it added
+ * doesn't parse until a later one finishes the entry. Several flushes can come in one event, which then counts them
+ * all, and so a benchmark too quick to have an event of its own shows up as finishing along with the one before it.
+ * Returns undefined if the file was not written the way Google Benchmark writes it.
+ */
+export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): Progress[] | undefined {
+    const progress: Progress[] = [];
+    const finished: string[] = [];
+    let readTo = 0;
+    let parsedBytes = 0;
+    for (const {timeNs, size} of flushes) {
+        // Google Benchmark only adds to the file.
+        if (size < readTo || size > text.length) return undefined;
+        parsedBytes += size - readTo;
+        if (parsedBytes > MAX_PARSED_BYTES) return undefined;
+        const added = text.subarray(readTo, size).toString('utf8').trimStart();
+        // Each report but the first starts with the comma that separates it from the one before.
+        const entries = added.startsWith(',') ? added.slice(1) : added;
+        const parsed = parseJson(readTo === 0 ? `${added}]}` : `{"benchmarks": [${entries}]}`);
+        if (typeof parsed !== 'object' || parsed === null) continue;
+        for (const name of runNamesOf(parsed).all) {
+            // A report written in two parts can name the same benchmark in both.
+            if (name === finished[finished.length - 1]) continue;
+            if (name !== runNames[finished.length]) return undefined;
+            finished.push(name);
+        }
+        readTo = size;
+        progress.push({timeNs, finished: finished.length});
+    }
+    return progress;
 }
 
 // One line of `perf script` is one member of the group at one sample: the thread, the time, the member's count since
@@ -291,24 +340,24 @@ const MAX_CPU_RATIO = 10;
 
 /**
  * The run names of a benchmark results file, in the order Google Benchmark ran them. A benchmark that errored or was
- * skipped is in `all` and in `failed`: it may or may not have had a timing loop, and so a window, of its own.
+ * skipped is in `all` and in `failed`, and has no counts.
  */
 export type RunNames = {all: string[]; failed: ReadonlySet<string>};
 
+// A benchmark whose final runs took less CPU time than this, such as one whose loop the compiler emptied or one that
+// sleeps, adds a slice or two at most to a window, so it is no reason not to give the window to another benchmark.
+const NEGLIGIBLE_NS = 1e6;
+
 /**
- * Sums each benchmark's timed slices. The program flushes its results file before the first benchmark and after each
- * one, in the gap between two, so the slices between one flush and the next belong to the benchmark that was flushed by
- * the second. Those before the first flush belong to nobody. The slices
- * after the last flush form a final window of their own: the watcher may be closed before the event for the last
- * flush was delivered, and that window is then the last benchmark's. If that flush was delivered, what follows it is
- * idle, which makes the window empty. Windows with no timed code at all belong to nobody. What is left must be one
- * window for each benchmark in the results, or the two can't be told apart and nothing is reported. A benchmark that
- * errored or was skipped in the middle of its loop has a window, but one skipped before its loop usually has none, so
- * the windows are taken to be those of all the benchmarks if there are as many, and else of those that did not fail.
- * Either way the failed ones are left out of the result.
+ * Sums each benchmark's timed slices. A window ends at each point that the progress was noted at, and the last one runs
+ * to the end. The slices in a window belong to the benchmarks that finished in it: none in the window before the first
+ * benchmark, which is the program starting up, and in the last window, those that finished after the last event,
+ * which may not have been delivered before the watcher was closed. A window that more than one benchmark finished in
+ * is that of the only one among them that took more than a negligible time; if there are more, they can't be told
+ * apart.
  *
  * A slice belongs to the window it started in, not the one it ended in: the slice that holds the last timer stop is
- * sampled after the last flush, and would make a window of its own. The flushes and the slices, ordered by their start,
+ * sampled after the last flush, and would make a window of its own. The windows and the slices, ordered by their start,
  * are both in time order, so one pass over the two gives every slice its window.
  *
  * Each benchmark's CPU time in its final runs, where Google Benchmark's results say, is checked against the window's, to
@@ -316,7 +365,7 @@ export type RunNames = {all: string[]; failed: ReadonlySet<string>};
  */
 export function attributeSlices(
     slices: Slice[],
-    flushesNs: bigint[],
+    progress: Progress[],
     runNames: RunNames,
     counters: PerfCounter[],
     finalCpuNs: ReadonlyMap<string, number>,
@@ -324,8 +373,7 @@ export function attributeSlices(
     const info = counters.map(({id, name, description}) => ({id, name, description}));
     if (slices.length === 0) return {counters: info, unavailable: 'not-counted'};
 
-    // One window for each flush, ending at it, and the final one after the last flush.
-    const windows: Window[] = [...flushesNs, 0n].map(() => ({
+    const windows: Window[] = [...progress, undefined].map(() => ({
         timed: 0,
         boundary: 0,
         cpuNs: 0,
@@ -336,7 +384,7 @@ export function attributeSlices(
     const byStart = [...slices].sort((a, b) => (a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0));
     let windowIndex = 0;
     for (const slice of byStart) {
-        while (windowIndex < flushesNs.length && flushesNs[windowIndex] < slice.startNs) windowIndex++;
+        while (windowIndex < progress.length && progress[windowIndex].timeNs < slice.startNs) windowIndex++;
         const window = windows[windowIndex];
         if (slice.kind === 'idle') continue;
         if (slice.kind === 'boundary') {
@@ -354,38 +402,41 @@ export function attributeSlices(
         }
     }
 
-    // Google Benchmark flushes the results file once before its first benchmark, so the window before that flush is
-    // the program starting up. The thread's first slice carries every clock call made while it started, which makes it
-    // a boundary, so only timed code makes that window one of the benchmarks'.
-    const used = windows.filter((window, i) => window.timed > 0 || (i > 0 && window.boundary > 0));
-    const good = runNames.all.filter(name => !runNames.failed.has(name));
-    let named: string[];
-    if (used.length === runNames.all.length) named = runNames.all;
-    else if (used.length === good.length) named = good;
-    else return {counters: info, unavailable: 'unmatched'};
-
     // No prototype, so that a benchmark called "__proto__" is just a benchmark.
     const benchmarks: Record<string, BenchmarkCounts | {unavailable: BenchmarkUnavailableReason}> = Object.create(null);
-    named.forEach((name, i) => {
-        if (runNames.failed.has(name)) return;
-        const window = used[i];
-        if (window.boundary > window.timed) {
-            benchmarks[name] = {unavailable: 'timing-unclear'};
-        } else if (isImplausible(window.cpuNs, finalCpuNs.get(name))) {
-            benchmarks[name] = {unavailable: 'timing-unclear'};
-        } else if (window.cpuNs < MIN_TIMED_NS || window.measuredWallNs === 0) {
-            benchmarks[name] = {unavailable: 'too-short'};
-        } else {
-            const activeFraction = window.measuredCpuNs / window.measuredWallNs;
-            benchmarks[name] = {
-                cpuNs: window.cpuNs,
-                activeFraction,
-                approximate: activeFraction < MIN_ACTIVE_FRACTION,
-                counts: window.counts,
-            };
+    let started = 0;
+    windows.forEach((window, i) => {
+        const finished = i < progress.length ? progress[i].finished : runNames.all.length;
+        const names = runNames.all.slice(started, finished);
+        started = finished;
+        const owners = names.filter(name => !isNegligible(finalCpuNs.get(name)));
+        for (const name of names) {
+            if (runNames.failed.has(name)) continue;
+            if (isNegligible(finalCpuNs.get(name))) benchmarks[name] = {unavailable: 'too-short'};
+            else if (owners.length > 1) benchmarks[name] = {unavailable: 'timing-unclear'};
+            else benchmarks[name] = countsOf(window, finalCpuNs.get(name));
         }
     });
     return {counters: info, benchmarks};
+}
+
+function countsOf(
+    window: Window,
+    finalNs: number | undefined,
+): BenchmarkCounts | {unavailable: BenchmarkUnavailableReason} {
+    if (window.boundary > window.timed || isImplausible(window.cpuNs, finalNs)) return {unavailable: 'timing-unclear'};
+    if (window.cpuNs < MIN_TIMED_NS || window.measuredWallNs === 0) return {unavailable: 'too-short'};
+    const activeFraction = window.measuredCpuNs / window.measuredWallNs;
+    return {
+        cpuNs: window.cpuNs,
+        activeFraction,
+        approximate: activeFraction < MIN_ACTIVE_FRACTION,
+        counts: window.counts,
+    };
+}
+
+function isNegligible(finalNs: number | undefined): boolean {
+    return finalNs !== undefined && finalNs < NEGLIGIBLE_NS;
 }
 
 // A benchmark too short to count says nothing about its timing, and its window is expected to be much like its runs.
@@ -530,6 +581,16 @@ async function readBack(
     if (watcher.failed) return failed;
     // The flushes after the bound were not recorded, so they can't be told from the benchmarks.
     if (watcher.overflowed) return decided('unmatched');
+    const runNames = runNamesOf(benchmarkJson);
+    let text: Buffer;
+    try {
+        text = await readOutputFile(path.join(homeDir, BenchmarkOutputFilename), MAX_BENCHMARK_OUTPUT);
+    } catch (e) {
+        logger.error('Could not read the benchmark results file back:', e);
+        return failed;
+    }
+    const progress = progressOf(text, watcher.flushes, runNames.all);
+    if (!progress) return decided('unmatched');
     let script: Awaited<ReturnType<typeof exec.execute>>;
     try {
         script = await exec.execute(
@@ -568,8 +629,8 @@ async function readBack(
     }
     const block = attributeSlices(
         sliceSamples(samples),
-        watcher.flushes,
-        runNamesOf(benchmarkJson),
+        progress,
+        runNames,
         perf.counters,
         finalCpuNsOf(benchmarkJson),
     );
