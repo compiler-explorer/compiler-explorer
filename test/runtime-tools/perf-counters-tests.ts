@@ -1121,7 +1121,7 @@ describe('flush watcher', () => {
     it('stops recording, and says so, once the program has written more often than a benchmark run could', () => {
         const watcher = new FlushWatcher(dir, 3);
         // Writes that leave the size alone count too.
-        for (let i = 0; i < 10; i++) watcher.note(BigInt(i), i < 2 ? i : 2);
+        for (let i = 0; i < 10; i++) watcher.note(BigInt(i), Math.min(i, 2));
         expect(watcher.flushes).toHaveLength(3);
         expect(watcher.overflowed).toBe(true);
         expect(MAX_FLUSHES).toBeGreaterThan(1000);
