@@ -38,7 +38,7 @@ export class ValaCompiler extends BaseCompiler {
 
     ccPath: string;
     pkgconfigPath: string;
-    generatedCodeParser = new AsmParserCpp();
+    generatedCodeParser = new AsmParserCpp(this.compileFilename);
 
     constructor(compiler: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(compiler, env);

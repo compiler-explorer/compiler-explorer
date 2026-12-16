@@ -39,7 +39,7 @@ export class CppFrontCompiler extends BaseCompiler {
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
 
-        this.asm = new AsmParserCpp();
+        this.asm = new AsmParserCpp(this.compileFilename);
         this.outputFilebase = 'example';
     }
 
@@ -57,16 +57,6 @@ export class CppFrontCompiler extends BaseCompiler {
 
     override getSharedLibraryLinks(libraries: SelectedLibraryVersion[]): string[] {
         return [];
-    }
-
-    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
-        const processed = await super.processAsm(result, filters, options);
-        // Mark the user's lines as the main source, so the editor links to them.
-        for (const line of processed.asm) {
-            const sourceLine = this.userSourceLine(line.source);
-            if (sourceLine !== null) line.source = {file: null, line: sourceLine};
-        }
-        return processed;
     }
 
     // cppfront writes a #line directive, naming its input file, before each piece of the user's code. With

@@ -89,8 +89,8 @@ describe('Vala generated C', () => {
     it('maps lines to the source using #line', async () => {
         const asm = (await vala.processAsm({asm: output}, defaultFilters, [])).asm;
         const sourceOf = (text: string) => asm.find(line => line.text.trim() === text)?.source;
-        expect(sourceOf('result = 20;')).toEqual({file: '/app/example.vala', line: 6});
-        expect(sourceOf('g_print ("%d\\n", classify (2));')).toEqual({file: '/app/example.vala', line: 13});
+        expect(sourceOf('result = 20;')).toEqual({file: null, line: 6});
+        expect(sourceOf('g_print ("%d\\n", classify (2));')).toEqual({file: null, line: 13});
         expect(sourceOf('#include <glib.h>')).toBeNull();
     });
 
