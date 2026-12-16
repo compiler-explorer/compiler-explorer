@@ -37,7 +37,6 @@ import {IExternalParser} from './external-parser.interface.js';
 const starterScriptName = 'dump-and-parse.sh';
 
 export class ExternalParserBase implements IExternalParser {
-    private readonly objdumperPath: string;
     private readonly parserPath: string;
     private readonly execFunc: TypicalExecutionFunc;
     private compilerInfo: CompilerInfo;
@@ -46,7 +45,6 @@ export class ExternalParserBase implements IExternalParser {
     constructor(compilerInfo: CompilerInfo, envInfo: CompilationEnvironment, execFunc: TypicalExecutionFunc) {
         this.compilerInfo = compilerInfo;
         this.envInfo = envInfo;
-        this.objdumperPath = compilerInfo.objdumper;
         this.parserPath = compilerInfo.externalparser.exe;
         if (!fs.existsSync(this.parserPath)) {
             const msg = `External parser for compiler ${compilerInfo.id} does not exist: "${this.parserPath}"`;
@@ -75,12 +73,12 @@ export class ExternalParserBase implements IExternalParser {
         return parameters;
     }
 
-    private getObjdumpStarterScriptContent(filters: ParseFiltersAndOutputOptions) {
+    private getObjdumpStarterScriptContent(objdumper: string, filters: ParseFiltersAndOutputOptions) {
         const parserArgs = this.getParserArguments(filters, true);
 
         return (
             '#!/bin/bash\n' +
-            `OBJDUMP=${this.objdumperPath}\n` +
+            `OBJDUMP=${objdumper}\n` +
             `ASMPARSER=${this.parserPath}\n` +
             `$OBJDUMP "$@" | $ASMPARSER ${parserArgs.join(' ')}\n`
         );
@@ -88,6 +86,7 @@ export class ExternalParserBase implements IExternalParser {
 
     private async writeStarterScriptObjdump(
         buildfolder: string,
+        objdumper: string,
         filters: ParseFiltersAndOutputOptions,
     ): Promise<string> {
         const scriptFilepath = path.join(buildfolder, starterScriptName);
@@ -95,7 +94,7 @@ export class ExternalParserBase implements IExternalParser {
         return new Promise(resolve => {
             fs.writeFile(
                 scriptFilepath,
-                this.getObjdumpStarterScriptContent(filters),
+                this.getObjdumpStarterScriptContent(objdumper, filters),
                 {
                     encoding: 'utf8',
                     mode: 0o777,
@@ -120,6 +119,7 @@ export class ExternalParserBase implements IExternalParser {
 
     public async objdumpAndParseAssembly(
         buildfolder: string,
+        objdumper: string,
         objdumpArgs: string[],
         filters: ParseFiltersAndOutputOptions,
     ): Promise<ParsedAsmResult> {
@@ -134,10 +134,10 @@ export class ExternalParserBase implements IExternalParser {
         if (process.platform === 'win32') {
             // There is no bash to run the starter script's pipe, so asm-parser runs objdump itself
             const parserArgs = this.getParserArguments(filters, false);
-            parserArgs.push('-objdump', this.objdumperPath, '--', ...objdumpArgs);
+            parserArgs.push('-objdump', objdumper, '--', ...objdumpArgs);
             return this.parseAsmExecResult(await this.execFunc(this.parserPath, parserArgs, execOptions));
         }
-        await this.writeStarterScriptObjdump(buildfolder, filters);
+        await this.writeStarterScriptObjdump(buildfolder, objdumper, filters);
         const execResult = await this.execFunc(`./${starterScriptName}`, objdumpArgs, execOptions);
         return this.parseAsmExecResult(execResult);
     }

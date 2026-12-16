@@ -28,6 +28,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 export interface IExternalParser {
     objdumpAndParseAssembly(
         buildfolder: string,
+        objdumper: string,
         objdumpArgs: string[],
         filters: ParseFiltersAndOutputOptions,
     ): Promise<ParsedAsmResult>;

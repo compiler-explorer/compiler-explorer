@@ -22,7 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
@@ -31,7 +34,7 @@ import {LlvmObjdumper} from '../lib/objdumper/llvm.js';
 import type {CompilationResult, ExecutionOptions} from '../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../types/compiler.interfaces.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 describe('Objdumper', () => {
     describe('BaseObjdumper', () => {
@@ -195,6 +198,33 @@ describe('Cross-architecture objdumper selection', () => {
         const compiler = makeCompiler({objdumper: '', objdumperType: ''});
         const result = compiler.testGetObjdumperForResult({instructionSet: 'aarch64'} as CompilationResult);
         expect(result).toBeNull();
+    });
+
+    it('hands the chosen objdumper to an external parser', async () => {
+        const compiler = makeCompiler({llvmObjdumper: 'llvm-objdump'});
+        const objdumpAndParseAssembly = vi.fn().mockResolvedValue({asm: []});
+        (compiler as any).externalparser = {objdumpAndParseAssembly};
+        const dirPath = await newTempDir();
+        const objdumpInputFilename = path.join(dirPath, 'output.o');
+        await fs.writeFile(objdumpInputFilename, '');
+
+        await compiler.objdump(
+            objdumpInputFilename,
+            {dirPath, objdumpInputFilename, instructionSet: 'aarch64'},
+            1024,
+            false,
+            false,
+            false,
+            false,
+            {binary: true},
+        );
+
+        expect(objdumpAndParseAssembly).toHaveBeenCalledWith(
+            dirPath,
+            'llvm-objdump',
+            expect.any(Array),
+            expect.anything(),
+        );
     });
 
     it('should return llvm-objdump for arm targets', () => {
