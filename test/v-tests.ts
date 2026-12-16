@@ -59,11 +59,17 @@ describe('VCompiler', () => {
         expect(handoff).toEqual({error: 'Only C output (the default -b c) can be handed on'});
     });
 
-    it('disassembles a wasm module, with its function names', () => {
+    it('disassembles wasm and native output', () => {
         const filters = {libraryCode: true} as ParseFiltersAndOutputOptions;
         compiler.fixFiltersForCompiler(filters, ['-b', 'wasm'], [], {});
         expect(filters).toEqual({binaryObject: true, libraryCode: false});
         expect(compiler.optionsForFilter({labels: true}, 'output.wasm', ['-b', 'wasm'])).toContain('-g');
+
+        for (const native of [['-b', 'native'], ['-native']]) {
+            const nativeFilters = {libraryCode: true} as ParseFiltersAndOutputOptions;
+            compiler.fixFiltersForCompiler(nativeFilters, native, [], {});
+            expect(nativeFilters).toEqual({binaryObject: true, libraryCode: false});
+        }
 
         const cFilters = {libraryCode: true} as ParseFiltersAndOutputOptions;
         compiler.fixFiltersForCompiler(cFilters, [], [], {});
