@@ -93,10 +93,14 @@ back in `benchmark` (CPU model, then per benchmark the CPU and real time in nano
 iteration, the spread over repetitions, user counters and any hardware counts). `warnings`
 carries what the pane would warn about: an unoptimised build, a Debug library, a run that
 timed out with partial results, no results at all, or a benchmark that was optimised away.
-The tool call has to finish within the 60 s front-end timeout, build and queueing included.
 Use this rather than `execute` with a hand-rolled timer. Only languages with Google
 Benchmark (C++) have it. `executeArgs` passes arguments to any executed program, not only
 benchmarks; without `execute` or `benchmark` it is an error.
+
+A compile can take longer than a minute, a benchmark for instance. The response is an
+event stream that the server keeps alive while it works, and a client that sends a
+`progressToken` gets a progress notification every ten seconds saying what the request
+is waiting for, so that a client which resets its timeout on progress waits it out.
 
 ### `lookup_asm_instruction`
 
