@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {TreeBuildSystem} from '../shared/build-systems.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 
 export class ClientStateCompilerOptions {
@@ -129,6 +130,8 @@ export class ClientStateExecutor {
     wrap?: boolean;
     runtimeTools: any[] = [];
     overrides: any[] = [];
+    // Present when the executor is a benchmark pane, holding that pane's display settings.
+    benchmark?: ClientStateBenchmarkSettings;
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -162,8 +165,47 @@ export class ClientStateExecutor {
             this.runtimeTools = jsondata.runtimeTools;
         }
 
+        if (jsondata.overrides === undefined) {
+            this.overrides = [];
+        } else {
+            this.overrides = jsondata.overrides;
+        }
+
+        if (typeof jsondata.benchmark === 'object' && jsondata.benchmark !== null) {
+            this.benchmark = benchmarkSettingsFrom(jsondata.benchmark);
+        }
+
         this.compiler = new ClientStateCompiler(jsondata.compiler);
     }
+}
+
+export type ClientStateBenchmarkSettings = {
+    chartMode?: string;
+    normalisation?: string;
+    baseline?: string;
+    showNoop?: boolean;
+    timeMetric?: string;
+    // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
+    archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    archivedCode?: string;
+};
+
+export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
+    return {
+        chartMode,
+        normalisation,
+        baseline,
+        showNoop,
+        timeMetric,
+        archived,
+        archivedCompiler,
+        archivedOptions,
+        archivedCode,
+    };
 }
 
 export class ClientStateConformanceView {
@@ -217,7 +259,9 @@ export class ClientStateTree {
     id = 1;
     cmakeArgs = '';
     customOutputFilename = '';
+    /** Superseded by buildSystem, but still written so links made here open on an older deployment. */
     isCMakeProject = false;
+    buildSystem: TreeBuildSystem = 'none';
     compilerLanguageId: LanguageKey = 'c++';
     files: MultifileFile[] = [];
     newFileId = 1;
@@ -232,7 +276,9 @@ export class ClientStateTree {
         this.id = jsondata.id;
         this.cmakeArgs = jsondata.cmakeArgs;
         this.customOutputFilename = jsondata.customOutputFilename;
-        this.isCMakeProject = jsondata.isCMakeProject;
+        // Links predating pluggable build systems only carry the CMake boolean.
+        this.buildSystem = jsondata.buildSystem ?? (jsondata.isCMakeProject ? 'cmake' : 'none');
+        this.isCMakeProject = this.buildSystem === 'cmake';
         this.compilerLanguageId = jsondata.compilerLanguageId;
 
         let requiresFix = jsondata.newFileId === undefined;
@@ -315,7 +361,7 @@ export class ClientStateSession {
             }
         }
 
-        for (const compilerdata of jsondata.compilers) {
+        for (const compilerdata of jsondata.compilers ?? []) {
             const compiler = new ClientStateCompiler(compilerdata);
             if (compiler.id) {
                 this.compilers.push(compiler);

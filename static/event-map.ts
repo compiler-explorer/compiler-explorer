@@ -25,7 +25,7 @@
 import * as monaco from 'monaco-editor';
 
 import {ClangirBackendOptions} from '../types/compilation/clangir.interfaces.js';
-import {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../types/compilation/ir.interfaces.js';
 import {OptPipelineBackendOptions} from '../types/compilation/opt-pipeline-output.interfaces.js';
 import {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
@@ -36,6 +36,7 @@ import {NewToolSettings, ToolState} from './components.interfaces.js';
 import {Motd} from './motd.interfaces.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './panes/gccdump-view.interfaces.js';
 import {LeanCOptions} from './panes/leanc-view.interfaces.js';
+import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
 import {PPOptions} from './panes/pp-view.interfaces.js';
 import {SiteSettings} from './settings.js';
 import {Theme} from './themes.js';
@@ -57,13 +58,18 @@ export type EventMap = {
         options: string,
         editorId: number,
         treeId: number,
+        sourceName?: string,
+        paneName?: string,
     ) => void;
     compilerClose: (compilerId: number, treeId: boolean | number) => void;
     compileResult: (
         compilerId: number,
         compiler: CompilerInfo,
         result: CompilationResult,
+        source: string,
         language: Language | undefined,
+        // The request that gave the result, where the compiler pane has one.
+        request?: CompilationRequest,
     ) => void;
     compilerFavoriteChange: (compilerId: number) => void;
     compilerFlagsChange: (compilerId: number, options: string) => void;
@@ -71,6 +77,7 @@ export type EventMap = {
     // Right now nothing emits this event, but it might be useful at some point so we keep it
     compilerSetDecorations: (compilerId: number, lineNums: number[], revealLine: boolean, column?: number) => void;
     compiling: (compilerId: number, compiler: CompilerInfo) => void;
+    executeCompiling: (executorId: number, compiler: CompilerInfo) => void;
     conformanceViewClose: (editorId: number) => void;
     conformanceViewOpen: (editorId: number) => void;
     copyShortLinkToClip: () => void;
@@ -79,6 +86,7 @@ export type EventMap = {
     explainViewClosed: (compilerId: number) => void;
     explainViewOpened: (compilerId: number) => void;
     displaySharingPopover: () => void;
+    editor: (editorId: number, source: string, name: string) => void;
     editorChange: (editorId: number, source: string, langId: string, compilerId?: number) => void;
     editorClose: (editorId: number) => void;
     editorDisplayFlow: (editorId: number, flow: MessageWithLocation[]) => void;
@@ -92,6 +100,8 @@ export type EventMap = {
         options: string,
         editorId: number,
         treeId: number,
+        sourceName?: string,
+        paneName?: string,
     ) => void;
     executorClose: (executorId: number) => void;
     executorOpen: (executorId: number, editorId: boolean | number) => void;
@@ -115,16 +125,20 @@ export type EventMap = {
     haskellCoreViewOpened: (compilerId: number) => void;
     haskellStgViewClosed: (compilerId: number) => void;
     haskellStgViewOpened: (compilerId: number) => void;
+    jvmBytecodeViewOpened: (compilerId: number) => void;
+    jvmBytecodeViewClosed: (compilerId: number) => void;
     leanCViewClosed: (compilerId: number) => void;
     leanCViewOpened: (compilerId: number) => void;
     leanCViewOptionsUpdated: (compilerId: number, options: LeanCOptions, recompile: boolean) => void;
+    machIrViewClosed: (compilerId: number) => void;
+    machIrViewOpened: (compilerId: number) => void;
     initialised: () => void;
     irViewClosed: (compilerId: number) => void;
     irViewOpened: (compilerId: number) => void;
     clangirViewClosed: (compilerId: number) => void;
     clangirViewOpened: (compilerId: number) => void;
-    optPipelineViewClosed: (compilerId: number) => void;
-    optPipelineViewOpened: (compilerId: number) => void;
+    optPipelineViewClosed: (compilerId: number, kind: OptPipelineKind) => void;
+    optPipelineViewOpened: (compilerId: number, kind: OptPipelineKind) => void;
     optPipelineViewOptionsUpdated: (compilerId: number, options: OptPipelineBackendOptions, recompile: boolean) => void;
     llvmIrViewOptionsUpdated: (compilerId: number, options: LLVMIrBackendOptions, recompile: boolean) => void;
     clangirViewOptionsUpdated: (compilerId: number, options: ClangirBackendOptions, recompile: boolean) => void;
@@ -152,6 +166,7 @@ export type EventMap = {
     ppViewOptionsUpdated: (compilerId: number, options: PPOptions, recompile: boolean) => void;
     renamePane: () => void;
     requestCompilation: (editorId: number | boolean, treeId: boolean | number) => void;
+    derivedEditorOpen: (compilerId: number) => void;
     requestMotd: () => void;
     requestSettings: () => void;
     requestTheme: () => void;

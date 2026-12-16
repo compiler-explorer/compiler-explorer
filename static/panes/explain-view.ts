@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import {LRUCache} from 'lru-cache';
 
@@ -30,7 +29,6 @@ import {capitaliseFirst} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {initPopover} from '../bootstrap-utils.js';
-import {Hub} from '../hub.js';
 import {options} from '../options.js';
 import {SentryCapture} from '../sentry.js';
 import * as utils from '../utils.js';
@@ -85,19 +83,20 @@ const statusIconConfigs = {
 
 export class ExplainView extends Pane<ExplainViewState> {
     private lastResult: CompilationResult | null = null;
+    private lastSource = '';
     private compiler: CompilerInfo | null = null;
-    private readonly statusIcon: JQuery;
-    private readonly consentElement: JQuery;
-    private readonly noAiElement: JQuery;
-    private readonly contentElement: JQuery;
-    private readonly bottomBarElement: JQuery;
-    private readonly statsElement: JQuery;
-    private readonly audienceSelect: JQuery;
-    private readonly explanationSelect: JQuery;
-    private readonly audienceInfoButton: JQuery;
-    private readonly explanationInfoButton: JQuery;
-    private readonly explainApiEndpoint: string;
-    private readonly fontScale: FontScale;
+    private statusIcon: JQuery;
+    private consentElement: JQuery;
+    private noAiElement: JQuery;
+    private contentElement: JQuery;
+    private bottomBarElement: JQuery;
+    private statsElement: JQuery;
+    private audienceSelect: JQuery;
+    private explanationSelect: JQuery;
+    private audienceInfoButton: JQuery;
+    private explanationInfoButton: JQuery;
+    private explainApiEndpoint: string;
+    private fontScale: FontScale;
     // Use a static variable to persist consent across all instances during the session
     private static consentGiven = false;
 
@@ -115,9 +114,10 @@ export class ExplainView extends Pane<ExplainViewState> {
 
     // Store compilation results that arrive before initialization completes
     private pendingCompilationResult: CompilationResult | null = null;
+    private pendingCompilationSource = '';
 
-    constructor(hub: Hub, container: Container, state: ExplainViewState) {
-        super(hub, container, state);
+    override initialize(state: ExplainViewState): void {
+        super.initialize(state);
 
         this.explainApiEndpoint = options.explainApiEndpoint ?? '';
 
@@ -144,9 +144,10 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.fontScale.on('change', this.updateState.bind(this));
 
         this.attachEventListeners();
+        // Before initializeOptions, which without an endpoint replaces this at once with why nothing will come.
+        this.contentElement.text('Waiting for compilation...');
         void this.initializeOptions();
 
-        this.contentElement.text('Waiting for compilation...');
         this.isAwaitingInitialResults = true;
         this.eventHub.emit('explainViewOpened', this.compilerInfo.compilerId);
     }
@@ -191,14 +192,22 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private async initializeOptions(): Promise<void> {
+        if (!this.explainApiEndpoint) {
+            // fetch('') would request this page's own HTML and fail to parse it as JSON. It also leaves that HTML in
+            // the HTTP cache, where a page load within its max-age picks it up instead of asking the server.
+            this.isInitializing = false;
+            this.showExplainUnavailable();
+            return;
+        }
         try {
             this.populateSelectOptions(await this.fetchAvailableOptions());
             this.isInitializing = false;
 
             // Process any compilation results that arrived while we were initializing.
             if (this.pendingCompilationResult) {
-                this.handleCompilationResult(this.pendingCompilationResult);
+                this.handleCompilationResult(this.pendingCompilationResult, this.pendingCompilationSource);
                 this.pendingCompilationResult = null;
+                this.pendingCompilationSource = '';
             }
         } catch (error) {
             this.isInitializing = false;
@@ -206,6 +215,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             this.showExplainUnavailable();
             // Even if initialization failed, clear any pending results
             this.pendingCompilationResult = null;
+            this.pendingCompilationSource = '';
         }
     }
 
@@ -338,10 +348,15 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.noAiElement.addClass('d-none');
     }
 
-    private handleCompilationResult(result: CompilationResult): void {
+    private handleCompilationResult(result: CompilationResult, source: string): void {
+        // Nothing can be explained, so leave the pane saying so rather than offering a consent button that leads to
+        // an error.
+        if (!this.explainApiEndpoint) return;
+
         if (this.isInitializing) {
             // Store for processing after initialization completes
             this.pendingCompilationResult = result;
+            this.pendingCompilationSource = source;
             return;
         }
 
@@ -350,7 +365,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
-        if (result.source && checkForNoAiDirective(result.source)) {
+        if (source && checkForNoAiDirective(source)) {
             this.showNoAiDirective();
             return;
         }
@@ -372,15 +387,16 @@ export class ExplainView extends Pane<ExplainViewState> {
         this.contentElement.text('Claude needs your consent to explain this code.');
     }
 
-    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult): void {
+    override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult, source: string): void {
         if (id !== this.compilerInfo.compilerId) return;
 
         this.compiler = compiler;
         this.lastResult = result;
+        this.lastSource = source;
         this.isAwaitingInitialResults = false;
 
         this.hideSpecialUIElements();
-        this.handleCompilationResult(result);
+        this.handleCompilationResult(result, source);
     }
 
     private setStatusIcon(state: StatusIconState): void {
@@ -452,6 +468,7 @@ export class ExplainView extends Pane<ExplainViewState> {
     private getExplainContext(): ExplainContext {
         return {
             lastResult: this.lastResult,
+            source: this.lastSource,
             compiler: this.compiler,
             selectedAudience: this.selectedAudience,
             selectedExplanation: this.selectedExplanation,

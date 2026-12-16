@@ -41,8 +41,18 @@ export type MessageWithLocation = {
     endcolumn?: number;
 };
 
+/**
+ * The severity CE reports for a diagnostic in its compilation results. This is CE's own scale, not Monaco's
+ * `MarkerSeverity` (whose values differ), so the editor converts it before marking anything.
+ */
+export enum DiagnosticSeverity {
+    Note = 1,
+    Warning = 2,
+    Error = 3,
+}
+
 export type ResultLineTag = MessageWithLocation & {
-    severity: number;
+    severity: DiagnosticSeverity;
     link?: Link;
     flow?: MessageWithLocation[];
     fixes?: Fix[];

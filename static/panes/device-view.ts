@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -34,7 +33,6 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {InstructionSet} from '../../types/instructionsets.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
@@ -49,14 +47,14 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
     private selectedDevice: string;
     private devices: Record<string, CompilationResult> | null;
     private deviceCode: ResultLine[];
-    private lastColours: Record<number, number>;
-    private lastColourScheme: string;
+    private srcColours?: Record<number, number> = undefined;
+    private colourScheme?: string = undefined;
     private selectize: TomSelect;
     private linkedFadeTimeoutId: NodeJS.Timeout | null;
     private alertSystem: Alert;
 
-    public constructor(hub: Hub, container: GoldenLayout.Container, state: DeviceAsmState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: DeviceAsmState & MonacoPaneState): void {
+        super.initialize(state);
 
         this.prevDecorations = [];
         this.decorations = {
@@ -68,8 +66,6 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         this.devices = null;
 
         this.deviceCode = [];
-        this.lastColours = [];
-        this.lastColourScheme = '';
 
         if (state.devices) {
             this.devices = state.devices;
@@ -115,7 +111,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
                 const position = ed.getPosition();
                 if (position != null) {
                     const desiredLine = position.lineNumber - 1;
-                    const source = this.deviceCode[desiredLine].source;
+                    const source = this.deviceCode[desiredLine]?.source;
                     if (source && (source.file == null || source.mainsource) && this.compilerInfo.editorId != null) {
                         // a null file or mainsource means it was the user's source
                         this.eventHub.emit('editorLinkLine', this.compilerInfo.editorId, source.line, -1, -1, true);
@@ -134,6 +130,17 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             run: this.onAsmToolTip.bind(this),
         });
     }
+
+    /**
+     * The compiler tells us the instruction set per device when it knows it. Fall back to the
+     * device name, which is what CUDA relies on: its devices are literally named "PTX"/"SASS".
+     */
+    private getSelectedDeviceInstructionSet(): InstructionSet {
+        const reported = this.devices?.[this.selectedDevice]?.instructionSet;
+        if (reported) return reported;
+        return this.selectedDevice.split(' ')[0].toLowerCase() as InstructionSet;
+    }
+
     async onAsmToolTip(ed: monaco.editor.ICodeEditor) {
         const pos = ed.getPosition();
         if (!pos || !ed.getModel()) return;
@@ -160,10 +167,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         }
 
         try {
-            const asmHelp = await Compiler.getAsmInfo(
-                word.word,
-                this.selectedDevice.split(' ')[0].toLowerCase() as InstructionSet,
-            );
+            const asmHelp = await Compiler.getAsmInfo(word.word, this.getSelectedDeviceInstructionSet());
             if (asmHelp) {
                 this.alertSystem.alert(opcode + ' help', asmHelp.html + appendInfo(asmHelp.url), {
                     onClose: () => {
@@ -239,8 +243,6 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
 
         this.makeDeviceSelector(deviceNames);
         this.updateDeviceAsm();
-
-        this.reapplyColours();
     }
 
     override onCompileResult(id: number, compiler: CompilerInfo, result: CompilationResult): void {
@@ -292,7 +294,6 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         this.selectedDevice = this.selectize.getValue() as string;
         this.updateState();
         this.updateDeviceAsm();
-        this.reapplyColours();
     }
 
     updateDeviceAsm(): void {
@@ -335,7 +336,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             }
             this.isAwaitingInitialResults = true;
         }
-        this.reapplyColours();
+        this.tryApplyDeviceColours();
     }
 
     override onCompiler(
@@ -351,38 +352,38 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             this.compilerInfo.treeId = treeId;
             this.updateTitle();
             if (compiler && !compiler.supportsDeviceAsmView) {
+                this.deviceCode = [];
+                this.editorDecorations.clear();
                 this.editor.setValue('<Device output is not supported for this compiler>');
             }
-            this.reapplyColours();
         }
     }
 
-    private reapplyColours(): void {
-        // Why call this explicitly instead of just listening to the "colours" event?
-        // Because the recolouring happens before this editor's value is set using "showDeviceAsmResults".
-        if (this.compilerInfo.editorId != null) {
-            this.onColours(this.compilerInfo.editorId, this.lastColours, this.lastColourScheme);
-        }
+    // Colours can arrive before the device code they belong to, and setting new code drops the existing
+    // decorations, so this runs both when colours arrive and after the editor's value is set.
+    private tryApplyDeviceColours(): void {
+        if (!this.srcColours || !this.colourScheme || !this.deviceCode?.length) return;
+
+        const deviceColours: Record<number, number> = {};
+        this.deviceCode.forEach((x: ResultLine, index: number) => {
+            if (
+                x.source &&
+                (x.source.file == null || x.source.mainsource) &&
+                x.source.line > 0 &&
+                this.srcColours?.[x.source.line - 1] !== undefined
+            ) {
+                deviceColours[index] = this.srcColours[x.source.line - 1];
+            }
+        });
+        colour.applyColours(deviceColours, this.colourScheme, this.editorDecorations);
     }
 
     onColours(editorId: number, colours: Record<number, number>, scheme: string): void {
-        if (editorId === this.compilerInfo.editorId && this.deviceCode) {
-            this.lastColours = colours;
-            this.lastColourScheme = scheme;
+        if (editorId !== this.compilerInfo.editorId) return;
+        this.srcColours = colours;
+        this.colourScheme = scheme;
 
-            const irColours: Record<number, number> = {};
-            this.deviceCode.forEach((x: ResultLine, index: number) => {
-                if (
-                    x.source &&
-                    (x.source.file == null || x.source.mainsource) &&
-                    x.source.line > 0 &&
-                    colours[x.source.line - 1] !== undefined
-                ) {
-                    irColours[index] = colours[x.source.line - 1];
-                }
-            });
-            colour.applyColours(irColours, scheme, this.editorDecorations);
-        }
+        this.tryApplyDeviceColours();
     }
 
     override onCompilerClose(id: number): void {
@@ -472,7 +473,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
                 try {
                     const response = await Compiler.getAsmInfo(
                         currentWord.word,
-                        this.selectedDevice.split(' ')[0].toLowerCase() as InstructionSet,
+                        this.getSelectedDeviceInstructionSet(),
                     );
                     if (!response) return;
                     this.decorations.asmToolTip = [

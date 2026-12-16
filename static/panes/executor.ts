@@ -22,11 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
-import {escapeHTML} from '../../shared/common-utils.js';
+import type {BuildSystemId} from '../../shared/build-systems.js';
 import {
     BypassCache,
     CompilationRequest,
@@ -35,22 +34,24 @@ import {
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
-import {CompilationStatus as CompilerServiceCompilationStatus} from '../compiler-service.interfaces.js';
-import {CompilerService} from '../compiler-service.js';
+import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import {LanguageLibs} from '../options.interfaces.js';
+import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import type {Theme} from '../themes.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
+import {ExecutionCompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
 import {CompilerVersionInfo, setCompilerVersionPopoverForPane} from '../widgets/compiler-version-info.js';
 import {FontScale} from '../widgets/fontscale.js';
@@ -63,10 +64,6 @@ import {ExecutorState} from './executor.interfaces.js';
 import {PaneState} from './pane.interfaces.js';
 import {Pane} from './pane.js';
 
-type CompilationStatus = Omit<CompilerServiceCompilationStatus, 'compilerOut'> & {
-    didExecute?: boolean;
-};
-
 function makeAnsiToHtml(color?: string): AnsiToHtml {
     return new AnsiToHtml({
         fg: color ? color : '#333',
@@ -78,27 +75,32 @@ function makeAnsiToHtml(color?: string): AnsiToHtml {
 
 export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
-    private readonly sourceEditorId: number | null;
+    private sourceEditorId: number | null;
     private sourceTreeId: number | null;
-    private readonly id: number;
+    private id: number;
     private deferCompiles: boolean;
     private needsCompile: boolean;
+    private darkBackgroundColours = false;
     private executionArguments: string;
     private executionStdin: string;
-    private source: string;
+    protected source: string;
     private lastTimeTaken: number;
     private pendingRequestSentAt: number;
-    private pendingCMakeRequestSentAt: number;
+    private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
-    private nextCMakeRequest: CompilationRequest | null;
-    private options: string;
+    // The request in flight. A response to any other request is no longer wanted.
+    private pendingRequest?: CompilationRequest;
+    private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
+    protected options: string;
     private lastResult: CompilationResult | null;
     private alertSystem: Alert;
-    private readonly normalAnsiToHtml: AnsiToHtml;
-    private readonly errorAnsiToHtml: AnsiToHtml;
-    private fontScale: FontScale;
+    private normalAnsiToHtml: AnsiToHtml;
+    private errorAnsiToHtml: AnsiToHtml;
+    protected fontScale: FontScale;
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
+    private initialStateLoaded = false;
+    private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
     private executionStatusSection: JQuery<HTMLElement>;
@@ -107,15 +109,12 @@ export class Executor extends Pane<ExecutorState> {
     private optionsField: JQuery<HTMLElement>;
     private execArgsField: JQuery<HTMLElement>;
     private execStdinField: JQuery<HTMLElement>;
-    private prependOptions: JQuery<HTMLElement>;
     private fullCompilerName: JQuery<HTMLElement>;
     private fullTimingInfo: JQuery<HTMLElement>;
     private libsButton: JQuery<HTMLElement>;
     private compileTimeLabel: JQuery<HTMLElement>;
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
-    private statusLabel: JQuery<HTMLElement>;
-    private statusIcon: JQuery<HTMLElement> | null;
     private panelCompilation: JQuery<HTMLElement>;
     private panelArgs: JQuery<HTMLElement>;
     private panelStdin: JQuery<HTMLElement>;
@@ -128,19 +127,23 @@ export class Executor extends Pane<ExecutorState> {
     private toggleStdin: JQuery<HTMLElement>;
     private toggleCompilerOut: JQuery<HTMLElement>;
     private libsWidget?: LibsWidget;
-    private readonly infoByLang: Record<string, LangInfo | undefined>;
-    private compiler: CompilerInfo | null;
+    private infoByLang: Record<string, LangInfo | undefined>;
+    protected compiler: CompilerInfo | null;
+    originalCompilerId: string;
+    originalLang?: string;
     private compilerShared: ICompilerShared;
     private artifactHandler: ArtifactHandler;
 
-    constructor(hub: Hub, container: Container, state: PaneState & ExecutorState) {
-        super(hub, container, state);
+    override initialize(state: PaneState & ExecutorState): void {
+        super.initialize(state);
         if (this.sourceTreeId) {
             this.sourceEditorId = null;
         } else {
             this.sourceEditorId = state.source || 1;
         }
         this.id = state.id || this.hub.nextExecutorId();
+        this.originalCompilerId = state.compiler;
+        this.originalLang = state.lang;
 
         this.contentRoot = this.domRoot.find('.content');
         this.infoByLang = {};
@@ -150,9 +153,9 @@ export class Executor extends Pane<ExecutorState> {
         this.lastResult = {code: -1, timedOut: false, stdout: [], stderr: []};
         this.lastTimeTaken = 0;
         this.pendingRequestSentAt = 0;
-        this.pendingCMakeRequestSentAt = 0;
+        this.pendingBuildRequestSentAt = 0;
         this.nextRequest = null;
-        this.nextCMakeRequest = null;
+        this.nextBuildRequest = null;
 
         this.alertSystem = new Alert();
         this.alertSystem.prefixMessage = 'Executor #' + this.id;
@@ -170,12 +173,20 @@ export class Executor extends Pane<ExecutorState> {
         this.initCallbacks();
         // Handle initial settings
         this.onSettingsChange(this.settings);
+        this.eventHub.emit('requestTheme');
+        new ExecutionCompilationOptions(this, this.id, result => result.buildResult ?? result.result);
 
         this.postInit(state);
     }
 
     private async postInit(state: PaneState & ExecutorState) {
         await this.initLangAndCompiler(state);
+        if (state.options === undefined && !this.optionsChangedBeforeInitialStateLoad) {
+            this.options =
+                languagesService.getLanguagesOrFail()[this.currentLangId as LanguageKey]?.defaultOptions ?? '';
+            this.optionsField.val(this.options);
+        }
+        this.initialStateLoaded = true;
 
         this.compilerPicker = new CompilerPicker(
             this.domRoot,
@@ -244,7 +255,7 @@ export class Executor extends Pane<ExecutorState> {
         const result = await this.hub.compilerService.processFromLangAndCompiler(langId, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? '';
-        this.updateLibraries();
+        await this.updateLibraries();
     }
 
     close(): void {
@@ -303,6 +314,11 @@ export class Executor extends Pane<ExecutorState> {
                 executorRequest: true,
                 skipAsm: true,
                 overrides: this.compilerShared.getOverrides(),
+                // Only for a compiler whose output depends on it, so the request (and the cache key) for any other compiler
+                // is the same whatever the theme.
+                darkBackgroundColours: this.compiler?.supportsDarkBackgroundColours
+                    ? this.darkBackgroundColours
+                    : undefined,
             },
             filters: {execute: true},
             tools: [],
@@ -316,12 +332,17 @@ export class Executor extends Pane<ExecutorState> {
             });
         });
 
+        this.adjustCompileOptions(options);
+
         if (this.sourceTreeId) {
             this.compileFromTree(options, bypassCache);
         } else {
             this.compileFromEditorSource(options, bypassCache);
         }
     }
+
+    // Lets subclasses add to every request.
+    protected adjustCompileOptions(options: CompilationRequestOptions): void {}
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache?: BypassCache): void {
         if (!this.compiler || !this.compilerIsVisible(this.compiler)) {
@@ -330,6 +351,7 @@ export class Executor extends Pane<ExecutorState> {
             });
             return;
         }
+        const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
         this.hub.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -341,14 +363,19 @@ export class Executor extends Pane<ExecutorState> {
                     files: sourceAndFiles.files,
                 };
                 if (bypassCache) request.bypassCache = bypassCache;
+                // Read with the upstream's request, not before the expansion: either may change meanwhile.
+                const upstreamError = sourceEditor?.getUpstreamError();
+                sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
-                    this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                    this.answerNow(request, this.errorResult('<Please select a compiler>'));
+                } else if (upstreamError) {
+                    this.answerNow(request, this.errorResult(`<${upstreamError}>`));
                 } else {
                     this.sendCompile(request);
                 }
             })
             .catch(error => {
-                this.onCompileResponse(
+                this.answerNow(
                     {
                         source: this.source,
                         compiler: this.compiler?.id || '',
@@ -359,7 +386,6 @@ export class Executor extends Pane<ExecutorState> {
                     this.errorResult(
                         'Failed to expand includes: ' + (error instanceof Error ? error.message : String(error)),
                     ),
-                    false,
                 );
             });
     }
@@ -402,19 +428,20 @@ export class Executor extends Pane<ExecutorState> {
         Promise.all(fetches)
             .then(() => {
                 const treeState = tree.currentState();
-                const cmakeProject = tree.multifileService.isACMakeProject();
+                const buildSystem = tree.multifileService.getBuildSystemDescriptor();
                 request.files.push(...moreFiles);
 
                 if (bypassCache) request.bypassCache = bypassCache;
                 if (!this.compiler) {
                     this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
-                } else if (cmakeProject && request.source === '') {
-                    this.onCompileResponse(request, this.errorResult('<Please supply a CMakeLists.txt>'), false);
+                } else if (buildSystem && request.source === '') {
+                    const message = `<Please supply a ${buildSystem.manifestFilename}>`;
+                    this.onCompileResponse(request, this.errorResult(message), false);
                 } else {
-                    if (cmakeProject) {
+                    if (buildSystem) {
                         request.options.compilerOptions.cmakeArgs = treeState.cmakeArgs;
                         request.options.compilerOptions.customOutputFilename = treeState.customOutputFilename;
-                        this.sendCMakeCompile(request);
+                        this.sendBuildCompile(buildSystem.id, request);
                     } else {
                         this.sendCompile(request);
                     }
@@ -432,23 +459,39 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
-    sendCMakeCompile(request: CompilationRequest): void {
-        const onCompilerResponse = this.onCMakeResponse.bind(this);
+    /** What the status line calls the host a run waits for, and the run itself. */
+    protected statusWording(): StatusWording {
+        return executionStatusWording;
+    }
 
-        if (this.pendingCMakeRequestSentAt) {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
+        return {
+            onStatus: status => {
+                if (!isCurrent()) return;
+                const description = describeRequestStatus(status, this.statusWording());
+                if (description) this.compileTimeLabel.text(` - ${description}`);
+            },
+        };
+    }
+
+    sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest): void {
+        const onCompilerResponse = this.onBuildResponse.bind(this);
+
+        if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
             // previous request completes.
-            this.nextCMakeRequest = request;
+            this.nextBuildRequest = {buildSystem, request};
             return;
         }
-        // this.eventHub.emit('compiling', this.id, this.compiler);
-        // Display the spinner
-        this.handleCompilationStatus({code: 4});
-        this.pendingCMakeRequestSentAt = Date.now();
+        if (this.compiler) {
+            this.eventHub.emit('executeCompiling', this.id, this.compiler);
+        }
+        this.pendingBuildRequestSentAt = Date.now();
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         this.hub.compilerService
-            .submitCMake(request)
+            .submitBuild(buildSystem, request, this.requestProgress())
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -467,8 +510,21 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
+    // Answers without asking the server. The response to a request still in flight would arrive after this and replace
+    // it, so it's dropped, along with any request waiting behind it.
+    private answerNow(request: CompilationRequest, result: CompilationResult): void {
+        this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
+        this.nextRequest = null;
+        this.onCompileResponse(request, result, false);
+    }
+
     sendCompile(request: CompilationRequest): void {
-        const onCompilerResponse = this.onCompileResponse.bind(this);
+        const onCompilerResponse = (request: CompilationRequest, result: CompilationResult, cached: boolean) => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.onCompileResponse(request, result, cached);
+        };
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -476,14 +532,16 @@ export class Executor extends Pane<ExecutorState> {
             this.nextRequest = request;
             return;
         }
-        // this.eventHub.emit('compiling', this.id, this.compiler);
-        // Display the spinner
-        this.handleCompilationStatus({code: 4});
+        if (this.compiler) {
+            this.eventHub.emit('executeCompiling', this.id, this.compiler);
+        }
         this.pendingRequestSentAt = Date.now();
-        // After a short delay, give the user some indication that we're working on their
-        // compilation.
+        this.pendingRequest = request;
         this.hub.compilerService
-            .submit(request)
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -622,17 +680,16 @@ export class Executor extends Pane<ExecutorState> {
         return result.stderr || [];
     }
 
-    onCMakeResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        result.source = this.source;
+    onBuildResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
         this.lastResult = result;
-        const timeTaken = Math.max(0, Date.now() - this.pendingCMakeRequestSentAt);
+        const timeTaken = Math.max(0, Date.now() - this.pendingBuildRequestSentAt);
         this.lastTimeTaken = timeTaken;
-        const wasRealReply = this.pendingCMakeRequestSentAt > 0;
-        this.pendingCMakeRequestSentAt = 0;
+        const wasRealReply = this.pendingBuildRequestSentAt > 0;
+        this.pendingBuildRequestSentAt = 0;
 
         this.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
 
-        this.doNextCMakeRequest();
+        this.doNextBuildRequest();
     }
 
     doNextCompileRequest(): void {
@@ -643,11 +700,11 @@ export class Executor extends Pane<ExecutorState> {
         }
     }
 
-    doNextCMakeRequest(): void {
-        if (this.nextCMakeRequest) {
-            const next = this.nextCMakeRequest;
-            this.nextCMakeRequest = null;
-            this.sendCMakeCompile(next);
+    doNextBuildRequest(): void {
+        if (this.nextBuildRequest) {
+            const next = this.nextBuildRequest;
+            this.nextBuildRequest = null;
+            this.sendBuildCompile(next.buildSystem, next.request);
         }
     }
 
@@ -682,7 +739,11 @@ export class Executor extends Pane<ExecutorState> {
                 this.handleOutput(execStderr, this.executionStatusSection, this.normalAnsiToHtml, false);
             }
             if (!result.networkError) {
-                this.executionStatusSection.append($('<div/>').text('Compiler returned: ' + buildResultCode));
+                const status = utils.returnCodeText('Compiler returned', {
+                    code: buildResultCode,
+                    timedOut: result.timedOut,
+                });
+                this.executionStatusSection.append($('<div/>').text(status));
             }
         }
         // reset stream styles
@@ -697,8 +758,8 @@ export class Executor extends Pane<ExecutorState> {
             this.handleOutput(compileStderr, this.compilerOutputSection, this.errorAnsiToHtml, true);
         }
         if (result.didExecute) {
-            const exitCode = result.execResult ? result.execResult.code : result.code;
-            this.executionOutputSection.append($('<div/>').text('Program returned: ' + exitCode));
+            const status = utils.returnCodeText('Program returned', result.execResult ?? result);
+            this.executionOutputSection.append($('<div/>').text(status));
             if (execStdout.length > 0) {
                 this.executionOutputSection.append($('<div/>').text('Program stdout'));
                 const outElem = this.handleOutput(
@@ -715,7 +776,6 @@ export class Executor extends Pane<ExecutorState> {
             }
         }
 
-        this.handleCompilationStatus({code: 1, didExecute: result.didExecute});
         let timeLabelText = '';
         if (cached) {
             timeLabelText = ' - cached';
@@ -723,8 +783,6 @@ export class Executor extends Pane<ExecutorState> {
             timeLabelText = ' - ' + timeTaken + 'ms';
         }
         this.compileTimeLabel.text(timeLabelText);
-
-        this.setCompilationOptionsPopover(result.buildResult ? result.buildResult.compilationOptions.join(' ') : '');
 
         if (this.currentLangId) {
             const languages = languagesService.getLanguagesOrFail();
@@ -739,8 +797,6 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onCompileResponse(request: CompilationRequest, result: CompilationResult, cached: boolean): void {
-        // Save which source produced this change. It should probably be saved earlier though
-        result.source = this.source;
         this.lastResult = result;
         const timeTaken = Math.max(0, Date.now() - this.pendingRequestSentAt);
         this.lastTimeTaken = timeTaken;
@@ -799,10 +855,8 @@ export class Executor extends Pane<ExecutorState> {
         this.optionsField = this.domRoot.find('.compilation-options');
         this.execArgsField = this.domRoot.find('.execution-arguments');
         this.execStdinField = this.domRoot.find('.execution-stdin');
-        this.prependOptions = this.domRoot.find('.prepend-options');
         this.fullCompilerName = this.domRoot.find('.full-compiler-name');
         this.fullTimingInfo = this.domRoot.find('.full-timing-info');
-        this.setCompilationOptionsPopover(this.compiler?.options ?? null);
 
         this.compileTimeLabel = this.domRoot.find('.compile-time');
         this.libsButton = this.domRoot.find('.btn.show-libs');
@@ -811,15 +865,6 @@ export class Executor extends Pane<ExecutorState> {
         // the popover or on any alert
         $(document).on('mouseup', e => {
             const target = $(e.target);
-            if (
-                !target.is(this.prependOptions) &&
-                this.prependOptions.has(target as any).length === 0 &&
-                target.closest('.popover').length === 0
-            ) {
-                const popover = BootstrapUtils.getPopoverInstance(this.prependOptions);
-                if (popover) popover.hide();
-            }
-
             if (
                 !target.is(this.fullCompilerName) &&
                 this.fullCompilerName.has(target as any).length === 0 &&
@@ -839,10 +884,8 @@ export class Executor extends Pane<ExecutorState> {
 
         this.topBar = this.domRoot.find('.top-bar');
         this.bottomBar = this.domRoot.find('.bottom-bar');
-        this.statusLabel = this.domRoot.find('.status-text');
 
         this.hideable = this.domRoot.find('.hideable');
-        this.statusIcon = this.domRoot.find('.status-icon');
 
         this.panelCompilation = this.domRoot.find('.panel-compilation');
         this.panelArgs = this.domRoot.find('.panel-args');
@@ -934,6 +977,7 @@ export class Executor extends Pane<ExecutorState> {
         this.eventHub.on('resize', this.resize, this);
         this.eventHub.on('findExecutors', this.sendExecutor, this);
         this.eventHub.on('languageChange', this.onLanguageChange, this);
+        this.eventHub.on('themeChange', this.onThemeChange, this);
 
         this.fullTimingInfo.off('click').on('click', () => {
             TimingWidget.displayCompilationTiming(this.lastResult, this.lastTimeTaken);
@@ -976,11 +1020,16 @@ export class Executor extends Pane<ExecutorState> {
             this.onExecStdinChange($(e.target).val() as string);
         }, 800);
 
-        this.optionsField.on('change', optionsChange).on('keyup', optionsChange);
+        this.optionsField.on('change input', e => {
+            if (!this.initialStateLoaded) {
+                this.optionsChangedBeforeInitialStateLoad = true;
+            }
+            optionsChange(e);
+        });
 
-        this.execArgsField.on('change', execArgsChange).on('keyup', execArgsChange);
+        this.execArgsField.on('change', execArgsChange).on('input', execArgsChange);
 
-        this.execStdinField.on('change', execStdinChange).on('keyup', execStdinChange);
+        this.execStdinField.on('change', execStdinChange).on('input', execStdinChange);
 
         // Dismiss the popover on escape.
         $(document).on('keyup.editable', e => {
@@ -1047,11 +1096,16 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onOptionsChange(options: string): void {
+        // The field fires "change" again when it loses focus after typing; running again would only replay the result
+        // from the cache.
+        if (options === this.options) return;
+        if (!this.initialStateLoaded) this.optionsChangedBeforeInitialStateLoad = true;
         this.options = options;
         this.doTypicalOnChange();
     }
 
     onExecArgsChange(args: string): void {
+        if (args === this.executionArguments) return;
         this.executionArguments = args;
         this.doTypicalOnChange();
     }
@@ -1065,6 +1119,7 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     onExecStdinChange(newStdin: string): void {
+        if (newStdin === this.executionStdin) return;
         this.executionStdin = newStdin;
         this.doTypicalOnChange();
     }
@@ -1085,7 +1140,6 @@ export class Executor extends Pane<ExecutorState> {
                     dismissTime: 5000,
                 });
             }
-            this.prependOptions.data('content', this.compiler.options);
         }
         this.sendExecutor();
     }
@@ -1099,6 +1153,8 @@ export class Executor extends Pane<ExecutorState> {
     async onCompilerChange(value: string): Promise<void> {
         this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
         this.updateLibraries();
+        // Let the overrides catch up with the new compiler before they are saved and compiled with.
+        await this.compilerShared.updateState(this.getCurrentState());
         this.updateState();
         this.compile();
         this.updateCompilerUI();
@@ -1119,6 +1175,17 @@ export class Executor extends Pane<ExecutorState> {
             this.options,
             this.sourceEditorId ?? -1,
             this.sourceTreeId ?? -1,
+            this.getSourceName(),
+            this.paneName,
+        );
+    }
+
+    getSourceName(): string {
+        if (this.sourceTreeId) {
+            return 'Tree #' + this.sourceTreeId;
+        }
+        return (
+            this.hub.getEditorById(this.sourceEditorId ?? -1)?.getPaneName() ?? 'Editor #' + (this.sourceEditorId ?? -1)
         );
     }
 
@@ -1182,15 +1249,19 @@ export class Executor extends Pane<ExecutorState> {
         return 'Editor #' + this.sourceEditorId;
     }
 
+    protected paneTypeName(): string {
+        return 'Executor';
+    }
+
     override getPaneName(): string {
         const langName = this.getLanguageName();
         const compName = this.getCompilerName();
-        return 'Executor ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
+        return this.paneTypeName() + ' ' + compName + ' (' + langName + ', ' + this.getLinkHint() + ')';
     }
 
     override updateTitle(): void {
         const name = this.paneName ? this.paneName : this.getPaneName();
-        this.container.setTitle(escapeHTML(name));
+        this.container.setTitle(name);
     }
 
     updateCompilerName() {
@@ -1210,66 +1281,25 @@ export class Executor extends Pane<ExecutorState> {
         );
     }
 
-    setCompilationOptionsPopover(content: string | null) {
-        // Dispose of existing popover
-        const existingPopover = BootstrapUtils.getPopoverInstance(this.prependOptions);
-        if (existingPopover) existingPopover.dispose();
-
-        // Initialize new popover
-        BootstrapUtils.initPopover(this.prependOptions, {
-            content: content || 'No options in use',
-            template:
-                '<div class="popover' +
-                (content ? ' compiler-options-popover' : '') +
-                '" role="tooltip"><div class="arrow"></div>' +
-                '<h3 class="popover-header"></h3><div class="popover-body"></div></div>',
-        });
-    }
-
     setCompilerVersionPopover(version?: CompilerVersionInfo, notification?: string, compilerId?: string) {
         setCompilerVersionPopoverForPane(this, version, notification, compilerId);
+    }
+
+    onThemeChange(newTheme: Theme | null): void {
+        const darkBackgroundColours = newTheme?.darkBackgroundColours ?? false;
+        if (darkBackgroundColours === this.darkBackgroundColours) return;
+        this.darkBackgroundColours = darkBackgroundColours;
+        if (this.compiler?.supportsDarkBackgroundColours) this.compile();
     }
 
     override onSettingsChange(newSettings: SiteSettings): void {
         this.settings = _.clone(newSettings);
     }
 
-    private ariaLabel(status: CompilationStatus): string {
-        // Compiling...
-        if (status.code === 4) return 'Compiling';
-        if (status.didExecute) {
-            return 'Program compiled & executed';
-        }
-        return 'Program could not be executed';
-    }
-
-    private color(status: CompilationStatus) {
-        // Compiling...
-        if (status.code === 4) return '#888888';
-        if (status.didExecute) return '#12BB12';
-        return '#FF1212';
-    }
-
-    // TODO: Duplicate with compiler-service.ts?
-    handleCompilationStatus(status: CompilationStatus): void {
-        // We want to do some custom styles for the icon, so we don't pass it here and instead do it later
-        CompilerService.handleCompilationStatus(this.statusLabel, null, {compilerOut: 0, ...status});
-
-        if (this.statusIcon != null) {
-            this.statusIcon
-                .removeClass()
-                .addClass('status-icon fas')
-                .css('color', this.color(status))
-                .toggle(status.code !== 0)
-                .attr('aria-label', this.ariaLabel(status))
-                .toggleClass('fa-spinner fa-spin', status.code === 4)
-                .toggleClass('fa-times-circle', status.code !== 4 && !status.didExecute)
-                .toggleClass('fa-check-circle', status.code !== 4 && status.didExecute);
-        }
-    }
-
+    // Never rejects, like the compiler's: a language change waits for it while compiles are deferred.
     async updateLibraries(): Promise<void> {
-        if (this.libsWidget) {
+        if (!this.libsWidget) return;
+        try {
             let filteredLibraries: LanguageLibs = {};
             if (this.compiler) {
                 filteredLibraries = await LibUtils.getSupportedLibraries(
@@ -1279,11 +1309,15 @@ export class Executor extends Pane<ExecutorState> {
                 );
             }
 
-            this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+            await this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+        } catch (e) {
+            SentryCapture(e, 'Executor.updateLibraries');
         }
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
+        // As for a compiler: one that arrives before the pane has its own language and compiler would reset them.
+        if (!this.initialStateLoaded) return;
         if (this.sourceEditorId === editorId && this.currentLangId) {
             const languages = languagesService.getLanguagesOrFail();
             const oldLangId = this.currentLangId;
@@ -1292,17 +1326,28 @@ export class Executor extends Pane<ExecutorState> {
             this.infoByLang[oldLangId] = {
                 compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
                 options: this.options,
+                overrides: this.compilerShared.getOverrides(),
                 execArgs: this.executionArguments,
                 execStdin: this.executionStdin,
             };
-            const info = this.infoByLang[this.currentLangId];
-            this.initLangAndCompiler({compilerName: '', id: 0, lang: newLangId, compiler: info?.compiler ?? ''}).then(
-                () => {
-                    this.updateCompilersSelector(info);
-                    this.updateCompilerUI();
-                    this.updateState();
-                },
-            );
+            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+            // needs), on top of its own, and their options for a language it hasn't had.
+            const remembered = this.infoByLang[this.currentLangId];
+            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+            // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
+            this.deferCompiles = true;
+            this.initLangAndCompiler({
+                compilerName: '',
+                id: 0,
+                lang: newLangId,
+                compiler: remembered?.compiler ?? '',
+            }).then(() => {
+                if (start?.libs) this.libsWidget?.addLibs(start.libs);
+                this.updateCompilersSelector(remembered ?? {options: start?.options});
+                this.updateCompilerUI();
+                this.updateState();
+                this.undefer();
+            });
         }
     }
 
@@ -1327,10 +1372,11 @@ export class Executor extends Pane<ExecutorState> {
         });
     }
 
-    updateCompilersSelector(info: LangInfo | undefined): void {
+    updateCompilersSelector(info: Partial<LangInfo> | undefined): void {
         this.compilerPicker.update(this.currentLangId, this.compiler?.id ?? '');
         this.options = info?.options || '';
         this.optionsField.val(this.options);
+        this.compilerShared.setOverrides(info?.overrides ?? []);
         this.executionArguments = info?.execArgs || '';
         this.execArgsField.val(this.executionArguments);
         this.executionStdin = info?.execStdin || '';

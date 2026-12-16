@@ -1,5 +1,6 @@
 // based on pink-theme.scss
 @use 'sass:color';
+@use 'form-check';
 @use 'custom-golden-layout-themes/one-dark';
 @use 'ansi-dark';
 
@@ -35,18 +36,6 @@ html[data-theme='one-dark'] {
 
 a {
     color: #45bbe0 !important;
-
-    &.navbar-brand {
-        img.logo {
-            &.inverse {
-                display: block !important;
-            }
-
-            &.normal {
-                display: none !important;
-            }
-        }
-    }
 }
 
 body {
@@ -58,10 +47,13 @@ body {
 .form-control,
 .input-group-text,
 .ts-wrapper .ts-control {
-    --bs-border-color: $dark;
+    --bs-border-color: #{$dark};
 }
 
-input {
+// One Dark's comment grey and blue
+@include form-check.colours($border: #7f848e, $focus: #61afef, $background: $lighter);
+
+input:not([type='checkbox']):not([type='radio']) {
     color: #eee !important;
     background-color: $lighter;
     border: 0 !important;
@@ -241,6 +233,10 @@ textarea.form-control {
 
 .cppi-logo-sec {
     fill: #e2e2e2 !important;
+}
+
+.abi-logo-sec {
+    fill: #8a8a8a !important;
 }
 
 .currentCursorPosition {
@@ -425,7 +421,7 @@ textarea.form-control {
 }
 
 .lm_maximised .lm_controls .lm_maximise {
-    background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' d='M1.0096 8.0019v-.99809h6.9807v1.9962H1.0096z'/%3E%3C/svg%3E") !important;
+    background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M0 0h4v9H0zM1 2v6h2V2zM5 0h4v9H5zM6 2v6h2V2z'/%3E%3C/svg%3E") !important;
     background-size: 9px !important;
 }
 

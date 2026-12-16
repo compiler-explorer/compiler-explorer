@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,7 +29,6 @@ import _ from 'underscore';
 import {ClangirBackendOptions} from '../../types/compilation/clangir.interfaces.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {ClangirState} from './clangir-view.interfaces.js';
@@ -43,8 +41,8 @@ export class Clangir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Cla
         flatCFG: false,
     };
 
-    constructor(hub: Hub, container: Container, state: ClangirState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: ClangirState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.clangirOutput) {
             this.showClangirResults(state.clangirOutput);
         }

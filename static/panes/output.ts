@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -32,8 +31,7 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Fix} from '../../types/resultline/resultline.interfaces.js';
 import * as AnsiToHtml from '../ansi-to-html.js';
-import {Hub} from '../hub.js';
-import {updateAndCalcTopBarHeight} from '../utils.js';
+import {returnCodeText, updateAndCalcTopBarHeight} from '../utils.js';
 import {FontScale} from '../widgets/fontscale.js';
 import {Toggles} from '../widgets/toggles.js';
 import {OutputState} from './output.interfaces.js';
@@ -66,13 +64,12 @@ export class Output extends Pane<OutputState> {
 
     private isOutputCurrentSelection = false;
 
-    constructor(hub: Hub, container: Container, state: OutputState & PaneState) {
+    override initialize(state: OutputState & PaneState): void {
         // canonicalize state
         if ((state as any).compiler) state.id = (state as any).compiler;
         if ((state as any).editor) state.editorid = (state as any).editor;
         if ((state as any).tree) state.treeid = (state as any).tree;
-        super(hub, container, state);
-        this.hub = hub;
+        super.initialize(state);
         this.contentRoot = this.domRoot.find('.content');
         this.optionsToolbar = this.domRoot.find('.options-toolbar');
         this.fontScale = new FontScale(this.domRoot, state, '.content');
@@ -204,19 +201,19 @@ export class Output extends Pane<OutputState> {
 
         if (result.buildsteps) {
             for (const step of result.buildsteps) {
-                this.add('Step ' + step.step + ' returned: ' + step.code);
+                this.add(returnCodeText(`Step ${step.step} returned`, step));
                 this.addOutputLines(step);
             }
         } else {
             this.addOutputLines(result);
             if (!result.networkError) {
                 if (!result.execResult) {
-                    this.add('Compiler returned: ' + result.code);
+                    this.add(returnCodeText('Compiler returned', result));
                 } else {
-                    this.add('ASM generation compiler returned: ' + result.code);
+                    this.add(returnCodeText('ASM generation compiler returned', result));
                     if (result.execResult.buildResult) {
                         this.addOutputLines(result.execResult.buildResult);
-                        this.add('Execution build compiler returned: ' + result.execResult.buildResult.code);
+                        this.add(returnCodeText('Execution build compiler returned', result.execResult.buildResult));
                     }
                 }
             }
@@ -224,7 +221,7 @@ export class Output extends Pane<OutputState> {
 
         if (result.execResult) {
             if (result.execResult.didExecute || result.didExecute) {
-                this.add('Program returned: ' + result.execResult.code);
+                this.add(returnCodeText('Program returned', result.execResult));
             }
 
             if (result.execResult.stderr.length || result.execResult.stdout.length) {

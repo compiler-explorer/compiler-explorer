@@ -67,7 +67,7 @@ export class CompilerOverridesWidget {
     private onChangeCallback: CompilerOverridesChangeCallback;
     private configured: ConfiguredOverrides = [];
     private compiler: CompilerInfo | undefined;
-    private dirtyOverrides = new Set<string>(); // Overrides that the user has touched.
+    private dirtyOverridesByLang = new Map<string, Set<string>>(); // Overrides that the user has touched, by language.
 
     constructor(dropdownButton: JQuery, onChangeCallback: CompilerOverridesChangeCallback) {
         this.popupDomRoot = $('#overrides-selection');
@@ -192,7 +192,7 @@ export class CompilerOverridesWidget {
                         'The value of this override is not compatible with the current compiler.',
                     );
                 } else if (
-                    current_overrides?.find(ov => {
+                    current_overrides.find(ov => {
                         return ov.name !== CompilerOverrideType.env && ov.name === fave.name && ov.value === fave.value;
                     })
                 ) {
@@ -329,7 +329,7 @@ export class CompilerOverridesWidget {
                 }
             }
 
-            this.dirtyOverrides.add(possibleOverride.name);
+            this.dirtyOverrides().add(possibleOverride.name);
             this.configured = this.loadStateFromUI();
             this.loadFavoritesIntoUI();
         });
@@ -375,25 +375,50 @@ export class CompilerOverridesWidget {
         }
 
         textarea.off('input').on('input', () => {
-            this.dirtyOverrides.add(possibleOverride.name);
+            this.dirtyOverrides().add(possibleOverride.name);
             this.configured = this.loadStateFromUI();
         });
 
         container.append(card);
     }
 
-    set(configured: ConfiguredOverrides) {
-        this.configured = [];
+    // Per language, as the panes keep the overrides themselves (infoByLang).
+    private dirtyOverrides(): Set<string> {
+        const lang = this.compiler?.lang ?? '';
+        let dirty = this.dirtyOverridesByLang.get(lang);
+        if (!dirty) {
+            dirty = new Set();
+            this.dirtyOverridesByLang.set(lang, dirty);
+        }
+        return dirty;
+    }
 
-        // Only keep the overrides that apply to this compiler. Set the overrides to the their
-        // defaults if they are not configured.
-        for (const ov of this.compiler?.possibleOverrides ?? []) {
+    set(configured: ConfiguredOverrides) {
+        this.configured = configured;
+        this.updateButton();
+    }
+
+    // Only keep the overrides that apply to this compiler. Set the overrides to their
+    // defaults if they are not configured. Without a compiler the applicable overrides are
+    // unknown, so we keep the configuration as-is.
+    private filterForCompiler(configured: ConfiguredOverrides, previous?: CompilerInfo): ConfiguredOverrides {
+        if (!this.compiler) {
+            return configured;
+        }
+
+        const filtered: ConfiguredOverrides = [];
+
+        for (const ov of this.compiler.possibleOverrides ?? []) {
             if (ov.name === CompilerOverrideType.env) continue;
             const config = configured.find(config => config.name === ov.name);
-            if (config) {
-                this.configured.push(config);
-            } else if (!this.dirtyOverrides.has(ov.name) && ov.default) {
-                this.configured.push({
+            if (
+                config &&
+                config.name !== CompilerOverrideType.env &&
+                this.shouldKeepValue(ov, config.value, previous)
+            ) {
+                filtered.push(config);
+            } else if (!this.dirtyOverrides().has(ov.name) && ov.default) {
+                filtered.push({
                     name: ov.name,
                     value: ov.default,
                 });
@@ -402,26 +427,46 @@ export class CompilerOverridesWidget {
 
         const config = configured.find(config => config.name === CompilerOverrideType.env);
         if (config) {
-            this.configured.push(config);
+            filtered.push(config);
         }
 
-        this.updateButton();
+        return filtered;
     }
 
-    async setCompiler(compilerId: string, languageId?: string) {
+    private shouldKeepValue(
+        ov: CompilerOverrideNameAndOptions | CompilerOverrideString,
+        value: string,
+        previous?: CompilerInfo,
+    ): boolean {
+        if (ov.type === 'options' && !ov.values.some(v => v.value === value)) return false;
+        // A value the user hasn't touched that equals the previous compiler's default was most likely
+        // seeded from it, so it makes way for this compiler's default (if it has one).
+        const previousDefault = previous?.possibleOverrides?.find(p => p.name === ov.name)?.default;
+        return this.dirtyOverrides().has(ov.name) || value !== previousDefault;
+    }
+
+    async setCompiler(compilerId: string, languageId: string | undefined, signal: AbortSignal) {
+        const previous = this.compiler;
         if (languageId) {
             const compilers = await compilersService.getCompilersForLang(languageId);
+
+            if (signal.aborted) {
+                return;
+            }
             this.compiler = compilers[compilerId];
         } else {
             this.compiler = undefined;
         }
+
+        // After a language switch, the panes have just restored that language's own overrides with
+        // set(), so the previous compiler's defaults say nothing about them.
+        const sameLang = previous !== undefined && previous.lang === this.compiler?.lang;
+        this.configured = this.filterForCompiler(this.configured, sameLang ? previous : undefined);
+        this.updateButton();
     }
 
-    get(): ConfiguredOverrides | undefined {
-        if (this.compiler) {
-            return this.configured;
-        }
-        return undefined;
+    get(): ConfiguredOverrides {
+        return this.configured;
     }
 
     private getFavorites(): FavOverrides {
@@ -434,7 +479,7 @@ export class CompilerOverridesWidget {
 
     private updateButton() {
         const selected = this.get();
-        if (selected && selected.length > 0) {
+        if (selected.length > 0) {
             this.dropdownButton
                 .addClass('btn-success')
                 .removeClass('btn-light')

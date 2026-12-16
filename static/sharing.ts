@@ -22,14 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Modal, Tooltip} from 'bootstrap';
+import {Modal} from 'bootstrap';
 import ClipboardJS from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
 import {unwrap} from '../shared/assert.js';
-import {serialiseState} from '../shared/url-serialization.js';
+import {StateTooLargeError, serialiseState} from '../shared/url-serialization.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
 import {sessionThenLocalStorage} from './local.js';
 import {options} from './options.js';
@@ -40,7 +40,7 @@ import ClickEvent = JQuery.ClickEvent;
 
 import cloneDeep from 'lodash.clonedeep';
 
-enum LinkType {
+export enum LinkType {
     Short = 0,
     Full = 1,
     Embed = 2,
@@ -86,14 +86,52 @@ const shareServices = {
     },
 };
 
+// The longest the layout gets to stop changing on its own before whatever it has
+// settled on becomes the baseline the URL is measured against. Only an upper bound:
+// the user touching anything ends the wait early. See `ensureUrlIsNotOutdated`.
+export const LAYOUT_SETTLE_MS = 2000;
+
+// Loading a page never produces input, so the first thing the user does is a reliable
+// sign that the layout has finished writing to itself.
+const SETTLE_EVENTS = ['keydown', 'pointerdown', 'paste', 'drop'] as const;
+
 // Base class that handles state tracking and embedded link updates
 export class SharingBase {
     protected layout: GoldenLayout;
     protected lastState: string | null = null;
+    // Until the baseline has settled, `lastState` is only a running record of what the
+    // page has been through, not something to compare against.
+    private baselineSettled = false;
+    private settleTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor(layout: GoldenLayout) {
         this.layout = layout;
+        // Embedded mode leaves `ensureUrlIsNotOutdated` before it ever reads the
+        // baseline, so there is nothing there to wait for.
+        if (!options.embedded) this.awaitBaseline();
         this.initCallbacks();
+    }
+
+    private readonly settleBaseline = (): void => {
+        this.baselineSettled = true;
+        if (this.settleTimer !== null) {
+            clearTimeout(this.settleTimer);
+            this.settleTimer = null;
+        }
+        for (const event of SETTLE_EVENTS) {
+            document.removeEventListener(event, this.settleBaseline, true);
+        }
+    };
+
+    private awaitBaseline(): void {
+        // The timer runs from here rather than from the first state change, so a page
+        // that never stops rewriting itself cannot hold the baseline open forever.
+        this.settleTimer = setTimeout(this.settleBaseline, LAYOUT_SETTLE_MS);
+        // Capture phase, so this runs before the editor turns the keystroke into the
+        // state change that then has a real baseline to be measured against.
+        for (const event of SETTLE_EVENTS) {
+            document.addEventListener(event, this.settleBaseline, {capture: true, once: true});
+        }
     }
 
     protected initCallbacks(): void {
@@ -107,7 +145,12 @@ export class SharingBase {
         // Update embedded links if present (works in both modes)
         if (options.embedded) {
             const strippedToLast = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-            $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            try {
+                $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            } catch (e) {
+                // No link can hold this state, so the link keeps the last one that fitted.
+                if (!(e instanceof StateTooLargeError)) throw e;
+            }
         }
     }
 
@@ -118,6 +161,16 @@ export class SharingBase {
         // load the full site with the default example instead of the embed (#8896).
         if (options.embedded) return;
         const stringifiedConfig = JSON.stringify(config);
+        // Opening a link produces several state changes with nobody touching anything:
+        // a pane's `componentState` starts out unpopulated and fills in with its own
+        // defaults, and its title changes once it knows what it is showing. Comparing
+        // against the first of those threw the shortlink out of the address bar during
+        // page load (#8898), so wait for the layout to stop moving on its own, or for
+        // the user to touch something, before deciding what "unchanged" means.
+        if (!this.baselineSettled) {
+            this.lastState = stringifiedConfig;
+            return;
+        }
         if (stringifiedConfig !== this.lastState) {
             if (this.lastState != null && window.location.pathname !== window.httpRoot) {
                 window.history.replaceState(null, '', window.httpRoot);
@@ -283,6 +336,10 @@ export class Sharing extends SharingBase {
                 // Off any prev click handlers to avoid multiple events triggering after opening the modal more than once
                 .off('click')
                 .on('click', () => updatePermaLink());
+            embedsettings
+                .find('select')
+                .off('change')
+                .on('change', () => updatePermaLink());
         } else {
             embedsettings.hide();
         }
@@ -364,29 +421,10 @@ export class Sharing extends SharingBase {
 
     // TODO we can consider using bootstrap's "Toast" support in future.
     private displayTooltip(where: JQuery, message: string): void {
-        // First dispose any existing tooltip
-        const tooltipEl = where[0];
-        if (!tooltipEl) return;
-
-        const existingTooltip = Tooltip.getInstance(tooltipEl);
-        if (existingTooltip) {
-            existingTooltip.dispose();
-        }
-
-        // Create and show new tooltip
         try {
-            const tooltip = new Tooltip(tooltipEl, {
-                placement: 'bottom',
-                trigger: 'manual',
-                title: message,
-            });
-
-            tooltip.show();
-
-            // Manual triggering of tooltips does not hide them automatically. This timeout ensures they do
-            setTimeout(() => tooltip.hide(), 1500);
+            BootstrapUtils.flashTooltip(where, message);
         } catch (e) {
-            // If element doesn't exist, just silently fail
+            // Bootstrap refuses to show a tooltip on a hidden element
             console.warn('Could not show tooltip:', e);
         }
     }
@@ -418,24 +456,31 @@ export class Sharing extends SharingBase {
 
     public static getLinks(config: any, currentBind: LinkType, done: CallableFunction): void {
         const root = window.httpRoot;
-        switch (currentBind) {
-            case LinkType.Short:
-                Sharing.getShortLink(config, root, done);
-                return;
-            case LinkType.Full:
-                done(null, window.location.origin + root + '#' + serialiseState(config), false);
-                return;
-            case LinkType.Embed: {
-                const options: Record<string, boolean> = {};
-                $('#sharelinkdialog input:checked').each((i, element) => {
-                    options[$(element).data('option')] = true;
-                });
-                done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
-                return;
+        try {
+            switch (currentBind) {
+                case LinkType.Short:
+                    Sharing.getShortLink(config, root, done);
+                    return;
+                case LinkType.Full:
+                    done(null, window.location.origin + root + '#' + serialiseState(config), false);
+                    return;
+                case LinkType.Embed: {
+                    const options: Record<string, boolean | string> = {};
+                    $('#sharelinkdialog input:checked').each((i, element) => {
+                        options[$(element).data('option')] = true;
+                    });
+                    const theme = $('#share-select-theme').val();
+                    if (theme) options.theme = String(theme);
+                    done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
+                    return;
+                }
+                default:
+                    // Hmmm
+                    done('Unknown link type', null);
             }
-            default:
-                // Hmmm
-                done('Unknown link type', null);
+        } catch (e) {
+            if (!(e instanceof StateTooLargeError)) throw e;
+            done(e.message, null);
         }
     }
 
@@ -466,7 +511,7 @@ export class Sharing extends SharingBase {
         config: any,
         root: string,
         isReadOnly: boolean,
-        extraOptions: Record<string, boolean>,
+        extraOptions: Record<string, boolean | string>,
     ): string {
         const embedUrl = Sharing.getEmbeddedUrl(config, root, isReadOnly, extraOptions);
         // The attributes must be double quoted, the full url's rison contains single quotes

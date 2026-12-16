@@ -22,8 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import zlib from 'node:zlib';
+
 import {assert} from './assert.js';
 import {
+    benchmarkSettingsFrom,
     ClientState,
     ClientStateCompiler,
     ClientStateConformanceView,
@@ -31,6 +34,7 @@ import {
     ClientStateSession,
     ClientStateTree,
 } from './clientstate.js';
+import {logger} from './logger.js';
 
 type BasicGoldenLayoutStruct = {
     type: string;
@@ -59,6 +63,7 @@ export type GoldenLayoutRootStruct = {
 
 export class ClientStateNormalizer {
     normalized = new ClientState();
+    private derivedSessionIds = new Set<number | null>();
     rootContent: Array<BasicGoldenLayoutStruct> | undefined;
 
     fromGoldenLayoutContent(content: BasicGoldenLayoutStruct[]) {
@@ -70,6 +75,7 @@ export class ClientStateNormalizer {
     }
 
     setFilterSettingsFromComponentState(compiler: ClientStateCompiler, componentState) {
+        if (!componentState.filters) return;
         compiler.filters.binary = componentState.filters.binary;
         compiler.filters.binaryObject = componentState.filters.binaryObject;
         compiler.filters.execute = componentState.filters.execute;
@@ -166,7 +172,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    addExecutorFromComponentState(componentState) {
+    addExecutorFromComponentState(componentState, isBenchmark = false) {
         const executor = new ClientStateExecutor();
         executor.compiler.id = componentState.compiler;
         executor.compiler.options = componentState.options;
@@ -184,6 +190,7 @@ export class ClientStateNormalizer {
             executor.runtimeTools = componentState.runtimeTools;
         }
         if (componentState.wrap) executor.wrap = true;
+        if (isBenchmark) executor.benchmark = benchmarkSettingsFrom(componentState);
 
         if (componentState.source) {
             const session = this.normalized.findOrCreateSession(componentState.source);
@@ -209,8 +216,8 @@ export class ClientStateNormalizer {
                 return;
             }
         } else {
-            // Ofek: do we ever get here?
-
+            // Layouts saved by CE's UI always give compiler panes an id, but hand-written ones POSTed straight to
+            // /api/shortener may not, and can omit other state too (filters, options, libs).
             compiler = new ClientStateCompiler();
             if (componentState.source) {
                 const session = this.normalized.findOrCreateSession(componentState.source);
@@ -244,6 +251,10 @@ export class ClientStateNormalizer {
                     tree.fromJsonData(component.componentState);
                     break;
                 }
+                case 'derivedEditor':
+                    // Its source is another compiler's output, which a client state can't express (#10051).
+                    this.derivedSessionIds.add(component.componentState.id);
+                    break;
                 case 'codeEditor': {
                     const session = this.normalized.findOrCreateSession(component.componentState.id);
                     session.language = component.componentState.lang;
@@ -257,6 +268,10 @@ export class ClientStateNormalizer {
                 }
                 case 'executor': {
                     this.addExecutorFromComponentState(component.componentState);
+                    break;
+                }
+                case 'benchmark': {
+                    this.addExecutorFromComponentState(component.componentState, true);
                     break;
                 }
                 case 'ast': {
@@ -355,6 +370,8 @@ export class ClientStateNormalizer {
         if (globj.content) {
             this.fromGoldenLayoutContent(globj.content);
         }
+        // Leave out derived editors, and the compilers on them (#10051): as ordinary sessions, they'd compile the wrong code.
+        this.normalized.sessions = this.normalized.sessions.filter(session => !this.derivedSessionIds.has(session.id));
     }
 }
 
@@ -394,6 +411,7 @@ class GoldenLayoutComponents {
                 cmakeArgs: tree.cmakeArgs,
                 customOutputFilename: tree.customOutputFilename,
                 isCMakeProject: tree.isCMakeProject,
+                buildSystem: tree.buildSystem,
                 compilerLanguageId: tree.compilerLanguageId,
                 files: tree.files,
                 newFileId: tree.newFileId,
@@ -610,10 +628,17 @@ class GoldenLayoutComponents {
         };
     }
 
+    // Executor overrides can be stored on the executor itself or on its compiler (which is where
+    // normalizing a layout puts them), so accept both when building the layout back.
+    getExecutorOverrides(executor: ClientStateExecutor) {
+        if (executor.overrides.length > 0) return executor.overrides;
+        return executor.compiler.overrides;
+    }
+
     createExecutorComponent(session: ClientStateSession, executor: ClientStateExecutor, customSessionId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: customSessionId || session.id,
@@ -627,8 +652,9 @@ class GoldenLayoutComponents {
                 argsPanelShown: executor.argumentsVisible,
                 stdinPanelShown: executor.stdinVisible,
                 wrap: executor.wrap,
-                overrides: executor.overrides,
+                overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,
@@ -638,7 +664,7 @@ class GoldenLayoutComponents {
     createExecutorComponentForTree(tree: ClientStateTree, executor: ClientStateExecutor, customTreeId?: number) {
         return {
             type: 'component',
-            componentName: 'executor',
+            componentName: executor.benchmark ? 'benchmark' : 'executor',
             componentState: {
                 compiler: executor.compiler.id,
                 source: undefined,
@@ -653,8 +679,9 @@ class GoldenLayoutComponents {
                 argsPanelShown: executor.argumentsVisible,
                 stdinPanelShown: executor.stdinVisible,
                 wrap: executor.wrap,
-                overrides: executor.overrides,
+                overrides: this.getExecutorOverrides(executor),
                 runtimeTools: executor.runtimeTools,
+                ...executor.benchmark,
             },
             isClosable: true,
             reorderEnabled: true,
@@ -775,9 +802,10 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         };
     }
 
-    newEmptyColumn(): BasicGoldenLayoutStruct {
+    newEmptyColumn(width?: number): BasicGoldenLayoutStruct {
         return {
             type: 'column',
+            width: width,
             content: [],
         };
     }
@@ -1101,15 +1129,17 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         let contentRow;
         let extraRow;
 
+        // A stack may only ever hold components; putting a row in one renders as a blank, untitled tab.
         if (leaveSomeSpace) {
             contentRow = this.newEmptyRow(50);
             extraRow = this.newEmptyRow(50);
             rightSide = this.newEmptyColumn();
-            rightSide.content.push(contentRow, extraRow);
         } else {
-            rightSide = this.newEmptyStack(40);
             contentRow = this.newEmptyRow(100);
+            rightSide = this.newEmptyColumn(40);
         }
+        rightSide.content.push(contentRow);
+        if (extraRow) rightSide.content.push(extraRow);
 
         let idxCompiler = 0;
         for (const compiler of firstTree.compilers) {
@@ -1124,10 +1154,16 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             idxCompiler++;
         }
 
-        rightSide.content.push(contentRow);
+        for (const executor of firstTree.executors) {
+            contentRow.content.push(this.createExecutorComponentForTree(firstTree, executor));
+        }
 
         assert(this.golden.content);
-        this.golden.content[0].content.push(leftSide, middle, rightSide);
+        this.golden.content[0].content.push(leftSide, middle);
+        // With nothing to put on the right, adding it anyway just reserves a blank slice of the screen.
+        if (contentRow.content.length > 0 || extraRow) {
+            this.golden.content[0].content.push(rightSide);
+        }
 
         return extraRow;
     }
@@ -1391,4 +1427,62 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             }
         }
     }
+}
+
+// Decode a base64/inline client-state buffer into a raw config object, transparently
+// inflating it first if it was compressed with zlib deflate (as used by gzip).
+export function extractJsonFromBufferAndInflateIfRequired(buffer: Buffer): any {
+    const firstByte = buffer.at(0); // for uncompressed data this is probably '{'
+    const isGzipUsed = firstByte !== undefined && (firstByte & 0x0f) === 0x8; // https://datatracker.ietf.org/doc/html/rfc1950, https://datatracker.ietf.org/doc/html/rfc1950, for '{' this yields 11
+
+    let jsonString: string;
+    if (isGzipUsed) {
+        try {
+            jsonString = zlib.inflateSync(buffer).toString();
+        } catch (inflateError) {
+            logger.debug('Failed to inflate gzipped buffer, falling back to raw buffer', inflateError);
+            jsonString = buffer.toString();
+        }
+    } else {
+        jsonString = buffer.toString();
+    }
+
+    try {
+        return JSON.parse(jsonString);
+    } catch (parseError) {
+        logger.debug('Failed to parse JSON from client state', {
+            error: parseError,
+            jsonString: jsonString.substring(0, 100) + (jsonString.length > 100 ? '...' : ''),
+            bufferLength: buffer.length,
+        });
+        const errorMessage = parseError instanceof Error ? parseError.message : 'Unknown parsing error';
+        throw new Error(`Invalid JSON in client state: ${errorMessage}`);
+    }
+}
+
+// Goldenify a fully-constructed ClientState into its default GoldenLayout representation.
+export function goldenLayoutFromClientState(state: ClientState): GoldenLayoutRootStruct {
+    const goldenifier = new ClientStateGoldenifier();
+    goldenifier.fromClientState(state);
+    return goldenifier.golden;
+}
+
+// Interpret a raw config (either GoldenLayout `{content}` or ClientState `{sessions}`)
+// as a GoldenLayout, passing GoldenLayout through unchanged.
+export function configToGoldenLayout(config: any): GoldenLayoutRootStruct {
+    if (config.content) {
+        return config;
+    }
+    return goldenLayoutFromClientState(new ClientState(config));
+}
+
+// Interpret a raw config (either GoldenLayout `{content}` or ClientState `{sessions}`)
+// as a ClientState, normalizing GoldenLayout back into sessions.
+export function configToClientState(config: any): ClientState {
+    if (config.content) {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(config);
+        return normalizer.normalized;
+    }
+    return new ClientState(config);
 }

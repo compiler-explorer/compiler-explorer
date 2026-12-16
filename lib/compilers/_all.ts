@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+export {AburiCompiler} from './aburi.js';
 export {AdaCompiler} from './ada.js';
 export {AMDRGACompiler} from './amd-rga.js';
 export {AnalysisTool} from './analysis-tool.js';
@@ -44,6 +45,7 @@ export {
     ClangHexagonCompiler,
     ClangHipCompiler,
     ClangIntelCompiler,
+    TIClangCompiler,
     Z80ClangCompiler,
 } from './clang.js';
 export {ClangCLCompiler} from './clangcl.js';
@@ -69,10 +71,11 @@ export {
     DotNetCrossgen2Compiler,
     DotNetIlDasmCompiler,
     DotNetIlSpyCompiler,
-    DotNetLegacyCompiler,
     DotNetMonoCompiler,
     DotNetNativeAotCompiler,
 } from './dotnet.js';
+export {DucklingCompiler} from './duckling.js';
+export {EcppsCompiler} from './ecpps.js';
 export {EDGCompiler} from './edg.js';
 export {ElixirCompiler} from './elixir.js';
 export {ElixirAsmCompiler} from './elixirasm.js';
@@ -91,6 +94,7 @@ export {GCCCompiler} from './gcc.js';
 export {GCCCobolCompiler} from './gcccobol.js';
 export {GCCRSCompiler} from './gccrs.js';
 export {GCCGimpleCompiler} from './gimple.js';
+export {GleamCompiler} from './gleam.js';
 export {GLSLCompiler} from './glsl.js';
 export {GM2Compiler} from './gm2.js';
 export {GnuCobolCompiler} from './gnucobol.js';
@@ -104,7 +108,9 @@ export {ISPCCompiler} from './ispc.js';
 export {JaktCompiler} from './jakt.js';
 export {JavaCompiler} from './java.js';
 export {JuliaCompiler} from './julia.js';
+export {KokaCompiler} from './koka.js';
 export {KotlinCompiler} from './kotlin.js';
+export {LapilaCompiler} from './lapila.js';
 export {LDCCompiler} from './ldc.js';
 export {LeanCompiler} from './lean.js';
 export {LFortranCompiler} from './lfortran.js';
@@ -113,19 +119,23 @@ export {LLVMmcaTool} from './llvm-mca.js';
 export {LLVMMOSCompiler} from './llvm-mos.js';
 export {LuaCompiler} from './lua.js';
 export {M68kCompiler} from './m68k.js';
+export {MachCompiler} from './mach.js';
 export {MadPascalCompiler} from './madpascal.js';
 export {MicroPythonCompiler} from './micropython.js';
+export {MieliaCompiler} from './mielia.js';
 export {MLIRCompiler} from './mlir.js';
 export {MojoCompiler} from './mojo.js';
 export {MovfuscatorCompiler} from './movfuscator.js';
 export {MrustcCompiler} from './mrustc.js';
 export {Msp430Compiler} from './msp430.js';
 export {NasmCompiler} from './nasm.js';
+export {NativeImageCompiler} from './native-image.js';
+export {NexiumCompiler} from './nexium.js';
 export {NimCompiler} from './nim.js';
 export {NixCompiler} from './nix.js';
 export {NorcroftCompiler} from './norcroft.js';
 export {NumbaCompiler} from './numba.js';
-export {NvccCompiler} from './nvcc.js';
+export {NvccCompiler, NvccWin32Compiler} from './nvcc.js';
 export {NvcppCompiler} from './nvcpp.js';
 export {NvrtcCompiler} from './nvrtc.js';
 export {OCamlCompiler} from './ocaml.js';
@@ -145,14 +155,15 @@ export {QNXCompiler} from './qnx.js';
 export {R8Compiler} from './r8.js';
 export {RacketCompiler} from './racket.js';
 export {RakuCompiler} from './raku.js';
-export {RazorForgeCompiler} from './razorforge.js';
 export {ResolcCompiler} from './resolc.js';
+export {RevareCompiler} from './revare.js';
 export {RGACompiler} from './rga.js';
 export {RubyCompiler} from './ruby.js';
 export {RustCompiler} from './rust.js';
 export {RustcCgCraneliftCompiler} from './rustc-cg-cranelift.js';
 export {RustcCgGCCCompiler} from './rustc-cg-gcc.js';
 export {SailCompiler} from './sail.js';
+export {SalamCompiler} from './salam.js';
 export {ScalaCompiler} from './scala.js';
 export {ScaleNvccAMDCompiler} from './scale-nvcc-amd.js';
 export {ScaleNvccNvidiaCompiler} from './scale-nvcc-nvidia.js';
@@ -172,9 +183,11 @@ export {SwiftCompiler} from './swift.js';
 export {TableGenCompiler} from './tablegen.js';
 export {TenDRACompiler} from './tendra.js';
 export {TIC2000} from './tic2000.js';
+export {TileLangCompiler} from './tilelang.js';
 export {TinyCCompiler} from './tinyc.js';
 export {TinyGoCompiler} from './tinygo.js';
 export {ToitCompiler} from './toit.js';
+export {TornadoVmTcCompiler} from './tornadovm-tc.js';
 export {TritonCompiler} from './triton.js';
 export {TurboCCompiler} from './turboc.js';
 export {TypeScriptNativeCompiler} from './typescript-native.js';
@@ -191,7 +204,6 @@ export {Win32Vc6Compiler} from './win32-vc6.js';
 export {WineVcCompiler} from './wine-vc.js';
 export {WslVcCompiler} from './wsl-vc.js';
 export {WyrmCompiler} from './wyrm.js';
-export {YLCCompiler} from './ylc.js';
 export {z88dkCompiler} from './z88dk.js';
 export {ZigCompiler} from './zig.js';
 export {ZigCC} from './zigcc.js';

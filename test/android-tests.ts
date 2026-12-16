@@ -62,6 +62,14 @@ describe('dex2oat', () => {
             new Dex2OatCompiler(androidJavaInfo, env);
         });
 
+        it('Finds the source file itself, not a user option ending in .java', () => {
+            const compiler = new Dex2OatCompiler(androidJavaInfo, env) as any;
+            const input = '/tmp/ce/Square.java';
+            const options = ['-Dnotes=Notes.java', '--min-api', '28', input, '/opt/lib.jar'];
+            expect(compiler.sourceFileIndex(options, input)).toEqual(3);
+            expect(() => compiler.sourceFileIndex(['-g', 'Other.kt'], input)).toThrow(/missing/);
+        });
+
         it('Output is shown as-is if full output mode is enabled', () => {
             return testParseOatdump(androidJavaInfo, 'test/android/java', true);
         });
@@ -106,6 +114,10 @@ describe('dex2oat', () => {
 
         it('Method signature is prettified correctly', () => {
             return testPrettyMethodSignature(androidJavaInfo);
+        });
+
+        it('Default profile lines are correctly extracted from .smali files', () => {
+            return testParseSmaliForDefaultProfile(androidJavaInfo, 'test/android/parse-data');
         });
     });
 
@@ -159,18 +171,22 @@ describe('dex2oat', () => {
         it('Method signature is prettified correctly', () => {
             return testPrettyMethodSignature(androidKotlinInfo);
         });
+
+        it('Default profile lines are correctly extracted from .smali files', () => {
+            return testParseSmaliForDefaultProfile(androidKotlinInfo, 'test/android/parse-data');
+        });
     });
 
     async function testParseOatdump(info: CompilerInfo, baseFolder: string, fullOutput: boolean) {
         const compiler = new Dex2OatCompiler(info, env);
-        compiler.fullOutput = fullOutput;
 
         // The "result" of running oatdump.
         const asm = [{text: fs.readFileSync(`${baseFolder}/oatdump.asm`, 'utf-8')}];
         const objdumpResult = {
             asm,
         };
-        const processed = await compiler.processAsm(objdumpResult, compiler.getDefaultFilters());
+        const options = fullOutput ? [compiler.fullOutputFlag] : [];
+        const processed = await compiler.processAsm(objdumpResult, compiler.getDefaultFilters(), options);
         expect(processed).toHaveProperty('asm');
         const actualSegments = (processed as {asm: ParsedAsmResultLine[]}).asm;
 
@@ -322,5 +338,15 @@ describe('dex2oat', () => {
         for (const input in methodMap) {
             expect(compiler.prettyMethodSignature(input)).toEqual(methodMap[input]);
         }
+    }
+
+    async function testParseSmaliForDefaultProfile(info: CompilerInfo, baseFolder: string) {
+        const compiler = new Dex2OatCompiler(info, env);
+        const rawSmaliText = fs.readFileSync(`${baseFolder}/Square.smali`, {encoding: 'utf8'});
+
+        const profileLines: string[] = [];
+        compiler.parseSmaliForDefaultProfile(profileLines, rawSmaliText.split(/\n/));
+
+        expect(profileLines).toEqual(['LSquare;', 'HSLSquare;-><init>()V', 'HSLSquare;->square(I)I']);
     }
 });

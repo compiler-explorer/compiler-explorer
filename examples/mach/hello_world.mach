@@ -1,0 +1,8 @@
+use std.runtime;
+use print: std.print;
+
+#[symbol("main")]
+fun main(argc: i64, argv: **u8) i64 {
+    print.println("Hello, world!");
+    ret 0;
+}

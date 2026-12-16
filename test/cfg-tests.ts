@@ -29,6 +29,13 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {generateStructure} from '../lib/cfg/cfg.js';
+import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
+import {
+    InstructionType,
+    LoongArchInstructionSetInfo,
+    MipsInstructionSetInfo,
+    RiscvInstructionSetInfo,
+} from '../lib/cfg/instruction-sets/index.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
 
@@ -52,8 +59,16 @@ describe('Cfg test cases', () => {
     // TODO: Consider replacing with https://github.com/vitest-dev/vitest/issues/703
     const files = fsSync.readdirSync(testcasespath);
 
+    describe('base', () => {
+        for (const filename of files.filter(x => x.includes('cfg-base'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename));
+            });
+        }
+    });
+
     describe('gcc', () => {
-        for (const filename of files.filter(x => x.includes('gcc'))) {
+        for (const filename of files.filter(x => x.startsWith('cfg-gcc'))) {
             it(filename, async () => {
                 await DoCfgTest('g++', path.join(testcasespath, filename));
             });
@@ -61,11 +76,63 @@ describe('Cfg test cases', () => {
     });
 
     describe('clang', () => {
-        for (const filename of files.filter(x => x.includes('clang'))) {
+        for (const filename of files.filter(x => x.startsWith('cfg-clang'))) {
             it(filename, async () => {
                 await DoCfgTest('clang', path.join(testcasespath, filename));
             });
         }
+    });
+
+    describe('arm', () => {
+        const armCompilerInfo = makeFakeCompilerInfo({
+            instructionSet: 'aarch64',
+            group: 'gccarm',
+            version: 'gcc',
+            compilerType: '',
+        });
+        for (const filename of files.filter(x => x.startsWith('cfg-arm'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, armCompilerInfo);
+            });
+        }
+    });
+
+    describe('disassembled binaries', () => {
+        const compilerInfo = makeFakeCompilerInfo({version: 'g++', compilerType: ''});
+
+        it('finds targets llvm-objdump writes with 0x', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' test   edi,edi', address: 0x0},
+                {text: ' je     0x6 <f()+0x6>', address: 0x2},
+                {text: ' ret', address: 0x4},
+                {text: ' xor    eax,eax', address: 0x6},
+                {text: ' ret', address: 0x8},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '4', '6']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', '6', 'green'],
+                ['f():', '4', 'red'],
+            ]);
+        });
+
+        it('classifies an instruction without the symbol objdump names', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' call   20 <g(int, b)>', address: 0x0},
+                {text: ' jne    b <f()+0xb>', address: 0x5},
+                {text: ' ret', address: 0x7},
+                {text: ' xor    eax,eax', address: 0xb},
+                {text: ' ret', address: 0xd},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '7', 'b']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', 'b', 'green'],
+                ['f():', '7', 'red'],
+            ]);
+        });
     });
 
     describe('msvc', () => {
@@ -118,5 +185,275 @@ describe('Cfg test cases', () => {
                 await DoCfgTest('python', path.join(testcasespath, filename), false, xtensaCompilerInfo);
             });
         }
+    });
+
+    describe('riscv', () => {
+        for (const filename of files.filter(x => x.startsWith('cfg-riscv'))) {
+            // As configured on godbolt.org: clang is detected from its version, while the rv32gcc/rv64gcc
+            // groups have no dedicated cfg parser and use the base one
+            const isClang = filename.includes('clang');
+            const riscvCompilerInfo = makeFakeCompilerInfo({
+                instructionSet: 'riscv64',
+                group: isClang ? 'rv64clang' : 'rv64gcc',
+                version: isClang ? 'clang' : 'gcc',
+                compilerType: '',
+            });
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, riscvCompilerInfo);
+            });
+        }
+
+        it.each([
+            ['bgeu    a0, a1, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['bltz    a0, .L3', InstructionType.conditionalJmpInst],
+            ['c.bnez  a0, .L3', InstructionType.conditionalJmpInst],
+            ['beq     a0, zero, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['j       .L3', InstructionType.jmp],
+            ['c.j     .LBB0_3', InstructionType.jmp],
+            ['jal     zero, .LBB0_3', InstructionType.jmp],
+            ['jal     x0, .LBB0_3', InstructionType.jmp],
+            ['jr      a5', InstructionType.jmp],
+            ['jalr    zero, 0(a5)', InstructionType.jmp],
+            ['jalr    zero, a5, 0', InstructionType.jmp],
+            ['jr      ra', InstructionType.retInst],
+            ['jr      x1', InstructionType.retInst],
+            ['c.jr    ra', InstructionType.retInst],
+            ['jalr    zero, 0(ra)', InstructionType.retInst],
+            ['jalr    x0, 0(x1)', InstructionType.retInst],
+            ['jalr    zero, ra, 0', InstructionType.retInst],
+            ['ret', InstructionType.retInst],
+            ['mret', InstructionType.retInst],
+            ['tail    foo', InstructionType.retInst],
+            ['call    foo', InstructionType.notRetInst],
+            ['jal     foo', InstructionType.notRetInst],
+            ['jal     ra, foo', InstructionType.notRetInst],
+            ['jalr    a5', InstructionType.notRetInst],
+            ['c.jalr  a2', InstructionType.notRetInst],
+            ['jalr    ra, 0(a2)', InstructionType.notRetInst],
+            ['jalr    x1, 0(x12)', InstructionType.notRetInst],
+            ['sb      a0, 0(sp)', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new RiscvInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('mips', () => {
+        for (const filename of files.filter(x => x.startsWith('cfg-mips'))) {
+            const isClang = filename.includes('clang');
+            const mipsCompilerInfo = makeFakeCompilerInfo({
+                instructionSet: 'mips',
+                group: isClang ? 'mips-clang' : filename.includes('gcc64') ? 'mips64' : 'mips',
+                version: isClang ? 'clang' : 'gcc',
+                compilerType: '',
+            });
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, mipsCompilerInfo);
+            });
+        }
+
+        it.each([
+            ['beq     $2,$0,$L6', InstructionType.conditionalJmpInst],
+            ['bnez    $1, $BB0_2', InstructionType.conditionalJmpInst],
+            ['blez    $5,.L4', InstructionType.conditionalJmpInst],
+            ['bnel    $4,$5,$L3', InstructionType.conditionalJmpInst],
+            ['bltc    $2,$4,$L6', InstructionType.conditionalJmpInst],
+            ['bgeiuc  $a0,6,.L20', InstructionType.conditionalJmpInst],
+            ['bc1t    $L5', InstructionType.conditionalJmpInst],
+            ['bc1eqz  $f0,$L5', InstructionType.conditionalJmpInst],
+            ['bnz.w   $w0,$L5', InstructionType.conditionalJmpInst],
+            ['bbit0   $4,3,.L5', InstructionType.conditionalJmpInst],
+            ['bteqz   $L6', InstructionType.conditionalJmpInst],
+            ['beqz16  $4,$L6', InstructionType.conditionalJmpInst],
+            ['b       $BB0_3', InstructionType.jmp],
+            ['bc      .L3', InstructionType.jmp],
+            ['j       $L3', InstructionType.jmp],
+            ['jr      $25', InstructionType.jmp],
+            ['jrc     $2', InstructionType.jmp],
+            ['brsc    $a3', InstructionType.jmp],
+            ['jalr    $0,$25', InstructionType.jmp],
+            ['jr      $31', InstructionType.retInst],
+            ['jr      $ra', InstructionType.retInst],
+            ['j       $31', InstructionType.retInst],
+            ['jrc     $ra', InstructionType.retInst],
+            ['jr16    $ra', InstructionType.retInst],
+            ['jalr    $zero, $ra', InstructionType.retInst],
+            ['jraddiusp 32', InstructionType.retInst],
+            ['restore.jrc 16,$ra,$gp', InstructionType.retInst],
+            ['jal     ext(int)', InstructionType.notRetInst],
+            ['jalr    $25', InstructionType.notRetInst],
+            ['1:      jalr        $25', InstructionType.notRetInst],
+            ['jalr    $31,$25', InstructionType.notRetInst],
+            ['jalrc   $a3', InstructionType.notRetInst],
+            ['bal     $L5', InstructionType.notRetInst],
+            ['balc    _Z4ext2i', InstructionType.notRetInst],
+            ['bgezal  $4,$L5', InstructionType.notRetInst],
+            ['beqzalc $4,$L5', InstructionType.notRetInst],
+            ['bnegi.w $w0,$w1,3', InstructionType.notRetInst],
+            ['addiu   $sp,$sp,-32', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new MipsInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it.each([
+            ['beq     $2,$0,$L6', true],
+            ['bnel    $4,$5,$L3', true],
+            ['b       $BB0_3', true],
+            ['jr      $31', true],
+            ['jal     ext(int)', true],
+            ['jalr    $25', true],
+            ['bc1eqz  $f0,$L5', true],
+            ['bltc    $2,$4,$L6', false],
+            ['beqzc   $4,$L13', false],
+            ['bc      .L3', false],
+            ['balc    _Z4ext2i', false],
+            ['jrc     $31', false],
+            ['jalrc   $a3', false],
+            ['jraddiusp 32', false],
+            ['bteqz   $L6', false],
+            ['addiu   $sp,$sp,-32', false],
+        ])('knows whether %s has a delay slot', (inst, expected) => {
+            expect(new MipsInstructionSetInfo().hasDelaySlot(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('loongarch', () => {
+        for (const filename of files.filter(x => x.startsWith('cfg-loongarch'))) {
+            const isClang = filename.includes('clang');
+            const loongarchCompilerInfo = makeFakeCompilerInfo({
+                instructionSet: 'loongarch',
+                group: isClang ? 'loongarch64clang' : 'gccloongarch64',
+                version: isClang ? 'clang' : 'gcc',
+                compilerType: '',
+            });
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, loongarchCompilerInfo);
+            });
+        }
+
+        it.each([
+            ['bgt     $r4,$r12,.L6', InstructionType.conditionalJmpInst],
+            ['blt     $a0, $a1, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['bgeu    $a1, $a2, .LBB0_4', InstructionType.conditionalJmpInst],
+            ['bnez    $r12,.L9', InstructionType.conditionalJmpInst],
+            ['blez    $a1, .LBB0_3', InstructionType.conditionalJmpInst],
+            ['bceqz   $fcc0, .L3', InstructionType.conditionalJmpInst],
+            ['b       .L3', InstructionType.jmp],
+            ['jr      $r12', InstructionType.jmp],
+            ['jr      $t8', InstructionType.jmp],
+            ['jirl    $zero, $a0, 0', InstructionType.jmp],
+            ['jr      $r1', InstructionType.retInst],
+            ['jr      $ra', InstructionType.retInst],
+            ['jirl    $zero, $ra, 0', InstructionType.retInst],
+            ['jirl    $r0, $r1, 0', InstructionType.retInst],
+            ['ret', InstructionType.retInst],
+            ['tail36  $t8, foo', InstructionType.retInst],
+            ['bl      %plt(_Z4ext2i)', InstructionType.notRetInst],
+            ['jirl    $ra, $ra, 0', InstructionType.notRetInst],
+            ['call36  foo', InstructionType.notRetInst],
+            ['bstrpick.d $r4,$r4,31,0', InstructionType.notRetInst],
+            ['bytepick.d $a0, $a1, $a2, 3', InstructionType.notRetInst],
+            ['bitrev.w $a0, $a1', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new LoongArchInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('golang', () => {
+        // As configured on godbolt.org
+        const golangCompilerInfo = (group: string, instructionSet: string) =>
+            makeFakeCompilerInfo({
+                instructionSet: instructionSet as CompilerInfo['instructionSet'],
+                group,
+                version: 'go version go1.26.0 linux/amd64',
+                compilerType: 'golang',
+            });
+
+        // The target a fixture was compiled for, by a word in its name; amd64 when none matches
+        const targets = [
+            ['mips', 'mips32legl', 'mips'],
+            ['arm', 'arm32gl', 'arm32'],
+            ['riscv64', 'riscvgl', 'riscv64'],
+            ['s390x', 's390xgl', 's390x'],
+        ];
+        for (const filename of files.filter(x => x.startsWith('cfg-golang'))) {
+            const [, group, isa] = targets.find(([word]) => filename.includes(word)) ?? ['', 'amd64gl', 'amd64'];
+            const compilerInfo = golangCompilerInfo(group, isa);
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, compilerInfo);
+            });
+        }
+
+        it('leaves a disassembled binary to the base parser', async () => {
+            const asm = [
+                {text: 'main.main:'},
+                {text: ' cmp    rsp,QWORD PTR [r14+0x10]'},
+                {text: ' jbe    49822c <main.main+0x6c>'},
+                {text: ' ret '},
+            ];
+            const golang = await generateStructure(golangCompilerInfo('amd64gl', 'amd64'), asm, false);
+            const base = await generateStructure(makeFakeCompilerInfo({version: '', compilerType: ''}), asm, false);
+            expect(golang).toEqual(base);
+        });
+
+        it.each([
+            ['JLE     main_main_pc85', InstructionType.conditionalJmpInst],
+            ['BEQ     R6, main_Sum_pc80', InstructionType.conditionalJmpInst],
+            ['TBZ     $3, R1, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['CMPUBGE R1, $3, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['JGE     main_Max[go_shape_string,go_shape_int]_pc9', InstructionType.conditionalJmpInst],
+            ['JMP     main_main_pc102', InstructionType.jmp],
+            ['JMP     main_f_pc4_1', InstructionType.jmp],
+            ['RET', InstructionType.retInst],
+            ['RET     (R30)', InstructionType.retInst],
+            ['JMP     (R31)', InstructionType.retInst],
+            ['JMP     LR', InstructionType.retInst],
+            ['JMP     runtime.morestack(SB)', InstructionType.retInst],
+            ['JMP     (CX)(AX*8)', InstructionType.retInst],
+            ['CALL    runtime.panicBounds(SB)', InstructionType.retInst],
+            ['CALL    runtime.gopanic(SB)', InstructionType.retInst],
+            ['CALL    runtime.block(SB)', InstructionType.retInst],
+            ['CALL    os.Chdir(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.blockevent(SB)', InstructionType.notRetInst],
+            ['MOVW.P  28(R13), R15', InstructionType.notRetInst],
+            ['MOVQ    main.xs_pc1+8(FP), AX', InstructionType.notRetInst],
+            ['TEXT    main.main(SB), ABIInternal, $56-0', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('amd64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it.each([
+            ['JAL     X0, main_Sum_pc14', InstructionType.jmp],
+            ['BLTU    X6, SP, main_Pair_pc36', InstructionType.conditionalJmpInst],
+            ['BLEZ    X11, main_Sum_pc44', InstructionType.conditionalJmpInst],
+            ['JALR    X0, X1', InstructionType.retInst],
+            ['JAL     X0, runtime.morestack(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.panicBounds(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.printint(SB)', InstructionType.notRetInst],
+            ['JAL     X5, runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['JALR    X1, X5', InstructionType.notRetInst],
+        ])('classifies riscv64 %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('riscv64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it('takes a pop into arm32 R15 for a return', () => {
+            expect(new GolangInstructionSetInfo('arm32').getInstructionType('        MOVW.P  28(R13), R15')).toEqual(
+                InstructionType.retInst,
+            );
+        });
+
+        it.each([
+            ['mips', 'BEQ     R6, main_Sum_pc80', true],
+            ['mips', 'JMP     (R31)', true],
+            ['mips', 'CALL    runtime.morestack(SB)', false],
+            ['mips', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'JLE     main_main_pc85', false],
+            ['amd64', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'CALL    os.Chdir(SB)', false],
+            ['riscv64', 'JAL     X1, runtime.gopanic(SB)', true],
+            ['riscv64', 'JAL     X0, main_Sum_pc8', false],
+        ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
+            expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
+        });
     });
 });

@@ -23,7 +23,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -32,8 +31,8 @@ import _ from 'underscore';
 import {assert, unwrap} from '../../shared/assert.js';
 import {CompilationResult, GccDumpOutput} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
+import {replaceOptions} from '../tom-select-utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass, GccDumpViewState} from './gccdump-view.interfaces.js';
 import {MonacoPaneState, PaneState} from './pane.interfaces.js';
@@ -74,6 +73,10 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
     optionUidTitle: string;
     optionAllButton: JQuery<HTMLElement>;
     optionAllTitle: string;
+
+    optionLibraryFunctionsButton: JQuery<HTMLElement>;
+    optionLibraryFunctionsTitle: string;
+
     inhibitPassSelect = false;
     cursorSelectionThrottledFunction: ((e: any) => void) & _.Cancelable;
     selectedPass: string | null = null;
@@ -82,8 +85,8 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
     // recompile. Empty for libgccjit compilers, which fall back to recompiling per selection.
     passDumps: Record<string, string> = {};
 
-    constructor(hub: Hub, container: Container, state: GccDumpViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: GccDumpViewState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.selectedPass && typeof state.selectedPass === 'string') {
             // To keep URL format stable wrt GccDump, only a string of the form 'r.expand' is stored.
@@ -191,7 +194,7 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
         this.dumpIpaButton = this.domRoot.find("[data-bind='ipaDump']");
         this.dumpIpaTitle = this.dumpIpaButton.prop('title');
 
-        this.optionGimpleFeButton = this.domRoot.find("[data-bind='gimpleFe']");
+        this.optionGimpleFeButton = this.domRoot.find("[data-bind='gimpleFeOption']");
         this.optionGimpleFeTitle = this.optionGimpleFeButton.prop('title');
 
         this.optionAddressButton = this.domRoot.find("[data-bind='addressOption']");
@@ -226,6 +229,9 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
 
         this.optionAllButton = this.domRoot.find("[data-bind='allOption']");
         this.optionAllTitle = this.optionAllButton.prop('title');
+
+        this.optionLibraryFunctionsButton = this.domRoot.find("[data-bind='libraryFunctionsOption']");
+        this.optionLibraryFunctionsTitle = this.optionLibraryFunctionsButton.prop('title');
     }
 
     override registerCallbacks() {
@@ -290,6 +296,7 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
         formatButtonTitle(this.optionLinenoButton, this.optionLinenoTitle);
         formatButtonTitle(this.optionUidButton, this.optionUidTitle);
         formatButtonTitle(this.optionAllButton, this.optionAllTitle);
+        formatButtonTitle(this.optionLibraryFunctionsButton, this.optionLibraryFunctionsTitle);
     }
 
     // Disable view's menu when invalid compiler has been
@@ -372,20 +379,15 @@ but nothing was dumped. Possible causes are:
         // Pass `() => false` so EVERY option is dropped: TomSelect's default clearOptions filter
         // keeps options belonging to the currently-selected item, which would otherwise leave a
         // stale pass (e.g. a Tree pass after Tree dumps are unchecked) in the drop-down.
-        selectize.clearOptions(() => false);
-
-        for (const p of passes) {
-            selectize.addOption(p);
-        }
+        replaceOptions(selectize, passes, () => false);
 
         if (gccDumpOutput?.selectedPass?.name) {
             selectize.addItem(gccDumpOutput.selectedPass.name, true);
             this.eventHub.emit('gccDumpPassSelected', this.compilerInfo.compilerId, gccDumpOutput.selectedPass, false);
         } else selectize.clear(true);
 
-        // Re-render the drop-down from the new option set. clearOptions()/addOption() only mark
-        // the rendered content stale; neither they nor a later open() actually repaint it, so
-        // without this the drop-down can keep showing the previous pass list.
+        // addItem() above goes through refreshItems(), which re-marks the drop-down stale, so
+        // the repaint replaceOptions() already did is no longer enough on that path.
         selectize.refreshOptions(false);
 
         this.inhibitPassSelect = false;

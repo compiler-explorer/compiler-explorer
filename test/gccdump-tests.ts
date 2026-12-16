@@ -100,6 +100,22 @@ describe('GCC dump output processing', () => {
         });
     });
 
+    describe('getGccDumpOptions', () => {
+        it('does not throw when dumpFlags is omitted', () => {
+            expect(
+                compiler.getGccDumpOptions({opened: true, treeDump: true, rtlDump: false, ipaDump: false}, 'x.s'),
+            ).toEqual(['-fdump-tree-all-lineno']);
+        });
+
+        it('only adds the flags that are explicitly enabled', () => {
+            const opts = compiler.getGccDumpOptions(
+                {opened: true, treeDump: true, rtlDump: false, ipaDump: false, dumpFlags: {details: true, raw: false}},
+                'x.s',
+            );
+            expect(opts).toEqual(['-fdump-tree-all-details-lineno']);
+        });
+    });
+
     describe('trimGccDumpHeaderFunctions', () => {
         const userBlock = [
             ';; Function main (main, funcdef_no=1, decl_uid=1, cgraph_uid=1, symbol_order=1)',
@@ -151,10 +167,42 @@ describe('GCC dump output processing', () => {
             expect(trimmed).toContain('[orig:117]'); // RTL brackets left intact
         });
 
-        it('does not strip brackets from RTL dumps even when lineno is disabled', () => {
-            const rtlBlock = ';; Function main (main)\n(note 1 0 3 [orig:117] "example.cpp":5)\n';
+        it('keeps non-lineno RTL brackets ([orig:N], hex, %) and the insn location when lineno is disabled', () => {
+            const rtlBlock =
+                ';; Function main (main)\n' +
+                '(note 1 0 3 [orig:117] NOTE_INSN_DELETED)\n' +
+                '(insn 8 7 9 (set (reg:DI 139) (const_int -32 [0xffffffffffffffe0])) "/app/example.cpp":12:15 discrim 1 -1)\n' +
+                '  goto <bb 3>; [94.50%]\n';
             const trimmed = compiler.trimGccDumpHeaderFunctions(rtlBlock, 'example.cpp', false, true);
-            expect(trimmed).toContain('[orig:117]');
+            expect(trimmed).toContain('[orig:117]'); // not a path -> kept
+            expect(trimmed).toContain('[0xffffffffffffffe0]'); // hex operand -> kept
+            expect(trimmed).toContain('[94.50%]'); // branch probability -> kept
+            // GCC prints the insn's own "file":line:col with or without -lineno, so it is not lineno
+            // noise. Stripping just the filename left a dangling ':12:15'.
+            expect(trimmed).toContain('"/app/example.cpp":12:15 discrim 1');
+        });
+
+        it('strips forced -lineno [path:line] prefixes from RTL dumps when lineno is disabled (#8826)', () => {
+            // -fdump-rtl-expand-details prints the gimple statements it expands; -lineno prefixes
+            // each with [path:line:col], which pinskia reported made the dump hard to read.
+            const rtlBlock =
+                ';; Function main (main)\n' +
+                '  [/app/example.cpp:12:15 discrim 1] __builtin_memcpy (&v1, data_22(D), 32);\n' +
+                '  _32 = BIT_FIELD_REF <[/app/example.cpp:16:41] [/app/example.cpp:16:37] v.val[3], 16, 0>;\n' +
+                ';; [/app/example.cpp:12:15 discrim 1] __builtin_memcpy (&v1, data_22(D), 32);\n';
+            const trimmed = compiler.trimGccDumpHeaderFunctions(rtlBlock, 'example.cpp', false, true);
+            expect(trimmed).not.toContain('[/app/example.cpp:12:15 discrim 1]');
+            expect(trimmed).not.toContain('[/app/example.cpp:16:41]');
+            expect(trimmed).toContain('  __builtin_memcpy (&v1, data_22(D), 32);');
+            expect(trimmed).toContain('  _32 = BIT_FIELD_REF <v.val[3], 16, 0>;');
+            expect(trimmed).toContain(';; __builtin_memcpy (&v1, data_22(D), 32);');
+        });
+
+        it('keeps forced -lineno prefixes in RTL dumps when lineno is enabled', () => {
+            const rtlBlock =
+                ';; Function main (main)\n  [/app/example.cpp:12:15 discrim 1] __builtin_memcpy (&v1, x);\n';
+            const trimmed = compiler.trimGccDumpHeaderFunctions(rtlBlock, 'example.cpp', true, true);
+            expect(trimmed).toContain('[/app/example.cpp:12:15 discrim 1]');
         });
 
         it('strips location annotations from tree dumps when lineno is disabled', () => {
@@ -172,6 +220,21 @@ describe('GCC dump output processing', () => {
             expect(trimmed).toContain('x = 1;');
             expect(trimmed).not.toContain('[example.cpp:10:8]');
         });
+
+        it('keeps library/header functions when keepLibraryFunctions is true', () => {
+            const userBlock = ';; Function main (main, funcdef_no=1)\n[example.cpp:3:5] x = 1;\n';
+            const headerBlock =
+                ';; Function std::foo (_ZSt3foo, funcdef_no=2)\n[/usr/include/c++/13/foo.h:10:2] y = 2;\n';
+            const trimmed = compiler.trimGccDumpHeaderFunctions(
+                userBlock + headerBlock,
+                'example.cpp',
+                true,
+                false,
+                true,
+            );
+            expect(trimmed).toContain(';; Function main');
+            expect(trimmed).toContain(';; Function std::foo');
+        });
     });
 
     describe('processGccDumpOutput (enumeration path)', () => {
@@ -187,7 +250,8 @@ describe('GCC dump output processing', () => {
                 ';; Function std::lib (_ZSt3lib)\n[/usr/include/lib.h:2:2] header body\n',
         };
 
-        function mockFs() {
+        function mockFs(overrides: Record<string, string> = {}) {
+            const contentsOf = {...dumpFiles, ...overrides};
             const names = [
                 ...Object.keys(dumpFiles),
                 'example.cpp.s', // compiler output, must be excluded
@@ -195,9 +259,18 @@ describe('GCC dump output processing', () => {
                 'example.cpp.o',
             ];
             vi.spyOn(fs, 'readdir').mockResolvedValue(names as unknown as any);
-            vi.spyOn(utils, 'tryReadTextFile').mockImplementation(
-                async (filename: string) => dumpFiles[path.basename(filename)],
+            vi.spyOn(utils, 'isRegularFile').mockImplementation(
+                async (filename: string) => path.basename(filename) in dumpFiles,
             );
+            vi.spyOn(utils, 'readOutputFile').mockImplementation((async (
+                filename: string,
+                maxBytes: number,
+                encoding?: BufferEncoding,
+            ) => {
+                const contents = Buffer.from(contentsOf[path.basename(filename)]);
+                if (contents.length > maxBytes) throw new utils.OutputFileTooLargeError(contents.length, maxBytes);
+                return encoding ? contents.toString(encoding) : contents;
+            }) as typeof utils.readOutputFile);
         }
 
         const baseOpts = (): GccDumpOptions => ({
@@ -242,6 +315,26 @@ describe('GCC dump output processing', () => {
 
             expect(output.passDumps!['r.expand']).toContain(';; Function main');
             expect(output.passDumps!['r.expand']).not.toContain(';; Function std::lib');
+        });
+
+        it('masks the temp dir in RTL insn locations, for the source and other user files', async () => {
+            // Multi-file compiles write the extra files into the same temp dir, and GCC names them
+            // in insn locations too (an inline function from a local header, say).
+            mockFs({
+                'example.cpp.255r.expand':
+                    `;; Function main (main)\n` +
+                    `(insn 2 4 3 2 (set (reg:SI 0) (const_int 1)) "${inputFilename}":3:5 -1)\n` +
+                    `(insn 3 2 4 2 (set (reg:SI 1) (const_int 2)) "${path.join(rootDir, 'inl.h')}":2:14 -1)\n` +
+                    // GCC on Windows may print forward slashes even though the dir uses backslashes.
+                    `(insn 4 3 5 2 (set (reg:SI 2) (const_int 3)) "${rootDir.replaceAll(path.sep, '/')}/fwd.h":7:1 -1)\n`,
+            });
+            const result: any = {inputFilename, stderr: []};
+            const output = await compiler.processGccDumpOutput(baseOpts(), result, true, 'example.s');
+
+            expect(output.passDumps!['r.expand']).toContain('"/app/example.cpp":3:5');
+            expect(output.passDumps!['r.expand']).toContain('"/app/inl.h":2:14');
+            expect(output.passDumps!['r.expand']).toContain('"/app/fwd.h":7:1');
+            expect(output.passDumps!['r.expand']).not.toContain(rootDir);
         });
 
         it('strips lineno annotations from tree dumps when Line Numbers is off', async () => {
@@ -294,6 +387,20 @@ describe('GCC dump output processing', () => {
             const output = await compiler.processGccDumpOutput(opts, result, true, 'example.s');
 
             expect(output.selectedPass).toBeNull();
+        });
+
+        it('stops reading dumps once they exceed max-asm-size between them', async () => {
+            mockFs();
+            const fits = dumpFiles['example.cpp.005t.original'].length + dumpFiles['example.cpp.081i.cp'].length;
+            vi.spyOn(compiler as any, 'maxOutputSize').mockReturnValue(fits + 1);
+            const result: any = {inputFilename, stderr: []};
+            const output = await compiler.processGccDumpOutput(baseOpts(), result, true, 'example.s');
+
+            expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['t.original', 'i.cp', 'r.expand']);
+            expect(output.passDumps!['i.cp']).toContain('cp body');
+            expect(output.passDumps!['r.expand']).toMatch(
+                /^<No output: the GCC dumps were larger than \d+ bytes in all>$/,
+            );
         });
 
         it('respects the category filters (rtl only)', async () => {

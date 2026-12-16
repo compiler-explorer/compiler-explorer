@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as fileSaver from 'file-saver';
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -41,8 +40,8 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {GraphLayoutCore} from '../graph-layout-core.js';
-import {Hub} from '../hub.js';
 import * as MonacoConfig from '../monaco-config.js';
+import {replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {CfgState} from './cfg-view.interfaces.js';
@@ -123,10 +122,11 @@ export class Cfg extends Pane<CfgState> {
 
     results: CFGResult;
     state: CfgState & PaneState;
-    layout: GraphLayoutCore;
+    layout?: GraphLayoutCore;
     bbMap: Record<string, HTMLDivElement> = {};
+    renderGeneration = 0;
     tooltipOpen = false;
-    readonly extraTransforms: string;
+    extraTransforms: string;
     fictitiousGraphContainer: HTMLDivElement;
     fictitiousBlockContainer: HTMLDivElement;
     zoom = 1;
@@ -134,7 +134,7 @@ export class Cfg extends Pane<CfgState> {
     firstRender = true;
     contentsAreIr = false;
 
-    constructor(hub: Hub, container: Container, state: CfgState & PaneState) {
+    override initialize(state: CfgState & PaneState): void {
         if ((state as any).selectedFn) {
             state = {
                 id: state.id,
@@ -146,7 +146,7 @@ export class Cfg extends Pane<CfgState> {
                 narrowtreelayout: state.narrowtreelayout,
             };
         }
-        super(hub, container, state);
+        super.initialize(state);
         this.state = state;
         this.eventHub.emit('cfgViewOpened', this.compilerInfo.compilerId, this.state.isircfg === true);
         this.eventHub.emit('requestCompiler', this.compilerInfo.compilerId);
@@ -261,7 +261,15 @@ export class Cfg extends Pane<CfgState> {
             }
         });
         this.graphContainer.addEventListener('wheel', e => {
-            const delta = DZOOM * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
+            // Preserve a full zoom step for a typical mouse-wheel notch.
+            let wheelUnitsPerStep = 100;
+            if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                wheelUnitsPerStep = 3;
+            } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                wheelUnitsPerStep = 1;
+            }
+            const steps = Math.min(1, Math.abs(e.deltaY) / wheelUnitsPerStep);
+            const delta = DZOOM * steps * -Math.sign(e.deltaY) * Math.max(1, this.zoom - 1);
             const prevZoom = this.zoom;
             const zoom = this.zoom + delta;
             if (zoom >= MINZOOM) {
@@ -306,6 +314,9 @@ export class Cfg extends Pane<CfgState> {
     }
 
     async exportPNG() {
+        if (!this.layout?.blocks.length) {
+            return;
+        }
         fileSaver.saveAs(await this.createPNG(), 'cfg.png');
     }
 
@@ -333,25 +344,19 @@ export class Cfg extends Pane<CfgState> {
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult) {
         if (this.compilerInfo.compilerId !== compilerId) return;
         this.functionSelector.clear(true);
-        this.functionSelector.clearOptions();
-        const cfg = this.state.isircfg ? result.irOutput?.cfg : result.cfg;
+        const compilation = result.result ?? result;
+        const cfg = this.state.isircfg ? compilation.irOutput?.cfg : compilation.cfg;
         if (cfg) {
             this.results = cfg;
-            this.contentsAreIr = !!this.state.isircfg || !!result.compilationOptions?.includes('-emit-llvm');
+            this.contentsAreIr = !!this.state.isircfg || !!compilation.compilationOptions?.includes('-emit-llvm');
             let selectedFunction: string | null = this.state.selectedFunction;
             const keys = Object.keys(cfg);
-            if (keys.length === 0) {
-                this.functionSelector.addOption({
-                    title: '<No functions available>',
-                    value: '<No functions available>',
-                });
-            }
-            for (const fn of keys) {
-                this.functionSelector.addOption({
-                    title: fn,
-                    value: fn,
-                });
-            }
+            replaceOptions(
+                this.functionSelector,
+                keys.length === 0
+                    ? [{title: '<No functions available>', value: '<No functions available>'}]
+                    : keys.map(fn => ({title: fn, value: fn})),
+            );
             if (keys.length > 0) {
                 if (selectedFunction === '' || !(selectedFunction !== null && selectedFunction in cfg)) {
                     selectedFunction = keys[0];
@@ -365,11 +370,13 @@ export class Cfg extends Pane<CfgState> {
             this.selectFunction(selectedFunction);
         } else {
             // this case can be fallen into with a blank input file
+            replaceOptions(this.functionSelector, []);
             this.selectFunction(null);
         }
     }
 
-    async createBasicBlocks(fn: CfgDescriptor) {
+    async createBasicBlocks(fn: CfgDescriptor): Promise<Record<string, HTMLDivElement>> {
+        const bbMap: Record<string, HTMLDivElement> = {};
         for (const node of fn.nodes) {
             const div = document.createElement('div');
             div.classList.add('block');
@@ -429,16 +436,12 @@ export class Cfg extends Pane<CfgState> {
                     this.tooltipOpen = false;
                 });
             }
-            // So because this is async there's a race condition here if you rapidly switch functions.
-            // This can be triggered by loading an example program. Because the fix going to be tricky I'll defer
-            // to another PR. TODO(jeremy-rifkin)
-            assert(!(node.id in this.bbMap), "Duplicate basic block node id's found while drawing cfg");
-            this.bbMap[node.id] = div;
-            this.blockContainer.appendChild(div);
+            assert(!(node.id in bbMap), "Duplicate basic block node id's found while drawing cfg", node.id);
+            bbMap[node.id] = div;
         }
         for (const node of fn.nodes) {
             const fictitiousBlock = this.fictitiousBlockContainer.appendChild(
-                this.bbMap[node.id].cloneNode(true),
+                bbMap[node.id].cloneNode(true),
             ) as HTMLDivElement;
             const elem = $(fictitiousBlock);
             void fictitiousBlock.offsetHeight; // try to trigger a layout recompute
@@ -447,17 +450,19 @@ export class Cfg extends Pane<CfgState> {
         }
         // remove all children
         this.fictitiousBlockContainer.replaceChildren();
+        return bbMap;
     }
 
     drawEdges() {
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const layout = unwrap(this.layout);
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         // We want to assembly everything in a document fragment first, then add it to the dom
         // If we add to the dom every iteration the performance is awful, presumably because of layout computation and
         // rendering and whatnot.
         const documentFragment = document.createDocumentFragment();
-        for (const block of this.layout.blocks) {
+        for (const block of layout.blocks) {
             for (const edge of block.edges) {
                 // Sanity check
                 assert(edge.path.length !== 0, 'Mal-formed edge: Zero segments');
@@ -498,8 +503,9 @@ export class Cfg extends Pane<CfgState> {
     }
 
     applyLayout() {
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const layout = unwrap(this.layout);
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         this.graphDimensions.width = width;
         this.graphDimensions.height = height;
         this.graphDiv.style.height = height + 'px';
@@ -508,7 +514,7 @@ export class Cfg extends Pane<CfgState> {
         this.svg.style.width = width + 'px';
         this.blockContainer.style.height = height + 'px';
         this.blockContainer.style.width = width + 'px';
-        for (const block of this.layout.blocks) {
+        for (const block of layout.blocks) {
             const elem = this.bbMap[block.data.id];
             elem.style.top = block.coordinates.y + 'px';
             elem.style.left = block.coordinates.x + 'px';
@@ -520,6 +526,9 @@ export class Cfg extends Pane<CfgState> {
     // Display the cfg for the specified function if it exists
     // This function sets this.state.selectedFunction if the input is non-null and valid
     async selectFunction(name: string | null) {
+        // Rendering awaits per block, so a newer call (e.g. two compile results arriving back to back) can start
+        // before this one finishes; only the latest call may touch the DOM after the await.
+        const generation = ++this.renderGeneration;
         $('.fold').each((_, element) => {
             const popover = BootstrapUtils.getPopoverInstance(element);
             if (popover) popover.dispose();
@@ -528,12 +537,24 @@ export class Cfg extends Pane<CfgState> {
         this.blockContainer.innerHTML = '';
         this.svg.innerHTML = '';
         this.estimatedPNGSize.innerHTML = '';
+        this.layout = undefined;
         if (!name || !(name in this.results)) {
             return;
         }
         const fn = this.results[name];
-        this.bbMap = {};
-        await this.createBasicBlocks(fn);
+        const bbMap = await this.createBasicBlocks(fn);
+        if (generation !== this.renderGeneration) {
+            // These blocks never reach the document, so the $('.fold') cleanup above can't find their popovers,
+            // and Bootstrap would keep them alive.
+            for (const block of Object.values(bbMap)) {
+                for (const fold of block.getElementsByClassName('fold')) {
+                    BootstrapUtils.getPopoverInstance(fold as HTMLElement)?.dispose();
+                }
+            }
+            return;
+        }
+        this.bbMap = bbMap;
+        this.blockContainer.append(...Object.values(bbMap));
         this.layout = new GraphLayoutCore(
             fn as AnnotatedCfgDescriptor,
             !!this.state.centerparents,
@@ -557,19 +578,21 @@ export class Cfg extends Pane<CfgState> {
 
     resetView(resetZoom?: boolean) {
         // If we have selected a new function, or this is the first load, reset zoom and pan to the function entry
-        if (this.layout.blocks?.length > 0) {
-            if (resetZoom) {
-                this.setZoom(1);
-            }
-            const entry_pos = this.layout.blocks[0].coordinates;
-            const container_size = this.graphContainer.getBoundingClientRect();
-            const entry_size = this.bbMap[this.layout.blocks[0].data.id].getBoundingClientRect();
-            this.setPan({
-                // entry_size will already have the zoom factored in
-                x: -(entry_pos.x * this.zoom) + container_size.width / 2 - entry_size.width / 2,
-                y: entry_pos.y * this.zoom,
-            });
+        const block = this.layout?.blocks[0];
+        if (!block) {
+            return;
         }
+        if (resetZoom) {
+            this.setZoom(1);
+        }
+        const block_pos = block.coordinates;
+        const container_size = this.graphContainer.getBoundingClientRect();
+        const block_size = this.bbMap[block.data.id].getBoundingClientRect();
+        this.setPan({
+            // block_size will already have the zoom factored in
+            x: -(block_pos.x * this.zoom) + container_size.width / 2 - block_size.width / 2,
+            y: block_pos.y * this.zoom,
+        });
     }
 
     birdsEyeView() {
@@ -669,11 +692,12 @@ export class Cfg extends Pane<CfgState> {
     }
 
     async createPNG() {
+        const layout = unwrap(this.layout);
         const svg_blob = new Blob([this.createSVG()], {type: 'image/svg+xml;charset=utf-8'});
         const svg_url = URL.createObjectURL(svg_blob);
         const image = new Image();
-        const width = this.layout.getWidth();
-        const height = this.layout.getHeight();
+        const width = layout.getWidth();
+        const height = layout.getHeight();
         image.width = width;
         image.height = height;
         const canvas = await new Promise<HTMLCanvasElement>((resolve, reject) => {

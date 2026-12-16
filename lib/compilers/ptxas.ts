@@ -62,12 +62,13 @@ export class PtxAssembler extends BaseCompiler {
                 const lineObj: ResultLine = {text: line};
                 const match = line.replaceAll(/\x1B\[[\d;]*[Km]/g, '').match(re);
                 if (match) {
-                    lineObj.text = `<source>:${match[1]} ${match[2].trim()}`;
+                    const text = match[2].trim();
+                    lineObj.text = `<source>:${match[1]} ${text}`;
                     lineObj.tag = {
-                        severity: 0,
+                        severity: utils.parseSeverity(text),
                         line: Number.parseInt(match[1], 10),
                         column: 0,
-                        text: match[2].trim(),
+                        text,
                     };
                 }
                 result.push(lineObj);

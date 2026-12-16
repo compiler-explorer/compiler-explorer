@@ -23,10 +23,12 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {BuildResult} from '../../types/compilation/compilation.interfaces.js';
-import {BinaryInfoLinux} from '../binaries/binary-utils.js';
+import {ExecutableExecutionOptions, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
+import {BinaryInfoLinux, OSType} from '../binaries/binary-utils.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from './base-execution-triple.js';
+import {parseSpecialtyProperty} from './execution-triple.js';
 
 async function retrieveAllRemoteExecutionArchs(ceProps: PropertyGetter, envs: string[]): Promise<string[]> {
     let url: string = ceProps<string>('execqueue.remote_archs_url', '');
@@ -53,6 +55,8 @@ let _available_remote_execution_archs: Promise<BaseExecutionTriple[]>;
 
 export class RemoteExecutionQuery {
     static initRemoteExecutionArchs(ceProps: PropertyGetter, envs: string[]) {
+        // A misspelt value would otherwise only show up as a 500 on every benchmark.
+        RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
         _available_remote_execution_archs = new Promise(resolve => {
             retrieveAllRemoteExecutionArchs(ceProps, envs).then(archs => {
                 const triples: BaseExecutionTriple[] = [];
@@ -69,6 +73,38 @@ export class RemoteExecutionQuery {
     static async isPossible(triple: BaseExecutionTriple): Promise<boolean> {
         const triples = await _available_remote_execution_archs;
         return !!triples.find(remote => remote.toString() === triple.toString());
+    }
+
+    static configuredBenchmarkSpecialty(ceProps: PropertyGetter): ExecutionSpecialty | undefined {
+        return parseSpecialtyProperty(
+            'execqueue.benchmark_specialty',
+            ceProps<string>('execqueue.benchmark_specialty', ''),
+        );
+    }
+
+    /**
+     * Where a benchmark must run, if this environment sends them somewhere: execqueue.benchmark_specialty names
+     * the host (profile), and a benchmark then runs there or not at all. Unset, benchmarks run like anything else.
+     */
+    static benchmarkSpecialty(
+        ceProps: PropertyGetter,
+        options: ExecutableExecutionOptions,
+    ): ExecutionSpecialty | undefined {
+        const isBenchmark = options.runtimeTools?.some(tool => tool.name === RuntimeToolType.googlebenchmark);
+        if (!isBenchmark) return undefined;
+        return RemoteExecutionQuery.configuredBenchmarkSpecialty(ceProps);
+    }
+
+    /**
+     * Sends a Linux benchmark built for amd64 or x86 to the benchmark hosts, which are amd64 Linux and so run 32-bit
+     * code too. Anything else keeps its triple: an aarch64 benchmark still goes to the aarch64 hosts, a GPU one to the
+     * GPU hosts and a Windows one wherever Windows executables run, since the benchmark hosts could run none of them.
+     */
+    static routeBenchmark(triple: BaseExecutionTriple, specialty: ExecutionSpecialty | undefined) {
+        if (!specialty || triple.specialty !== ExecutionSpecialty.cpu || triple.os !== OSType.linux) return;
+        if (triple.instructionSet !== 'amd64' && triple.instructionSet !== 'x86') return;
+        triple.instructionSet = 'amd64';
+        triple.specialty = specialty;
     }
 
     static async guessExecutionTripleForBuildresult(result: BuildResult): Promise<BaseExecutionTriple> {

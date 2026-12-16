@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 
@@ -34,6 +35,7 @@ import {splitArguments} from '../shared/common-utils.js';
 import {getRemoteId} from '../shared/remote-utils.js';
 import {CompilerInfo, Remote} from '../types/compiler.interfaces.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
+import type {LibraryBuildType} from '../types/libraries/libraries.interfaces.js';
 import type {Source} from '../types/source.interfaces.js';
 import type {Tool, ToolTypeKey} from '../types/tool.interfaces.js';
 import {AppArguments} from './app.interfaces.js';
@@ -59,6 +61,10 @@ export type VersionInfo = {
     options: string[];
     hidden: boolean;
     packagedheaders?: boolean;
+    // Set per compilation from the request (SelectedLibraryVersion.buildType), never from properties.
+    buildType?: LibraryBuildType;
+    sysroot?: string;
+    dynamicLinker?: string;
     $order?: number;
 };
 export type OptionsHandlerLibrary = {
@@ -106,6 +112,7 @@ export type ClientOptionsType = {
     localStoragePrefix: PropertyValue;
     cvCompilerCountMax: number;
     defaultFontScale: number;
+    formatStyles: string[];
     doCache: boolean;
     thirdPartyIntegrationEnabled: boolean;
     statusTrackingEnabled: boolean;
@@ -122,6 +129,7 @@ export type ClientOptionsType = {
     };
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
     explainApiEndpoint: string;
 };
 
@@ -210,6 +218,9 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             localStoragePrefix: ceProps('localStoragePrefix'),
             cvCompilerCountMax: ceProps('cvCompilerCountMax', 6),
             defaultFontScale: ceProps('defaultFontScale', 14),
+            formatStyles: _.compact(
+                ceProps('formatter.clangformat.styles', 'Google:LLVM:Mozilla:Chromium:WebKit:Microsoft:GNU').split(':'),
+            ),
             doCache: defArgs.doCache,
             thirdPartyIntegrationEnabled: ceProps('thirdPartyIntegrationEnabled', true),
             compilerVersionsUrl: ceProps<string | undefined>('compilerVersionsUrl', undefined),
@@ -227,11 +238,12 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             motdUrl: ceProps('motdUrl', ''),
             explainApiEndpoint: ceProps('explainApiEndpoint', ''),
             pageloadUrl: ceProps('pageloadUrl', ''),
+            benchmarkWarning: ceProps('benchmarkWarning', ''),
         };
-        // Will be immediately replaced with actual values
+        // Replaced with real values by the first setCompilers() call, which
+        // always happens before the server starts listening.
         this.optionsJSON = '';
         this.optionsHash = '';
-        this._updateOptionsHash();
     }
 
     parseTools(baseTools: Record<string, string>) {
@@ -245,7 +257,11 @@ export class ClientOptionsHandler implements ClientOptionsSource {
                     const Tool = getToolTypeByKey(className);
 
                     const toolPath = this.compilerProps<string>(lang, toolBaseName + '.exe');
-                    if (fs.existsSync(toolPath)) {
+                    const skipExeCheck = this.compilerProps<boolean>(lang, toolBaseName + '.skipExeCheck', false);
+                    if (skipExeCheck || fs.existsSync(toolPath)) {
+                        const argChoices = splitIntoArray(
+                            this.compilerProps<string>(lang, toolBaseName + '.argChoices'),
+                        ).filter(Boolean);
                         tools[lang][tool] = new Tool(
                             {
                                 id: tool,
@@ -256,6 +272,7 @@ export class ClientOptionsHandler implements ClientOptionsSource {
                                 includeKey: this.compilerProps<string>(lang, toolBaseName + '.includeKey'),
                                 options: splitArguments(this.compilerProps<string>(lang, toolBaseName + '.options')),
                                 args: this.compilerProps<string>(lang, toolBaseName + '.args'),
+                                argChoices: argChoices.length > 0 ? argChoices : undefined,
                                 languageId: this.compilerProps<string>(
                                     lang,
                                     toolBaseName + '.languageId',
@@ -357,10 +374,19 @@ export class ClientOptionsHandler implements ClientOptionsSource {
                                 versionObject.lookupname = libraries[lang][lib].lookupname;
                             }
 
+                            const sysroot = this.compilerProps<string>(lang, libVersionName + '.sysroot');
+                            if (sysroot !== undefined) {
+                                versionObject.sysroot = sysroot;
+                            }
+
                             const includes = this.compilerProps<string>(lang, libVersionName + '.path');
                             if (includes) {
                                 versionObject.path = includes.split(path.delimiter);
-                            } else if (version !== 'autodetect' && !versionObject.packagedheaders) {
+                            } else if (
+                                version !== 'autodetect' &&
+                                !versionObject.packagedheaders &&
+                                !versionObject.sysroot
+                            ) {
                                 logger.warn(`Library ${lib} ${version} (${lang}) has no include paths`);
                             }
 
@@ -379,6 +405,11 @@ export class ClientOptionsHandler implements ClientOptionsSource {
                                 libVersionName + '.packagedheaders',
                                 libraries[lang][lib].packagedheaders,
                             );
+
+                            const dynamicLinker = this.compilerProps<string>(lang, libVersionName + '.dynamicLinker');
+                            if (dynamicLinker !== undefined) {
+                                versionObject.dynamicLinker = dynamicLinker;
+                            }
 
                             libraries[lang][lib].versions[version] = versionObject;
                         }
@@ -423,24 +454,31 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             return await new Promise(resolve => {
                 const url = ClientOptionsHandler.getRemoteUrlForLibraries(remoteUrl, language);
                 logger.info(`Fetching remote libraries from ${url}`);
+                const requestLib = url.startsWith('https:') ? https : http;
                 let fullData = '';
-                https.get(url, res => {
-                    res.on('data', data => {
-                        fullData += data;
-                    });
-                    res.on('end', () => {
-                        try {
-                            const libsArr = JSON.parse(fullData);
+                requestLib
+                    .get(url, res => {
+                        res.on('data', data => {
+                            fullData += data;
+                        });
+                        res.on('end', () => {
+                            try {
+                                const libsArr = JSON.parse(fullData);
 
-                            this.remoteLibs[remoteId] = this.libArrayToObject(libsArr);
-                        } catch (e) {
-                            logger.error('Error while fetching remote libraries, but continuing.', e);
-                            this.remoteLibs[remoteId] = {};
-                        }
+                                this.remoteLibs[remoteId] = this.libArrayToObject(libsArr);
+                            } catch (e) {
+                                logger.error('Error while fetching remote libraries, but continuing.', e);
+                                this.remoteLibs[remoteId] = {};
+                            }
 
+                            resolve(this.remoteLibs[remoteId]);
+                        });
+                    })
+                    .on('error', e => {
+                        logger.error('Error while fetching remote libraries, but continuing.', e);
+                        this.remoteLibs[remoteId] = {};
                         resolve(this.remoteLibs[remoteId]);
                     });
-                });
             });
         }
         return this.remoteLibs[remoteId];

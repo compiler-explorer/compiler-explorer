@@ -35,6 +35,7 @@ import {
     setupAndWaitForCompilation,
     sourceEditor,
     visitPage,
+    waitForCompilationToSettle,
     waitForEditors,
 } from '../support/utils';
 
@@ -106,6 +107,18 @@ int cypress_test_inactive(void) { return 0; }
         monacoEditorTextShouldContain(compilerOutput(), 'cypress_test_active');
         monacoEditorTextShouldNotContain(compilerOutput(), 'cypress_test_inactive');
     });
+
+    it('should recompile when the options change without a keystroke', () => {
+        // Regression test for #8984: the field listened for "keyup" and "change"
+        // only, so an edit that involves no key press left the compilation stale
+        // until the field lost focus. A middle-click paste in Firefox dispatches
+        // "input" and no key event, which is what this reproduces; the same holds
+        // for drag and drop and for autofill.
+        compilerPane().find('input.options').invoke('val', '-DCYPRESS_TEST').trigger('input');
+
+        monacoEditorTextShouldContain(compilerOutput(), 'cypress_test_active');
+        monacoEditorTextShouldNotContain(compilerOutput(), 'cypress_test_inactive');
+    });
 });
 
 describe('Output filters', () => {
@@ -170,6 +183,23 @@ describe('Editor interactions', () => {
         findPane('source').find('[data-cy="new-editor-dropdown-btn"]').click();
         cy.get('[data-cy="new-add-editor-btn"]:visible').first().click();
         cy.get('span.lm_title:visible').filter(':contains("source")').should('have.length', 2);
+    });
+
+    it('should clone the source editor with its code', () => {
+        setupAndWaitForCompilation();
+        setMonacoEditorContent('int cloned_marker() { return 42; }');
+        waitForCompilationToSettle();
+        findPane('source').find('[data-cy="new-editor-dropdown-btn"]').click();
+        cy.get('[data-cy="new-clone-editor-btn"]:visible').first().click();
+        cy.get('span.lm_title:visible').filter(':contains("source")').should('have.length', 2);
+        cy.window().should((win: Cypress.AUTWindow) => {
+            const sources = win.monaco.editor
+                .getEditors()
+                .filter(editor => editor.getModel()?.getLanguageId() !== 'asm')
+                .map(editor => editor.getModel()?.getValue() ?? '')
+                .filter(text => text.includes('cloned_marker'));
+            expect(sources, 'source editors holding the cloned code').to.have.length(2);
+        });
     });
 
     it('should add a second compiler', () => {

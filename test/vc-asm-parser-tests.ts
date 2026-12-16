@@ -133,4 +133,60 @@ describe('VcAsmParser', () => {
             expect(usedLabels.size).toBeGreaterThanOrEqual(3);
         });
     });
+
+    describe('data referenced before it is defined', () => {
+        it('should keep string data that a preceding label refers to', () => {
+            const asm = [
+                'CONST\tSEGMENT',
+                '?sv@@3V?$basic_string_view@DU?$char_traits@D@std@@@std@@B DQ FLAT:$SG26994 ; sv',
+                '\tDQ\t0000000000000004H',
+                "$SG26994 DB\t'test', 00H",
+                'CONST\tENDS',
+                'PUBLIC\tmain',
+                '; Function compile flags: /Odtp',
+                '_TEXT\tSEGMENT',
+                'main\tPROC',
+                '\tlea\trcx, OFFSET FLAT:?sv@@3V?$basic_string_view@DU?$char_traits@D@std@@@std@@B',
+                '\tret\t0',
+                'main\tENDP',
+                '_TEXT\tENDS',
+                'END',
+            ].join('\n');
+
+            const result = new VcAsmParser().processAsm(asm, {directives: true, labels: true, commentOnly: true});
+
+            expect(result.asm.map(line => line.text)).toContainEqual(expect.stringMatching(/^\$SG26994 DB/));
+        });
+
+        it('should keep every string that a table of pointers refers to before they are defined', () => {
+            const asm = [
+                'CONST\tSEGMENT',
+                '?table@@3QBQEBDB DQ FLAT:$SG1',
+                '\tDQ\tFLAT:$SG2',
+                '\tDQ\t$SG3',
+                "$SG1 DB\t'one', 00H",
+                "$SG2 DB\t'two', 00H",
+                "$SG3 DB\t'three', 00H",
+                "$SG4 DB\t'unused', 00H",
+                'CONST\tENDS',
+                'PUBLIC\tmain',
+                '; Function compile flags: /Odtp',
+                '_TEXT\tSEGMENT',
+                'main\tPROC',
+                '\tlea\trcx, OFFSET FLAT:?table@@3QBQEBDB',
+                '\tret\t0',
+                'main\tENDP',
+                '_TEXT\tENDS',
+                'END',
+            ].join('\n');
+
+            const result = new VcAsmParser().processAsm(asm, {directives: true, labels: true, commentOnly: true});
+            const text = result.asm.map(line => line.text);
+
+            expect(text).toContainEqual(expect.stringMatching(/^\$SG1 DB/));
+            expect(text).toContainEqual(expect.stringMatching(/^\$SG2 DB/));
+            expect(text).toContainEqual(expect.stringMatching(/^\$SG3 DB/));
+            expect(text).not.toContainEqual(expect.stringMatching(/^\$SG4 DB/));
+        });
+    });
 });

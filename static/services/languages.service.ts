@@ -25,6 +25,7 @@
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {optionsHash} from '../options.js';
 import {SentryCapture} from '../sentry.js';
+import {fetchJson} from './fetch-json.js';
 
 export type LanguageMap = Partial<Record<LanguageKey, Language>>;
 
@@ -71,16 +72,16 @@ export class LanguagesService {
         'noAsmHint',
         'tooltip',
         'digitSeparator',
+        'supportsBenchmark',
         'defaultCompiler',
         'defaultLibs',
+        'defaultOptions',
     ];
 
     private async fetchLanguages(): Promise<LanguageMap> {
-        const response = await fetch(
+        const languages = await fetchJson<Language[]>(
             `${window.httpRoot}api/languages?fields=${LanguagesService.languageFields.join(',')}&hash=${optionsHash}`,
-            {headers: {Accept: 'application/json'}},
         );
-        const languages: Language[] = await response.json();
         const result: LanguageMap = {};
         for (const lang of languages) {
             result[lang.id] = lang;

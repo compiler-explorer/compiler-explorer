@@ -189,7 +189,18 @@ export class RacketCompiler extends BaseCompiler {
     ): Promise<OptPipelineOutput | undefined> {
         // Use a separate directory so this is not affected by the main
         // compilation (which races in parallel)
-        const pipelineDir = await this.newTempDir();
+        return await this.withTempDir(pipelineDir =>
+            this.generateOptPipelineIn(pipelineDir, inputFilename, options, filters, optPipelineOptions),
+        );
+    }
+
+    private async generateOptPipelineIn(
+        pipelineDir: string,
+        inputFilename: string,
+        options: string[],
+        filters: ParseFiltersAndOutputOptions,
+        optPipelineOptions: OptPipelineBackendOptions,
+    ): Promise<OptPipelineOutput | undefined> {
         const inputFile = this.filename(inputFilename);
         const pipelineFile = path.join(pipelineDir, path.basename(inputFile));
         await fs.copyFile(inputFile, pipelineFile);
@@ -205,12 +216,14 @@ export class RacketCompiler extends BaseCompiler {
         const compileStart = performance.now();
         const output = await this.runCompiler(this.compiler.exe, options, pipelineFile, execOptions);
         const compileEnd = performance.now();
+        const result = {code: output.code, compilationOptions: options};
 
         if (output.timedOut) {
             return {
                 error: 'Invocation timed out',
                 results: {},
                 compileTime: output.execTime || compileEnd - compileStart,
+                ...result,
             };
         }
 
@@ -219,11 +232,17 @@ export class RacketCompiler extends BaseCompiler {
                 error: 'Exceeded max output limit',
                 results: {},
                 compileTime: output.execTime || compileEnd - compileStart,
+                ...result,
             };
         }
 
         if (output.code !== 0) {
-            return;
+            return {
+                error: `Invocation failed with code ${output.code}`,
+                results: {},
+                compileTime: output.execTime || compileEnd - compileStart,
+                ...result,
+            };
         }
 
         // Useful for local debugging
@@ -245,12 +264,14 @@ export class RacketCompiler extends BaseCompiler {
                 results: llvmOptPipeline,
                 compileTime: compileEnd - compileStart,
                 parseTime: parseEnd - parseStart,
+                ...result,
             };
         } catch (e: any) {
             return {
                 error: e.toString(),
                 results: {},
                 compileTime: compileEnd - compileStart,
+                ...result,
             };
         }
     }

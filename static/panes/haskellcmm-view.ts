@@ -22,22 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {HaskellCmmState} from './haskellcmm-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 
 export class HaskellCmm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, HaskellCmmState> {
-    constructor(hub: Hub, container: Container, state: HaskellCmmState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: HaskellCmmState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.haskellCmmOutput) {
             this.showHaskellCmmResults(state.haskellCmmOutput);
         }

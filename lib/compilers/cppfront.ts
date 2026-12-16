@@ -59,6 +59,22 @@ export class CppFrontCompiler extends BaseCompiler {
         return [];
     }
 
+    override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {
+        const processed = await super.processAsm(result, filters, options);
+        // Mark the user's lines as the main source, so the editor links to them.
+        for (const line of processed.asm) {
+            const sourceLine = this.userSourceLine(line.source);
+            if (sourceLine !== null) line.source = {file: null, line: sourceLine};
+        }
+        return processed;
+    }
+
+    // cppfront writes a #line directive, naming its input file, before each piece of the user's code. With
+    // -clean-cpp1 there are none, so nothing to map.
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromDirectives(text);
+    }
+
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
         return path.join(dirPath, `${outputFilebase}.cpp`);
     }

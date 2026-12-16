@@ -62,6 +62,7 @@ export enum RuntimeToolType {
     env = 'env',
     heaptrack = 'heaptrack',
     libsegfault = 'libsegfault',
+    googlebenchmark = 'googlebenchmark',
 }
 
 export type RuntimeToolOption = {
