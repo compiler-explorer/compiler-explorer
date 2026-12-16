@@ -56,8 +56,8 @@ const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
 const DEFAULT_MAX_STDERR_LINES = 100;
 
-// Often enough that a client which gives up on a request after a minute without progress (the TypeScript SDK's default)
-// waits for a long run, such as a benchmark, as long as it runs.
+// Often enough that a client which resets its request timeout on progress waits for a long run, such as a benchmark,
+// even with the TypeScript SDK's default timeout of a minute.
 const PROGRESS_INTERVAL_MS = 10_000;
 
 function describeStatus(status: RequestStatus): string {
@@ -94,7 +94,7 @@ export async function withProgress<T>(
                 method: 'notifications/progress',
                 params: {progressToken, progress, message: describeStatus(status)},
             })
-            // The client has gone; the compile carries on, as it would for a closed browser tab.
+            // Only fails once the server has disconnected, and then nobody is listening.
             .catch(() => clearInterval(timer));
     }, PROGRESS_INTERVAL_MS);
     try {
