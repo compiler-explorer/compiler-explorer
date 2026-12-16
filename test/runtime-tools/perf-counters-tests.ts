@@ -446,6 +446,18 @@ describe('perf counter attribution', () => {
         expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
     });
 
+    it('is unmatched if timed code came before the header, as when its event came late', () => {
+        const slices = benchmark(30);
+        const block = attributeSlices(
+            sliceSamples(samplesOf(slices)),
+            progressAt([flushAfter(10), flushAfter(slices.length)]),
+            {all: ['BM'], failed: new Set()},
+            counters,
+            new Map(),
+        );
+        expect(block).toEqual({counters: info, unavailable: 'unmatched'});
+    });
+
     describe('with a benchmark too quick to have a sample, or an event, of its own', () => {
         // A loop the compiler emptied: Google Benchmark's own figure for the final runs is next to nothing.
         const quick = new Map([['Noop', 2e5]]);
@@ -1023,16 +1035,12 @@ describe('progress from the results file', () => {
         );
 
     it('counts the benchmarks finished at each flush, however many one event covers', () => {
-        // The third write is the rest of A's report, and the closing brackets at the end are no flush.
-        expect(progress(header.length, end('NaN}', 2), end('NaN}', 3), end('NaN}', 4), text.length)).toEqual([
+        // The closing brackets at the end are no flush.
+        expect(progress(header.length, end('NaN}', 3), end('NaN}', 4), text.length)).toEqual([
             {timeNs: 0n, finished: 0},
             {timeNs: 1n, finished: 2},
-            {timeNs: 3n, finished: 3},
+            {timeNs: 2n, finished: 3},
         ]);
-    });
-
-    it('passes over a write that stopped part way through an entry', () => {
-        expect(progress(header.length + 5, end('"B"'), end('NaN}', 4))).toEqual([{timeNs: 2n, finished: 3}]);
     });
 
     it('notes no progress for a write part way through a report', () => {
@@ -1043,17 +1051,8 @@ describe('progress from the results file', () => {
         ]);
     });
 
-    it('refuses a second run of a benchmark under the same name', () => {
-        const run = (name: string, repetition: number) =>
-            `    {"run_name": "${name}", "run_type": "iteration", "repetition_index": ${repetition}}`;
-        const twice = header + [run('A', 0), run('A', 1), run('A', 0)].join(',\n');
-        const sizes = [header.length, twice.length];
-        const flushes = sizes.map((size, i) => ({timeNs: BigInt(i), size}));
-        expect(progressOf(Buffer.from(twice), flushes, ['A'])).toBeUndefined();
-        const once = header + [run('A', 0), run('A', 1)].join(',\n');
-        expect(progressOf(Buffer.from(once), [{timeNs: 0n, size: once.length}], ['A'])).toEqual([
-            {timeNs: 0n, finished: 1},
-        ]);
+    it('refuses a benchmark named again in a later write, as a second run under the same name would be', () => {
+        expect(progress(header.length, end('NaN}', 2), end('NaN}', 3))).toBeUndefined();
     });
 
     it('refuses a file that Google Benchmark did not write as it went', () => {

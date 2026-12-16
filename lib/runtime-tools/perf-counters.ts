@@ -206,12 +206,9 @@ export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): 
         const parsed = parseJson(readTo === 0 ? `${added}]}` : `{"benchmarks": [${entries}]}`);
         if (typeof parsed !== 'object' || parsed === null) continue;
         const before = finished.length;
-        for (const entry of resultEntries(parsed)) {
-            const name = entry.run_name ?? entry.name;
-            if (typeof name !== 'string') continue;
-            // A report written in two parts names its benchmark in both, but a second run of the same benchmark starts
-            // again from its first repetition.
-            if (name === finished[finished.length - 1] && !startsRun(entry)) continue;
+        for (const name of runNamesOf(parsed).all) {
+            // A second run of a benchmark under the same name can't be told from the rest of a report that was written
+            // in two parts, which is rare.
             if (name !== runNames[finished.length]) return undefined;
             finished.push(name);
         }
@@ -409,11 +406,16 @@ export function attributeSlices(
 
     // No prototype, so that a benchmark called "__proto__" is just a benchmark.
     const benchmarks: Record<string, BenchmarkCounts | {unavailable: BenchmarkUnavailableReason}> = Object.create(null);
-    let started = 0;
-    windows.forEach((window, i) => {
+    const named = windows.map((window, i) => {
         const finished = i < progress.length ? progress[i].finished : runNames.all.length;
-        const names = runNames.all.slice(started, finished);
-        started = finished;
+        return {window, names: runNames.all.slice(i === 0 ? 0 : progress[i - 1].finished, finished)};
+    });
+    // Timed code that no benchmark finished after, before the first or after the last, means the events came too late
+    // or the program's timing is not Google Benchmark's.
+    if (named.some(({window, names}) => names.length === 0 && window.timed > 0)) {
+        return {counters: info, unavailable: 'unmatched'};
+    }
+    for (const {window, names} of named) {
         const owners = names.filter(name => !isNegligible(finalCpuNs.get(name)));
         for (const name of names) {
             if (runNames.failed.has(name)) continue;
@@ -421,7 +423,7 @@ export function attributeSlices(
             else if (owners.length > 1) benchmarks[name] = {unavailable: 'timing-unclear'};
             else benchmarks[name] = countsOf(window, finalCpuNs.get(name));
         }
-    });
+    }
     return {counters: info, benchmarks};
 }
 
@@ -462,10 +464,6 @@ function isComplexityEntry(entry: any): boolean {
 // A benchmark that failed or was skipped has no results of its own, and the client leaves it out.
 function isFailed(entry: any): boolean {
     return entry.error_occurred === true || entry.skipped === true;
-}
-
-function startsRun(entry: any): boolean {
-    return entry.run_type === 'iteration' && entry.repetition_index === 0;
 }
 
 function resultEntries(benchmarkJson: {benchmarks?: unknown}): any[] {
@@ -648,5 +646,6 @@ async function readBack(
         perf.counters,
         finalCpuNsOf(benchmarkJson),
     );
-    return {block, rerunMayDiffer: block.unavailable === 'not-counted'};
+    // Events that came late, which is what usually leaves the benchmarks unmatched here, might come in time on a rerun.
+    return {block, rerunMayDiffer: block.unavailable === 'not-counted' || block.unavailable === 'unmatched'};
 }
