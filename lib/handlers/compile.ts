@@ -249,6 +249,23 @@ function failedResult(text: string): CompilationResult {
     return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
 }
 
+/**
+ * A chained compile's asm, compiled with unmasked filenames, given the numbering the derived editor's panes expect: lines
+ * from the upstream's source keep their line with the name masked, as an ordinary compile's would; lines from the hand-off
+ * itself (code the upstream wrote with no source line) stay named, so no pane takes them for the upstream's lines.
+ */
+export function inUpstreamNumbering(asm: CompilationResult['asm'], upstreamFile: string): CompilationResult['asm'] {
+    if (!Array.isArray(asm)) return asm;
+    return asm.map(line => {
+        const source = line.source;
+        if (!source?.file) return line;
+        // Not every asm parser marks the main source, so go by the name.
+        if (path.basename(source.file) === upstreamFile)
+            return {...line, source: {...source, file: null, mainsource: undefined}};
+        return source.mainsource ? {...line, source: {...source, mainsource: false}} : line;
+    });
+}
+
 export class CompileHandler implements ICompileHandler {
     private compilersById: Partial<Record<LanguageKey, Record<string, BaseCompiler>>> = {};
     private readonly compilerEnv: CompilationEnvironment;
@@ -704,6 +721,8 @@ export class CompileHandler implements ICompileHandler {
     ): Promise<CompilationResult> {
         const {upstream, ...backendOptions} = request.backendOptions;
         let source = request.source;
+        let filters = request.filters;
+        let upstreamFile: string | undefined;
         if (upstream) {
             const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
             if ('code' in resolved) return resolved;
@@ -711,12 +730,15 @@ export class CompileHandler implements ICompileHandler {
             files = [...files, ...resolved.others];
             if (resolved.extraUnits)
                 backendOptions.extraUnits = [...(backendOptions.extraUnits ?? []), ...resolved.extraUnits];
+            upstreamFile = resolved.upstreamFile;
+            // Both the hand-off and the upstream's source look like the main source, so keep their names apart.
+            if (upstreamFile) filters = {...filters, dontMaskFilenames: true};
         }
-        return compiler.compile(
+        const result = await compiler.compile(
             source,
             request.options,
             backendOptions,
-            request.filters,
+            filters,
             bypassCache,
             request.tools,
             request.executeParameters,
@@ -725,6 +747,11 @@ export class CompileHandler implements ICompileHandler {
             onWaiting,
             asUpstream,
         );
+        if (!upstreamFile) return result;
+        const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
+        const renumbered = renumber(result);
+        if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
+        return renumbered;
     }
 
     private static async resolveUpstream(
@@ -733,7 +760,9 @@ export class CompileHandler implements ICompileHandler {
         upstream: UpstreamRequest,
         bypassCache: BypassCache,
         depth: number,
-    ): Promise<{main: string; others: FiledataPair[]; extraUnits?: string[]} | CompilationResult> {
+    ): Promise<
+        {main: string; others: FiledataPair[]; extraUnits?: string[]; upstreamFile?: string} | CompilationResult
+    > {
         // Each link is a compile: one request mustn't be able to ask for any number of them.
         if (depth >= MAX_UPSTREAMS)
             return failedResult(`<A chain can have at most ${MAX_UPSTREAMS} compilers above the last>`);
@@ -782,7 +811,12 @@ export class CompileHandler implements ICompileHandler {
         if (!units) return failedResult(`<${name}'s extra units weren't kept>`);
         const main = handoff.files.find(file => file.filename === handoff.mainFile);
         const others = [...handoff.files.filter(file => file !== main), ...units];
-        return {main: main?.contents ?? '', others, extraUnits: handoff.extraUnits};
+        return {
+            main: main?.contents ?? '',
+            others,
+            extraUnits: handoff.extraUnits,
+            upstreamFile: handoff.lineSources?.file,
+        };
     }
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
