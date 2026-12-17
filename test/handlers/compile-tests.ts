@@ -33,6 +33,7 @@ import {unwrap} from '../../lib/assert.js';
 import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
+import {logger} from '../../lib/logger.js';
 import {fakeProps} from '../../lib/properties.js';
 import {
     ActiveTool,
@@ -869,5 +870,36 @@ describe('Compiler tests', () => {
             expect(path.isAbsolute(info.exe)).toBe(true);
             expect(initialise).toHaveBeenCalledOnce();
         });
+    });
+});
+
+describe('Compile request logging', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("leaves an upstream's source and files out of the log", () => {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const upstream = {
+            compiler: 'cppfront',
+            lang: 'cpp2',
+            source: 'secret source',
+            options: {},
+            files: [{filename: 'other.h', contents: 'secret file'}],
+        };
+        const req = {
+            body: {source: '', options: {userArguments: '-O2', compilerOptions: {upstream}}},
+            query: {},
+            get: () => 'application/json',
+        };
+
+        handler.logCompileRequest(req, {getInfo: () => ({id: 'g130'})});
+
+        const logged = String(info.mock.calls[0][0]);
+        expect(logged).not.toContain('secret');
+        expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
+        expect(logged).toContain('"userArguments":"-O2"');
     });
 });
