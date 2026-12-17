@@ -42,6 +42,10 @@ import {
     HARDWARE_GROUP_TITLE,
     hardwareCell,
     hardwareNote,
+    IPC_HINT,
+    IPC_TITLE,
+    ipcCell,
+    ipcFollows,
     isNoop,
     linkedDebugLibrary,
     looksOptimised,
@@ -968,14 +972,28 @@ export class Benchmark extends Executor {
                 cell: row => (norm.mode === 'absolute' ? '' : formatNumber(timeOf(row, metric) / norm.divisor)),
             },
             ...(hardware && !hardware.unavailable
-                ? hardware.counters.map(counter => ({
-                      title: counter.name,
-                      hint: counter.description,
-                      hardware: true,
-                      cell: (row: BenchmarkRow) => hardwareCell(row, counter)?.text ?? '',
-                      cellHint: (row: BenchmarkRow) => hardwareCell(row, counter)?.title,
-                      unavailable: (row: BenchmarkRow) => hardwareCell(row, counter)?.unavailable === true,
-                  }))
+                ? hardware.counters.flatMap(counter => [
+                      {
+                          title: counter.name,
+                          hint: counter.description,
+                          hardware: true,
+                          cell: (row: BenchmarkRow) => hardwareCell(row, counter)?.text ?? '',
+                          cellHint: (row: BenchmarkRow) => hardwareCell(row, counter)?.title,
+                          unavailable: (row: BenchmarkRow) => hardwareCell(row, counter)?.unavailable === true,
+                      },
+                      ...(ipcFollows(counter, hardware.counters)
+                          ? [
+                                {
+                                    title: IPC_TITLE,
+                                    hint: IPC_HINT,
+                                    hardware: true,
+                                    cell: (row: BenchmarkRow) => ipcCell(row)?.text ?? '',
+                                    cellHint: (row: BenchmarkRow) => ipcCell(row)?.title,
+                                    unavailable: (row: BenchmarkRow) => ipcCell(row)?.unavailable === true,
+                                },
+                            ]
+                          : []),
+                  ])
                 : []),
             ...counterNames.map(c => ({
                 title: c,
