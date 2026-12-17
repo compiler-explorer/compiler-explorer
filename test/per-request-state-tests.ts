@@ -76,7 +76,7 @@ const languages = {
 };
 
 function compilerInfo(lang: string, exe = 'compiler') {
-    return {exe, remote: true, lang, libPath: []} as unknown as CompilerInfo;
+    return {exe, remote: true, lang, libPath: [], envVars: []} as unknown as CompilerInfo;
 }
 
 function isolate(dir: string, name: string) {

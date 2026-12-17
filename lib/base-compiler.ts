@@ -671,7 +671,7 @@ export class BaseCompiler {
     }
 
     getDefaultExecOptions(): ExecutionOptionsWithEnv {
-        const env = this.env.getEnv(this.compiler.needsMulti);
+        const env = {...this.env.getEnv(this.compiler.needsMulti), ...Object.fromEntries(this.compiler.envVars)};
         if (!env.PATH) env.PATH = '';
         env.PATH = [...this.getExtraPaths(), env.PATH].filter(Boolean).join(path.delimiter);
 

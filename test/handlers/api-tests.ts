@@ -57,23 +57,24 @@ const languages: Partial<Record<LanguageKey, Language>> = {
         extensions: ['.pas'],
     }),
 };
-const compilers: CompilerInfo[] = [
-    makeFakeCompilerInfo({
+// Compilers as /api/compilers lists them by default, which leaves out fields such as envVars.
+const compilers = [
+    {
         id: 'gcc900',
         name: 'GCC 9.0.0',
         lang: 'c++',
-    }),
-    makeFakeCompilerInfo({
+    },
+    {
         id: 'fpc302',
         name: 'FPC 3.0.2',
         lang: 'pascal',
-    }),
-    makeFakeCompilerInfo({
+    },
+    {
         id: 'clangtrunk',
         name: 'Clang trunk',
         lang: 'c++',
-    }),
-];
+    },
+] as CompilerInfo[];
 
 describe('API handling', () => {
     let app: express.Express;
