@@ -26,6 +26,7 @@ import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import type express from 'express';
 import {z} from 'zod';
 
+import {DEFAULT_BENCHMARK_ARGS, DEFAULT_BENCHMARK_LIB} from '../../../shared/benchmark-results.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {ClientStateNormalizer} from '../../clientstate-normalizer.js';
 import type {ApiHandler} from '../../handlers/api.js';
@@ -34,6 +35,7 @@ import type {StorageBase} from '../../storage/base.js';
 import {getSafeHash} from '../../storage/base.js';
 import {extractShortId} from '../../url-utils.js';
 import {normaliseRequestLibraries} from '../library-utils.js';
+import {noBenchmarkSupport} from './compile.js';
 
 // CE shortlinks save the canonical "config" shape used by the web app, where each
 // compiler entry uses {id, options, libs:[{id, ver}]}. The MCP `compile` tool accepts
@@ -45,7 +47,8 @@ type CompileReadyCompiler = {
     libraries: Array<{id: string; version: string}>;
 };
 type SavedCompiler = {id?: string; options?: string; libs?: Array<{id?: string; ver?: string}>};
-type SavedSession = {language?: string; source?: string; compilers?: SavedCompiler[]};
+type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; benchmark?: unknown};
+type SavedSession = {language?: string; source?: string; compilers?: SavedCompiler[]; executors?: SavedExecutor[]};
 
 function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
     return {
@@ -66,7 +69,8 @@ export function registerShortlinkTools(
 ): void {
     server.tool(
         'generate_short_url',
-        'Create a Compiler Explorer short URL for sharing code with compiler settings',
+        'Create a Compiler Explorer short URL for sharing code with compiler settings. With benchmark, the link ' +
+            'opens a Benchmark pane rather than a compiler, to share a benchmark run with the compile tool.',
         {
             source: z.string().describe('Source code'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust")'),
@@ -81,6 +85,14 @@ export function registerShortlinkTools(
                 )
                 .optional()
                 .describe('Libraries to include.'),
+            benchmark: z
+                .boolean()
+                .optional()
+                .describe('Open the code in a Benchmark pane, which links Google Benchmark for you, as compile does.'),
+            executeArgs: z
+                .string()
+                .optional()
+                .describe(`The Benchmark pane's program arguments (default "${DEFAULT_BENCHMARK_ARGS}").`),
         },
         {
             // Persists a shortlink record to S3, hence not readOnly. It's additive only
@@ -92,7 +104,21 @@ export function registerShortlinkTools(
             idempotentHint: true,
             openWorldHint: false,
         },
-        async ({source, language, compiler, options, libraries}) => {
+        async ({source, language, compiler, options, libraries, benchmark, executeArgs}) => {
+            if (benchmark && !apiHandler.languages[language as LanguageKey]?.supportsBenchmark) {
+                return {content: [{type: 'text', text: noBenchmarkSupport(language)}], isError: true};
+            }
+            if (executeArgs !== undefined && !benchmark) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'executeArgs needs benchmark: a link without it has no program arguments.',
+                        },
+                    ],
+                    isError: true,
+                };
+            }
             try {
                 // Normalise library versions before saving so the resulting shortlink
                 // always carries the canonical version id regardless of input form.
@@ -110,22 +136,28 @@ export function registerShortlinkTools(
                     }
                     storedLibs = result.libraries.map(l => ({id: l.id, ver: l.version}));
                 }
-                const config = {
-                    sessions: [
-                        {
-                            id: 1,
-                            language,
-                            source,
-                            compilers: [
-                                {
-                                    id: compiler,
-                                    options: options || '',
-                                    libs: storedLibs,
-                                },
-                            ],
-                        },
-                    ],
-                };
+                if (benchmark && !storedLibs.some(l => l.id === DEFAULT_BENCHMARK_LIB.name)) {
+                    storedLibs.push({id: DEFAULT_BENCHMARK_LIB.name, ver: DEFAULT_BENCHMARK_LIB.ver});
+                }
+                const savedCompiler = {id: compiler, options: options || '', libs: storedLibs};
+                const session = benchmark
+                    ? {
+                          id: 1,
+                          language,
+                          source,
+                          executors: [
+                              {
+                                  compiler: savedCompiler,
+                                  // Shown, as in every other benchmark pane, so a failed build explains itself.
+                                  compilerVisible: true,
+                                  compilerOutputVisible: true,
+                                  arguments: executeArgs ?? DEFAULT_BENCHMARK_ARGS,
+                                  benchmark: {},
+                              },
+                          ],
+                      }
+                    : {id: 1, language, source, compilers: [savedCompiler]};
+                const config = {sessions: [session]};
 
                 const {config: configStr, configHash} = getSafeHash(config);
                 const result = await storageHandler.findUniqueSubhash(configHash);
@@ -154,7 +186,8 @@ export function registerShortlinkTools(
     server.tool(
         'get_shortlink_info',
         'Retrieve source and compiler config from a CE short URL. Compiler entries are returned in the ' +
-            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}). Multi-pane shortlinks " +
+            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); Benchmark panes come back " +
+            'in `benchmarks`, each with its executeArgs, to compile with benchmark: true. Other multi-pane shortlinks ' +
             '(executors, conformance views, CMake trees, per-compiler filters/tools) are flattened — only ' +
             'the basic compile inputs survive.',
         {
@@ -193,6 +226,16 @@ export function registerShortlinkTools(
                         language: s.language,
                         source: s.source,
                         compilers: (s.compilers ?? []).map(toCompileReady),
+                        // Benchmark panes, in the shape compile takes with benchmark: true. A pane saved without
+                        // arguments opens with the defaults, so that is what it would run.
+                        ...(s.executors?.some(e => e.benchmark) && {
+                            benchmarks: s.executors
+                                .filter(e => e.benchmark)
+                                .map(e => ({
+                                    ...toCompileReady(e.compiler ?? {}),
+                                    executeArgs: e.arguments ?? DEFAULT_BENCHMARK_ARGS,
+                                })),
+                        }),
                     })),
                 };
                 return {content: [{type: 'text', text: JSON.stringify(friendly, null, 2)}]};
