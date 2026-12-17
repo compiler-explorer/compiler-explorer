@@ -162,7 +162,7 @@ import type {ITool} from './tooling/base-tool.interface.js';
 import * as utils from './utils.js';
 
 // Removes every occurrence of the option and its value, so that a user-supplied copy cannot survive CE's own.
-function removeOption(options: string[], option: string): void {
+export function removeOption(options: string[], option: string): void {
     let index = options.indexOf(option);
     while (index !== -1) {
         options.splice(index, 2);
