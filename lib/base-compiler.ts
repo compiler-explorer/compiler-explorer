@@ -859,7 +859,12 @@ export class BaseCompiler {
         );
 
         if (this.externalparser) {
-            const objResult = await this.externalparser.objdumpAndParseAssembly(result.dirPath, args, filters);
+            const objResult = await this.externalparser.objdumpAndParseAssembly(
+                result.dirPath,
+                objdumperInfo.exe,
+                args,
+                filters,
+            );
             if (objResult.parsingTime !== undefined) {
                 objResult.objdumpTime = (objResult.execTime ?? 0) - (objResult.parsingTime ?? 0);
                 delete objResult.execTime;
