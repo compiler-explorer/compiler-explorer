@@ -185,6 +185,7 @@ export type ClientStateBenchmarkSettings = {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: string;
+    perfEvent?: string;
     // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
     archived?: string;
     archivedCompiler?: string;
@@ -193,7 +194,7 @@ export type ClientStateBenchmarkSettings = {
 };
 
 export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
-    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    const {chartMode, normalisation, baseline, showNoop, timeMetric, perfEvent} = state;
     const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
     return {
         chartMode,
@@ -201,6 +202,7 @@ export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings 
         baseline,
         showNoop,
         timeMetric,
+        perfEvent,
         archived,
         archivedCompiler,
         archivedOptions,
