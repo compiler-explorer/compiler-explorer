@@ -247,6 +247,11 @@ export function extraUnitsCacheKey(digest: string) {
  */
 export type UpstreamCompile = {extraUnits?: FiledataPair[]};
 
+// The machine that runs it fetches the build from the executable cache, so without it there is nothing to send.
+function packageNotStoredMessage(execTriple: BaseExecutionTriple): string {
+    return `Could not prepare the program to run on ${execTriple.toString()}.`;
+}
+
 export function completedExecution(result: CompilationResult): StartedExecution {
     return {remote: false, finish: async () => result, cancel: () => {}};
 }
@@ -2699,7 +2704,8 @@ export class BaseCompiler {
         buildResult.defaultExecOptions = this.getDefaultExecOptions();
 
         const packageStoreStart = process.hrtime.bigint();
-        await this.storePackageWithExecutable(executablePackageHash, dirPath, buildResult);
+        if (!(await this.storePackageWithExecutable(executablePackageHash, dirPath, buildResult)))
+            buildResult.packageStoreFailed = true;
         const packageStoreEnd = process.hrtime.bigint();
         buildResult.packageStoreTime = utils.deltaTimeNanoToMili(packageStoreStart, packageStoreEnd);
 
@@ -2772,7 +2778,7 @@ export class BaseCompiler {
         executablePackageHash: string,
         dirPath: string,
         compilationResult: CompilationResult,
-    ): Promise<void> {
+    ): Promise<boolean> {
         const compilationResultFilename = 'compilation-result.json';
 
         const packDir = await this.newTempDir();
@@ -2786,9 +2792,10 @@ export class BaseCompiler {
 
             await fs.writeFile(path.join(dirPath, compilationResultFilename), JSON.stringify(clonedResult));
             await this.packager.package(dirPath, packagedFile);
-            await this.env.executablePut(executablePackageHash, packagedFile);
+            return await this.env.executablePut(executablePackageHash, packagedFile);
         } catch (err) {
             logger.error('Caught an error trying to put to cache: ', {err});
+            return false;
         } finally {
             fs.rm(packDir, {recursive: true, force: true}).catch(() => {});
         }
@@ -2953,6 +2960,18 @@ export class BaseCompiler {
             RemoteExecutionQuery.benchmarkSpecialty(this.env.ceProps, executeParameters),
         );
         if (!this.compiler.emulated && !matchesCurrentHost(execTriple)) {
+            if (buildResult.packageStoreFailed) {
+                return completedExecution({
+                    code: -1,
+                    didExecute: false,
+                    buildResult,
+                    stderr: [{text: packageNotStoredMessage(execTriple)}],
+                    stdout: [],
+                    execTime: 0,
+                    timedOut: false,
+                    okToCache: false,
+                });
+            }
             if (await RemoteExecutionQuery.isPossible(execTriple)) {
                 const run = await this.runExecutableRemotely(executablePackageHash, executeParameters, execTriple);
                 // The worker fetches the package from storage, so nothing here reads the directory any more.
@@ -3880,7 +3899,8 @@ export class BaseCompiler {
 
         // Ahead of packaging, so that what running it needs is in the package too
         await this.prepareArtifactExecution(outputFilename);
-        await this.storePackageWithExecutable(executablePackageHash, dirPath, result);
+        if (!(await this.storePackageWithExecutable(executablePackageHash, dirPath, result)))
+            result.packageStoreFailed = true;
 
         compilationTimeHistogram.observe((performance.now() - start) / 1000);
         return result;
@@ -3971,6 +3991,9 @@ export class BaseCompiler {
             fullResult.execResult = await this.runExecutable(plan.executable, executeOptions, dirPath);
             fullResult.didExecute = true;
             noteBenchmarkRun(executeOptions.runtimeTools, this.lang.id);
+        } else if (fullResult.packageStoreFailed) {
+            fullResult.execResult = this.cannotExecute(packageNotStoredMessage(execTriple));
+            fullResult.didExecute = false;
         } else if (await RemoteExecutionQuery.isPossible(execTriple)) {
             const run = await this.runExecutableRemotely(executablePackageHash, executeOptions, execTriple);
             fullResult.didExecute = true;
