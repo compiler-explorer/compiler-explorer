@@ -484,11 +484,8 @@ export class Hub {
     }
 
     public hasOpenEditorsOrFiles() {
-        // A derived editor's source comes from another editor, so it doesn't count until it's detached.
-        return (
-            this.editors.filter(editor => !(editor instanceof DerivedEditor) || editor.isDetached).length > 1 ||
-            this.hasTree()
-        );
+        // A derived editor's source comes from another editor, so it doesn't count.
+        return this.editors.filter(editor => !(editor instanceof DerivedEditor)).length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {

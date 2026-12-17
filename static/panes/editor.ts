@@ -162,7 +162,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private cursorSelectionThrottledFunction?: (e: monaco.editor.ICursorSelectionChangedEvent) => void;
     private vimMode: any;
     private vimFlag: JQuery<HTMLElement>;
-    protected loadSaveButton: JQuery<HTMLElement>;
+    private loadSaveButton: JQuery<HTMLElement>;
     private addExecutorButton: JQuery<HTMLElement>;
     private addBenchmarkButton: JQuery<HTMLElement>;
     private conformanceViewerButton: JQuery<HTMLElement>;

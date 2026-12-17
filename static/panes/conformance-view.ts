@@ -194,6 +194,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         this.eventHub.on('resize', this.resize, this);
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('languageChange', this.onLanguageChange, this);
 
         this.addCompilerButton.on('click', () => {
@@ -352,6 +353,14 @@ export class Conformance extends Pane<ConformanceViewState> {
                 self.container.close();
             }, this);
         }
+    }
+
+    onEditorReplace(editorId: number, newEditorId: number): void {
+        if (editorId !== this.compilerInfo.editorId) return;
+        this.compilerInfo.editorId = newEditorId;
+        this.eventHub.emit('conformanceViewOpen', newEditorId);
+        this.updateTitle();
+        this.saveState();
     }
 
     private hasResultAnyOutput(result: CompilationResult): boolean {

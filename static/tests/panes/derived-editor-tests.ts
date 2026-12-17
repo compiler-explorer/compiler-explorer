@@ -144,27 +144,30 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
-    it('becomes an ordinary editor holding its text when detached, which a saved layout opens as one', () => {
-        const {editor} = makeEditor();
+    it('hands its panes to an ordinary editor holding its text, next to it, then closes', () => {
+        const {editor, emit} = makeEditor();
         editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
-        const config = {componentName: 'derivedEditor'};
+        const item = {};
+        const stack = {contentItems: [{}, item], addChild: vi.fn()};
+        const container = {parent: Object.assign(item, {parent: stack}), close: vi.fn()};
         Object.assign(editor, {
-            editor: {updateOptions: vi.fn()},
-            loadSaveButton: {toggle: vi.fn(), off: () => ({on: vi.fn()})},
-            container: {parent: {config}},
-            updateState: vi.fn(),
-            hub: {editors: [], updateCloseButtons: vi.fn()},
+            container,
+            hub: {nextEditorId: () => 5},
+            fontScale: {addState: vi.fn()},
+            paneRenaming: {addState: vi.fn()},
         });
+        emit.mockClear();
         editor.detach();
-        expect(config.componentName).toEqual('codeEditor');
-        expect((editor as any).editor.updateOptions).toHaveBeenCalledWith({readOnly: false});
-        expect((editor as any).loadSaveButton.toggle).toHaveBeenCalledWith(true);
-        // Its panes send its text, and it no longer follows the upstream.
-        const request = {source: 'copy', options: {compilerOptions: {}}} as any;
-        editor.useUpstream(request, {} as CompilerInfo);
-        expect(request.source).toEqual('copy');
-        expect(editor.getUpstreamError()).toBeUndefined();
-        expect(editor.handoffCompiler).toBeFalsy();
+        expect(stack.addChild).toHaveBeenCalledWith(
+            {
+                type: 'component',
+                componentName: 'codeEditor',
+                componentState: {id: 5, source: '#include "cpp2util.h"\nint main() {\n}\n', lang: 'c++'},
+            },
+            2,
+        );
+        expect(emit.mock.calls).toEqual([['editorReplace', 2, 5]]);
+        expect(container.close).toHaveBeenCalled();
     });
 
     it('says so when its upstream pane has no compiler, rather than wait for one', () => {

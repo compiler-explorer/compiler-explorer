@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import GoldenLayout from 'golden-layout';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
@@ -75,11 +74,6 @@ export class DerivedEditor extends Editor {
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
-    private detached = false;
-
-    get isDetached(): boolean {
-        return this.detached;
-    }
 
     /** The compiler whose hand-off this takes: none for an output it doesn't support. */
     get handoffCompiler(): number | undefined {
@@ -94,7 +88,7 @@ export class DerivedEditor extends Editor {
 
     override initialize(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initialize(state);
-        // Where no editor can be edited (an embedded read-only link, the mobile viewer), neither can a detached one.
+        // Where no editor can be edited (an embedded read-only link, the mobile viewer), there's nothing to detach to.
         if (this.editor.getOption(monaco.editor.EditorOption.readOnly)) this.domRoot.find('.detach').remove();
         // Monaco hides diagnostics in a read-only editor unless told otherwise.
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
@@ -105,40 +99,30 @@ export class DerivedEditor extends Editor {
     }
 
     /**
-     * Makes this an ordinary editor holding its current text, e.g. to hand-edit generated C or keep a snapshot. Its
-     * panes stay, and compile that text from now on. With no upstream, every override here leaves it to the editor.
+     * Replaces this with an ordinary editor holding its current text, e.g. to hand-edit generated C or keep a snapshot.
+     * Our panes move to the new editor before this one closes, so closing it takes none of them with it.
      */
     detach(): void {
-        this.detached = true;
-        this.upstream = 0;
-        this.upstreamEditorId = 0;
-        this.upstreamError = undefined;
-        this.upstreamRequest = undefined;
-        this.handoffStart = undefined;
-        this.lineSources = undefined;
-        this.besideMain = undefined;
-        this.editor.updateOptions({readOnly: false});
-        this.selectize?.enable();
-        this.domRoot.removeClass('derived-editor');
-        this.initLoadSaver();
-        // So a saved layout opens it as an editor.
-        (this.container.parent.config as GoldenLayout.ComponentConfig).componentName = EDITOR_COMPONENT_NAME;
-        this.updateTitle();
-        this.updateState();
-        this.numberUsedLines();
-        // It counts as an editor now, so one that was the only editor can be closed.
-        for (const editor of this.hub.editors) this.hub.updateCloseButtons(editor.container);
-        // Our panes were sending the upstream's request, and showing lines in the upstream source's numbering: they
-        // compile the text now, even when they don't compile on every change.
-        if (this.maybeEmitChange(true) && !this.settings.compileOnChange) {
-            this.eventHub.emit('requestCompilation', this.id, false);
-        }
+        const id = this.hub.nextEditorId();
+        const state = {id, source: this.getSource(), lang: this.currentLanguage?.id};
+        this.fontScale.addState(state);
+        this.paneRenaming.addState(state);
+        const item = this.container.parent;
+        const stack = item.parent;
+        stack.addChild(
+            {type: 'component', componentName: EDITOR_COMPONENT_NAME, componentState: state},
+            stack.contentItems.indexOf(item) + 1,
+        );
+        this.eventHub.emit('editorReplace', this.id, id);
+        // Our panes' results are of the upstream's request, in its source's numbering: they compile the text now, even
+        // when they don't compile on every change.
+        if (!this.settings.compileOnChange) this.eventHub.emit('requestCompilation', id, false);
+        this.container.close();
     }
 
-    // Loading a file would write over the upstream's output, so there's no Save/Load button until it's detached.
+    // Loading a file would write over the upstream's output, so there's no Save/Load button.
     override initLoadSaver(): void {
-        this.loadSaveButton.toggle(this.detached);
-        if (this.detached) super.initLoadSaver();
+        this.domRoot.find('.load-save').remove();
     }
 
     override registerCallbacks(): void {
@@ -190,18 +174,16 @@ export class DerivedEditor extends Editor {
 
     override updateState(): void {
         super.updateState();
-        if (this.detached) return;
         const {source, ...state} = this.container.getState();
         this.container.setState({...state, upstream: {compiler: this.upstream, output: this.upstreamOutput}});
     }
 
     override updateEditorCode(): void {
-        if (this.detached) super.updateEditorCode();
-        else if (this.upstreamError) this.setSource(`<${this.upstreamError}>`);
+        if (this.upstreamError) this.setSource(`<${this.upstreamError}>`);
     }
 
     override getPaneName(): string {
-        if (this.paneName || this.detached) return super.getPaneName();
+        if (this.paneName) return this.paneName;
         return `${this.currentLanguage?.name} from ${this.upstreamName || 'compiler'} (Compiler #${this.upstream})`;
     }
 
