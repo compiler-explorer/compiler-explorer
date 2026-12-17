@@ -1738,6 +1738,43 @@ describe('Counting benchmark runs', () => {
         expect(run).toHaveBeenCalledOnce();
     });
 
+    it('does not send a project build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const result: any = {result: {code: 0}, packageStoreFailed: true};
+        expect(await (compiler as any).executeProjectArtifact(projectBuild(), result)).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.execResult.stderr[0].text).toContain('Could not prepare the program to run');
+    });
+
+    it('does not send a build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const buildResult = {
+            code: 0,
+            executableFilename: __filename,
+            preparedLdPaths: [],
+            packageStoreFailed: true,
+        };
+        const started = await (compiler as any).executeBuildResult(
+            {libraries: []},
+            {...benchmark, env: {}},
+            'hash',
+            buildResult,
+        );
+        const result = await started.finish();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.stderr[0].text).toContain('Could not prepare the program to run');
+    });
+
     it('does not count a project build that failed', async () => {
         const result: any = {result: {code: 1}};
         expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);

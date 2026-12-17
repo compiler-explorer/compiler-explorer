@@ -453,3 +453,48 @@ describe('Compiler resend', () => {
         );
     });
 });
+
+describe('Compiler announcing its compiler', () => {
+    it('says it has none once its state has loaded, but not before', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const emit = vi.fn();
+        Object.assign(compiler, {
+            id: 3,
+            compiler: null,
+            initialStateLoaded: false,
+            eventHub: {emit},
+            sourceEditorId: 1,
+        });
+        vi.spyOn(compiler, 'getSourceName').mockReturnValue('Editor #1');
+        compiler.sendCompiler();
+        expect(emit).not.toHaveBeenCalled();
+        Object.assign(compiler, {initialStateLoaded: true});
+        compiler.sendCompiler();
+        expect(emit).toHaveBeenCalledWith('compiler', 3, null, undefined, 1, 0, 'Editor #1', undefined);
+    });
+});
+
+describe('Compiler answering without the server', () => {
+    it('drops the response to a request still in flight, which would replace the answer', async () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        let respond: (value: unknown) => void = () => {};
+        const onCompileResponse = vi.fn(function (this: any, request: unknown) {
+            this.pendingRequestSentAt = 0;
+        });
+        Object.assign(compiler, {
+            pendingRequestSentAt: 0,
+            eventHub: {emit: vi.fn()},
+            compilerService: {submit: () => new Promise(resolve => (respond = resolve))},
+            makeCompilingPlaceholderTimeout: () => undefined,
+            requestProgress: () => undefined,
+            onCompileResponse,
+        });
+        const inFlight = {source: 'good'} as any;
+        const upstreamError = {source: ''} as any;
+        compiler.sendCompile(inFlight);
+        (compiler as any).answerNow(upstreamError, {code: -1});
+        respond({result: {code: 0}});
+        await Promise.resolve();
+        expect(onCompileResponse.mock.calls.map(call => call[0])).toEqual([upstreamError]);
+    });
+});

@@ -285,7 +285,7 @@ describe('Per-request temp directory cleanup', () => {
                 executableFilename: `${dirPath}/output.s`,
                 compilationOptions: [],
             }));
-            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue();
+            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue(true);
             vi.spyOn(utils, 'fileExists').mockResolvedValue(true);
             vi.spyOn(compiler, 'runExecutable').mockRejectedValue(new Error('sandbox missing'));
 
@@ -309,7 +309,7 @@ describe('Per-request temp directory cleanup', () => {
                 executableFilename: '',
                 compilationOptions: [],
             });
-            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue();
+            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue(true);
 
             await expect(
                 (compiler as any).withBuiltExecutable(key(), BypassCache.Compilation, 'hash', async () => {

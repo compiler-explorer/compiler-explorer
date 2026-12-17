@@ -92,7 +92,7 @@ export abstract class BaseCache implements Cache {
         return result;
     }
 
-    async put(key: string, value: any, creator?: string): Promise<void> {
+    async put(key: string, value: any, creator?: string): Promise<boolean> {
         if (!(value instanceof Buffer)) value = Buffer.from(value);
         this.puts++;
         logger.debug(`Cache ${this.cacheName}: put ${key}`);
@@ -116,5 +116,5 @@ export abstract class BaseCache implements Cache {
 
     abstract getInternal(key: string): Promise<GetResult>;
 
-    abstract putInternal(key: string, value: Buffer, creator?: string): Promise<void>;
+    abstract putInternal(key: string, value: Buffer, creator?: string): Promise<boolean>;
 }

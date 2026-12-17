@@ -24,6 +24,7 @@
 
 import GoldenLayout from 'golden-layout';
 
+import {DEFAULT_BENCHMARK_LIB} from '../shared/benchmark-results.js';
 import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {GccDumpOutput} from '../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
@@ -79,7 +80,6 @@ import {
     TREE_COMPONENT_NAME,
     YUL_VIEW_COMPONENT_NAME,
 } from './components.interfaces.js';
-import {DEFAULT_BENCHMARK_LIB} from './panes/benchmark-results.js';
 import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
 import {SentryCapture} from './sentry.js';
 import type {Lib} from './widgets/libs-widget.interfaces.js';

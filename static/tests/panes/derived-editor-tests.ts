@@ -143,6 +143,12 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
+    it('says so when its upstream pane has no compiler, rather than wait for one', () => {
+        const {editor} = makeEditor();
+        editor.onCompiler(1, null, '', 1);
+        expect(editor.getUpstreamError()).toEqual('Compiler #1 has no compiler selected');
+    });
+
     it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {
         const {editor, emit} = makeEditor(false);
         const order: string[] = [];

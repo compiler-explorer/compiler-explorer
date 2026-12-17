@@ -29,6 +29,7 @@ import {
     CompilationCacheKey,
     CompilationResult,
     ExecutionOptionsWithEnv,
+    FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -55,7 +56,28 @@ export class VCompiler extends BaseCompiler {
             compilerOptions.push('-skip-unused');
         }
 
+        // -g only adds a name section to a wasm module, so the disassembly can name its functions.
+        if (this.getBackendFromOptions(options) === 'wasm') {
+            compilerOptions.push('-g');
+        }
+
         return compilerOptions;
+    }
+
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
+        // The wasm and native backends write a binary, which can only be shown disassembled. It has no line
+        // information, so the library code filter, which keeps only functions with source lines, would hide all of it.
+        const backend = this.getBackendFromOptions(options);
+        if (backend === 'wasm' || backend === 'native') {
+            filters.binaryObject = true;
+            filters.libraryCode = false;
+        }
     }
 
     override async processAsm(result: any, filters: ParseFiltersAndOutputOptions, options: string[]): Promise<any> {

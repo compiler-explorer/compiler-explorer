@@ -569,6 +569,35 @@ An example of one the easiest forms of a clientstate:
 
 `compilers` and `executors` are optional; a session without either opens as just an editor.
 
+A compiler that hands its output on to another language (cppfront's C++, say) can have `downstream` sessions. Each is
+a session without a `source`: it opens as a read-only editor showing that compiler's output, and its own compilers and
+executors compile that. They take their libraries and options from the state alone, so list any the output needs (the
+upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session's compilers can
+have downstream sessions of their own:
+
+```JSON
+{
+  "sessions": [
+    {
+      "id": 1,
+      "language": "cpp2_cppfront",
+      "source": "main: () = std::cout << \"Hello\";",
+      "compilers": [
+        {
+          "id": "cppfront_trunk",
+          "downstream": [
+            {
+              "language": "c++",
+              "compilers": [{"id": "g152", "options": "-std=c++20 -O2", "libs": [{"name": "cpp2util", "ver": "trunk"}]}]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
 optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark
 name), `showNoop` and `timeMetric` (`cpu`, the default, or `real`). `{}` gives the defaults.
