@@ -2063,6 +2063,21 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
 
+    /** Whether this editor's text is a compiler's output rather than the user's (see DerivedEditor). */
+    get isDerived(): boolean {
+        return false;
+    }
+
+    /** The compiler whose output this editor takes, if it takes one. */
+    get handoffCompiler(): number | undefined {
+        return undefined;
+    }
+
+    /** The id of the editor whose compiler produced this one's text: 0 if its text is the user's. */
+    get upstreamEditor(): number {
+        return 0;
+    }
+
     updateLanguageTooltip() {
         // Dispose existing popover instance
         const existingPopover = BootstrapUtils.getPopoverInstance(this.languageInfoButton);

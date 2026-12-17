@@ -75,9 +75,17 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
+    override get isDerived(): boolean {
+        return true;
+    }
+
     /** The compiler whose hand-off this takes: none for an output it doesn't support. */
-    get handoffCompiler(): number | undefined {
+    override get handoffCompiler(): number | undefined {
         return this.unsupportedOutput() ? undefined : this.upstream;
+    }
+
+    override get upstreamEditor(): number {
+        return this.upstreamEditorId;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {
@@ -204,8 +212,7 @@ export class DerivedEditor extends Editor {
                 this.showError('This editor is the source of its own compiler');
                 return;
             }
-            const editor = this.hub.getEditorById(id);
-            id = editor instanceof DerivedEditor ? editor.upstreamEditorId : 0;
+            id = this.hub.getEditorById(id)?.upstreamEditor ?? 0;
         }
     }
 

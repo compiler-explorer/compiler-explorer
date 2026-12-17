@@ -827,6 +827,17 @@ export class CompileHandler implements ICompileHandler {
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
         const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
+        // An upstream carries its own source and files, which stay out of the log as the request's do.
+        const upstream = rest.options?.compilerOptions?.upstream;
+        if (upstream) {
+            rest.options = {
+                ...rest.options,
+                compilerOptions: {
+                    ...rest.options.compilerOptions,
+                    upstream: {compiler: upstream.compiler, lang: upstream.lang},
+                },
+            };
+        }
         const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
         logger.info(
             `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
