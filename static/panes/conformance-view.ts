@@ -304,7 +304,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
     override onCompiler(
         compilerId: number,
-        compiler: CompilerInfo,
+        compiler: CompilerInfo | null,
         options: string,
         editorId: number,
         treeId: number,

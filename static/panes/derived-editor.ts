@@ -211,6 +211,10 @@ export class DerivedEditor extends Editor {
         this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
         this.upstreamEditorId = editorId;
         this.updateTitle();
+        if (!compiler) {
+            this.showError(`Compiler #${this.upstream} has no compiler selected`);
+            return;
+        }
         // A hand-edited link could make a loop, where nothing ever compiles.
         let id = editorId;
         for (let hops = 0; id && hops <= this.hub.editors.length; hops++) {
