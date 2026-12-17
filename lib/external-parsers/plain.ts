@@ -69,6 +69,7 @@ export class PlainParser implements IExternalParser {
 
     public async objdumpAndParseAssembly(
         buildfolder: string,
+        objdumperPath: string,
         objdumpArgs: string[],
         filters: ParseFiltersAndOutputOptions,
     ): Promise<ParsedAsmResult> {

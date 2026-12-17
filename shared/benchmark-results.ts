@@ -22,12 +22,18 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {isString} from '../../shared/common-utils.js';
-import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {isString} from './common-utils.js';
 
-// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
+// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws, and
+// what the MCP compile tool returns in benchmark mode.
 
 export const DEFAULT_BENCHMARK_LIB = {name: 'benchmark', ver: '162'};
+
+// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
+// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
+export const DEFAULT_BENCHMARK_ARGS =
+    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
 
 export type Normalisation = 'absolute' | 'baseline' | 'noop';
 

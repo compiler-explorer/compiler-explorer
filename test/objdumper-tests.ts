@@ -22,7 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
@@ -203,6 +207,21 @@ describe('Cross-architecture objdumper selection', () => {
         expect(result).not.toBeNull();
         expect(result!.exe).toBe('llvm-objdump');
         expect(result!.cls).toBe(LlvmObjdumper);
+    });
+
+    it('should have an external parser run the objdumper it chose', async () => {
+        const compiler = makeCompiler({llvmObjdumper: 'llvm-objdump'});
+        const objdumpAndParseAssembly = vi.fn().mockResolvedValue({asm: []});
+        (compiler as any).externalparser = {objdumpAndParseAssembly};
+        const dirPath = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-objdumper-'));
+        try {
+            const object = path.join(dirPath, 'output.o');
+            await fs.writeFile(object, '');
+            await compiler.objdump(object, {instructionSet: 'aarch64', dirPath}, 0, false, false, false, false, {});
+            expect(objdumpAndParseAssembly).toHaveBeenCalledWith(dirPath, 'llvm-objdump', expect.anything(), {});
+        } finally {
+            await fs.rm(dirPath, {recursive: true, force: true});
+        }
     });
 });
 
