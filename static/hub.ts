@@ -379,8 +379,7 @@ export class Hub {
 
     /** The id of the editor that takes the output of the compiler pane, if there is one. */
     public derivedEditorId(compilerId: number): number | undefined {
-        return this.editors.find(editor => editor instanceof DerivedEditor && editor.handoffCompiler === compilerId)
-            ?.id;
+        return this.editors.find(editor => editor.handoffCompiler === compilerId)?.id;
     }
 
     public removeEditor(id: number) {
@@ -485,7 +484,7 @@ export class Hub {
 
     public hasOpenEditorsOrFiles() {
         // A derived editor's source comes from another editor, so it doesn't count.
-        return this.editors.filter(editor => !(editor instanceof DerivedEditor)).length > 1 || this.hasTree();
+        return this.editors.filter(editor => !editor.isDerived).length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {
