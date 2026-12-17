@@ -365,8 +365,15 @@ export function hardwareNote(hardware: RunHardware | undefined): string | undefi
 
 export type HardwareCell = {text: string; title: string; unavailable: boolean};
 
-// The one counter the code knows by name: the others are compared with it in the tooltip.
+// The two counters the code knows by name. The others are compared with the instructions in the tooltip, and a run that
+// counted both gets a column of instructions per cycle.
 const INSTRUCTIONS_ID = 'instructions';
+const CYCLES_ID = 'cycles';
+
+function approximateSentence(hardware: {activeFraction: number}): string {
+    const percent = Math.round(hardware.activeFraction * 100);
+    return `The counters were active for only ${percent}% of that time, so this is approximate.`;
+}
 
 /** What a benchmark's row shows under one counter's column: per iteration, with the working in the tooltip. */
 export function hardwareCell(row: BenchmarkRow, counter: HardwareCounter): HardwareCell | undefined {
@@ -384,12 +391,47 @@ export function hardwareCell(row: BenchmarkRow, counter: HardwareCounter): Hardw
         sentences.push(`${formatNumber((count / instructions) * 1000)} per 1,000 instructions.`);
     }
     sentences.push(`Counted ${formatNumber(count)} over ${formatNs(hardware.cpuNs)} of timed runs.`);
-    if (hardware.approximate) {
-        const percent = Math.round(hardware.activeFraction * 100);
-        sentences.push(`The counters were active for only ${percent}% of that time, so this is approximate.`);
-    }
+    if (hardware.approximate) sentences.push(approximateSentence(hardware));
     return {
         text: `${hardware.approximate ? '~' : ''}${formatNumber(perIteration)}`,
+        title: sentences.join(' '),
+        unavailable: false,
+    };
+}
+
+export const IPC_TITLE = 'IPC';
+export const IPC_HINT =
+    'Instructions executed per CPU cycle across the timed runs: a ratio, not a count per iteration.';
+
+/** Whether the instructions-per-cycle column goes after this counter's: after the cycles, in a run that counted both. */
+export function ipcFollows(counter: HardwareCounter, counters: HardwareCounter[]): boolean {
+    return counter.id === CYCLES_ID && counters.some(other => other.id === INSTRUCTIONS_ID);
+}
+
+// Three significant figures and at most four decimals: 1.5, 0.686, 0.0084. Rounded once: rounding to three figures and
+// then to four decimals would turn 0.007149 into 0.00715 and that into 0.0072.
+function formatIpc(value: number): string {
+    if (value > 0 && value < 0.00005) return '<0.0001';
+    return String(Number(value < 0.01 ? value.toFixed(4) : value.toPrecision(3)));
+}
+
+/** What a benchmark's row shows as its instructions per cycle, with the working in the tooltip. */
+export function ipcCell(row: BenchmarkRow): HardwareCell | undefined {
+    const hardware = row.hardware;
+    if (!hardware) return undefined;
+    if (hardware.kind === 'unavailable') {
+        return {text: 'n/a', title: BENCHMARK_REASON_TEXT[hardware.reason], unavailable: true};
+    }
+    const instructions = hardware.counts.get(INSTRUCTIONS_ID);
+    const cycles = hardware.counts.get(CYCLES_ID);
+    if (instructions === undefined || !cycles) return undefined;
+    const sentences = [
+        `Counted ${formatNumber(instructions)} instructions and ${formatNumber(cycles)} cycles over ` +
+            `${formatNs(hardware.cpuNs)} of timed runs.`,
+    ];
+    if (hardware.approximate) sentences.push(approximateSentence(hardware));
+    return {
+        text: `${hardware.approximate ? '~' : ''}${formatIpc(instructions / cycles)}`,
         title: sentences.join(' '),
         unavailable: false,
     };
