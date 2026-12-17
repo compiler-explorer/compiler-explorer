@@ -382,13 +382,14 @@ describe('MCP shortlink tool', () => {
     });
 });
 
-function makeFakeServer(): {fakeServer: any; toolHandlers: Record<string, (args: any) => Promise<any>>} {
-    const toolHandlers: Record<string, (args: any) => Promise<any>> = {};
+function makeFakeServer(): {fakeServer: any; toolHandlers: Record<string, (args: any, extra?: any) => Promise<any>>} {
+    const toolHandlers: Record<string, (args: any, extra?: any) => Promise<any>> = {};
     const fakeServer = {
         // The MCP SDK's server.tool overload accepts either (name, description, schema, handler)
         // or (name, description, handler). Last argument is always the handler.
         tool: (name: string, ..._rest: unknown[]) => {
-            toolHandlers[name] = _rest[_rest.length - 1] as (args: any) => Promise<any>;
+            const handler = _rest[_rest.length - 1] as (args: any, extra: any) => Promise<any>;
+            toolHandlers[name] = (args, extra = {}) => handler(args, extra);
         },
     };
     return {fakeServer, toolHandlers};
@@ -933,6 +934,48 @@ describe('MCP compile tool', () => {
             findCompiler: () => fakeBaseCompiler,
         } as unknown as CompileHandler;
     }
+
+    it('reports progress while a long compile waits, to a client that asked for it', async () => {
+        vi.useFakeTimers();
+        try {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compiler = compileHandler.findCompiler('c++', 'g142') as any;
+            let finish!: () => void;
+            compiler.compile.mockImplementation(async (...args: any[]) => {
+                const onWaiting = args[9];
+                onWaiting(listener => listener({state: 'waiting-for-host', queueDepth: 2}));
+                await new Promise<void>(resolve => {
+                    finish = resolve;
+                });
+                return {code: 0, asm: [], stdout: [], stderr: []};
+            });
+            registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+            const sendNotification = vi.fn().mockResolvedValue(undefined);
+
+            const call = toolHandlers.compile(
+                {source: 'x', language: 'c++', compiler: 'g142'},
+                {_meta: {progressToken: 't'}, sendNotification},
+            );
+            await vi.advanceTimersByTimeAsync(25_000);
+            finish();
+            await call;
+            await vi.advanceTimersByTimeAsync(25_000);
+
+            expect(sendNotification.mock.calls.map(([n]) => n)).toEqual([
+                {
+                    method: 'notifications/progress',
+                    params: {progressToken: 't', progress: 10, message: 'Waiting for a host to run on, 2 queued'},
+                },
+                {
+                    method: 'notifications/progress',
+                    params: {progressToken: 't', progress: 20, message: 'Waiting for a host to run on, 2 queued'},
+                },
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 
     it('returns full output below caps without truncation markers', async () => {
         const {fakeServer, toolHandlers} = makeFakeServer();

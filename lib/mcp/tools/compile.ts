@@ -23,6 +23,8 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import type {RequestHandlerExtra} from '@modelcontextprotocol/sdk/shared/protocol.js';
+import type {ServerNotification, ServerRequest} from '@modelcontextprotocol/sdk/types.js';
 import {z} from 'zod';
 
 import {
@@ -36,14 +38,18 @@ import {
     parseBenchmarkJson,
     resultsNotice,
 } from '../../../shared/benchmark-results.js';
-import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import {
+    BypassCache,
+    type CompilationResult,
+    type RequestStatus,
+} from '../../../types/compilation/compilation.interfaces.js';
 import type {Remote} from '../../../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
 import {ArtifactType} from '../../../types/tool.interfaces.js';
-import type {BaseCompiler} from '../../base-compiler.js';
+import type {BaseCompiler, OnWaiting} from '../../base-compiler.js';
 import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
 import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
@@ -53,6 +59,58 @@ import {formatDisassemblyLine, truncateLines} from '../utils.js';
 const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
 const DEFAULT_MAX_STDERR_LINES = 100;
+
+// Often enough that a client which resets its request timeout on progress waits for a long run, such as a benchmark,
+// even with the TypeScript SDK's default timeout of a minute.
+const PROGRESS_INTERVAL_MS = 10_000;
+
+function describeStatus(status: RequestStatus): string {
+    const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
+    switch (status.state) {
+        case 'queued':
+            return `Waiting for a compiler${queued}`;
+        case 'compiling':
+            return 'Compiling';
+        case 'waiting-for-host':
+            return `Waiting for a host to run on${queued}`;
+        case 'running':
+            return 'Running';
+    }
+}
+
+/**
+ * Run `work`, telling a client that asked for progress (by sending a progress token) how it is getting on every
+ * PROGRESS_INTERVAL_MS. The progress is the seconds so far, and the message what the request is waiting for, which
+ * `work` learns of by handing the `OnWaiting` it is given to the compile.
+ */
+export async function withProgress<T>(
+    extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
+    work: (onWaiting?: OnWaiting) => Promise<T>,
+): Promise<T> {
+    const progressToken = extra._meta?.progressToken;
+    if (progressToken === undefined) return work();
+    const start = Date.now();
+    let status: RequestStatus = {state: 'compiling'};
+    const timer = setInterval(() => {
+        const progress = Math.round((Date.now() - start) / 1000);
+        extra
+            .sendNotification({
+                method: 'notifications/progress',
+                params: {progressToken, progress, message: describeStatus(status)},
+            })
+            // Only fails once the server has disconnected, and then nobody is listening.
+            .catch(() => clearInterval(timer));
+    }, PROGRESS_INTERVAL_MS);
+    try {
+        return await work(watch =>
+            watch?.(newStatus => {
+                status = newStatus;
+            }),
+        );
+    } finally {
+        clearInterval(timer);
+    }
+}
 
 /**
  * Compile on the sub-server that actually hosts this compiler.
@@ -221,8 +279,8 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         'does; implies execute. The source must be a Google Benchmark program (BENCHMARK(...) and ' +
                         'BENCHMARK_MAIN(); the library is linked for you, as a Release build). Results come back in ' +
                         '`benchmark` (times in ns per iteration, medians over repetitions) with any `warnings`, such ' +
-                        'as a missing -O flag or a benchmark that was optimised away. Runs must finish within about a ' +
-                        'minute, build and queueing included.',
+                        'as a missing -O flag or a benchmark that was optimised away. A run can take a few minutes with ' +
+                        'queueing; send a progress token to hear how it is getting on.',
                 ),
             filters: z
                 .object({
@@ -297,21 +355,24 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             destructiveHint: false,
             openWorldHint: false,
         },
-        async ({
-            source,
-            language,
-            compiler: compilerId,
-            options,
-            execute,
-            stdin,
-            executeArgs,
-            benchmark,
-            filters,
-            libraries,
-            maxAsmLines,
-            maxStdoutLines,
-            maxStderrLines,
-        }) => {
+        async (
+            {
+                source,
+                language,
+                compiler: compilerId,
+                options,
+                execute,
+                stdin,
+                executeArgs,
+                benchmark,
+                filters,
+                libraries,
+                maxAsmLines,
+                maxStdoutLines,
+                maxStderrLines,
+            },
+            extra,
+        ) => {
             // Normalise library versions: accept either the version id ("188") or the
             // human form ("1.88.0"). Surface unknown-library / unknown-version errors
             // here, rather than letting the compile pipeline fail opaquely.
@@ -429,23 +490,25 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 // `CompilationResult` describes the wire shape, which is wider than what a local
                 // compile() hands back (`asm` may be a string there); the JSON a sub-server returns is
                 // the narrow one, so line up with the local branch rather than widening everything below.
-                let result: Awaited<ReturnType<typeof baseCompiler.compile>>;
-                if (remote) {
-                    result = (await compileOnRemote(remote, body)) as typeof result;
-                } else {
-                    const parsed = CompileHandler.parseRequestReusable(true, {}, body, baseCompiler);
-                    result = await baseCompiler.compile(
-                        parsed.source,
-                        parsed.options,
-                        parsed.backendOptions,
-                        parsed.filters,
-                        BypassCache.None,
-                        parsed.tools,
-                        parsed.executeParameters,
-                        parsed.libraries,
-                        [],
-                    );
-                }
+                const result: Awaited<ReturnType<typeof baseCompiler.compile>> = await withProgress(
+                    extra,
+                    async onWaiting => {
+                        if (remote) return (await compileOnRemote(remote, body)) as typeof result;
+                        const parsed = CompileHandler.parseRequestReusable(true, {}, body, baseCompiler);
+                        return baseCompiler.compile(
+                            parsed.source,
+                            parsed.options,
+                            parsed.backendOptions,
+                            parsed.filters,
+                            BypassCache.None,
+                            parsed.tools,
+                            parsed.executeParameters,
+                            parsed.libraries,
+                            [],
+                            onWaiting,
+                        );
+                    },
+                );
 
                 const asmCap = maxAsmLines ?? DEFAULT_MAX_ASM_LINES;
                 const stdoutCap = maxStdoutLines ?? DEFAULT_MAX_STDOUT_LINES;
