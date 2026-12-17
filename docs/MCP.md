@@ -97,6 +97,13 @@ Use this rather than `execute` with a hand-rolled timer. Only languages with Goo
 Benchmark (C++) have it. `executeArgs` passes arguments to any executed program, not only
 benchmarks; without `execute` or `benchmark` it is an error.
 
+A compiler with a `handoffLanguage` in `list_compilers` (cppfront's C++, Nim's C, ...) can
+have its output compiled by a second compiler: give that one as `downstream`
+(`{compiler, options, libraries}`, all optional; the options and libraries default to the
+ones the hand-off needs). `execute`, `benchmark`, `stdin`, `executeArgs`, `filters` and the
+caps then apply to the second compile, whose result is returned. If the first compile
+fails, its errors are returned instead.
+
 A compile can take longer than a minute, a benchmark for instance. The response is an
 event stream that the server keeps alive while it works, and a client that sends a
 `progressToken` gets a progress notification every ten seconds saying what the request
@@ -121,9 +128,11 @@ With `benchmark: true` the link opens a Benchmark pane instead of a compiler, wi
 Resolve an `https://godbolt.org/z/<id>` URL (or just the id) back into source plus
 compiler config. The returned compiler entries use the same shape `compile` accepts
 (`{compiler, options, libraries:[{id, version}]}`), so a shortlink can be re-compiled
-without translation. Multi-pane shortlinks (executors, conformance views, CMake trees)
-are flattened to the basic compile inputs, except that Benchmark panes come back in
-`benchmarks`, each with its `executeArgs`, ready for `compile` with `benchmark: true`. Read-only.
+without translation. A compiler whose output other compilers compile lists them as its
+`downstream`, in the shape `compile`'s `downstream` takes. Multi-pane shortlinks (executors,
+conformance views, CMake trees) are flattened to the basic compile inputs, except that
+Benchmark panes come back in `benchmarks`, each with its `executeArgs`, ready for `compile`
+with `benchmark: true`. Read-only.
 
 ## Notes for tool authors
 

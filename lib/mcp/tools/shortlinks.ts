@@ -45,8 +45,15 @@ type CompileReadyCompiler = {
     compiler: string;
     options: string;
     libraries: Array<{id: string; version: string}>;
+    /** The compilers compiling this one's hand-off: what `compile` takes as its `downstream`. */
+    downstream?: CompileReadyCompiler[];
 };
-type SavedCompiler = {id?: string; options?: string; libs?: Array<{id?: string; ver?: string}>};
+type SavedCompiler = {
+    id?: string;
+    options?: string;
+    libs?: Array<{id?: string; ver?: string}>;
+    downstream?: SavedSession[];
+};
 type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; benchmark?: unknown};
 type SavedSession = {language?: string; source?: string; compilers?: SavedCompiler[]; executors?: SavedExecutor[]};
 
@@ -57,6 +64,12 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
         libraries: (savedCompiler.libs ?? [])
             .filter(l => l.id !== undefined && l.ver !== undefined)
             .map(l => ({id: l.id as string, version: l.ver as string})),
+        // One level, as `compile` takes.
+        ...(savedCompiler.downstream?.length && {
+            downstream: savedCompiler.downstream.flatMap(session =>
+                (session.compilers ?? []).map(({downstream, ...compiler}) => toCompileReady(compiler)),
+            ),
+        }),
     };
 }
 
@@ -186,8 +199,9 @@ export function registerShortlinkTools(
     server.tool(
         'get_shortlink_info',
         'Retrieve source and compiler config from a CE short URL. Compiler entries are returned in the ' +
-            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); Benchmark panes come back " +
-            'in `benchmarks`, each with its executeArgs, to compile with benchmark: true. Other multi-pane shortlinks ' +
+            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); a compiler whose output other " +
+            "compilers compile lists them as its `downstream`, each in the shape of `compile`'s `downstream`. Benchmark " +
+            'panes come back in `benchmarks`, each with its executeArgs, to compile with benchmark: true. Other multi-pane shortlinks ' +
             '(executors, conformance views, CMake trees, per-compiler filters/tools) are flattened — only ' +
             'the basic compile inputs survive.',
         {

@@ -754,6 +754,11 @@ export class CompileHandler implements ICompileHandler {
         return renumbered;
     }
 
+    /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
+    compileHere(compiler: BaseCompiler, request: ParsedRequest, onWaiting?: OnWaiting) {
+        return CompileHandler.compileParsed(this.compilerEnv, compiler, request, [], onWaiting);
+    }
+
     private static async resolveUpstream(
         env: CompilationEnvironment,
         downstream: BaseCompiler,
