@@ -294,7 +294,6 @@ export type CompilationResult = {
     buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
-    // The build could not be stored for a machine that runs it elsewhere to fetch.
     packageStoreFailed?: boolean;
     execTime?: number;
     processExecutionResultTime?: number;
