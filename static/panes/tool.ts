@@ -69,6 +69,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
     localStdinField: JQuery;
     createToolInputView: () => ComponentConfig<typeof TOOL_INPUT_VIEW_COMPONENT_NAME>;
     private argChoicesApplied = false;
+    private latestLangId: LanguageKey | undefined;
 
     wrapButton: JQuery;
     wrapTitle: JQuery;
@@ -182,8 +183,16 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
 
     async onLanguageChange(editorId: number | boolean, newLangId: LanguageKey) {
         if (this.compilerInfo.editorId && this.compilerInfo.editorId === editorId) {
-            const tools = await toolsService.getToolsForLang(newLangId);
-            this.toggleUsable(!!tools?.[this.toolId]);
+            this.latestLangId = newLangId;
+            let tools: Record<string, ToolEntry>;
+            try {
+                tools = await toolsService.getToolsForLang(newLangId);
+            } catch {
+                // The tools service has already reported the failure, so leave the pane as it is.
+                return;
+            }
+            if (this.latestLangId !== newLangId) return;
+            this.toggleUsable(!!tools[this.toolId]);
         }
     }
 
