@@ -549,6 +549,27 @@ export function resultsNotice(result: CompilationResult, hadArtifact: boolean, r
     return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
 }
 
+/**
+ * The event a pane asks perf to sample on: the user's choice while the site still offers that event. Otherwise none,
+ * which leaves the event to the host that runs the benchmark. The first event the site offers is that host's own, so
+ * choosing it asks for nothing either, and the request is the same one a pane with no picker sends.
+ */
+export function offeredPerfEvent(choice: unknown, offered: string[]): string | undefined {
+    return typeof choice === 'string' && offered.indexOf(choice) > 0 ? choice : undefined;
+}
+
+// On a virtual machine, sampling on a timer slows a benchmark less than sampling on a hardware counter.
+const PERF_EVENT_HINTS = new Map([
+    ['cpu-clock', 'lower overhead'],
+    ['task-clock', 'lower overhead'],
+]);
+
+/** How the picker names an event: `perf: cycles (default)`, `perf: cpu-clock (lower overhead)`. */
+export function perfEventLabel(event: string, isDefault: boolean): string {
+    const hint = isDefault ? 'default' : PERF_EVENT_HINTS.get(event);
+    return hint ? `perf: ${event} (${hint})` : `perf: ${event}`;
+}
+
 // The last -O flag is the one that counts; -O0 and -Og are the usual ways to ask for an unoptimised build.
 export function looksOptimised(options: string): boolean {
     const last = options

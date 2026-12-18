@@ -125,6 +125,57 @@ describe('LocalExecutionEnvironment', () => {
             expect(result.code).toBe(0);
         });
 
+        describe('a benchmark that names the event perf samples on', () => {
+            const ran = {...utils.getEmptyExecutionResult(), code: 0, stdout: '', stderr: ''};
+
+            async function runBenchmark(hostProps: Record<string, unknown>, options: unknown) {
+                const environment = {
+                    ceProps: (key: string, defaultValue: any) => hostProps[key] ?? defaultValue,
+                } as CompilationEnvironment;
+                const execEnv = new LocalExecutionEnvironment(environment);
+                const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue(ran as any);
+                // perf annotate, which finds no recording to read.
+                vi.spyOn(exec, 'execute').mockResolvedValue(ran as any);
+                const result = await execEnv.execBinary(
+                    'python3',
+                    {args: [], ldPath: [], env: {}, runtimeTools: [{name: 'googlebenchmark', options}]} as any,
+                    newTempDir(),
+                );
+                const wrapperArgs = sandbox.mock.calls[0]?.[2].wrapperArgs;
+                vi.restoreAllMocks();
+                return {result, wrapperArgs};
+            }
+            const perfHost = {perfPath: '/var/lib/ce-perf/perf', perfSampledEvents: 'cycles:cpu-clock'};
+            const asking = (value: string) => [{name: 'perfEvent', value}];
+
+            it('samples on an event the host offers', async () => {
+                const {result, wrapperArgs} = await runBenchmark(perfHost, asking('cpu-clock'));
+                expect(result.code).toBe(0);
+                expect(wrapperArgs).toEqual(expect.arrayContaining(['-e', 'cpu-clock:u']));
+            });
+
+            it("samples on the host's own event when the request names none", async () => {
+                const {result, wrapperArgs} = await runBenchmark(perfHost, []);
+                expect(result.code).toBe(0);
+                expect(wrapperArgs).toEqual(expect.arrayContaining(['-e', 'cycles:u']));
+            });
+
+            it("fails the run, uncached, for an event the host doesn't offer", async () => {
+                const {result, wrapperArgs} = await runBenchmark(perfHost, asking('instructions'));
+                expect(wrapperArgs).toBeUndefined();
+                expect(result.code).toBe(-1);
+                expect(result.okToCache).toBe(false);
+                expect(result.stderr[0].text).toContain('Available events: cycles, cpu-clock.');
+                expect(result.stderr[0].text).not.toContain('instructions');
+            });
+
+            it('runs as ever on a host that records nothing with perf', async () => {
+                const {result, wrapperArgs} = await runBenchmark({}, asking('instructions'));
+                expect(result.code).toBe(0);
+                expect(wrapperArgs).toBeUndefined();
+            });
+        });
+
         it('turns a failure to run the output into an execution result', async () => {
             const environment = {ceProps: (_key: string, defaultValue: any) => defaultValue} as CompilationEnvironment;
             const execEnv = new LocalExecutionEnvironment(environment);

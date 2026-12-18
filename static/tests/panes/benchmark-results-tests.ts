@@ -37,8 +37,10 @@ import {
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
+    offeredPerfEvent,
     parseArchivedQuickBench,
     parseBenchmarkJson,
+    perfEventLabel,
     resultsNotice,
     sameSource,
     sourceFingerprint,
@@ -260,6 +262,27 @@ describe('Benchmark normalisation', () => {
             JSON.stringify({benchmarks: [entry('Gone', 0.6), entry('Noop/512', 0.5)]}),
         )!.rows;
         expect(looksOptimisedAway(close[0], findNoop(close))).toBe(true);
+    });
+
+    it('asks perf for the chosen event only while the site offers it', () => {
+        const offered = ['cycles', 'cpu-clock'];
+        expect(offeredPerfEvent('cpu-clock', offered)).toBe('cpu-clock');
+        // The first is the host's own event, so the request names none: it is the request a pane with no picker sends.
+        expect(offeredPerfEvent('cycles', offered)).toBeUndefined();
+        expect(offeredPerfEvent('', offered)).toBeUndefined();
+        expect(offeredPerfEvent(undefined, offered)).toBeUndefined();
+        // A link saved where the event was offered, opened where it isn't.
+        expect(offeredPerfEvent('cpu-clock', [])).toBeUndefined();
+        expect(offeredPerfEvent('instructions', offered)).toBeUndefined();
+        expect(offeredPerfEvent(['cycles'], offered)).toBeUndefined();
+    });
+
+    it('names the default event and the cheaper ones in the picker', () => {
+        expect(perfEventLabel('cycles', true)).toBe('perf: cycles (default)');
+        expect(perfEventLabel('cpu-clock', false)).toBe('perf: cpu-clock (lower overhead)');
+        expect(perfEventLabel('cpu-clock', true)).toBe('perf: cpu-clock (default)');
+        expect(perfEventLabel('cycles', false)).toBe('perf: cycles');
+        expect(perfEventLabel('constructor', false)).toBe('perf: constructor');
     });
 
     it('divides by the chosen baseline, else the first non-Noop benchmark', () => {

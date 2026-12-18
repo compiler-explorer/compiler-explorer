@@ -1811,6 +1811,11 @@ span.lib-info {
         text-overflow: ellipsis;
     }
 
+    .benchmark-perf-event {
+        width: auto;
+        flex: 0 0 auto;
+    }
+
     .benchmark-chart-menu {
         font-size: 0.875rem;
         max-height: 80vh;

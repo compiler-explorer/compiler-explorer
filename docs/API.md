@@ -171,12 +171,14 @@ Execution Only request example:
 }
 ```
 
-A `googlebenchmark` runtime tool (no options) runs a program built with Google Benchmark, which the request has to link
+A `googlebenchmark` runtime tool runs a program built with Google Benchmark, which the request has to link
 (for example `{"id": "benchmark", "version": "162"}` in `libraries`). The server appends `--benchmark_out=benchmark.json
 --benchmark_out_format=json` to the program's arguments, after any given in `args`. The result's `artifacts` (for an
 execution-only request) or `execResult.artifacts` (otherwise) then holds an entry with `type` `googlebenchmarkjson` and
 the Google Benchmark JSON, base64 encoded, in `content`. Its `context` has an extra `ce_cpu_model` field naming the CPU
-it ran on. There is no artifact if the program wrote no valid results.
+it ran on. There is no artifact if the program wrote no valid results. Where the host records benchmarks with perf, a
+`perfEvent` option (for example `{"name": "perfEvent", "value": "cpu-clock"}`) names the event the annotation is sampled
+on, in place of the host's default. A host that doesn't offer the event fails the execution and names those it offers.
 
 The filters are a JSON object with `true`/`false` values. If not supplied, defaults are used. If supplied, the provided
 filters override their default values. The `compilerOptions` is used to pass extra arguments to the back end, and is
