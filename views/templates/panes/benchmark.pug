@@ -93,6 +93,7 @@ mixin chartOption(attr, value, text, title)
       .benchmark-footer.small.opacity-75
         span.benchmark-host
         |  Shared host: compare results within one run, not across runs.
+        |  Code that works on more data than the CPU caches hold can vary between runs by much more than its ± stddev.
     .benchmark-perf.d-none
       .benchmark-perf-editor.d-none
       .benchmark-footer.small.opacity-75.benchmark-perf-status(aria-live="polite")
