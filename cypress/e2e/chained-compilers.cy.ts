@@ -130,4 +130,23 @@ describe('Chained compilers', () => {
         monacoEditorTextShouldContain(downstreamCompiler().find('.monaco-editor'), 'square:', 20000);
         cy.wait('@downstreamCompile');
     });
+
+    it('detaches into an ordinary editor, which its compiler follows instead of the upstream', () => {
+        compileOutput();
+        cy.contains('span.lm_title', 'C from').click();
+        cy.get('.derived-editor .detach').should('not.be.disabled').click();
+        cy.get('.derived-editor').should('not.exist');
+        cy.contains('span.lm_title', 'Editor #3').should('exist');
+        // Its edits reach the compiler.
+        cy.contains('span.lm_title', 'C source').click();
+        findPane('C source')
+            .find('.monaco-editor:visible')
+            .then(([node]) => {
+                cy.window().then(win => {
+                    const editor = win.monaco.editor.getEditors().find(e => e.getDomNode() === node);
+                    editor!.getModel()!.setValue('int cube(int num) { return num * num * num; }');
+                });
+            });
+        monacoEditorTextShouldContain(findPane('Editor #3').find('.monaco-editor'), 'cube:', 20000);
+    });
 });
