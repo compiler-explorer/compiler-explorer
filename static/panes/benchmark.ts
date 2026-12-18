@@ -29,21 +29,9 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
 import {
-    CompilationRequest,
-    CompilationRequestOptions,
-    CompilationResult,
-} from '../../types/compilation/compilation.interfaces.js';
-import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
-import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
-import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
-import type {StatusWording} from '../compiler-service.js';
-import {extendConfig} from '../monaco-config.js';
-import {options} from '../options.js';
-import type {SiteSettings} from '../settings.js';
-import type {Theme} from '../themes.js';
-import {
     ArchivedBenchmarks,
     BenchmarkRow,
+    DEFAULT_BENCHMARK_ARGS,
     DEFAULT_BENCHMARK_LIB,
     describeArchive,
     describeRatio,
@@ -71,7 +59,20 @@ import {
     TimeMetric,
     timeOf,
     useLogArgAxis,
-} from './benchmark-results.js';
+} from '../../shared/benchmark-results.js';
+import {
+    CompilationRequest,
+    CompilationRequestOptions,
+    CompilationResult,
+} from '../../types/compilation/compilation.interfaces.js';
+import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
+import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
+import {extendConfig} from '../monaco-config.js';
+import {options} from '../options.js';
+import type {SiteSettings} from '../settings.js';
+import type {Theme} from '../themes.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
@@ -115,11 +116,6 @@ type TableColumn = {
     cellHint?: (row: BenchmarkRow) => string | undefined;
     unavailable?: (row: BenchmarkRow) => boolean;
 };
-
-// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
-// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
-export const DEFAULT_BENCHMARK_ARGS =
-    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f'];
 const NOOP_COLOUR = '#888888';

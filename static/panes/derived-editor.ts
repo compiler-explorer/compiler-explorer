@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {unwrap} from '../../shared/assert.js';
@@ -34,7 +35,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import type {DerivedEditorUpstream, NewPaneStart} from '../components.interfaces.js';
+import {type DerivedEditorUpstream, EDITOR_COMPONENT_NAME, type NewPaneStart} from '../components.interfaces.js';
 import {languagesService} from '../services/languages.service.js';
 import {EditorState} from './editor.interfaces.js';
 import {Editor} from './editor.js';
@@ -74,9 +75,17 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
+    override get isDerived(): boolean {
+        return true;
+    }
+
     /** The compiler whose hand-off this takes: none for an output it doesn't support. */
-    get handoffCompiler(): number | undefined {
+    override get handoffCompiler(): number | undefined {
         return this.unsupportedOutput() ? undefined : this.upstream;
+    }
+
+    override get upstreamEditor(): number {
+        return this.upstreamEditorId;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {
@@ -87,11 +96,34 @@ export class DerivedEditor extends Editor {
 
     override initialize(state: MonacoPaneState & DerivedEditorPaneState): void {
         super.initialize(state);
+        // Where no editor can be edited (an embedded read-only link, the mobile viewer), there's nothing to detach to.
+        if (this.editor.getOption(monaco.editor.EditorOption.readOnly)) this.domRoot.find('.detach').remove();
         // Monaco hides diagnostics in a read-only editor unless told otherwise.
         this.editor.updateOptions({readOnly: true, renderValidationDecorations: 'on'});
         // The language is the upstream's to choose: it follows the hand-off's.
         this.selectize?.disable();
         this.domRoot.addClass('derived-editor');
+        this.domRoot.find('.detach').on('click', () => this.detach());
+    }
+
+    /**
+     * Replaces this with an ordinary editor holding its current text, e.g. to hand-edit generated C or keep a snapshot.
+     * Our panes move to the new editor before this one closes, so closing it takes none of them with it.
+     */
+    detach(): void {
+        const id = this.hub.nextEditorId();
+        const state = {...this.getEditorState(), id};
+        const item = this.container.parent;
+        const stack = item.parent;
+        stack.addChild(
+            {type: 'component', componentName: EDITOR_COMPONENT_NAME, componentState: state},
+            stack.contentItems.indexOf(item) + 1,
+        );
+        this.eventHub.emit('editorReplace', this.id, id);
+        // Our panes' results are of the upstream's request, in its source's numbering: they compile the text now, even
+        // when they don't compile on every change.
+        if (!this.settings.compileOnChange) this.eventHub.emit('requestCompilation', id, false);
+        this.container.close();
     }
 
     // Loading a file would write over the upstream's output, so there's no Save/Load button.
@@ -167,6 +199,10 @@ export class DerivedEditor extends Editor {
         this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
         this.upstreamEditorId = editorId;
         this.updateTitle();
+        if (!compiler) {
+            this.showError(`Compiler #${this.upstream} has no compiler selected`);
+            return;
+        }
         // A hand-edited link could make a loop, where nothing ever compiles.
         let id = editorId;
         for (let hops = 0; id && hops <= this.hub.editors.length; hops++) {
@@ -174,8 +210,7 @@ export class DerivedEditor extends Editor {
                 this.showError('This editor is the source of its own compiler');
                 return;
             }
-            const editor = this.hub.getEditorById(id);
-            id = editor instanceof DerivedEditor ? editor.upstreamEditorId : 0;
+            id = this.hub.getEditorById(id)?.upstreamEditor ?? 0;
         }
     }
 
@@ -239,6 +274,8 @@ export class DerivedEditor extends Editor {
     }
 
     private show(source: string, force = false): void {
+        // A detached copy of an error message is no use to anyone.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so

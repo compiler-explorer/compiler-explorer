@@ -84,6 +84,7 @@ function makeEditor(compileOnChange = true) {
         numberUsedLines: vi.fn(),
         updateTitle: vi.fn(),
         hub: {editors: [], getEditorById: () => undefined},
+        domRoot: {find: () => ({prop: vi.fn()}), removeClass: vi.fn()},
     });
     return {editor, emit};
 }
@@ -141,6 +142,38 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toEqual("cppfront hands on zz, which this site doesn't have");
         editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, handoffResult, '', undefined, upstreamRequest);
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
+    });
+
+    it('hands its panes to an ordinary editor holding its text, next to it, then closes', () => {
+        const {editor, emit} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        const item = {};
+        const stack = {contentItems: [{}, item], addChild: vi.fn()};
+        const container = {parent: Object.assign(item, {parent: stack}), close: vi.fn()};
+        Object.assign(editor, {
+            container,
+            hub: {nextEditorId: () => 5},
+            fontScale: {addState: vi.fn()},
+            paneRenaming: {addState: vi.fn()},
+        });
+        emit.mockClear();
+        editor.detach();
+        expect(stack.addChild).toHaveBeenCalledWith(
+            {
+                type: 'component',
+                componentName: 'codeEditor',
+                componentState: {id: 5, source: '#include "cpp2util.h"\nint main() {\n}\n', lang: 'c++'},
+            },
+            2,
+        );
+        expect(emit.mock.calls).toEqual([['editorReplace', 2, 5]]);
+        expect(container.close).toHaveBeenCalled();
+    });
+
+    it('says so when its upstream pane has no compiler, rather than wait for one', () => {
+        const {editor} = makeEditor();
+        editor.onCompiler(1, null, '', 1);
+        expect(editor.getUpstreamError()).toEqual('Compiler #1 has no compiler selected');
     });
 
     it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {

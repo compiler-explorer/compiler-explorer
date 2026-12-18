@@ -352,6 +352,12 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     // Not using the normal getCurrentState/updateState pattern because the editor does not conform to its own interface
     // (legacy links!)
     override updateState(): void {
+        this.container.setState(this.getEditorState());
+        this.updateButtons();
+    }
+
+    /** The state of an editor holding this one's text, as saved in a layout. */
+    getEditorState() {
         const state = {
             id: this.id,
             source: this.getSource(),
@@ -361,8 +367,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
         this.fontScale.addState(state);
         this.paneRenaming.addState(state);
-        this.container.setState(state);
-        this.updateButtons();
+        return state;
     }
 
     setSource(newSource: string): void {
@@ -2062,6 +2067,21 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
+
+    /** Whether this editor's text is a compiler's output rather than the user's (see DerivedEditor). */
+    get isDerived(): boolean {
+        return false;
+    }
+
+    /** The compiler whose output this editor takes, if it takes one. */
+    get handoffCompiler(): number | undefined {
+        return undefined;
+    }
+
+    /** The id of the editor whose compiler produced this one's text: 0 if its text is the user's. */
+    get upstreamEditor(): number {
+        return 0;
+    }
 
     updateLanguageTooltip() {
         // Dispose existing popover instance

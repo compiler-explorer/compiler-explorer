@@ -420,9 +420,11 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
         const {fetchTimeoutMs} = setup as any;
         (setup as any).fetchTimeoutMs = 200;
         const mkdir = fs.promises.mkdir;
-        // The whole package arrives at once, then each of its directories takes a while to make.
+        // The whole package arrives at once, then each of its directories takes 100 ms to make. That time passes
+        // on a fake clock, so a slow runner's own delays can't add to it and only the extraction counts.
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
         vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (...args: Parameters<typeof mkdir>) => {
-            await new Promise(resolve => setTimeout(resolve, 100));
+            vi.advanceTimersByTime(100);
             return mkdir(...args);
         });
         try {
@@ -433,6 +435,7 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
                 );
             }
         } finally {
+            vi.useRealTimers();
             Object.assign(setup, {fetchTimeoutMs});
         }
     }, 10_000);
