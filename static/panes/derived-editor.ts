@@ -112,9 +112,7 @@ export class DerivedEditor extends Editor {
      */
     detach(): void {
         const id = this.hub.nextEditorId();
-        const state = {id, source: this.getSource(), lang: this.currentLanguage?.id};
-        this.fontScale.addState(state);
-        this.paneRenaming.addState(state);
+        const state = {...this.getEditorState(), id};
         const item = this.container.parent;
         const stack = item.parent;
         stack.addChild(
