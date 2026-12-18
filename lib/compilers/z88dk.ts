@@ -111,7 +111,7 @@ export class z88dkCompiler extends BaseCompiler {
     override getDefaultExecOptions(): ExecutionOptionsWithEnv {
         const opts = super.getDefaultExecOptions();
         opts.env.ZCCCFG = path.join(path.dirname(this.compiler.exe), '../share/z88dk/lib/config');
-        opts.env.PATH = process.env.PATH + path.delimiter + path.dirname(this.compiler.exe);
+        opts.env.PATH = opts.env.PATH + path.delimiter + path.dirname(this.compiler.exe);
 
         return opts;
     }
