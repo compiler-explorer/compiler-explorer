@@ -102,6 +102,7 @@ export type LanguageKey =
     | 'openclc'
     | 'pascal'
     | 'perl'
+    | 'phorm'
     | 'pony'
     | 'python'
     | 'ptx'

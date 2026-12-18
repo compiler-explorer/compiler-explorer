@@ -78,6 +78,7 @@ import './openclc-mode';
 import './pony-mode';
 import './ptx-mode';
 import './perl-concise-mode';
+import './phorm-mode';
 import './revare-mode';
 import './ruby-mode';
 import './rust-mode';
