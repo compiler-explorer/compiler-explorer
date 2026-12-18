@@ -47,6 +47,7 @@ export class LibsService {
     ];
 
     async getLibsForLang(langId: string): Promise<LanguageLibs> {
+        if (!langId) return {};
         let promise = this.loadPromises.get(langId);
         if (!promise) {
             promise = this.fetchLibsForLang(langId);
@@ -74,7 +75,7 @@ export class LibsService {
         const libsArr = await fetchJson<any[]>(
             `${window.httpRoot}api/libraries/${encodeURIComponent(langId)}?fields=${LibsService.libFields.join(',')}&hash=${optionsHash}`,
         );
-        return this.libArrayToRecord(libsArr);
+        return Array.isArray(libsArr) ? this.libArrayToRecord(libsArr) : {};
     }
 
     private async fetchRemoteLibs(langId: string, remoteUrl: string): Promise<LanguageLibs> {
