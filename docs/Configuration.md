@@ -216,7 +216,7 @@ Environment variables can be configured using a special format:
 envVars=VAR1=value1:VAR2=value2
 ```
 
-Each `VAR=value` pair is set in the environment the compiler runs in, on every platform, for example
+Each `VAR=value` pair is set in the environment the compiler runs in, for example
 `compiler.mycc.envVars=MYCC_HOME=/opt/mycc:LC_ALL=C`. A value can't contain `:`, which separates the pairs, or `=`.
 
 ### Path Lists

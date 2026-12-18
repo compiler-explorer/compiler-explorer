@@ -57,24 +57,25 @@ const languages: Partial<Record<LanguageKey, Language>> = {
         extensions: ['.pas'],
     }),
 };
-// Compilers as /api/compilers lists them by default, which leaves out fields such as envVars.
-const compilers = [
-    {
+const compilers: CompilerInfo[] = [
+    makeFakeCompilerInfo({
         id: 'gcc900',
         name: 'GCC 9.0.0',
         lang: 'c++',
-    },
-    {
+    }),
+    makeFakeCompilerInfo({
         id: 'fpc302',
         name: 'FPC 3.0.2',
         lang: 'pascal',
-    },
-    {
+    }),
+    makeFakeCompilerInfo({
         id: 'clangtrunk',
         name: 'Clang trunk',
         lang: 'c++',
-    },
-] as CompilerInfo[];
+    }),
+];
+// /api/compilers leaves envVars out unless asked for it.
+const compilersWithDefaultFields = compilers.map(({envVars: _envVars, ...rest}) => rest);
 
 describe('API handling', () => {
     let app: express.Express;
@@ -125,7 +126,7 @@ describe('API handling', () => {
             .get('/api/compilers')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, compilers);
+            .expect(200, compilersWithDefaultFields);
     });
     it('should respond to JSON compiler requests with all fields', async () => {
         await request(app)
@@ -161,21 +162,21 @@ describe('API handling', () => {
             .get('/api/compilers?fields=')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, compilers);
+            .expect(200, compilersWithDefaultFields);
     });
     it('should respond to JSON compilers requests with c++ filter', async () => {
         await request(app)
             .get('/api/compilers/c++')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [compilers[0], compilers[2]]);
+            .expect(200, [compilersWithDefaultFields[0], compilersWithDefaultFields[2]]);
     });
     it('should respond to JSON compilers requests with pascal filter', async () => {
         await request(app)
             .get('/api/compilers/pascal')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [compilers[1]]);
+            .expect(200, [compilersWithDefaultFields[1]]);
     });
     it('should respond to plain text language requests', async () => {
         const res = await request(app).get('/api/languages').expect(200).expect('Content-Type', /text/);
