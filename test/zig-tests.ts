@@ -31,6 +31,22 @@ import {ZigCompiler} from '../lib/compilers/zig.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
+describe('Zig target', () => {
+    const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
+    const zig = new ZigCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'zig', semver: '0.15.2'}), ce);
+
+    it('builds for x86-64 Linux unless the user names a target', () => {
+        const target = (userOptions: string[]) => {
+            const options = zig.optionsForFilter({}, '/tmp/x/output.s', userOptions);
+            const index = options.indexOf('-target');
+            return index === -1 ? undefined : options[index + 1];
+        };
+        expect(target([])).toBe('x86_64-linux-gnu');
+        expect(target(['-mcpu', 'native'])).toBe('x86_64-linux-gnu');
+        expect(target(['-target', 'aarch64-linux'])).toBeUndefined();
+    });
+});
+
 describe('Zig C output', () => {
     const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
     const makeZig = (semver: string) =>

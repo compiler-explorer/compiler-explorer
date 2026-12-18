@@ -39,6 +39,7 @@ import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
+import {ExecutablePackageCacheMiss} from './execution-env.interfaces.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -302,8 +303,7 @@ async function doOneExecution(
 
             await sendResultViaWebsocket(persistentSender, compilationEnvironment, msg.guid, result, duration);
         } catch (e) {
-            // todo: e is undefined somehow?
-            logger.error(e);
+            logger.error(`Execution ${msg.guid} failed`, e);
             // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
             if (isAbandoned(msg, Date.now(), waitMs)) return;
 
@@ -316,7 +316,14 @@ async function doOneExecution(
                 msg.guid,
                 {
                     code: -1,
-                    stderr: [{text: 'Internal error when remotely executing'}],
+                    stderr: [
+                        {
+                            text:
+                                e instanceof ExecutablePackageCacheMiss
+                                    ? 'The program to run was not found in storage'
+                                    : 'Internal error when remotely executing',
+                        },
+                    ],
                     stdout: [],
                     okToCache: false,
                     timedOut: false,

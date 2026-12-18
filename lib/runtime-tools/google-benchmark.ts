@@ -36,7 +36,7 @@ import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
 // A file rather than stdout, so the program's own output is left alone.
 export const BenchmarkOutputFilename = 'benchmark.json';
 
-const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
+export const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
 
 const BenchmarkRunCounter = new Counter({
     name: 'ce_benchmark_runs_total',
@@ -70,7 +70,7 @@ export function closeTruncatedOutput(text: string): string | undefined {
     return lastEntryEnd < 0 ? undefined : text.slice(0, lastEntryEnd + 6) + '\n  ]\n}\n';
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
     try {
         // Google Benchmark writes non-finite values (e.g. the cv of a counter that is always 0) as bare NaN or Infinity.
         return JSON.parse(text.replace(/:\s*-?(?:NaN|Infinity)\b/g, ': null'));

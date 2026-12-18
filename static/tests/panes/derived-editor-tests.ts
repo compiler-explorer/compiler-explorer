@@ -76,14 +76,15 @@ function makeEditor(compileOnChange = true) {
         }),
         getSource: () => text,
         // As the base class does: a change is only emitted when the text changed since the last one.
-        maybeEmitChange: vi.fn(() => {
+        maybeEmitChange: vi.fn((force?: boolean) => {
             const changed = text !== (editor as any).lastEmitted;
             (editor as any).lastEmitted = text;
-            return changed;
+            return changed || !!force;
         }),
         numberUsedLines: vi.fn(),
         updateTitle: vi.fn(),
         hub: {editors: [], getEditorById: () => undefined},
+        domRoot: {find: () => ({prop: vi.fn()}), removeClass: vi.fn()},
     });
     return {editor, emit};
 }
@@ -143,6 +144,38 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toEqual("gcc can't hand on its output");
     });
 
+    it('hands its panes to an ordinary editor holding its text, next to it, then closes', () => {
+        const {editor, emit} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        const item = {};
+        const stack = {contentItems: [{}, item], addChild: vi.fn()};
+        const container = {parent: Object.assign(item, {parent: stack}), close: vi.fn()};
+        Object.assign(editor, {
+            container,
+            hub: {nextEditorId: () => 5},
+            fontScale: {addState: vi.fn()},
+            paneRenaming: {addState: vi.fn()},
+        });
+        emit.mockClear();
+        editor.detach();
+        expect(stack.addChild).toHaveBeenCalledWith(
+            {
+                type: 'component',
+                componentName: 'codeEditor',
+                componentState: {id: 5, source: '#include "cpp2util.h"\nint main() {\n}\n', lang: 'c++'},
+            },
+            2,
+        );
+        expect(emit.mock.calls).toEqual([['editorReplace', 2, 5]]);
+        expect(container.close).toHaveBeenCalled();
+    });
+
+    it('says so when its upstream pane has no compiler, rather than wait for one', () => {
+        const {editor} = makeEditor();
+        editor.onCompiler(1, null, '', 1);
+        expect(editor.getUpstreamError()).toEqual('Compiler #1 has no compiler selected');
+    });
+
     it("changes to the hand-off's language, as any editor does, with the hand-off's text", () => {
         const {editor, emit} = makeEditor(false);
         const order: string[] = [];
@@ -174,6 +207,23 @@ describe('Derived editor', () => {
         editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect(emit).toHaveBeenCalledTimes(1);
         expect((editor as any).setSource).toHaveBeenCalledTimes(1);
+    });
+
+    it('has its compilers compile again when only a file beside the main one changed', () => {
+        const {editor, emit} = makeEditor(false);
+        const withHeader = (header: string) =>
+            ({
+                code: 0,
+                handoff: {
+                    ...(handoffResult.handoff as any),
+                    files: [...(handoffResult.handoff as any).files, {filename: 'example.h', contents: header}],
+                },
+            }) as any;
+        editor.onCompileResult(1, cppfront, withHeader('int a;'), '', undefined, upstreamRequest);
+        editor.onCompileResult(1, cppfront, withHeader('int b;'), '', undefined, upstreamRequest);
+        expect(emit).toHaveBeenCalledTimes(2);
+        editor.onCompileResult(1, cppfront, withHeader('int b;'), '', undefined, upstreamRequest);
+        expect(emit).toHaveBeenCalledTimes(2);
     });
 
     it('leaves compiling on a change to its compilers when they compile on every change', () => {

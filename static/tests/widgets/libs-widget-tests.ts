@@ -29,6 +29,7 @@ import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import {compilersService} from '../../services/compilers.service.js';
 import {type LanguageMap, languagesService} from '../../services/languages.service.js';
+import type {WidgetState} from '../../widgets/libs-widget.interfaces.js';
 import {
     type CompilerLibs,
     DEFAULT_COMPILER_KEY,
@@ -100,7 +101,7 @@ const fakeLib = (name: string, version = '1'): Library => ({
     versions: {[version]: {alias: [], hidden: false, libId: name, used: false, version}},
 });
 
-async function makeWidget(possibleLibs: CompilerLibs = {}) {
+async function makeWidget(possibleLibs: CompilerLibs | null = {}, state: WidgetState = {}) {
     Object.assign(window, {compilerExplorerOptions: {}});
     if ($('#lib-search-result-tpl').length === 0) {
         $('body').append('<div id="lib-search-result-tpl"><div><button class="lib-info-button"></button></div></div>');
@@ -108,7 +109,7 @@ async function makeWidget(possibleLibs: CompilerLibs = {}) {
     vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({});
     vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({});
     const onChange = vi.fn();
-    const widget = new LibsWidget('c++', 'g162', $('<button>'), {}, onChange, possibleLibs);
+    const widget = new LibsWidget('c++', 'g162', $('<button>'), state, onChange, possibleLibs);
     await widget.stateLoaded;
     return {widget, onChange};
 }
@@ -179,5 +180,46 @@ describe('LibsWidget compiler and language changes', () => {
         expect(widget.getLibInfoById('boost')).toBeDefined();
         expect(widget.getLibInfoById('fmt')).toBeUndefined();
         expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads the list it couldn't fetch at first on the next change, applying the saved libraries", async () => {
+        const {widget, onChange} = await makeWidget(null, {libs: [{name: 'fmt', ver: '1'}]});
+        expect(widget.getLibInfoById('fmt')).toBeUndefined();
+
+        await widget.setNewLangId('c++', 'g162', {fmt: fakeLib('fmt'), boost: fakeLib('boost')});
+
+        expect(widget.getLibInfoById('boost')).toBeDefined();
+        expect(widget.get()).toEqual([{name: 'fmt', ver: '1'}]);
+        expect(widget.getLibsToSave()).toEqual([{name: 'fmt', ver: '1'}]);
+        expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("selects the language's default libraries once the list loads, if the saved state names none", async () => {
+        const {widget} = await makeWidget(null);
+        expect(widget.getLibsToSave()).toBeUndefined();
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({
+            'c++': {defaultLibs: 'fmt.1'},
+        } as unknown as LanguageMap);
+
+        await widget.setNewLangId('c++', 'g162', {fmt: fakeLib('fmt'), boost: fakeLib('boost')});
+
+        expect(widget.get()).toEqual([{name: 'fmt', ver: '1'}]);
+    });
+
+    it('saves the saved libraries, as given, until the list they belong to loads', async () => {
+        const {widget} = await makeWidget(null, {libs: [{id: 'fmt', version: '1'}]});
+
+        expect(widget.get()).toEqual([]);
+        expect(widget.getLibsToSave()).toEqual([{name: 'fmt', ver: '1'}]);
+    });
+
+    it("loads the first compiler's list when switching back to it after another compiler", async () => {
+        const {widget} = await makeWidget(null);
+
+        await widget.setNewLangId('c++', 'clang2010', {boost: fakeLib('boost')});
+        await widget.setNewLangId('c++', 'g162', {fmt: fakeLib('fmt')});
+
+        expect(widget.getLibInfoById('fmt')).toBeDefined();
+        expect(widget.getLibInfoById('boost')).toBeUndefined();
     });
 });

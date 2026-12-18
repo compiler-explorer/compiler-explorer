@@ -183,6 +183,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
+    // The request in flight, and its "Compiling..." timer. A response to any other request is no longer wanted.
+    private pendingRequest?: CompilationRequest;
+    private pendingProgress?: ReturnType<typeof setTimeout>;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     private decorations: Decorations;
     private prevDecorations: string[];
@@ -1456,15 +1459,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 const upstreamError = sourceEditor?.getUpstreamError();
                 sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
-                    this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                    this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {
-                    this.onCompileResponse(request, this.errorResult(`<${upstreamError}>`), false);
+                    this.answerNow(request, this.errorResult(`<${upstreamError}>`));
                 } else {
                     this.sendCompile(request);
                 }
             })
             .catch(error => {
-                this.onCompileResponse(
+                this.answerNow(
                     {
                         source: this.source,
                         compiler: this.compiler?.id || '',
@@ -1473,7 +1476,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                         files: [],
                     },
                     this.errorResult('Failed to expand includes: ' + error.message),
-                    false,
                 );
             });
     }
@@ -1488,9 +1490,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }, 500);
     }
 
-    private requestProgress(): RequestProgress {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
         return {
             onStatus: status => {
+                if (!isCurrent()) return;
                 const description = describeRequestStatus(status, executionStatusWording);
                 if (description) this.compileInfoLabel.text(` - ${description}`);
             },
@@ -1538,8 +1542,22 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             });
     }
 
+    // Answers without asking the server. The response to a request still in flight would arrive after this and replace
+    // it, so it's dropped, along with any request waiting behind it.
+    private answerNow(request: CompilationRequest, result: CompilationResult): void {
+        clearTimeout(this.pendingProgress);
+        this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
+        this.nextRequest = null;
+        this.onCompileResponse(request, result, false);
+    }
+
     sendCompile(request: CompilationRequest) {
-        const onCompilerResponse = this.onCompileResponse.bind(this);
+        const onCompilerResponse = (request: CompilationRequest, result: CompilationResult, cached: boolean) => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.onCompileResponse(request, result, cached);
+        };
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -1549,11 +1567,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
         this.pendingRequestSentAt = Date.now();
+        this.pendingRequest = request;
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
+        this.pendingProgress = progress;
         this.compilerService
-            .submit(request, this.requestProgress())
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 clearTimeout(progress);
                 onCompilerResponse(request, x.result, x.localCacheHit);
@@ -2658,17 +2681,24 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     async initLibraries(state: WidgetState): Promise<void> {
+        // Without its libraries the pane still needs a widget, which the next language or compiler change fills.
+        let possibleLibs: LanguageLibs | null = null;
+        try {
+            possibleLibs = await LibUtils.getSupportedLibraries(
+                this.compiler ? this.compiler.libsArr : [],
+                this.currentLangId ?? '',
+                this.compiler?.remote,
+            );
+        } catch (e) {
+            SentryCapture(e, 'Compiler.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.currentLangId ?? '',
             this.compiler,
             this.libsButton,
             state,
             this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
-                this.compiler ? this.compiler.libsArr : [],
-                this.currentLangId ?? '',
-                this.compiler?.remote,
-            ),
+            possibleLibs,
         );
         // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
         await this.libsWidget.stateLoaded;
@@ -3071,6 +3101,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('compilerFlagsChange', this.onCompilerFlagsChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('treeClose', this.onTreeClose, this);
         this.eventHub.on('colours', this.onColours, this);
         this.eventHub.on('coloursForCompiler', this.onColoursForCompiler, this);
@@ -3315,8 +3346,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.sendCompiler();
     }
 
+    // Also when our state has no compiler, e.g. when a link's compiler and its language have both gone: a derived
+    // editor on our output would otherwise wait for one. Not before we know, though.
     sendCompiler(): void {
-        if (!this.compiler) return;
+        if (!this.compiler && !this.initialStateLoaded) return;
         this.eventHub.emit(
             'compiler',
             this.id,
@@ -3349,6 +3382,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
+    onEditorReplace(editor: number, newEditor: number): void {
+        if (editor !== this.sourceEditorId) return;
+        this.sourceEditorId = newEditor;
+        this.updateTitle();
+        this.updateState();
+        // The new editor learns of us, and sends us its text; editors taking our output learn our new source.
+        this.eventHub.emit('compilerOpen', this.id, newEditor, 0);
+        this.sendCompiler();
+    }
+
     onTreeClose(tree: any): void {
         if (tree === this.sourceTreeId) {
             this.close();
@@ -3379,7 +3422,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // NB must *not* be effective filters
             filters: this.filters.get(),
             wantOptInfo: this.wantOptInfo,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId ?? undefined,
             selection: this.selection,
             flagsViewOpen: this.flagsViewOpen,

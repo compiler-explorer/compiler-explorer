@@ -30,11 +30,13 @@ import type {CompilationResult} from '../../../types/compilation/compilation.int
 import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {CompilerShared} from '../../compiler-shared.js';
+import type {Library} from '../../options.interfaces.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
 import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
+import {libsService} from '../../services/libs.service.js';
 
 const platform = vi.hoisted(() => ({isMacintosh: false}));
 
@@ -451,5 +453,106 @@ describe('Compiler resend', () => {
             language,
             lastRequest,
         );
+    });
+});
+
+describe('Compiler libraries', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("still gets a libraries widget when its first library list can't be fetched", async () => {
+        Object.assign(window, {compilerExplorerOptions: {}});
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({});
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({});
+        const fmt: Library = {
+            name: 'fmt',
+            dependencies: [],
+            versions: {'1': {alias: [], hidden: false, libId: 'fmt', used: false, version: '1'}},
+        };
+        vi.spyOn(libsService, 'getLibsForLang').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({fmt});
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {
+            currentLangId: 'c++',
+            compiler: {id: 'g162', name: 'x86-64 gcc 16.2', libsArr: []},
+            libsButton: $('<button>'),
+            onLibsChanged: vi.fn(),
+            compilerInfo: {},
+            paneRenaming: {addState: vi.fn()},
+            fontScale: {addState: vi.fn()},
+            filters: {get: () => ({})},
+            compilerShared: {getOverrides: () => [], getRuntimeTools: () => []},
+        });
+
+        await compiler.initLibraries({libs: [{name: 'fmt', ver: '1'}]});
+        expect(compiler.getCurrentState().libs).toEqual([{name: 'fmt', ver: '1'}]);
+        await compiler.updateLibraries();
+
+        expect((compiler as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);
+    });
+});
+
+describe('Compiler announcing its compiler', () => {
+    it('says it has none once its state has loaded, but not before', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const emit = vi.fn();
+        Object.assign(compiler, {
+            id: 3,
+            compiler: null,
+            initialStateLoaded: false,
+            eventHub: {emit},
+            sourceEditorId: 1,
+        });
+        vi.spyOn(compiler, 'getSourceName').mockReturnValue('Editor #1');
+        compiler.sendCompiler();
+        expect(emit).not.toHaveBeenCalled();
+        Object.assign(compiler, {initialStateLoaded: true});
+        compiler.sendCompiler();
+        expect(emit).toHaveBeenCalledWith('compiler', 3, null, undefined, 1, 0, 'Editor #1', undefined);
+    });
+});
+
+describe('Compiler whose editor is replaced', () => {
+    it('follows the new editor, and tells it and editors taking its output', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const emit = vi.fn();
+        Object.assign(compiler, {id: 3, eventHub: {emit}, sourceEditorId: 1});
+        const sendCompiler = vi.spyOn(compiler, 'sendCompiler').mockImplementation(() => {});
+        vi.spyOn(compiler, 'updateTitle').mockImplementation(() => {});
+        vi.spyOn(compiler, 'updateState').mockImplementation(() => {});
+        compiler.onEditorReplace(2, 5);
+        expect(emit).not.toHaveBeenCalled();
+        compiler.onEditorReplace(1, 5);
+        expect(emit).toHaveBeenCalledWith('compilerOpen', 3, 5, 0);
+        expect(sendCompiler).toHaveBeenCalled();
+        // Its old editor's closing no longer closes it.
+        const close = vi.spyOn(compiler, 'close');
+        compiler.onEditorClose(1);
+        expect(close).not.toHaveBeenCalled();
+    });
+});
+
+describe('Compiler answering without the server', () => {
+    it('drops the response to a request still in flight, which would replace the answer', async () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        let respond: (value: unknown) => void = () => {};
+        const onCompileResponse = vi.fn(function (this: any, request: unknown) {
+            this.pendingRequestSentAt = 0;
+        });
+        Object.assign(compiler, {
+            pendingRequestSentAt: 0,
+            eventHub: {emit: vi.fn()},
+            compilerService: {submit: () => new Promise(resolve => (respond = resolve))},
+            makeCompilingPlaceholderTimeout: () => undefined,
+            requestProgress: () => undefined,
+            onCompileResponse,
+        });
+        const inFlight = {source: 'good'} as any;
+        const upstreamError = {source: ''} as any;
+        compiler.sendCompile(inFlight);
+        (compiler as any).answerNow(upstreamError, {code: -1});
+        respond({result: {code: 0}});
+        await Promise.resolve();
+        expect(onCompileResponse.mock.calls.map(call => call[0])).toEqual([upstreamError]);
     });
 });
