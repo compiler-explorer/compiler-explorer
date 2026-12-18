@@ -26,6 +26,7 @@ import $ from 'jquery';
 import {describe, expect, it, vi} from 'vitest';
 
 import {MultifileFile} from '../../multifile-service.js';
+import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Tree} from '../../panes/tree.js';
 
 const rowTemplate = `<div>
@@ -122,5 +123,42 @@ describe('Tree dropped files', () => {
         await dropped;
 
         await vi.waitFor(() => expect(added).toEqual(['a.cpp', 'b.cpp']));
+    });
+});
+
+describe('Tree editors', () => {
+    it("doesn't take another compiler's output as one of its files", () => {
+        const tree = Object.create(Tree.prototype) as Tree;
+        const addFileForEditorId = vi.fn();
+        Object.assign(tree, {
+            hub: {getEditorById: () => Object.create(DerivedEditor.prototype)},
+            multifileService: {getFileByEditorId: () => undefined, addFileForEditorId},
+            refresh: vi.fn(),
+            sendChangesToAllEditors: vi.fn(),
+        });
+        (tree as any).onEditorOpen(2);
+        expect(addFileForEditorId).not.toHaveBeenCalled();
+    });
+
+    it('drops one that a layout saved earlier has as a file', () => {
+        const tree = Object.create(Tree.prototype) as Tree;
+        const removeFileByFileId = vi.fn();
+        const emit = vi.fn();
+        Object.assign(tree, {
+            id: 1,
+            hub: {getEditorById: () => Object.create(DerivedEditor.prototype)},
+            eventHub: {emit},
+            ourCompilers: {3: true},
+            multifileService: {getFileByEditorId: () => ({fileId: 4, isIncluded: true}), removeFileByFileId},
+            refresh: vi.fn(),
+            updateState: vi.fn(),
+        });
+        (tree as any).onEditorOpen(2);
+        expect(removeFileByFileId).toHaveBeenCalledWith(4);
+        // Its compilers stop showing the editor their results, and build again without it.
+        expect(emit.mock.calls).toEqual([
+            ['treeCompilerEditorExcludeChange', 1, 2, 3],
+            ['requestCompilation', false, 1],
+        ]);
     });
 });

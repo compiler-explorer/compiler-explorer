@@ -2681,17 +2681,24 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     async initLibraries(state: WidgetState): Promise<void> {
+        // Without its libraries the pane still needs a widget, which the next language or compiler change fills.
+        let possibleLibs: LanguageLibs | null = null;
+        try {
+            possibleLibs = await LibUtils.getSupportedLibraries(
+                this.compiler ? this.compiler.libsArr : [],
+                this.currentLangId ?? '',
+                this.compiler?.remote,
+            );
+        } catch (e) {
+            SentryCapture(e, 'Compiler.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.currentLangId ?? '',
             this.compiler,
             this.libsButton,
             state,
             this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
-                this.compiler ? this.compiler.libsArr : [],
-                this.currentLangId ?? '',
-                this.compiler?.remote,
-            ),
+            possibleLibs,
         );
         // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
         await this.libsWidget.stateLoaded;
@@ -3094,6 +3101,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('compilerFlagsChange', this.onCompilerFlagsChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('treeClose', this.onTreeClose, this);
         this.eventHub.on('colours', this.onColours, this);
         this.eventHub.on('coloursForCompiler', this.onColoursForCompiler, this);
@@ -3338,8 +3346,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.sendCompiler();
     }
 
+    // Also when our state has no compiler, e.g. when a link's compiler and its language have both gone: a derived
+    // editor on our output would otherwise wait for one. Not before we know, though.
     sendCompiler(): void {
-        if (!this.compiler) return;
+        if (!this.compiler && !this.initialStateLoaded) return;
         this.eventHub.emit(
             'compiler',
             this.id,
@@ -3372,6 +3382,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
+    onEditorReplace(editor: number, newEditor: number): void {
+        if (editor !== this.sourceEditorId) return;
+        this.sourceEditorId = newEditor;
+        this.updateTitle();
+        this.updateState();
+        // The new editor learns of us, and sends us its text; editors taking our output learn our new source.
+        this.eventHub.emit('compilerOpen', this.id, newEditor, 0);
+        this.sendCompiler();
+    }
+
     onTreeClose(tree: any): void {
         if (tree === this.sourceTreeId) {
             this.close();
@@ -3402,7 +3422,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // NB must *not* be effective filters
             filters: this.filters.get(),
             wantOptInfo: this.wantOptInfo,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId ?? undefined,
             selection: this.selection,
             flagsViewOpen: this.flagsViewOpen,
