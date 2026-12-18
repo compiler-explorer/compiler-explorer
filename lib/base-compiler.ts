@@ -5000,7 +5000,8 @@ but nothing was dumped. Possible causes are:
     }
 
     preProcess(source: string, filters: CompilerOutputOptions, options: string[] = []): string {
-        if (filters.binary && !this.stubRe.test(source)) {
+        // Joins lines ending in a backslash, as the preprocessor does, so a main split across them is found
+        if (filters.binary && !this.stubRe.test(source.replaceAll(/\\\r?\n/g, ''))) {
             source += `\n${this.stubText}\n`;
         }
         return source;
