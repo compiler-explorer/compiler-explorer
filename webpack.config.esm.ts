@@ -246,6 +246,15 @@ export default {
                 test: /monaco-vim[/\\]dist[/\\]index\.mjs$/,
                 resolve: {fullySpecified: false},
             },
+            {
+                // Each Monaco language feature with a worker has a fallback, `new Worker(new URL(...))`, for when
+                // MonacoEnvironment can't create one. Ours always can, through the MonacoEditorWebpackPlugin's
+                // getWorkerUrl, but webpack would still build the fallback as a worker entry of its own, and the
+                // 'vendor' cacheGroup would then put that worker's dependencies (for TypeScript, the whole compiler)
+                // into the bundle every page loads.
+                test: /monaco-editor[/\\]esm[/\\]vs[/\\]languages[/\\]features[/\\][^/\\]+[/\\]workerManager\.js$/,
+                parser: {worker: false, url: false},
+            },
         ],
     },
     plugins: plugins,
