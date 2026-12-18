@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {SemVer} from 'semver';
 import _ from 'underscore';
 

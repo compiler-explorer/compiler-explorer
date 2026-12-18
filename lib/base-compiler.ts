@@ -26,8 +26,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import * as PromClient from '@prometheus-io/client';
 import {default as PQueue} from 'p-queue';
-import * as PromClient from 'prom-client';
 import _ from 'underscore';
 import {parseAllDocuments} from 'yaml';
 

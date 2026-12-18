@@ -24,7 +24,7 @@
 
 import {Buffer} from 'buffer';
 
-import {Counter} from 'prom-client';
+import {Counter} from '@prometheus-io/client';
 
 import type {CacheableValue, GetResult} from '../../types/cache.interfaces.js';
 import {logger} from '../logger.js';

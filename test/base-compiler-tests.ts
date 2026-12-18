@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler, completedExecution, extractFlattenedClangir} from '../lib/base-compiler.js';
@@ -1686,7 +1686,9 @@ describe('Counting benchmark runs', () => {
     });
 
     async function runs(): Promise<number> {
-        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const counter = PromClient.register.getSingleMetric(
+            'ce_benchmark_runs_total',
+        ) as PromClient.Counter<'language'>;
         const metric = await counter.get();
         return metric.values.find(v => v.labels.language === 'c++')?.value ?? 0;
     }

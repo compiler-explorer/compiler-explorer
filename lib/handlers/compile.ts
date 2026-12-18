@@ -27,10 +27,10 @@ import type {IncomingMessage} from 'node:http';
 import path from 'node:path';
 import process from 'node:process';
 
+import {Counter, Gauge} from '@prometheus-io/client';
 import * as Sentry from '@sentry/node';
 import express from 'express';
 import Server from 'http-proxy';
-import {Counter, Gauge} from 'prom-client';
 import _ from 'underscore';
 import which from 'which';
 import {z} from 'zod';

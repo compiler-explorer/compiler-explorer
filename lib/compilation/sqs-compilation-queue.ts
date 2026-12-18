@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 
 import {S3} from '@aws-sdk/client-s3';
 import {SQS} from '@aws-sdk/client-sqs';
-import {Counter, Histogram} from 'prom-client';
+import {Counter, Histogram} from '@prometheus-io/client';
 
 import {
     CompilationResult,
