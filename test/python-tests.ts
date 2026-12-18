@@ -64,6 +64,8 @@ describe('Python', () => {
     });
 
     describe('staging helper scripts', () => {
+        let stagingCompiler: PythonCompiler;
+
         function makeStagingCompiler() {
             const env = makeCompilationEnvironment({languages, props: {stageHelperScripts: true}});
             return new PythonCompiler(
@@ -72,20 +74,24 @@ describe('Python', () => {
             );
         }
 
+        beforeAll(() => {
+            stagingCompiler = makeStagingCompiler();
+        });
+
         it('runs the helper scripts from where CE is installed by default', () => {
             const options = makeCompiler('Python 3.12.0').optionsForFilter({}, '/tmp/build/output.txt');
             expect(options[1]).toEqual(resolvePathFromAppRoot('etc', 'scripts', 'disasms', 'dis_all.py'));
         });
 
         it('runs the helper scripts from the compilation directory when staging them', () => {
-            const options = makeStagingCompiler().optionsForFilter({}, '/tmp/build/output.txt');
+            const options = stagingCompiler.optionsForFilter({}, '/tmp/build/output.txt');
             expect(options[1]).toEqual(path.join('/tmp/build', '.ce-python-disasm.py'));
         });
 
         it('copies the helper scripts into the compilation directory when staging them', async () => {
             const dirPath = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-python-stage-test-'));
             try {
-                await (makeStagingCompiler() as any).writeAllFiles(dirPath, 'print(1)', []);
+                await (stagingCompiler as any).writeAllFiles(dirPath, 'print(1)', []);
 
                 const staged = await fs.readFile(path.join(dirPath, '.ce-python-disasm.py'), 'utf8');
                 const original = await fs.readFile(path.resolve('etc/scripts/disasms/dis_all.py'), 'utf8');
