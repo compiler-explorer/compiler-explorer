@@ -90,11 +90,6 @@ export class ClientStateNormalizer {
         compiler.filters.debugCalls = componentState.filters.debugCalls;
     }
 
-    // UNUSED, not deleting yet
-    // setFilterSettingsFromComponent(compiler: ClientStateCompiler, component) {
-    //     this.setFilterSettingsFromComponentState(compiler, component.componentState);
-    // }
-
     findCompilerInGoldenLayout(
         content: Array<BasicGoldenLayoutStruct | GoldenLayoutComponentStruct>,
         id: number,
@@ -114,22 +109,6 @@ export class ClientStateNormalizer {
 
         return result;
     }
-
-    // UNUSED. not deleting yet
-    // findOrCreateSessionFromEditorOrCompiler(editorId, compilerId) {
-    //     let session;
-    //     if (editorId) {
-    //         session = this.normalized.findOrCreateSession(editorId);
-    //     } else {
-    //         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent, compilerId);
-    //         if (glCompiler) {
-    //             if (glCompiler.componentState.source) {
-    //                 session = this.normalized.findOrCreateSession(glCompiler.componentState.source);
-    //             }
-    //         }
-    //     }
-    //     return session;
-    // }
 
     addSpecialOutputToCompiler(compilerId: number, name: string, editorId: number) {
         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent!, compilerId);
@@ -772,21 +751,6 @@ class GoldenLayoutComponents {
         };
     }
 
-    // UNUSED. not deleting yet
-    // createDiffComponent(left, right) {
-    //     return {
-    //         type: 'component',
-    //         componentName: 'diff',
-    //         componentState: {
-    //             lhs: left,
-    //             rhs: right,
-    //             lhsdifftype: 0,
-    //             rhsdifftype: 0,
-    //             fontScale: 14,
-    //         },
-    //     };
-    // }
-
     createSpecialOutputComponent(
         viewtype: string,
         session: ClientStateSession,
@@ -909,40 +873,6 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
     newSourceStackFromSession(session: ClientStateSession, width: number): BasicGoldenLayoutStruct {
         return this.newStackWithOneComponent(width, this.createSourceComponent(session));
     }
-
-    newAstStackFromCompiler(
-        session: ClientStateSession,
-        compilerIndex: number,
-        width: number,
-    ): BasicGoldenLayoutStruct {
-        return this.newStackWithOneComponent(width, this.createAstComponent(session, compilerIndex));
-    }
-
-    newOptStackFromCompiler(
-        session: ClientStateSession,
-        compilerIndex: number,
-        width: number,
-    ): BasicGoldenLayoutStruct {
-        return this.newStackWithOneComponent(width, this.createOptComponent(session, compilerIndex));
-    }
-
-    newCfgStackFromCompiler(
-        session: ClientStateSession,
-        compilerIndex: number,
-        width: number,
-    ): BasicGoldenLayoutStruct {
-        return this.newStackWithOneComponent(width, this.createCfgComponent(session, compilerIndex));
-    }
-
-    // UNUSED. not deleting yet
-    // newGccDumpStackFromCompiler(session, compilerIndex, width: number): BasicGoldenLayoutStruct {
-    //     return this.newStackWithOneComponent(width, this.createGccDumpComponent(session, compilerIndex));
-    // }
-
-    // UNUSED. not deleting yet
-    // newCompilerOutStackFromCompiler(session, compilerIndex, width: number): BasicGoldenLayoutStruct {
-    //     return this.newStackWithOneComponent(width, this.createCompilerOutComponent(session, compilerIndex));
-    // }
 
     newToolStackFromCompiler(
         session: ClientStateSession,
@@ -1135,31 +1065,6 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
 
         return gl;
     }
-
-    // UNUSED. not deleting yet
-    // getPresentationModeLayoutForComparisonSlide(state, left, right) {
-    //     const gl = this.getPresentationModeEmptyLayout();
-    //     gl.content[0].content = [
-    //         {
-    //             type: 'row',
-    //             height: 50,
-    //             content: this.createSourceContentArray(state, left, right),
-    //         },
-    //         {
-    //             type: 'row',
-    //             height: 50,
-    //             content: [
-    //                 {
-    //                     type: 'stack',
-    //                     width: 100,
-    //                     content: [this.createDiffComponent(left.compiler + 1, right.compiler + 1)],
-    //                 },
-    //             ],
-    //         },
-    //     ];
-
-    //     return gl;
-    // }
 
     createPresentationModeComponents(session: ClientStateSession, customSessionId?: number, customWidth?: number) {
         const stack = {
