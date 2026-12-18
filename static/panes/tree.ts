@@ -41,6 +41,7 @@ import {LineColouring} from '../line-colouring.js';
 import {MultifileFile, MultifileService, MultifileServiceState} from '../multifile-service.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
@@ -146,6 +147,7 @@ export class Tree {
             onChange: (val: any) => this.onLanguageChange(val),
         });
 
+        highlightBestMatchOnSearch(this.selectize);
         this.selectize.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = this.selectize.getOption(this.multifileService.getLanguageId());

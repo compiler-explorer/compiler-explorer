@@ -31,7 +31,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolResult} from '../../types/tool.interfaces.js';
 import {disposeDiffEditor} from '../monaco-config.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import {DiffState, DiffType} from './diff.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
@@ -344,6 +344,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.updateState();
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhsdifftype')) {
                 this.selectize.lhsdifftype = instance;
@@ -407,6 +408,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.onDiffSelect(entry);
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhs')) {
                 this.selectize.lhs = instance;
