@@ -1178,7 +1178,8 @@ export class Executor extends Pane<ExecutorState> {
     onCompilerChange(value: string): Promise<void> {
         return this.queueSetup(async () => {
             this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
-            this.updateLibraries();
+            // As for a compiler: the step, and so the deferred compile, waits for the new compiler's libraries.
+            await this.updateLibraries();
             // Let the overrides catch up with the new compiler before they are saved and compiled with.
             await this.compilerShared.updateState(this.getCurrentState());
             this.updateState();
