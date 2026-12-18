@@ -107,6 +107,31 @@ describe('Executor language change', () => {
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
         expect(addLibs).toHaveBeenCalledWith(libs);
     });
+
+    it('compiles with a new compiler only once, after its libraries are in', async () => {
+        const {executor, compiled} = executorForEditor();
+        let libsIn: (() => void) | undefined;
+        Object.assign(executor, {
+            hub: {compilerService: {findCompiler: async () => ({id: 'clang'})}},
+            compilerShared: {updateState: async () => {}},
+            getCurrentState: vi.fn(),
+            // The libraries widget asks for a compile once it has the new compiler's libraries
+            updateLibraries: () =>
+                new Promise<void>(resolve => {
+                    libsIn = () => {
+                        executor.compile();
+                        resolve();
+                    };
+                }),
+        });
+        const changed = executor.onCompilerChange('clang');
+        await vi.waitFor(() => expect(libsIn).toBeDefined());
+        await new Promise(resolve => setTimeout(resolve));
+        expect(compiled).toEqual([]);
+        libsIn?.();
+        await changed;
+        expect(compiled).toHaveLength(1);
+    });
 });
 
 describe('Executor libraries', () => {
