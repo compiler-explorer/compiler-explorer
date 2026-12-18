@@ -231,7 +231,7 @@ function registeredView(delayAfterChange = 0) {
     };
     let changeContent = () => {};
     const editorInstance = {
-        render: vi.fn(),
+        resetLineWidthCaches: vi.fn(),
         getModel: () => ({
             onDidChangeContent: (cb: () => void) => {
                 changeContent = cb;
@@ -264,7 +264,7 @@ function registeredView(delayAfterChange = 0) {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('Editor shown lifecycle', () => {
-    it('forces editor render when container is shown', async () => {
+    it('drops the line widths Monaco measured while hidden when the container is shown', () => {
         const {view, callbacks, container, editorInstance} = registeredView();
 
         expect(container.on).toHaveBeenCalledWith('shown', expect.any(Function));
@@ -272,8 +272,7 @@ describe('Editor shown lifecycle', () => {
         callbacks.shown();
 
         expect(view.resize).toHaveBeenCalled();
-        await sleep(10);
-        expect(editorInstance.render).toHaveBeenCalledWith(true);
+        expect(editorInstance.resetLineWidthCaches).toHaveBeenCalled();
     });
 });
 
