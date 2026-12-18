@@ -77,6 +77,7 @@ import './odin-mode';
 import './openclc-mode';
 import './ptx-mode';
 import './perl-concise-mode';
+import './phorm-mode';
 import './revare-mode';
 import './ruby-mode';
 import './rust-mode';
