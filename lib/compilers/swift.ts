@@ -25,7 +25,7 @@
 import path from 'node:path';
 
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import type {AstResultLine, ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler, removeOption} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {SwiftParser} from './argument-parsers.js';
@@ -34,14 +34,12 @@ import {SwiftParser} from './argument-parsers.js';
 const sourceRangeRegex = /range=\[<source>:(\d+):(\d+) - line:(\d+):(\d+)\]/;
 
 // Links each line of a `-dump-ast` dump to the span of source its node covers, so the AST pane can highlight it.
-export function addSwiftAstSourceRanges(lines: ResultLine[]): ResultLine[] {
-    return lines.map(line => {
-        const match = sourceRangeRegex.exec(line.text);
-        if (!match) return line;
+export function addSwiftAstSourceRanges(lines: ResultLine[]): AstResultLine[] {
+    return lines.map(({text}) => {
+        const match = sourceRangeRegex.exec(text);
+        if (!match) return {text};
         const [fromLine, fromCol, toLine, toCol] = match.slice(1).map(Number);
-        // ResultLineSource has no from/to, but the AST pane reads them, as it does for Clang's AST.
-        const source = {from: {line: fromLine, col: fromCol}, to: {line: toLine, col: toCol}} as any;
-        return {...line, source};
+        return {text, source: {from: {line: fromLine, col: fromCol}, to: {line: toLine, col: toCol}}};
     });
 }
 
@@ -78,7 +76,7 @@ export class SwiftCompiler extends BaseCompiler {
         return true;
     }
 
-    override async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         // Without -o, swiftc prints the AST to stdout (from Swift 5.0) or stderr (before that). The main compile's
         // mode flag, such as -S or a user's -emit-sil, gives way to -dump-ast, as the last mode flag wins.
         const newOptions = [...options];

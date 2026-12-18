@@ -23,13 +23,8 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
-import type {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import type {AstResultLine, AstSourcePoint} from '../types/resultline/resultline.interfaces.js';
 import type {PropertyGetter} from './properties.interfaces.js';
-
-type Point = {
-    line: number | null;
-    col: number | null;
-};
 
 export class LlvmAstParser {
     maxAstLines: number;
@@ -50,7 +45,7 @@ export class LlvmAstParser {
     }
 
     // Accepts "line:a:b" and "col:b"
-    parsePoint(ptLine: string, lastLineNo: number | null): Point {
+    parsePoint(ptLine: string, lastLineNo: number | null): AstSourcePoint {
         const lineRegex = /line:(\d+):/;
         const colRegex = /(?:col|\d):(\d+)(?::|$)/;
         const lineMatch = ptLine.match(lineRegex);
@@ -68,8 +63,8 @@ export class LlvmAstParser {
         line: string,
         lastLineNo: number | null,
     ):
-        | {type: typeof LlvmAstParser.locTypes.SPAN; begin: Point; end: Point}
-        | {type: typeof LlvmAstParser.locTypes.POINT; loc: Point}
+        | {type: typeof LlvmAstParser.locTypes.SPAN; begin: AstSourcePoint; end: AstSourcePoint}
+        | {type: typeof LlvmAstParser.locTypes.POINT; loc: AstSourcePoint}
         | {type: typeof LlvmAstParser.locTypes.NONE} {
         const spanRegex = /<((?:line|col)[\d ,:ceilno]+)>/;
         const m = line.match(spanRegex);
@@ -87,9 +82,9 @@ export class LlvmAstParser {
     }
 
     // Link the AST lines with spans of source locations (lines+columns)
-    parseAndSetSourceLines(astDump: ResultLine[]) {
-        let lfrom: any = {line: null, loc: null};
-        let lto: any = {line: null, loc: null};
+    parseAndSetSourceLines(astDump: AstResultLine[]) {
+        let lfrom: AstSourcePoint = {line: null, col: null};
+        let lto: AstSourcePoint = {line: null, col: null};
         for (const line of astDump) {
             const span = this.parseSpan(line.text, lfrom.line);
             switch (span.type) {
@@ -108,14 +103,13 @@ export class LlvmAstParser {
                 }
             }
             if (span.type !== LlvmAstParser.locTypes.NONE) {
-                // TODO: ResultLineSource doesn't have to/from
-                (line.source as any) = {from: lfrom, to: lto};
+                line.source = {from: lfrom, to: lto};
             }
         }
     }
 
-    processAst(result: CompilationResult): ResultLine[] {
-        const output = result.stdout;
+    processAst(result: CompilationResult): AstResultLine[] {
+        const output: AstResultLine[] = result.stdout.map(({text}) => ({text}));
 
         // Top level decls start with |- or `-
         const topLevelRegex = /^([`|])-/;
@@ -141,7 +135,7 @@ export class LlvmAstParser {
 
         let mostRecentIsSource = false;
 
-        const isBlockUserSource = (output: ResultLine[], start: number, mostRecentIsSource: boolean) => {
+        const isBlockUserSource = (output: AstResultLine[], start: number, mostRecentIsSource: boolean) => {
             for (let i = start + 1; i < output.length; ++i) {
                 if (topLevelRegex.test(output[i].text)) {
                     // Scanned through the block without encountering new info

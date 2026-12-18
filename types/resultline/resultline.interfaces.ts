@@ -70,3 +70,19 @@ export type ResultLine = {
     source?: ResultLineSource;
     line?: number; // todo: this should not exist
 };
+
+export type AstSourcePoint = {
+    line: number | null; // Null only for malformed locations
+    col: number | null; // Ditto
+};
+
+// The source an AST node spans, from the start of its first token to the start of its last
+export type AstSourceRange = {
+    from: AstSourcePoint;
+    to: AstSourcePoint;
+};
+
+export type AstResultLine = {
+    text: string;
+    source?: AstSourceRange;
+};
