@@ -66,6 +66,22 @@ describe('Monaco language workers', () => {
     });
 });
 
+describe('Monaco language modes', () => {
+    beforeEach(visitPage);
+
+    it('highlights Lua', () => {
+        waitForEditors();
+        cy.window().then((win: Cypress.AUTWindow) => {
+            expect(win.monaco.languages.getLanguages().map(language => language.id)).to.include('lua');
+            // colorize() resolves once the language's tokenizer has loaded, which tokenize() doesn't wait for
+            return cy.wrap(win.monaco.editor.colorize('local x = 1', 'lua', {})).then(() => {
+                const tokens = win.monaco.editor.tokenize('local x = 1', 'lua')[0].map(token => token.type);
+                expect(tokens).to.include.members(['keyword.local.lua', 'identifier.lua', 'number.lua']);
+            });
+        });
+    });
+});
+
 describe('Vim mode', () => {
     beforeEach(() => {
         cy.visit('/', {

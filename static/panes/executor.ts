@@ -45,8 +45,10 @@ import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
 import * as LibUtils from '../lib-utils.js';
 import {LanguageLibs} from '../options.interfaces.js';
+import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import {SetupQueue} from '../setup-queue.js';
 import type {Theme} from '../themes.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
@@ -87,6 +89,8 @@ export class Executor extends Pane<ExecutorState> {
     private pendingRequestSentAt: number;
     private pendingBuildRequestSentAt: number;
     private nextRequest: CompilationRequest | null;
+    // The request in flight. A response to any other request is no longer wanted.
+    private pendingRequest?: CompilationRequest;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     protected options: string;
     private lastResult: CompilationResult | null;
@@ -97,6 +101,7 @@ export class Executor extends Pane<ExecutorState> {
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
     private initialStateLoaded = false;
+    private setup: SetupQueue;
     private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
@@ -146,6 +151,10 @@ export class Executor extends Pane<ExecutorState> {
         this.infoByLang = {};
         this.deferCompiles = true;
         this.needsCompile = false;
+        // As for a compiler: compiles wait for every step, and until the hub has every pane.
+        this.setup = new SetupQueue(() => {
+            if (!this.hub.deferred) this.undefer();
+        });
         this.source = '';
         this.lastResult = {code: -1, timedOut: false, stdout: [], stderr: []};
         this.lastTimeTaken = 0;
@@ -173,10 +182,16 @@ export class Executor extends Pane<ExecutorState> {
         this.eventHub.emit('requestTheme');
         new ExecutionCompilationOptions(this, this.id, result => result.buildResult ?? result.result);
 
-        this.postInit(state);
+        this.queueSetup(() => this.loadState(state));
     }
 
-    private async postInit(state: PaneState & ExecutorState) {
+    /** Runs a step of our setup after those already asked for: until none is left, nothing compiles. */
+    private queueSetup(step: () => Promise<void>): Promise<void> {
+        this.deferCompiles = true;
+        return this.setup.run(step);
+    }
+
+    private async loadState(state: PaneState & ExecutorState) {
         await this.initLangAndCompiler(state);
         if (state.options === undefined && !this.optionsChangedBeforeInitialStateLoad) {
             this.options =
@@ -204,7 +219,6 @@ export class Executor extends Pane<ExecutorState> {
 
         if (!this.hub.deferred) {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
-            this.undefer();
         }
     }
 
@@ -252,7 +266,7 @@ export class Executor extends Pane<ExecutorState> {
         const result = await this.hub.compilerService.processFromLangAndCompiler(langId, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? '';
-        this.updateLibraries();
+        await this.updateLibraries();
     }
 
     close(): void {
@@ -348,6 +362,7 @@ export class Executor extends Pane<ExecutorState> {
             });
             return;
         }
+        const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
         this.hub.compilerService
             .expandToFiles(this.source)
             .then((sourceAndFiles: SourceAndFiles) => {
@@ -359,14 +374,19 @@ export class Executor extends Pane<ExecutorState> {
                     files: sourceAndFiles.files,
                 };
                 if (bypassCache) request.bypassCache = bypassCache;
+                // Read with the upstream's request, not before the expansion: either may change meanwhile.
+                const upstreamError = sourceEditor?.getUpstreamError();
+                sourceEditor?.useUpstream(request, this.compiler);
                 if (!this.compiler) {
-                    this.onCompileResponse(request, this.errorResult('<Please select a compiler>'), false);
+                    this.answerNow(request, this.errorResult('<Please select a compiler>'));
+                } else if (upstreamError) {
+                    this.answerNow(request, this.errorResult(`<${upstreamError}>`));
                 } else {
                     this.sendCompile(request);
                 }
             })
             .catch(error => {
-                this.onCompileResponse(
+                this.answerNow(
                     {
                         source: this.source,
                         compiler: this.compiler?.id || '',
@@ -377,7 +397,6 @@ export class Executor extends Pane<ExecutorState> {
                     this.errorResult(
                         'Failed to expand includes: ' + (error instanceof Error ? error.message : String(error)),
                     ),
-                    false,
                 );
             });
     }
@@ -456,9 +475,11 @@ export class Executor extends Pane<ExecutorState> {
         return executionStatusWording;
     }
 
-    private requestProgress(): RequestProgress {
+    // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
+    private requestProgress(isCurrent = () => true): RequestProgress {
         return {
             onStatus: status => {
+                if (!isCurrent()) return;
                 const description = describeRequestStatus(status, this.statusWording());
                 if (description) this.compileTimeLabel.text(` - ${description}`);
             },
@@ -500,8 +521,21 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
+    // Answers without asking the server. The response to a request still in flight would arrive after this and replace
+    // it, so it's dropped, along with any request waiting behind it.
+    private answerNow(request: CompilationRequest, result: CompilationResult): void {
+        this.pendingRequest = undefined;
+        this.pendingRequestSentAt = 0;
+        this.nextRequest = null;
+        this.onCompileResponse(request, result, false);
+    }
+
     sendCompile(request: CompilationRequest): void {
-        const onCompilerResponse = this.onCompileResponse.bind(this);
+        const onCompilerResponse = (request: CompilationRequest, result: CompilationResult, cached: boolean) => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.onCompileResponse(request, result, cached);
+        };
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
@@ -513,10 +547,12 @@ export class Executor extends Pane<ExecutorState> {
             this.eventHub.emit('executeCompiling', this.id, this.compiler);
         }
         this.pendingRequestSentAt = Date.now();
-        // After a short delay, give the user some indication that we're working on their
-        // compilation.
+        this.pendingRequest = request;
         this.hub.compilerService
-            .submit(request, this.requestProgress())
+            .submit(
+                request,
+                this.requestProgress(() => request === this.pendingRequest),
+            )
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -912,17 +948,24 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     async initLibraries(state: PaneState & ExecutorState): Promise<void> {
+        // Without its libraries the pane still needs a widget, which the next language or compiler change fills.
+        let possibleLibs: LanguageLibs | null = null;
+        try {
+            possibleLibs = await LibUtils.getSupportedLibraries(
+                this.compiler ? this.compiler.libsArr : [],
+                this.currentLangId,
+                this.compiler?.remote ?? undefined,
+            );
+        } catch (e) {
+            SentryCapture(e, 'Executor.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.currentLangId,
             this.compiler,
             this.libsButton,
             state,
             this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
-                this.compiler ? this.compiler.libsArr : [],
-                this.currentLangId,
-                this.compiler?.remote ?? undefined,
-            ),
+            possibleLibs,
         );
         // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
         await this.libsWidget.stateLoaded;
@@ -946,6 +989,7 @@ export class Executor extends Pane<ExecutorState> {
         });
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('settingsChange', this.onSettingsChange, this);
         this.eventHub.on('requestCompilation', this.onRequestCompilation, this);
         this.eventHub.on('resendExecution', this.onResendExecutionResult, this);
@@ -1049,7 +1093,13 @@ export class Executor extends Pane<ExecutorState> {
             }
         });
 
-        this.eventHub.on('initialised', this.undefer, this);
+        this.eventHub.on(
+            'initialised',
+            () => {
+                if (!this.setup.busy) this.undefer();
+            },
+            this,
+        );
 
         if (MutationObserver !== undefined) {
             new MutationObserver(this.resize.bind(this)).observe(this.execStdinField[0], {
@@ -1125,14 +1175,17 @@ export class Executor extends Pane<ExecutorState> {
         this.resize();
     }
 
-    async onCompilerChange(value: string): Promise<void> {
-        this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
-        this.updateLibraries();
-        // Let the overrides catch up with the new compiler before they are saved and compiled with.
-        await this.compilerShared.updateState(this.getCurrentState());
-        this.updateState();
-        this.compile();
-        this.updateCompilerUI();
+    onCompilerChange(value: string): Promise<void> {
+        return this.queueSetup(async () => {
+            this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
+            // As for a compiler: the step, and so the deferred compile, waits for the new compiler's libraries.
+            await this.updateLibraries();
+            // Let the overrides catch up with the new compiler before they are saved and compiled with.
+            await this.compilerShared.updateState(this.getCurrentState());
+            this.updateState();
+            this.needsCompile = true;
+            this.updateCompilerUI();
+        });
     }
 
     onToggleWrapChange(): void {
@@ -1151,6 +1204,7 @@ export class Executor extends Pane<ExecutorState> {
             this.sourceEditorId ?? -1,
             this.sourceTreeId ?? -1,
             this.getSourceName(),
+            this.paneName,
         );
     }
 
@@ -1174,6 +1228,16 @@ export class Executor extends Pane<ExecutorState> {
         }
     }
 
+    onEditorReplace(editor: number, newEditor: number): void {
+        if (editor !== this.sourceEditorId) return;
+        this.sourceEditorId = newEditor;
+        this.updateTitle();
+        this.updateState();
+        // The new editor learns of us, and sends us its text; panes listing executors learn our new source.
+        this.eventHub.emit('executorOpen', this.id, newEditor);
+        this.sendExecutor();
+    }
+
     override getCurrentState(): ExecutorState & PaneState {
         const state: ExecutorState & PaneState = {
             id: this.id,
@@ -1184,7 +1248,7 @@ export class Executor extends Pane<ExecutorState> {
             options: this.options,
             execArgs: this.executionArguments,
             execStdin: this.executionStdin,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId,
             compilationPanelShown: !this.panelCompilation.hasClass('d-none'),
             compilerOutShown: !this.compilerOutputSection.hasClass('d-none'),
@@ -1270,8 +1334,10 @@ export class Executor extends Pane<ExecutorState> {
         this.settings = _.clone(newSettings);
     }
 
+    // Never rejects, like the compiler's: a language change waits for it while compiles are deferred.
     async updateLibraries(): Promise<void> {
-        if (this.libsWidget) {
+        if (!this.libsWidget) return;
+        try {
             let filteredLibraries: LanguageLibs = {};
             if (this.compiler) {
                 filteredLibraries = await LibUtils.getSupportedLibraries(
@@ -1281,31 +1347,51 @@ export class Executor extends Pane<ExecutorState> {
                 );
             }
 
-            this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+            await this.libsWidget.setNewLangId(this.currentLangId, this.compiler?.id ?? '', filteredLibraries);
+        } catch (e) {
+            SentryCapture(e, 'Executor.updateLibraries');
         }
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
-        if (this.sourceEditorId === editorId && this.currentLangId) {
-            const languages = languagesService.getLanguagesOrFail();
-            const oldLangId = this.currentLangId;
-            this.currentLangId = newLangId;
-            // Store the current selected stuff to come back to it later in the same session (Not state stored!)
-            this.infoByLang[oldLangId] = {
-                compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
-                options: this.options,
-                overrides: this.compilerShared.getOverrides(),
-                execArgs: this.executionArguments,
-                execStdin: this.executionStdin,
-            };
-            const info = this.infoByLang[this.currentLangId];
-            this.initLangAndCompiler({compilerName: '', id: 0, lang: newLangId, compiler: info?.compiler ?? ''}).then(
-                () => {
-                    this.updateCompilersSelector(info);
-                    this.updateCompilerUI();
-                    this.updateState();
-                },
-            );
+        // As for a compiler: after our own state and libraries have loaded.
+        if (this.sourceEditorId === editorId) this.queueSetup(() => this.changeLanguage(newLangId));
+    }
+
+    private async changeLanguage(newLangId: string) {
+        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        // Its editor's language now, rather than when the change was queued: e.g. a link's editor with no language of its
+        // own announces a default one, then takes this pane's.
+        if (editor?.currentLanguage) newLangId = editor.currentLanguage.id;
+        if (!this.currentLangId || newLangId === this.currentLangId) return;
+        const languages = languagesService.getLanguagesOrFail();
+        const oldLangId = this.currentLangId;
+        this.currentLangId = newLangId;
+        // Store the current selected stuff to come back to it later in the same session (Not state stored!)
+        this.infoByLang[oldLangId] = {
+            compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
+            options: this.options,
+            overrides: this.compilerShared.getOverrides(),
+            execArgs: this.executionArguments,
+            execStdin: this.executionStdin,
+        };
+        // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+        // needs), on top of its own, and their options for a language it hasn't had.
+        const remembered = this.infoByLang[this.currentLangId];
+        const start = editor?.newPaneStart();
+        await this.initLangAndCompiler({
+            compilerName: '',
+            id: 0,
+            lang: newLangId,
+            compiler: remembered?.compiler ?? '',
+        });
+        if (start?.libs) this.libsWidget?.addLibs(start.libs);
+        this.updateCompilersSelector(remembered ?? {options: start?.options});
+        this.updateCompilerUI();
+        this.updateState();
+        // Its text in the new language came while we had the old one, which ignored it, so take it now.
+        if (editor && this.sourceEditorId && !this.sourceTreeId) {
+            this.onEditorChange(this.sourceEditorId, editor.getSource() ?? '', editor.currentLanguage?.id ?? '');
         }
     }
 
@@ -1330,7 +1416,7 @@ export class Executor extends Pane<ExecutorState> {
         });
     }
 
-    updateCompilersSelector(info: LangInfo | undefined): void {
+    updateCompilersSelector(info: Partial<LangInfo> | undefined): void {
         this.compilerPicker.update(this.currentLangId, this.compiler?.id ?? '');
         this.options = info?.options || '';
         this.optionsField.val(this.options);
@@ -1347,5 +1433,11 @@ export class Executor extends Pane<ExecutorState> {
 
     onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {}
 
-    onCompiler(compilerId: number, compiler: CompilerInfo, options: string, editorId: number, treeId: number): void {}
+    onCompiler(
+        compilerId: number,
+        compiler: CompilerInfo | null,
+        options: string,
+        editorId: number,
+        treeId: number,
+    ): void {}
 }

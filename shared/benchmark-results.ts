@@ -22,12 +22,18 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {isString} from '../../shared/common-utils.js';
-import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {isString} from './common-utils.js';
 
-// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws.
+// Turns Google Benchmark's JSON (written by the user's program, so untrusted) into what the benchmark pane draws, and
+// what the MCP compile tool returns in benchmark mode.
 
 export const DEFAULT_BENCHMARK_LIB = {name: 'benchmark', ver: '162'};
+
+// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
+// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
+export const DEFAULT_BENCHMARK_ARGS =
+    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
 
 export type Normalisation = 'absolute' | 'baseline' | 'noop';
 
@@ -541,6 +547,27 @@ export function resultsNotice(result: CompilationResult, hadArtifact: boolean, r
     if (result.code !== 0) return undefined;
     if (hadArtifact) return 'Google Benchmark wrote results, but none of them could be read.';
     return 'No benchmark results: is this a Google Benchmark program (BENCHMARK(...) and BENCHMARK_MAIN())?';
+}
+
+/**
+ * The event a pane asks perf to sample on: the user's choice while the site still offers that event. Otherwise none,
+ * which leaves the event to the host that runs the benchmark. The first event the site offers is that host's own, so
+ * choosing it asks for nothing either, and the request is the same one a pane with no picker sends.
+ */
+export function offeredPerfEvent(choice: unknown, offered: string[]): string | undefined {
+    return typeof choice === 'string' && offered.indexOf(choice) > 0 ? choice : undefined;
+}
+
+// On a virtual machine, sampling on a timer slows a benchmark less than sampling on a hardware counter.
+const PERF_EVENT_HINTS = new Map([
+    ['cpu-clock', 'lower overhead'],
+    ['task-clock', 'lower overhead'],
+]);
+
+/** How the picker names an event: `perf: cycles (default)`, `perf: cpu-clock (lower overhead)`. */
+export function perfEventLabel(event: string, isDefault: boolean): string {
+    const hint = isDefault ? 'default' : PERF_EVENT_HINTS.get(event);
+    return hint ? `perf: ${event} (${hint})` : `perf: ${event}`;
 }
 
 // The last -O flag is the one that counts; -O0 and -Og are the usual ways to ask for an unoptimised build.

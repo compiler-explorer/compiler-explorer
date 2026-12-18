@@ -24,7 +24,13 @@
 
 import path from 'node:path';
 
-import {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CacheKey,
+    CompilationCacheKey,
+    CompilationResult,
+    ExecutionOptionsWithEnv,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {unwrap} from '../assert.js';
@@ -33,36 +39,45 @@ import {BaseCompiler} from '../base-compiler.js';
 const V_DEFAULT_BACKEND = 'c';
 
 export class VCompiler extends BaseCompiler {
-    outputFileExt = `.${V_DEFAULT_BACKEND}`;
-
     static get key() {
         return 'v';
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string, userOptions?: string[]) {
         const options = unwrap(userOptions);
-        if (options) {
-            if (options.includes('-h') || options.includes('--help')) {
-                return [];
-            }
-
-            const backend = this.getBackendFromOptions(options);
-            const outputFileExt = this.getFileExtForBackend(backend);
-            if (outputFileExt !== undefined) {
-                this.outputFileExt = outputFileExt;
-            }
-        }
+        if (options.includes('-h') || options.includes('--help')) return [];
 
         const compilerOptions: string[] = [];
         if (!filters.binary) {
-            compilerOptions.push('-o', this.filename(this.patchOutputFilename(outputFilename)));
+            compilerOptions.push('-o', this.filename(outputFilename));
         }
 
         if (!filters.labels) {
             compilerOptions.push('-skip-unused');
         }
 
+        // -g only adds a name section to a wasm module, so the disassembly can name its functions.
+        if (this.getBackendFromOptions(options) === 'wasm') {
+            compilerOptions.push('-g');
+        }
+
         return compilerOptions;
+    }
+
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
+        // The wasm and native backends write a binary, which can only be shown disassembled. It has no line
+        // information, so the library code filter, which keeps only functions with source lines, would hide all of it.
+        const backend = this.getBackendFromOptions(options);
+        if (backend === 'wasm' || backend === 'native') {
+            filters.binaryObject = true;
+            filters.libraryCode = false;
+        }
     }
 
     override async processAsm(result: any, filters: ParseFiltersAndOutputOptions, options: string[]): Promise<any> {
@@ -82,6 +97,17 @@ export class VCompiler extends BaseCompiler {
         }
     }
 
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        if (this.getBackendFromOptions(result.compilationOptions ?? []) !== 'c') {
+            return {error: 'Only C output (the default -b c) can be handed on'};
+        }
+        return super.getHandoffOutputs(result, outputFilename, filters);
+    }
+
     override getSharedLibraryPathsAsArguments(libraries: SelectedLibraryVersion[], libDownloadPath?: string) {
         return [];
     }
@@ -90,8 +116,11 @@ export class VCompiler extends BaseCompiler {
         return [];
     }
 
-    override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
-        return path.join(dirPath, 'output' + this.outputFileExt);
+    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
+        // Named for the request's own backend: one compiler object serves every request.
+        const options = this.isCacheKey(key) ? key.options : [];
+        const ext = this.getFileExtForBackend(this.getBackendFromOptions(options)) ?? `.${V_DEFAULT_BACKEND}`;
+        return path.join(dirPath, 'output' + ext);
     }
 
     override async runCompiler(
@@ -149,18 +178,6 @@ export class VCompiler extends BaseCompiler {
                 return undefined;
             }
         }
-    }
-
-    patchOutputFilename(outputFilename: string): string {
-        const parts = outputFilename.split('.');
-
-        if (this.outputFileExt === '') {
-            parts.pop();
-            return parts.join('.');
-        }
-
-        parts[parts.length - 1] = this.outputFileExt.split('.')[1];
-        return parts.join('.');
     }
 
     removeUnusedLabels(input: string[]): string[] {

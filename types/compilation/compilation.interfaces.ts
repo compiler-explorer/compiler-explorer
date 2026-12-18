@@ -135,6 +135,11 @@ export type CompilationRequestOptions = {
         produceLeanC?: LeanCOptions | null;
         produceClojureMacroExp?: boolean;
         produceYul?: YulBackendOptions | null;
+        produceHandoff?: boolean;
+        // Files of the request to compile as translation units of their own, and link with the source.
+        extraUnits?: string[];
+        // The compile whose hand-off is this compile's source and files, as that compile's own request.
+        upstream?: UpstreamRequest;
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
@@ -179,10 +184,36 @@ export type CompilationRequest = {
     bypassCache?: BypassCache;
 };
 
+/** A compile request, with what finds its compiler, whose hand-off another compile takes as its input. */
+export type UpstreamRequest = Pick<CompilationRequest, 'source' | 'compiler' | 'options'> &
+    Partial<Pick<CompilationRequest, 'lang' | 'files'>>;
+
 export type PPOutput = {
     numberOfLinesFiltered: number;
     output: string;
 };
+
+/** A compiler's intermediate output, for another compiler to take as its input. */
+export type Handoff =
+    | {
+          /** The CE language id of the files. */
+          lang: string;
+          files: FiledataPair[];
+          mainFile: string;
+          /**
+           * Files to compile as translation units of their own, and link with the main file. Requesters don't get
+           * their contents: the server adds them to a compile that names this one as its upstream.
+           */
+          extraUnits?: string[];
+          /** Changes when the extra units do. */
+          extraUnitsDigest?: string;
+          /**
+           * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
+           * hand-off names it, e.g. in #line directives), or null.
+           */
+          lineSources?: {file: string; lines: (number | null)[]};
+      }
+    | {error: string};
 
 export type CompilationResult = {
     code: number;
@@ -212,6 +243,7 @@ export type CompilationResult = {
     downloads?: BuildEnvDownloadInfo[];
     gccDumpOutput?: GccDumpOutput;
     languageId?: string;
+    handoff?: Handoff;
     asmKeywordTypes?: string[];
     result?: CompilationResult; // cmake inner result
 
@@ -262,6 +294,7 @@ export type CompilationResult = {
     buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
+    packageStoreFailed?: boolean;
     execTime?: number;
     processExecutionResultTime?: number;
     objdumpTime?: number;

@@ -85,7 +85,7 @@ describe('In-memory caches', () => {
     it('should evict old objects', async () => {
         const cache = new InMemoryCache('test', 1);
         await cache.put('a key', 'a value', 'bob');
-        const promises: Promise<void>[] = [];
+        const promises: Promise<boolean>[] = [];
         const oneK = ''.padEnd(1024);
         for (let i = 0; i < 1024; i++) {
             promises.push(cache.put(`key${i}`, oneK));
@@ -141,7 +141,7 @@ describe('On disk caches', () => {
         const tempDir = newTempDir();
         const cache = new OnDiskCache('test', tempDir, 1);
         await cache.put('a key', 'a value', 'bob');
-        const promises: Promise<void>[] = [];
+        const promises: Promise<boolean>[] = [];
         const oneHundredK = ''.padEnd(1024 * 100);
         for (let i = 0; i < 12; i++) {
             promises.push(cache.put(`key${i}`, oneHundredK));
@@ -203,6 +203,25 @@ describe('S3 tests', () => {
         await expect(cache.get('doesntmatter')).resolves.toHaveProperty('hit', false);
         expect(cache.stats()).toEqual({hits: 0, puts: 0, gets: 1});
         expect(err.toString()).toEqual('Error: Some s3 error');
+    });
+
+    it('says whether a put stored the value', async () => {
+        const cache = new S3Cache('test', 'test.bucket', 'cache', 'uk-north-1', () => {});
+        await expect(cache.put('k', Buffer.from('v'))).resolves.toBe(true);
+        mockS3.on(PutObjectCommand).rejects('Some s3 error');
+        await expect(cache.put('k', Buffer.from('v'))).resolves.toBe(false);
+    });
+
+    it('counts a layered put as stored by its shared tier alone', async () => {
+        const shared = new S3Cache('test', 'test.bucket', 'cache', 'uk-north-1', () => {});
+        const full = new InMemoryCache('full', 1);
+        full.putInternal = async () => {
+            throw new Error('disk full');
+        };
+        await expect(new MultiCache('multi', full, shared).put('k', Buffer.from('v'))).resolves.toBe(true);
+        mockS3.on(PutObjectCommand).rejects('Some s3 error');
+        const local = new InMemoryCache('local', 1);
+        await expect(new MultiCache('multi', local, shared).put('k', Buffer.from('v'))).resolves.toBe(false);
     });
 
     it('names a shared object only once it is stored', async () => {

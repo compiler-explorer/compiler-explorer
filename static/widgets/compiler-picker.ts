@@ -31,6 +31,7 @@ import {CompilerService} from '../compiler-service.js';
 import {EventHub} from '../event-hub.js';
 import {Hub} from '../hub.js';
 import {localStorage} from '../local.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import {CompilerPickerPopup} from './compiler-picker-popup.js';
 
 type Favourites = {
@@ -165,6 +166,7 @@ export class CompilerPicker {
             },
         });
 
+        highlightBestMatchOnSearch(this.tomSelect);
         this.tomSelect.on('dropdown_open', () => {
             const tomSelect = unwrap(this.tomSelect);
             // TomSelect focuses its input while opening. If something takes the focus straight back (a modal's focus

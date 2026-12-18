@@ -1396,6 +1396,31 @@ html[data-theme='one-dark'] {
     cursor: pointer;
 }
 
+// A compiler's list of panes can be longer than the window is tall.
+.new-pane-dropdown {
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
+.read-only-note {
+    display: none;
+    align-items: center;
+    font-size: small;
+    opacity: 0.8;
+}
+
+// A derived editor shows another compiler's output, which can't be edited: hatch it like a disabled control.
+.derived-editor {
+    .read-only-note {
+        display: flex;
+    }
+
+    .monaco-editor-background,
+    .monaco-editor .margin {
+        background-image: repeating-linear-gradient(-45deg, rgba(128, 128, 128, 0.07) 0 6px, transparent 6px 12px);
+    }
+}
+
 .ctrlSNothing {
     font-size: small;
     border: none;
@@ -1784,6 +1809,11 @@ span.lib-info {
         max-width: max-content;
         flex: 1 1 8rem;
         text-overflow: ellipsis;
+    }
+
+    .benchmark-perf-event {
+        width: auto;
+        flex: 0 0 auto;
     }
 
     .benchmark-chart-menu {

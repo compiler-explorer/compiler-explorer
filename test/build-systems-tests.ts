@@ -1211,7 +1211,7 @@ describe('Make build system', () => {
         const env = makeMakeEnv();
         const compiler = makeCppCompiler(env);
         const prepare = vi.spyOn(compiler, 'prepareArtifactExecution');
-        const store = vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+        const store = vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(true);
 
         class Builds extends MakeBuildSystem {
             override async getBuildPlan(): Promise<BuildPlan> {
@@ -1278,7 +1278,7 @@ describe('Make build system', () => {
             const env = makeMakeEnv();
             const compiler = makeCppCompiler(env);
             vi.spyOn(compiler, 'setupBuildEnvironment').mockResolvedValue(unavailable);
-            vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(undefined);
+            vi.spyOn(compiler as any, 'storePackageWithExecutable').mockResolvedValue(true);
 
             class NoSteps extends MakeBuildSystem {
                 override async getBuildPlan(): Promise<BuildPlan> {

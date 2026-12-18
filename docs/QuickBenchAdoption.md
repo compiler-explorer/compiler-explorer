@@ -326,6 +326,32 @@ Hosts landed on: Ice Lake 8375C (19 runs in A, 21 in B), Sapphire Rapids 8488C (
 5. **Bimodal results on one CPU model.** On EPYC 7R13, StringCreation came out at either 0.86 ns or 1.96 ns per run, nothing between, with both Debug and Release builds; other benchmarks in the same runs didn't move. Cause not established (code alignment or an SMT sibling are guesses). Another reason to say "compare within one run".
 6. **CPU model.** GB 1.6.1's JSON has no CPU model (`host_name` is "ce"). Reading `/proc/cpuinfo` from inside the sandbox works, so the pane can get it that way ([#9725](https://github.com/compiler-explorer/compiler-explorer/issues/9725), [#9726](https://github.com/compiler-explorer/compiler-explorer/issues/9726)).
 
+## 12. Memory-bound code on the profile hosts (2026-12-17)
+
+For [#9892](https://github.com/compiler-explorer/compiler-explorer/issues/9892): the profile hosts' steadiness had only been measured with a loop that stays in L1.
+
+**Setup.** 30 sequential runs on prod over 12 minutes, through the public compile API with `bypassCache: 2`, gcc 13.2 `-O3 -std=c++20 -march=x86-64-v3`, the Release build of Google Benchmark 1.6.1 and the pane's default arguments (median of 5 × 0.1 s). Each run was three requests, one per kind of benchmark, and all 90 landed on the same host, a Xeon 6975P-C. The benchmarks are a pointer chase through randomly ordered cache lines, a sum of `int`s, and a `memcpy` (its size is both buffers together).
+
+**Which size is in which cache.** The guest is told L3 is 480 MiB, more than the sandbox's 200 MiB memory limit, but a benchmark gets far less. A chase that visits each page's lines together, so that TLB misses hardly count, took 18 ns a load up to 32 MiB and 50 ns at 64 MiB. A random chase over 128 MiB took the same time (155 ns) as one whose lines had all been flushed to memory first (161 ns). So 8 MiB is L3, 128 MiB is mostly memory, and 32 MiB is near the edge.
+
+**CV of CPU time between runs, and the median CV between the repetitions within a run:**
+
+| Size | Chase: between | within | Sum: between | within | Memcpy: between | within |
+|---|---|---|---|---|---|---|
+| 16 KiB (L1) | 0.07% | 0.14% | 0.07% | 0.11% | 0.07% | 0.06% |
+| 8 MiB (L3) | 0.9% | 0.2% | 0.2% | 0.4% | 0.2% | 0.4% |
+| 32 MiB (edge of L3) | **29%** | 18% | 0.4% | 0.3% | 0.2% | 0.3% |
+| 128 MiB (memory) | **8.3%** | 2.4% | **10%** | 5.2% | 2.5% | 2.3% |
+
+**What it says:**
+
+1. **L1 and L3 are steady**, within the 1% the test box showed.
+2. **Past L3 is much noisier.** The 32 MiB chase ranged from 42% below its median to 56% above, and the 128 MiB sum from 23% below to 16% above. The 128 MiB chase was mostly within 2%, but 4 of the 30 runs were 11 to 34% faster.
+3. **More repetitions wouldn't fix it.** If the repetitions were independent, the median of 5 would vary between runs by about half the CV within a run. For the 32 MiB chase and the 128 MiB chase and sum it varied by 1.7 to 3.4 times that CV, so most of the noise is fixed for the life of the process. A likely cause is which physical pages the buffer gets, and so how much of it L3 can hold; that's an inference, not verified. The default stays at 5.
+4. **The pane's ± stddev understates it**, because it only sees the repetitions within a run. The pane's footer now says so.
+
+**Caveats:** one host and one 12-minute window, so this doesn't show differences between profile hosts or busier neighbours at other times of day.
+
 ## Sources
 
 - Code read: `FredTingaud/quick-bench-back-end` (`src/libquick.js`, `src/tools.js`, `app-quick.js`, `run-docker`, `deploy`, `seccomp.js`, `test/`), `FredTingaud/quick-bench-front-end` (`quick-bench/src/QuickBenchmark.js`, `QuickChart.js`, `AssemblyEditor.js`, `components/TimeChart.js`, `CompileConfig.js`, `HashParser.js`, `CEButton.js`, dialogs), `FredTingaud/quick-bench-docker` (`containers.json`, `dockerfiles/`, `commands/`), `FredTingaud/bench-runner`.

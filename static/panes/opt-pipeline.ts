@@ -36,7 +36,7 @@ import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compila
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {disposeDiffEditor, extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {Toggles} from '../widgets/toggles.js';
@@ -120,6 +120,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
             maxOptions: 1000,
             onChange: (e: string) => this.selectGroup(e),
         });
+        highlightBestMatchOnSearch(this.groupSelector);
         this.groupSelector.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = unwrap(this.groupSelector).getOption(this.state.selectedGroup);

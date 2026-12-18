@@ -26,6 +26,7 @@ import {Buffer} from 'buffer';
 
 import type {GetResult} from '../../types/cache.interfaces.js';
 import {unwrap} from '../assert.js';
+import {logger} from '../logger.js';
 import {BaseCache} from './base.js';
 
 // A write-through multiple cache.
@@ -85,7 +86,16 @@ export class MultiCache extends BaseCache {
         return {hit: false};
     }
 
-    async putInternal(object: string, value: Buffer, creator?: string): Promise<void> {
-        await Promise.all(this.upstream.map(cache => cache.put(object, value, creator)));
+    // Stored means stored where another process can read it, if any tier is shared: that is the copy a remote
+    // execution fetches, so a local tier failing must not hide it, nor a local tier succeeding stand in for it.
+    async putInternal(object: string, value: Buffer, creator?: string): Promise<boolean> {
+        const results = await Promise.allSettled(this.upstream.map(cache => cache.put(object, value, creator)));
+        const counted = this.isShared ? this.upstream.map(cache => cache.isShared) : this.upstream.map(() => true);
+        let stored = true;
+        results.forEach((result, i) => {
+            if (result.status === 'rejected') logger.error(`${this.cacheName}: put ${object} failed`, result.reason);
+            if (counted[i] && !(result.status === 'fulfilled' && result.value)) stored = false;
+        });
+        return stored;
     }
 }

@@ -343,17 +343,20 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
     it('stops a download part way through when the compilation is aborted', async () => {
         const downloadPath = await temp.mkdir('ce-conan-test');
         const abort = new AbortController();
+        const context = {downloadedBytes: 0, signal: abort.signal};
+        // stalled.tgz never finishes and the default no-progress timeout outlasts the test's, so only the abort can
+        // end this.
+        const download = setup.downloadAndExtractPackage(
+            'somelib',
+            '1.0',
+            downloadPath,
+            `${baseUrl}/stalled.tgz`,
+            context,
+        );
+        await vi.waitFor(() => expect(context.downloadedBytes).toBeGreaterThan(0));
         // As download() does it: no reason given.
-        setTimeout(() => abort.abort(), 300);
-        const start = Date.now();
-        await expect(
-            setup.downloadAndExtractPackage('somelib', '1.0', downloadPath, `${baseUrl}/trickle.tgz`, {
-                downloadedBytes: 0,
-                signal: abort.signal,
-            }),
-        ).rejects.toMatchObject({name: 'AbortError'});
-        // trickle.tgz takes about 1.4s to arrive in full.
-        expect(Date.now() - start).toBeLessThan(1000);
+        abort.abort();
+        await expect(download).rejects.toMatchObject({name: 'AbortError'});
     }, 10_000);
 
     it('writes several files at once, up to maxConcurrentWrites', async () => {
@@ -420,9 +423,11 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
         const {fetchTimeoutMs} = setup as any;
         (setup as any).fetchTimeoutMs = 200;
         const mkdir = fs.promises.mkdir;
-        // The whole package arrives at once, then each of its directories takes a while to make.
+        // The whole package arrives at once, then each of its directories takes 100 ms to make. That time passes
+        // on a fake clock, so a slow runner's own delays can't add to it and only the extraction counts.
+        vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
         vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (...args: Parameters<typeof mkdir>) => {
-            await new Promise(resolve => setTimeout(resolve, 100));
+            vi.advanceTimersByTime(100);
             return mkdir(...args);
         });
         try {
@@ -433,6 +438,7 @@ describe('BuildEnvSetupCeConanDirect.downloadAndExtractPackage', () => {
                 );
             }
         } finally {
+            vi.useRealTimers();
             Object.assign(setup, {fetchTimeoutMs});
         }
     }, 10_000);

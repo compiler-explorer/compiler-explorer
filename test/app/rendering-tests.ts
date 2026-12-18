@@ -168,6 +168,7 @@ describe('Rendering Module', () => {
                 readOnly: 'true',
                 hideEditorToolbars: 'true',
                 language: 'c++',
+                theme: 'dark',
                 disallowed: 'value', // This should be filtered out
                 malicious: 'script', // Another disallowed property
             };
@@ -178,6 +179,7 @@ describe('Rendering Module', () => {
             expect(result).toHaveProperty('readOnly');
             expect(result).toHaveProperty('hideEditorToolbars');
             expect(result).toHaveProperty('language');
+            expect(result).toHaveProperty('theme', 'dark');
 
             // Check security filtering of untrusted parameters
             expect(result).not.toHaveProperty('disallowed');

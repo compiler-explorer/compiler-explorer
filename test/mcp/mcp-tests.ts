@@ -296,6 +296,62 @@ describe('MCP shortlink tool', () => {
         expect(config.sessions[0].compilers[0].libs).toEqual([{id: 'boost', ver: '188'}]);
     });
 
+    it('opens a benchmark pane with Google Benchmark linked when asked, and reads it back', async () => {
+        const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
+        const api = {
+            languages: {'c++': {supportsBenchmark: true}},
+            getLibrariesAsArray: () => [],
+        } as unknown as ApiHandler;
+        registerShortlinkTools(fakeServer, storageHandler, api, 'https://example.org', req);
+
+        await toolHandlers.generate_short_url({
+            source: 'BENCHMARK_MAIN();',
+            language: 'c++',
+            compiler: 'g161',
+            options: '-O2',
+            benchmark: true,
+        });
+
+        const config = JSON.parse((storageHandler.storeItem as any).mock.calls[0][0].config);
+        expect(config.sessions[0].compilers).toBeUndefined();
+        expect(config.sessions[0].executors).toEqual([
+            {
+                compiler: {id: 'g161', options: '-O2', libs: [{id: 'benchmark', ver: '162'}]},
+                compilerVisible: true,
+                compilerOutputVisible: true,
+                arguments: '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true',
+                benchmark: {},
+            },
+        ]);
+
+        (storageHandler.expandId as any).mockResolvedValue({config: JSON.stringify(config)});
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].benchmarks).toEqual([
+            {
+                compiler: 'g161',
+                options: '-O2',
+                libraries: [{id: 'benchmark', version: '162'}],
+                executeArgs:
+                    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true',
+            },
+        ]);
+    });
+
+    it('reads a benchmark pane saved without arguments as having the defaults', async () => {
+        const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
+        (storageHandler.expandId as any).mockResolvedValue({
+            config: JSON.stringify({
+                sessions: [{language: 'c++', source: 'x', executors: [{compiler: {id: 'g161'}, benchmark: {}}]}],
+            }),
+        });
+        registerShortlinkTools(fakeServer, storageHandler, fakeApiHandler, 'https://example.org', req);
+
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].benchmarks[0].executeArgs).toBe(
+            '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true',
+        );
+    });
+
     it('returns the expanded config for get_shortlink_info in compile-ready shape', async () => {
         const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
         // Saved config uses the legacy shape: compilers[].id / .libs[].ver
@@ -307,7 +363,14 @@ describe('MCP shortlink tool', () => {
                         {
                             language: 'c++',
                             source: 'int main(){}',
-                            compilers: [{id: 'g161', options: '-O2', libs: [{id: 'boost', ver: '188'}]}],
+                            compilers: [
+                                {
+                                    id: 'g161',
+                                    options: '-O2',
+                                    libs: [{id: 'boost', ver: '188'}],
+                                    downstream: [{language: 'c++', compilers: [{id: 'clang', options: '-O1'}]}],
+                                },
+                            ],
                         },
                     ],
                 }),
@@ -322,17 +385,19 @@ describe('MCP shortlink tool', () => {
             compiler: 'g161',
             options: '-O2',
             libraries: [{id: 'boost', version: '188'}],
+            downstream: [{compiler: 'clang', options: '-O1', libraries: []}],
         });
     });
 });
 
-function makeFakeServer(): {fakeServer: any; toolHandlers: Record<string, (args: any) => Promise<any>>} {
-    const toolHandlers: Record<string, (args: any) => Promise<any>> = {};
+function makeFakeServer(): {fakeServer: any; toolHandlers: Record<string, (args: any, extra?: any) => Promise<any>>} {
+    const toolHandlers: Record<string, (args: any, extra?: any) => Promise<any>> = {};
     const fakeServer = {
         // The MCP SDK's server.tool overload accepts either (name, description, schema, handler)
         // or (name, description, handler). Last argument is always the handler.
         tool: (name: string, ..._rest: unknown[]) => {
-            toolHandlers[name] = _rest[_rest.length - 1] as (args: any) => Promise<any>;
+            const handler = _rest[_rest.length - 1] as (args: any, extra: any) => Promise<any>;
+            toolHandlers[name] = (args, extra = {}) => handler(args, extra);
         },
     };
     return {fakeServer, toolHandlers};
@@ -875,8 +940,63 @@ describe('MCP compile tool', () => {
         };
         return {
             findCompiler: () => fakeBaseCompiler,
+            compileHere: (compiler: typeof fakeBaseCompiler, r: any, onWaiting?: unknown) =>
+                compiler.compile(
+                    r.source,
+                    r.options,
+                    r.backendOptions,
+                    r.filters,
+                    r.bypassCache,
+                    r.tools,
+                    r.executeParameters,
+                    r.libraries,
+                    [],
+                    onWaiting,
+                ),
         } as unknown as CompileHandler;
     }
+
+    it('reports progress while a long compile waits, to a client that asked for it', async () => {
+        vi.useFakeTimers();
+        try {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compiler = compileHandler.findCompiler('c++', 'g142') as any;
+            let finish!: () => void;
+            compiler.compile.mockImplementation(async (...args: any[]) => {
+                const onWaiting = args[9];
+                onWaiting(listener => listener({state: 'waiting-for-host', queueDepth: 2}));
+                await new Promise<void>(resolve => {
+                    finish = resolve;
+                });
+                return {code: 0, asm: [], stdout: [], stderr: []};
+            });
+            registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+            const sendNotification = vi.fn().mockResolvedValue(undefined);
+
+            const call = toolHandlers.compile(
+                {source: 'x', language: 'c++', compiler: 'g142'},
+                {_meta: {progressToken: 't'}, sendNotification},
+            );
+            await vi.advanceTimersByTimeAsync(25_000);
+            finish();
+            await call;
+            await vi.advanceTimersByTimeAsync(25_000);
+
+            expect(sendNotification.mock.calls.map(([n]) => n)).toEqual([
+                {
+                    method: 'notifications/progress',
+                    params: {progressToken: 't', progress: 10, message: 'Waiting for a host to run on, 2 queued'},
+                },
+                {
+                    method: 'notifications/progress',
+                    params: {progressToken: 't', progress: 20, message: 'Waiting for a host to run on, 2 queued'},
+                },
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 
     it('returns full output below caps without truncation markers', async () => {
         const {fakeServer, toolHandlers} = makeFakeServer();
@@ -1089,6 +1209,245 @@ describe('MCP compile tool', () => {
         // human "1.88.0" should have been normalised to id "188" before reaching it.
         const passedLibraries = compileSpy.mock.calls[0][7];
         expect(passedLibraries).toEqual([{id: 'boost', version: '188'}]);
+    });
+
+    it("compiles a downstream on the first compiler's hand-off, with its libraries and options", async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const findCompilerSpy = vi.spyOn(compileHandler, 'findCompiler');
+        const baseCompiler = compileHandler.findCompiler('cpp2_cppfront' as any, 'cppfront_trunk');
+        const compileSpy = vi.spyOn(baseCompiler!, 'compile');
+        Object.assign(baseCompiler!, {
+            lang: {id: 'c++'},
+            getInfo: () => ({
+                handoffLanguage: 'c++',
+                handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],
+                handoffOptions: '-std=c++20',
+            }),
+        });
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({
+            source: 'main: () = {}',
+            language: 'cpp2_cppfront',
+            compiler: 'cppfront_trunk',
+            downstream: {compiler: 'g161'},
+        });
+        expect(result.isError).toBeUndefined();
+        expect(findCompilerSpy).toHaveBeenLastCalledWith('c++', 'g161');
+        const [source, options, backendOptions, , , , , libraries] = compileSpy.mock.calls[0];
+        expect([source, options, libraries]).toEqual(['', ['-std=c++20'], [{id: 'cpp2util', version: 'trunk'}]]);
+        expect(backendOptions.upstream).toMatchObject({
+            compiler: 'cppfront_trunk',
+            lang: 'cpp2_cppfront',
+            source: 'main: () = {}',
+        });
+    });
+
+    it("refuses a downstream for a compiler that doesn't hand on its output", async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        Object.assign(compileHandler.findCompiler('c++' as any, 'g161')!, {getInfo: () => ({})});
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const result = await toolHandlers.compile({source: 'x', language: 'c++', compiler: 'g161', downstream: {}});
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toMatch(/handoffLanguage/);
+    });
+
+    describe('benchmark mode', () => {
+        const benchmarkApi = {
+            languages: {'c++': {supportsBenchmark: true}, c: {}},
+            getDefaultCompilerFor: () => 'g161',
+            getLibrariesAsArray: () => [
+                {
+                    id: 'benchmark',
+                    versions: [
+                        {id: '162', version: '1.6.2'},
+                        {id: '191', version: '1.9.1'},
+                    ],
+                },
+            ],
+        } as unknown as ApiHandler;
+
+        // What Google Benchmark writes with repetitions and aggregates only, plus the CPU model the server adds.
+        const benchmarkJson = {
+            context: {ce_cpu_model: 'Test CPU', num_cpus: 4, library_build_type: 'release'},
+            benchmarks: [
+                {
+                    name: 'Noop_median',
+                    run_name: 'Noop',
+                    run_type: 'aggregate',
+                    aggregate_name: 'median',
+                    cpu_time: 0.5,
+                    real_time: 0.5,
+                    time_unit: 'ns',
+                },
+                {
+                    name: 'BM_fast_median',
+                    run_name: 'BM_fast',
+                    run_type: 'aggregate',
+                    aggregate_name: 'median',
+                    cpu_time: 0.6,
+                    real_time: 0.6,
+                    time_unit: 'ns',
+                },
+                {
+                    name: 'BM_sort_median',
+                    run_name: 'BM_sort',
+                    run_type: 'aggregate',
+                    aggregate_name: 'median',
+                    cpu_time: 1.23456,
+                    real_time: 1.3,
+                    time_unit: 'us',
+                    items_per_second: 1000,
+                },
+                {
+                    name: 'BM_sort_stddev',
+                    run_name: 'BM_sort',
+                    run_type: 'aggregate',
+                    aggregate_name: 'stddev',
+                    cpu_time: 0.01,
+                    real_time: 0.02,
+                    time_unit: 'us',
+                },
+            ],
+        };
+
+        function benchmarkResult(json: unknown, extra: Record<string, unknown> = {}) {
+            return {
+                code: 0,
+                didExecute: true,
+                asm: [],
+                stdout: [],
+                stderr: [],
+                artifacts: [
+                    {
+                        type: 'googlebenchmarkjson',
+                        name: 'benchmark.json',
+                        title: 'Google Benchmark results',
+                        content: Buffer.from(JSON.stringify(json)).toString('base64'),
+                    },
+                ],
+                ...extra,
+            };
+        }
+
+        it('asks for what the benchmark pane asks for', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compileSpy = vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile');
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            const result = await toolHandlers.compile({source: 'x', language: 'c++', options: '-O2', benchmark: true});
+            expect(result.isError).toBeUndefined();
+            const [, , backendOptions, , , , executeParameters, libraries] = compileSpy.mock.calls[0];
+            expect(backendOptions).toMatchObject({executorRequest: true});
+            expect(executeParameters.runtimeTools).toEqual([{name: 'googlebenchmark', options: []}]);
+            expect(executeParameters.args).toEqual([
+                '--benchmark_repetitions=5',
+                '--benchmark_min_time=0.1',
+                '--benchmark_report_aggregates_only=true',
+            ]);
+            expect(libraries).toEqual([{id: 'benchmark', version: '162', buildType: 'Release'}]);
+        });
+
+        it('keeps the caller arguments and library version, but links Release as the pane does', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compileSpy = vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile');
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            await toolHandlers.compile({
+                source: 'x',
+                language: 'c++',
+                benchmark: true,
+                executeArgs: '--benchmark_filter=BM_sort',
+                libraries: [{id: 'benchmark', version: '1.9.1', buildType: 'Debug'}],
+            });
+            const [, , , , , , executeParameters, libraries] = compileSpy.mock.calls[0];
+            expect(executeParameters.args).toEqual(['--benchmark_filter=BM_sort']);
+            expect(libraries).toEqual([{id: 'benchmark', version: '191', buildType: 'Release'}]);
+        });
+
+        it('passes executeArgs to a plain execute, splitting them as the executor pane does', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compileSpy = vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile');
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            await toolHandlers.compile({source: 'x', language: 'c++', execute: true, executeArgs: '"a b" c'});
+            const [, , backendOptions, , , , executeParameters, libraries] = compileSpy.mock.calls[0];
+            expect(backendOptions).toMatchObject({executorRequest: true});
+            expect(executeParameters.args).toEqual(['a b', 'c']);
+            expect(executeParameters.runtimeTools).toEqual([]);
+            expect(libraries).toEqual([]);
+        });
+
+        it('refuses a language without Google Benchmark, and executeArgs with nothing to run', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            const compileSpy = vi.spyOn(compileHandler.findCompiler('c' as any, 'g161')!, 'compile');
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            const inC = await toolHandlers.compile({source: 'x', language: 'c', benchmark: true});
+            expect(inC.isError).toBe(true);
+            expect(inC.content[0].text).toMatch(/Language "c" has no benchmark mode/);
+            const argsOnly = await toolHandlers.compile({source: 'x', language: 'c++', executeArgs: '-v'});
+            expect(argsOnly.isError).toBe(true);
+            expect(compileSpy).not.toHaveBeenCalled();
+        });
+
+        it('returns the decoded results and the pane warnings', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile').mockResolvedValue(
+                benchmarkResult(benchmarkJson) as any,
+            );
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            const result = await toolHandlers.compile({source: 'x', language: 'c++', benchmark: true});
+            const parsed = JSON.parse(result.content[0].text);
+            expect(parsed.benchmark).toEqual({
+                cpuModel: 'Test CPU',
+                numCpus: 4,
+                libraryBuildType: 'release',
+                results: [
+                    {name: 'Noop', cpuTimeNs: 0.5, realTimeNs: 0.5},
+                    {name: 'BM_fast', cpuTimeNs: 0.6, realTimeNs: 0.6},
+                    {
+                        name: 'BM_sort',
+                        cpuTimeNs: 1235,
+                        realTimeNs: 1300,
+                        cpuStddevNs: 10,
+                        realStddevNs: 20,
+                        counters: {items_per_second: 1000},
+                    },
+                ],
+            });
+            expect(parsed.warnings).toHaveLength(2);
+            expect(parsed.warnings[0]).toMatch(/no optimisation flag/);
+            expect(parsed.warnings[1]).toMatch(/optimised away: BM_fast\./);
+        });
+
+        it('says when a run timed out before any benchmark finished', async () => {
+            const {fakeServer, toolHandlers} = makeFakeServer();
+            const compileHandler = makeCompileHandler([]);
+            vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile').mockResolvedValue({
+                code: -1,
+                didExecute: true,
+                timedOut: true,
+                asm: [],
+                stdout: [],
+                stderr: [],
+            } as any);
+            registerCompileTool(fakeServer, compileHandler, benchmarkApi);
+
+            const result = await toolHandlers.compile({source: 'x', language: 'c++', options: '-O3', benchmark: true});
+            const parsed = JSON.parse(result.content[0].text);
+            expect(parsed.benchmark).toBeUndefined();
+            expect(parsed.warnings).toEqual([expect.stringMatching(/ran out of time before any benchmark finished/)]);
+        });
     });
 
     it('passes the binary filters through to the compiler', async () => {

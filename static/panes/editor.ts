@@ -43,6 +43,7 @@ import {
 } from '../abi-explorer.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as colour from '../colour.js';
+import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as monacoConfig from '../monaco-config.js';
@@ -50,6 +51,7 @@ import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
 import {languagesService} from '../services/languages.service.js';
 import {SiteSettings} from '../settings.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import {Alert} from '../widgets/alert.js';
 import * as loadSaveLib from '../widgets/load-save.js';
 import '../formatter-registry';
@@ -58,7 +60,7 @@ import '../modes/_all';
 import {assert, unwrap} from '../../shared/assert.js';
 import {getBuildSystemByManifestFilename, isManifestLanguageId} from '../../shared/build-systems.js';
 import {isString} from '../../shared/common-utils.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
@@ -132,15 +134,15 @@ export function patchVimReplaceStack(vimMode: any): void {
 }
 
 export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, EditorState> {
-    private id: number;
-    private ourCompilers: Record<string, boolean>;
+    protected id: number;
+    protected ourCompilers: Record<string, boolean>;
     private ourExecutors: Record<number, boolean>;
     private httpRoot: string;
     private asmByCompiler: Record<string, ResultLine[] | undefined>;
     private defaultFileByCompiler: Record<number, string>;
     private busyCompilers: Record<number, boolean>;
     private treeCompilers: Record<number, Record<number, boolean> | undefined>;
-    private decorations: Record<string, IModelDeltaDecoration[] | undefined>;
+    protected decorations: Record<string, IModelDeltaDecoration[] | undefined>;
     private prevDecorations: string[];
     private extraDecorations?: Decoration[];
     private fadeTimeoutId: NodeJS.Timeout | null;
@@ -151,7 +153,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private revealJumpStack: editor.ICodeEditorViewState[];
     private langKeys: LanguageKey[];
     private legacyReadOnly?: boolean;
-    private selectize?: TomSelect;
+    protected selectize?: TomSelect;
     private lastChangeEmitted: string | null;
     private languageBtn: JQuery<HTMLElement>;
     public currentLanguage?: Language;
@@ -351,6 +353,12 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     // Not using the normal getCurrentState/updateState pattern because the editor does not conform to its own interface
     // (legacy links!)
     override updateState(): void {
+        this.container.setState(this.getEditorState());
+        this.updateButtons();
+    }
+
+    /** The state of an editor holding this one's text, as saved in a layout. */
+    getEditorState() {
         const state = {
             id: this.id,
             source: this.getSource(),
@@ -360,8 +368,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
         this.fontScale.addState(state);
         this.paneRenaming.addState(state);
-        this.container.setState(state);
-        this.updateButtons();
+        return state;
     }
 
     setSource(newSource: string): void {
@@ -370,6 +377,19 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         if (window.compilerExplorerOptions.mobileViewer) {
             $(this.domRoot.find('.monaco-placeholder textarea')).hide();
         }
+    }
+
+    /** Why the panes on this editor shouldn't compile it: only a derived editor has a reason. */
+    getUpstreamError(): string | undefined {
+        return undefined;
+    }
+
+    /** Lets a derived editor have a pane's request name its upstream's compile in place of sending the source. */
+    useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {}
+
+    /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
+    newPaneStart(): NewPaneStart | undefined {
+        return undefined;
     }
 
     onNewSource(editorId: number, newSource: string): void {
@@ -600,6 +620,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 item: this.renderSelectizeItem.bind(this),
             },
         });
+        highlightBestMatchOnSearch(this.selectize);
         this.selectize.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = unwrap(this.selectize).getOption(this.currentLanguage?.id ?? '');
@@ -610,20 +631,26 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         // between all compilers created this way. That leads to some nasty-to-find state
         // bugs e.g. https://github.com/compiler-explorer/compiler-explorer/issues/225
         const getCompilerConfig = () => {
-            return Components.getCompiler(this.id, this.currentLanguage?.id ?? '');
+            return Components.getCompiler(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getExecutorConfig = () => {
-            return Components.getExecutor(this.id, this.currentLanguage?.id ?? '');
+            return Components.getExecutor(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getBenchmarkConfig = () => {
-            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '');
+            return Components.getBenchmark(this.id, this.currentLanguage?.id ?? '', this.newPaneStart());
         };
 
         const getConformanceConfig = () => {
             // TODO: this doesn't pass any treeid introduced by #3360
-            return Components.getConformanceView(this.id, 0, this.getSource() ?? '', this.currentLanguage?.id ?? '');
+            return Components.getConformanceView(
+                this.id,
+                0,
+                this.getSource() ?? '',
+                this.currentLanguage?.id ?? '',
+                this.newPaneStart()?.libs,
+            );
         };
 
         const getEditorConfig = () => {
@@ -1776,21 +1803,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 this.editor.focus();
                 this.editor.setPosition({column: Math.max(columnBegin, 0), lineNumber: lineNum});
             }
-            this.decorations.linkedCode = [];
-            if (lineNum && lineNum !== -1) {
-                this.decorations.linkedCode.push({
-                    range: new monaco.Range(lineNum, 1, lineNum, 1),
-                    options: {
-                        isWholeLine: true,
-                        linesDecorationsClassName: 'linked-code-decoration-margin',
-                        className: 'linked-code-decoration-line',
-                    },
-                });
-            }
-
+            const linkedCode = lineNum && lineNum !== -1 ? this.linkedLines([lineNum]) : [];
             if (lineNum > 0 && columnBegin !== -1) {
                 const lastTokenSpan = this.getTokenSpan(lineNum, columnEnd);
-                this.decorations.linkedCode.push({
+                linkedCode.push({
                     range: new monaco.Range(lineNum, columnBegin, lineNum, lastTokenSpan.colEnd),
                     options: {
                         isWholeLine: false,
@@ -1798,17 +1814,35 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                     },
                 });
             }
-            if (!this.settings.indefiniteLineHighlight) {
-                if (this.fadeTimeoutId !== null) {
-                    clearTimeout(this.fadeTimeoutId);
-                }
-                this.fadeTimeoutId = setTimeout(() => {
-                    this.clearLinkedLine();
-                    this.fadeTimeoutId = null;
-                }, 5000);
-            }
-            this.updateDecorations();
+            this.showLinkedCode(linkedCode);
         }
+    }
+
+    /** Decorations marking whole lines as linked to the code under the mouse in another pane. */
+    protected linkedLines(lines: number[]): IModelDeltaDecoration[] {
+        return lines.map(line => ({
+            range: new monaco.Range(line, 1, line, 1),
+            options: {
+                isWholeLine: true,
+                linesDecorationsClassName: 'linked-code-decoration-margin',
+                className: 'linked-code-decoration-line',
+            },
+        }));
+    }
+
+    /** Shows the linked code, fading it out after a while unless the settings say to keep it. */
+    protected showLinkedCode(linkedCode: IModelDeltaDecoration[]): void {
+        this.decorations.linkedCode = linkedCode;
+        if (!this.settings.indefiniteLineHighlight) {
+            if (this.fadeTimeoutId !== null) {
+                clearTimeout(this.fadeTimeoutId);
+            }
+            this.fadeTimeoutId = setTimeout(() => {
+                this.clearLinkedLine();
+                this.fadeTimeoutId = null;
+            }, 5000);
+        }
+        this.updateDecorations();
     }
 
     onEditorApplyQuickfix(editorId: number, range: monaco.IRange, text: string | null): void {
@@ -2035,6 +2069,21 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
+
+    /** Whether this editor's text is a compiler's output rather than the user's (see DerivedEditor). */
+    get isDerived(): boolean {
+        return false;
+    }
+
+    /** The compiler whose output this editor takes, if it takes one. */
+    get handoffCompiler(): number | undefined {
+        return undefined;
+    }
+
+    /** The id of the editor whose compiler produced this one's text: 0 if its text is the user's. */
+    get upstreamEditor(): number {
+        return 0;
+    }
 
     updateLanguageTooltip() {
         // Dispose existing popover instance

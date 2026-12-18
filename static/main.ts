@@ -767,7 +767,7 @@ async function start() {
     });
     setupAdd($('#add-tree'), () => {
         $('#add-tree').prop('disabled', true);
-        return Components.getTree();
+        return Components.getTree(hub.getClosedTreeState());
     });
 
     // Both of these can open the shared alert modal, so they wait until the welcome has been closed.
