@@ -3101,6 +3101,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('compilerFlagsChange', this.onCompilerFlagsChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('treeClose', this.onTreeClose, this);
         this.eventHub.on('colours', this.onColours, this);
         this.eventHub.on('coloursForCompiler', this.onColoursForCompiler, this);
@@ -3379,6 +3380,16 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 this.container.close();
             });
         }
+    }
+
+    onEditorReplace(editor: number, newEditor: number): void {
+        if (editor !== this.sourceEditorId) return;
+        this.sourceEditorId = newEditor;
+        this.updateTitle();
+        this.updateState();
+        // The new editor learns of us, and sends us its text; editors taking our output learn our new source.
+        this.eventHub.emit('compilerOpen', this.id, newEditor, 0);
+        this.sendCompiler();
     }
 
     onTreeClose(tree: any): void {

@@ -512,6 +512,26 @@ describe('Compiler announcing its compiler', () => {
     });
 });
 
+describe('Compiler whose editor is replaced', () => {
+    it('follows the new editor, and tells it and editors taking its output', () => {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const emit = vi.fn();
+        Object.assign(compiler, {id: 3, eventHub: {emit}, sourceEditorId: 1});
+        const sendCompiler = vi.spyOn(compiler, 'sendCompiler').mockImplementation(() => {});
+        vi.spyOn(compiler, 'updateTitle').mockImplementation(() => {});
+        vi.spyOn(compiler, 'updateState').mockImplementation(() => {});
+        compiler.onEditorReplace(2, 5);
+        expect(emit).not.toHaveBeenCalled();
+        compiler.onEditorReplace(1, 5);
+        expect(emit).toHaveBeenCalledWith('compilerOpen', 3, 5, 0);
+        expect(sendCompiler).toHaveBeenCalled();
+        // Its old editor's closing no longer closes it.
+        const close = vi.spyOn(compiler, 'close');
+        compiler.onEditorClose(1);
+        expect(close).not.toHaveBeenCalled();
+    });
+});
+
 describe('Compiler answering without the server', () => {
     it('drops the response to a request still in flight, which would replace the answer', async () => {
         const compiler = Object.create(Compiler.prototype) as Compiler;

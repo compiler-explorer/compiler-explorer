@@ -978,6 +978,7 @@ export class Executor extends Pane<ExecutorState> {
         });
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('settingsChange', this.onSettingsChange, this);
         this.eventHub.on('requestCompilation', this.onRequestCompilation, this);
         this.eventHub.on('resendExecution', this.onResendExecutionResult, this);
@@ -1205,6 +1206,16 @@ export class Executor extends Pane<ExecutorState> {
                 self.container.close();
             }, this);
         }
+    }
+
+    onEditorReplace(editor: number, newEditor: number): void {
+        if (editor !== this.sourceEditorId) return;
+        this.sourceEditorId = newEditor;
+        this.updateTitle();
+        this.updateState();
+        // The new editor learns of us, and sends us its text; panes listing executors learn our new source.
+        this.eventHub.emit('executorOpen', this.id, newEditor);
+        this.sendExecutor();
     }
 
     override getCurrentState(): ExecutorState & PaneState {

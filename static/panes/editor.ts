@@ -352,6 +352,12 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     // Not using the normal getCurrentState/updateState pattern because the editor does not conform to its own interface
     // (legacy links!)
     override updateState(): void {
+        this.container.setState(this.getEditorState());
+        this.updateButtons();
+    }
+
+    /** The state of an editor holding this one's text, as saved in a layout. */
+    getEditorState() {
         const state = {
             id: this.id,
             source: this.getSource(),
@@ -361,8 +367,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
         this.fontScale.addState(state);
         this.paneRenaming.addState(state);
-        this.container.setState(state);
-        this.updateButtons();
+        return state;
     }
 
     setSource(newSource: string): void {
