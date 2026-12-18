@@ -1811,14 +1811,7 @@ export class BaseCompiler {
         if (output.code !== 0) {
             return [{text: 'Failed to run compiler to get ClangIR code'}];
         }
-
-        if (await utils.isRegularFile(outputFilename)) {
-            const content = await this.readOutputText(outputFilename);
-            return content.split('\n').map(line => ({
-                text: line,
-            }));
-        }
-        return [{text: 'Internal error; unable to open output path'}];
+        return this.readOutputLines(outputFilename);
     }
 
     // Upstream clang has no -emit-cir-flat (that was only in the ClangIR incubator), so flattened CIR comes from
@@ -2107,18 +2100,10 @@ export class BaseCompiler {
         rustcOptions.push('-o', outputFilename, `-Zunpretty=${unprettyOpt}`);
 
         const {code} = await this.runCompiler(this.compiler.exe, rustcOptions, inputFilename, execOptions);
-        const output = await (async () => {
-            if (code !== 0) {
-                return [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
-            }
-            if (await utils.isRegularFile(outputFilename)) {
-                const content = await this.readOutputText(outputFilename);
-                return content.split('\n').map(line => ({
-                    text: line,
-                }));
-            }
-            return [{text: 'Internal error; unable to open output path'}];
-        })();
+        const output =
+            code === 0
+                ? await this.readOutputLines(outputFilename)
+                : [{text: `Failed to run compiler to get Rust ${outputFriendlyName}`}];
         return {output, code, compilationOptions: rustcOptions};
     }
 
@@ -2137,13 +2122,7 @@ export class BaseCompiler {
         if (output.code !== 0) {
             return [{text: 'Failed to run compiler to get Rust MIR'}];
         }
-        if (await utils.isRegularFile(mirPath)) {
-            const content = await this.readOutputText(mirPath, 'MIR');
-            return content.split('\n').map(line => ({
-                text: line,
-            }));
-        }
-        return [{text: 'Internal error; unable to open output path'}];
+        return this.readOutputLines(mirPath, 'MIR');
     }
 
     async generateClojureMacroExpansion(inputFilename: string, options: string[]): Promise<ResultLine[]> {
@@ -5027,6 +5006,13 @@ but nothing was dumped. Possible causes are:
             if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
             return this.outputTooLargeText(what, e);
         }
+    }
+
+    /** A compiler output file as one result line per line of text, or a line saying it wasn't written. */
+    protected async readOutputLines(filename: string, what?: string): Promise<ResultLine[]> {
+        if (!(await utils.isRegularFile(filename))) return [{text: 'Internal error; unable to open output path'}];
+        const content = await this.readOutputText(filename, what);
+        return content.split('\n').map(text => ({text}));
     }
 
     async postProcess(
