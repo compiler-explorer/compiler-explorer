@@ -360,40 +360,20 @@ export class ApiHandler {
     }
 
     handleLangLibraries(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            if (req.params.language) {
-                const fields = parseFieldsParam(req.query.fields);
-                res.send(this.getLibrariesAsArray(req.params.language as LanguageKey, fields));
-            } else {
-                next({
-                    statusCode: 404,
-                    message: 'Language is required',
-                });
-            }
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        const fields = parseFieldsParam(req.query.fields);
+        res.send(this.getLibrariesAsArray(req.params.language as LanguageKey, fields));
     }
 
     handleLangTools(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            if (req.params.language) {
-                res.send(this.getToolsAsArray(req.params.language as LanguageKey));
-            } else {
-                next({
-                    statusCode: 404,
-                    message: 'Language is required',
-                });
-            }
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        res.send(this.getToolsAsArray(req.params.language as LanguageKey));
     }
 
     async handleLocalExecution(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -423,14 +403,11 @@ export class ApiHandler {
     }
 
     handleAllLibraries(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            res.send(this.options.options.libs);
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        res.send(this.options.options.libs);
     }
 
     handleCompilers(req: express.Request, res: express.Response) {
