@@ -487,8 +487,17 @@ export class MultifileService {
         }
     }
 
-    public hasUnopenedFiles(): boolean {
-        return this.files.some(file => !file.isOpen);
+    /** Whether closing these editors leaves a file without one: an included file outlives its editor, others go. */
+    public wouldLeaveFilesUnopened(closingEditorIds: number[]): boolean {
+        return this.files.some(file => !file.isOpen || (file.isIncluded && closingEditorIds.includes(file.editorId)));
+    }
+
+    /** A file open in an editor is named as its pane is, which renaming the pane changes. */
+    public takeNamesFromEditors() {
+        for (const file of this.files) {
+            const editor = this.hub.getEditorById(file.editorId);
+            if (editor) file.filename = editor.getPaneName();
+        }
     }
 
     public forEachFile(callback: (File) => void) {

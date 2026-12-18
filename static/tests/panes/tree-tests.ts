@@ -25,9 +25,10 @@
 import $ from 'jquery';
 import {describe, expect, it, vi} from 'vitest';
 
-import {MultifileFile} from '../../multifile-service.js';
+import {MultifileFile, MultifileService} from '../../multifile-service.js';
 import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Tree} from '../../panes/tree.js';
+import {Alert} from '../../widgets/alert.js';
 
 const rowTemplate = `<div>
     <li class="list-group-item tree-editor-file">
@@ -163,13 +164,37 @@ describe('Tree editors', () => {
     });
 });
 
-/** A tree in a stack whose header holds its tab and the stack's close button, as GoldenLayout lays them out. */
-function treeInStack(hasUnopenedFiles: boolean) {
+/**
+ * A tree in a stack whose header holds its tab and the stack's close button, as GoldenLayout lays them out. The tree
+ * includes `example.cpp`, open in editor 2, which is in another stack unless `editorInStack`, and with `unopened` also
+ * `CMakeLists.txt`, not open in an editor.
+ */
+function treeInStack({unopened = false, editorInStack = false} = {}) {
     const header = $(`<div class="lm_header">
         <ul class="lm_tabs"><li class="lm_tab"><span class="lm_title">Tree #1</span><div class="lm_close_tab"></div></li></ul>
         <ul class="lm_controls"><li class="lm_close"></li></ul>
     </div>`);
-    const stack = {remove: vi.fn()};
+    const treeItem = {};
+    const editorItem = {};
+    const stack = {remove: vi.fn(), contentItems: editorInStack ? [treeItem, editorItem] : [treeItem]};
+    const hub = {editors: [{id: 2, container: {parent: editorItem}}]};
+    const file = (fileId: number, filename: string, editorId: number): MultifileFile => ({
+        fileId,
+        filename,
+        editorId,
+        isOpen: editorId > 0,
+        isIncluded: true,
+        isMainSource: false,
+        content: '',
+        langId: 'c++',
+    });
+    const multifileService = new MultifileService(hub as any, {} as Alert, {
+        files: [file(1, 'example.cpp', 2), ...(unopened ? [file(2, 'CMakeLists.txt', -1)] : [])],
+        buildSystem: 'none',
+        isCMakeProject: false,
+        compilerLanguageId: 'c++',
+        newFileId: 3,
+    });
     const tab = {
         element: header.find('.lm_tab'),
         closeElement: header.find('.lm_close_tab'),
@@ -184,7 +209,7 @@ function treeInStack(hasUnopenedFiles: boolean) {
     const container = {tab, close: vi.fn()};
     const alertSystem = {ask: vi.fn()};
     const tree = Object.create(Tree.prototype) as Tree;
-    Object.assign(tree, {container, alertSystem, multifileService: {hasUnopenedFiles: () => hasUnopenedFiles}});
+    Object.assign(tree, {container, alertSystem, hub, multifileService});
     (tree as any).guardClosing(tab.header);
 
     const press = (selector: string, type = 'click', button = 0) =>
@@ -198,7 +223,7 @@ describe('Tree closing', () => {
         ['its close button', '.lm_close_tab', 'click', 0],
         ['a middle click on its tab', '.lm_title', 'mousedown', 1],
     ])('asks before %s closes a tree with files not open in an editor', (what, selector, type, button) => {
-        const made = treeInStack(true);
+        const made = treeInStack({unopened: true});
 
         made.press(selector, type, button);
 
@@ -210,7 +235,7 @@ describe('Tree closing', () => {
     });
 
     it("asks before its stack's close button closes the stack", () => {
-        const made = treeInStack(true);
+        const made = treeInStack({unopened: true});
 
         made.press('.lm_close');
 
@@ -219,8 +244,26 @@ describe('Tree closing', () => {
         expect(made.stack.remove).toHaveBeenCalled();
     });
 
+    it("asks before its stack's close button closes the editor of an included file with it", () => {
+        const made = treeInStack({editorInStack: true});
+
+        made.press('.lm_close');
+
+        expect(made.goldenLayoutCloses).not.toHaveBeenCalled();
+        expect(made.alertSystem.ask).toHaveBeenCalled();
+    });
+
+    it("doesn't ask when only the tree's tab closes, leaving the editors in its stack open", () => {
+        const made = treeInStack({editorInStack: true});
+
+        made.press('.lm_close_tab');
+
+        expect(made.alertSystem.ask).not.toHaveBeenCalled();
+        expect(made.goldenLayoutCloses).toHaveBeenCalled();
+    });
+
     it('closes without asking when every file is open in an editor', () => {
-        const made = treeInStack(false);
+        const made = treeInStack();
 
         made.press('.lm_close_tab');
 
@@ -229,7 +272,7 @@ describe('Tree closing', () => {
     });
 
     it('lets presses that close nothing through', () => {
-        const made = treeInStack(true);
+        const made = treeInStack({unopened: true});
 
         made.press('.lm_title', 'mousedown');
         made.press('.lm_title');
@@ -238,7 +281,7 @@ describe('Tree closing', () => {
     });
 
     it('stops guarding the header once closed', () => {
-        const made = treeInStack(true);
+        const made = treeInStack({unopened: true});
 
         made.tree.unguardClosing();
         made.press('.lm_close_tab');

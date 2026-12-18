@@ -43,7 +43,7 @@ You can open the Tree View by clicking on the "Add..." button in the top menu an
 
 Closing the Tree View keeps its project for the rest of the session: opening it again from the "Add..." menu brings back its files and settings as they were, including what was typed into files whose editors were closed in the meantime. Its compilers and executors close with it and are not brought back.
 
-Until it is reopened, the project is not part of the page's state: shared links leave out the files that are not open in an editor, and reloading the page loses them. So when any of its files is not open in an editor, closing the Tree View asks for confirmation first.
+Until it is reopened, the project is not part of the page's state: shared links leave out the files that are not open in an editor, and reloading the page loses them. So when closing it would leave any of its files without an editor, the Tree View asks for confirmation first.
 
 ## Implementation Details
 

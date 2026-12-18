@@ -66,7 +66,13 @@ function file(fileId: number, filename: string, isIncluded: boolean, editorId: n
 function hubWithTree() {
     const layout = fakeLayout();
     const hub = new Hub(layout as any, undefined, 'c++');
-    hub.editors = [2, 3].map(id => ({id, getSource: () => `// edited in ${id}`, currentLanguage: {id: 'c++'}}));
+    const paneNames: Record<number, string> = {2: 'main.cpp', 3: 'C++ source #3'};
+    hub.editors = [2, 3].map(id => ({
+        id,
+        getSource: () => `// edited in ${id}`,
+        getPaneName: () => paneNames[id],
+        currentLanguage: {id: 'c++'},
+    }));
     const multifileService = new MultifileService(hub, {} as Alert, {
         buildSystem: 'cmake',
         isCMakeProject: true,
@@ -84,7 +90,11 @@ function hubWithTree() {
         layout.eventHub.emit('editorClose', id);
         hub.removeEditor(id);
     };
-    return {hub, tree, closeEditor};
+    const renamePane = (id: number, name: string) => {
+        paneNames[id] = name;
+        layout.eventHub.emit('renamePane');
+    };
+    return {hub, tree, closeEditor, renamePane};
 }
 
 describe('Hub tree', () => {
@@ -137,5 +147,15 @@ describe('Hub tree', () => {
             {...file(1, 'main.cpp', true, -1), content: '// edited in 2'},
             file(3, 'CMakeLists.txt', true, -1),
         ]);
+    });
+
+    it('names a file as its editor is renamed after the tree closed', () => {
+        const {hub, closeEditor, renamePane} = hubWithTree();
+
+        hub.removeTree(1);
+        renamePane(2, 'app.cpp');
+        closeEditor(2);
+
+        expect(hub.getClosedTreeState()?.files[0]).toMatchObject({filename: 'app.cpp', content: '// edited in 2'});
     });
 });

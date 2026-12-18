@@ -255,6 +255,13 @@ export class Hub {
             this,
         );
         layout.eventHub.on(
+            'renamePane',
+            function (this: Hub) {
+                this.closedTree?.multifileService.takeNamesFromEditors();
+            },
+            this,
+        );
+        layout.eventHub.on(
             'compilerOpen',
             function (this: Hub, id: number) {
                 this.compilerIds.add(id);

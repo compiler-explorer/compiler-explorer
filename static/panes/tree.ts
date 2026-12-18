@@ -220,12 +220,7 @@ export class Tree {
     }
 
     private paneRenamedExternally() {
-        this.multifileService.forEachFile((file: MultifileFile) => {
-            const editor = this.hub.getEditorById(file.editorId);
-            if (editor) {
-                file.filename = editor.getPaneName();
-            }
-        });
+        this.multifileService.takeNamesFromEditors();
         this.refresh();
     }
 
@@ -819,33 +814,37 @@ export class Tree {
     }
 
     private onHeaderPress(event: Event) {
-        const close = this.closingBy(event);
-        if (!close || !this.multifileService.hasUnopenedFiles()) return;
+        const closing = this.closingBy(event);
+        if (!closing || !this.multifileService.wouldLeaveFilesUnopened(closing.editorIds)) return;
 
         event.stopPropagation();
         event.preventDefault();
         this.alertSystem.ask(
             'Close tree',
-            "Some of this tree's files aren't open in an editor. Opening a tree again brings them back, but until " +
-                'then shared links leave them out, and reloading the page loses them.',
-            {yes: close, yesClass: 'btn-danger', yesHtml: 'Close', noClass: 'btn-primary', noHtml: 'Cancel'},
+            "Closing this leaves some of the tree's files without an editor. Opening a tree again brings them back, " +
+                'but until then shared links leave them out, and reloading the page loses them.',
+            {yes: closing.close, yesClass: 'btn-danger', yesHtml: 'Close', noClass: 'btn-primary', noHtml: 'Cancel'},
         );
     }
 
-    /** What the press would close, if it closes the tree. */
-    private closingBy(event: Event): (() => void) | undefined {
+    /** What the press would close if it closes the tree, and the editors that would close with it. */
+    private closingBy(event: Event): {close: () => void; editorIds: number[]} | undefined {
         const tab = this.container.tab;
         const target = event.target;
         if (!(target instanceof Node)) return undefined;
 
+        const closeTree = {close: () => this.container.close(), editorIds: []};
         if (event.type === 'mousedown') {
             const middleClick = event instanceof MouseEvent && event.button === 1;
-            return middleClick && tab.element[0].contains(target) ? () => this.container.close() : undefined;
+            return middleClick && tab.element[0].contains(target) ? closeTree : undefined;
         }
-        if (tab.closeElement[0]?.contains(target)) return () => this.container.close();
+        if (tab.closeElement[0]?.contains(target)) return closeTree;
         if (tab.header.controlsContainer.find('.lm_close')[0]?.contains(target)) {
             const stack = tab.header.parent;
-            return () => stack.remove();
+            const editorIds = this.hub.editors
+                .filter(editor => stack.contentItems.includes(editor.container.parent))
+                .map(editor => editor.id);
+            return {close: () => stack.remove(), editorIds};
         }
         return undefined;
     }
