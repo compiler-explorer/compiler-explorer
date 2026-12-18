@@ -209,6 +209,9 @@ export class ZigCompiler extends BaseCompiler {
         if (this.compiler.semver && Semver.gt(asSafeVer(this.compiler.semver), '0.3.0', true)) {
             const outputDir = path.dirname(outputFilename);
             options.push('--cache-dir', outputDir, '--output-dir', outputDir, '--name', name);
+        } else if (!filters.binary && Semver.eq(asSafeVer(this.compiler.semver), '0.2.0', true)) {
+            // zig 0.2.0 crashes when '--emit asm' is given with '--output'. Named, it writes the assembly to the cache dir.
+            options.push('--cache-dir', path.dirname(outputFilename), '--name', name);
         } else {
             // Older versions use a different command line interface (#1304)
             options.push(
