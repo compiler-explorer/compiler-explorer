@@ -56,4 +56,8 @@ describe('PonyCompiler', () => {
         const pony = makePony('0.67.0');
         expect(pony.optionsForFilter({binary: true}, '/tmp/x/output.s')).toEqual(['-b', 'output.s']);
     });
+
+    it('passes no library path flags, which ponyc rejects', () => {
+        expect(makePony('0.78.2').getSharedLibraryPathsAsArguments()).toEqual([]);
+    });
 });

@@ -77,6 +77,11 @@ export class PonyCompiler extends BaseCompiler {
         return ['-b', path.parse(outputFilename).name, '--pass', 'asm'];
     }
 
+    // ponyc links through its own driver and rejects -L/-Wl flags; Pony has no CE libraries to point at.
+    override getSharedLibraryPathsAsArguments() {
+        return [];
+    }
+
     override preProcess(source: string, _filters?: ParseFiltersAndOutputOptions) {
         // I do not think you can make a Pony "library", so you must always have a main.
         // Looking at the stdlib, the main is used as a test harness.
