@@ -22,11 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
+
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {DMDCompiler} from '../lib/compilers/dmd.js';
 import {LDCCompiler} from '../lib/compilers/ldc.js';
+import {parseProperties} from '../lib/properties.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -67,4 +70,38 @@ describe('D', () => {
         expect(compiler.couldSupportASTDump('LDC - the LLVM D compiler (1.8.0git-d54d25b-dirty)')).toEqual(true);
         expect(compiler.couldSupportASTDump('LDC - the LLVM D compiler (1.10.0)')).toEqual(true);
     });
+});
+
+describe('D binaryHideFuncRe', () => {
+    const configs = {
+        'd.amazon.properties group.dmd': 'group.dmd.binaryHideFuncRe',
+        'd.defaults.properties': 'binaryHideFuncRe',
+    };
+    for (const [name, key] of Object.entries(configs)) {
+        const file = name.split(' ')[0];
+        const props = parseProperties(fs.readFileSync(`etc/config/${file}`, 'utf8'), file);
+        const hideRe = new RegExp(props[key] as string);
+
+        it(`keeps the user's functions in ${name}`, () => {
+            // int example.square(int), void example.Foo.bar(), and D's main
+            for (const sym of ['_D7example6squareFiZi', '_D7example3Foo3barMFZv', '_Dmain']) {
+                expect(hideRe.test(sym), sym).toBe(false);
+            }
+        });
+
+        it(`hides runtime and library symbols in ${name}`, () => {
+            for (const sym of [
+                '_D4core8internal5array8equality__T8__equalsTaTaZQoFNaNbNiNeMxAaMxQeZb',
+                '_D3std5stdio__T7writelnTAyaZQnFNfQjZv',
+                '_D6object9Throwable8toStringMxFZAya',
+                '_D2rt6dmain212_d_run_main2UAAamPUQgZiZ6runAllMFZv',
+                '_D3etc5linux11memoryerror18registerMemoryErrorFNbNiZb',
+                '_d_run_main',
+                '__libc_csu_init',
+                '_start',
+            ]) {
+                expect(hideRe.test(sym), sym).toBe(true);
+            }
+        });
+    }
 });
