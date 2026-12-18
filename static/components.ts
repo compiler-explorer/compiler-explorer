@@ -81,6 +81,7 @@ import {
     YUL_VIEW_COMPONENT_NAME,
 } from './components.interfaces.js';
 import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
+import type {TreeState} from './panes/tree.js';
 import {SentryCapture} from './sentry.js';
 import type {Lib} from './widgets/libs-widget.interfaces.js';
 
@@ -312,19 +313,13 @@ export function getEditorWith(
     };
 }
 
-/**
- * Get an empty tree component.
- *
- * TODO: main.js calls this with no arguments.
- */
-export function getTree(id?: number): ComponentConfig<typeof TREE_COMPONENT_NAME> {
+/** Get a tree component holding the given state, or an empty one. */
+export function getTree(state?: TreeState): ComponentConfig<typeof TREE_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: TREE_COMPONENT_NAME,
         // Build system arguments are prefilled from its descriptor when one is picked, not hardcoded here.
-        componentState: {
-            id,
-        },
+        componentState: state ?? {},
     };
 }
 

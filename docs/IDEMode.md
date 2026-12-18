@@ -39,6 +39,12 @@ When a Tree View is active, opening files from the tree will add their editors a
 
 You can open the Tree View by clicking on the "Add..." button in the top menu and selecting "Tree (IDE Mode)".
 
+## Closing and Reopening
+
+Closing the Tree View keeps its project for the rest of the session: opening it again from the "Add..." menu brings back its files and settings as they were, including what was typed into files whose editors were closed in the meantime. Its compilers and executors close with it and are not brought back.
+
+Until it is reopened, the project is not part of the page's state: shared links leave out the files that are not open in an editor, and reloading the page loses them. So when closing it would leave any of its files without an editor, the Tree View asks for confirmation first.
+
 ## Implementation Details
 
 The core logic for the Tree View is implemented in the `static/panes/tree.ts` file. This file handles the UI, file operations, and communication with other parts of Compiler Explorer, such as the editors and compilers. The UI template for the tree view is in `views/templates/panes/tree.pug`.

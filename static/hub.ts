@@ -70,6 +70,7 @@ import {
 import {EventHub} from './event-hub.js';
 import {EventMap} from './event-map.js';
 import {IdentifierSet} from './identifier-set.js';
+import type {MultifileService} from './multifile-service.js';
 import {Ast as AstView} from './panes/ast-view.js';
 import {Benchmark} from './panes/benchmark.js';
 import {Cfg as CfgView} from './panes/cfg-view.js';
@@ -122,6 +123,8 @@ export class Hub {
     public readonly treeIds: IdentifierSet = new IdentifierSet();
 
     private tree: Tree | undefined;
+    /** The tree last closed, with editors closed since then taken out of it: opening a tree again carries on with it. */
+    private closedTree: {state: TreeState; multifileService: MultifileService} | undefined;
     public editors: any[] = []; // typeof Editor
 
     public readonly compilerService: CompilerService;
@@ -247,6 +250,14 @@ export class Hub {
             'editorClose',
             function (this: Hub, id: number) {
                 this.editorIds.remove(id);
+                this.closedTree?.multifileService.closeEditor(id);
+            },
+            this,
+        );
+        layout.eventHub.on(
+            'renamePane',
+            function (this: Hub) {
+                this.closedTree?.multifileService.takeNamesFromEditors();
             },
             this,
         );
@@ -370,7 +381,14 @@ export class Hub {
     }
 
     public removeTree(id: number) {
-        if (this.tree?.id === id) this.tree = undefined;
+        if (this.tree?.id !== id) return;
+        this.closedTree = {state: this.tree.currentState(), multifileService: this.tree.multifileService};
+        this.tree = undefined;
+    }
+
+    public getClosedTreeState(): TreeState | undefined {
+        if (!this.closedTree) return undefined;
+        return {...this.closedTree.state, ...this.closedTree.multifileService.getState()};
     }
 
     public getEditorById(id: number): Editor | undefined {
@@ -543,7 +561,10 @@ export class Hub {
 
     private treeFactory(container: GoldenLayout.Container, state: TreeState): Tree {
         const tree = new Tree(this, container, state);
-        this.tree ??= tree;
+        if (!this.tree) {
+            this.tree = tree;
+            this.closedTree = undefined;
+        }
         return tree;
     }
 
