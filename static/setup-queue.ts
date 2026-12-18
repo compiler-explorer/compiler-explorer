@@ -46,7 +46,11 @@ export class SetupQueue {
             .then(step)
             .catch(e => SentryCapture(e, 'SetupQueue step'))
             .finally(() => {
-                if (--this.pending === 0) this.onIdle();
+                try {
+                    if (--this.pending === 0) this.onIdle();
+                } catch (e) {
+                    SentryCapture(e, 'SetupQueue onIdle');
+                }
             });
         return this.last;
     }

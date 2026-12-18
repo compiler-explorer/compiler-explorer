@@ -3928,6 +3928,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     private async changeLanguage(newLangId: LanguageKey) {
+        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        // Its editor's language now, rather than when the change was queued: e.g. a link's editor with no language of its
+        // own announces a default one, then takes this pane's.
+        if (editor?.currentLanguage) newLangId = editor.currentLanguage.id as LanguageKey;
         if (newLangId === this.currentLangId) return;
         const languages = languagesService.getLanguagesOrFail();
         const oldLangId = this.currentLangId ?? '';
@@ -3944,7 +3948,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
         // needs), on top of its own, and their options for a language it hasn't had.
         const remembered = this.infoByLang[this.currentLangId];
-        const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+        const start = editor?.newPaneStart();
         const info = remembered ?? {options: start?.options};
         await this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler});
         if (start?.libs) this.libsWidget?.addLibs(start.libs);
@@ -3956,8 +3960,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // One that was asked for, e.g. by a derived editor whose language followed its hand-off, still happens.
         if (!this.settings.compileOnChange && !this.compileRequested) this.needsCompile = false;
         this.sendCompiler();
-        // Its text in the new language came while we had the old one, which ignores it: this has the editor resend it.
-        this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
+        // Its text in the new language came while we had the old one, which ignored it, so take it now.
+        if (editor && this.sourceEditorId && !this.sourceTreeId) {
+            this.onEditorChange(this.sourceEditorId, editor.getSource() ?? '', editor.currentLanguage?.id ?? '');
+        }
     }
 
     override updateState() {

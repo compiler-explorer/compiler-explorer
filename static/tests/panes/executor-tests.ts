@@ -25,6 +25,7 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import {Executor} from '../../panes/executor.js';
 import {compilersService} from '../../services/compilers.service.js';
@@ -42,21 +43,22 @@ describe('Executor language change', () => {
         const executor = Object.create(Executor.prototype) as Executor;
         const compiled: string[] = [];
         const state = {compilerOf: 'g++', compiled};
+        // Its editor, already in the new language
+        const editor = {
+            id: 1,
+            currentLanguage: {id: 'c'},
+            getSource: () => 'int main() {}',
+            newPaneStart: (): NewPaneStart => ({}),
+        };
         Object.assign(executor, {
             setup: new SetupQueue(() => executor.undefer()),
-            // Its editor, which resends its text in its language when an executor announces itself
-            eventHub: {
-                emit: vi.fn((event: string) => {
-                    if (event === 'executorOpen') executor.onEditorChange(1, 'int main() {}', 'c');
-                }),
-            },
             sourceEditorId: 1,
             currentLangId: 'c++',
             deferCompiles: false,
             infoByLang: {},
             settings: {compileOnChange: true},
             compilerShared: {getOverrides: () => []},
-            hub: {getEditorById: () => undefined},
+            hub: {getEditorById: () => editor},
             initLangAndCompiler: vi.fn(async () => {
                 await Promise.resolve();
                 state.compilerOf = 'gcc';
@@ -69,7 +71,7 @@ describe('Executor language change', () => {
                 else compiled.push(state.compilerOf);
             },
         });
-        return {executor, compiled};
+        return {executor, compiled, editor};
     };
 
     it("compiles the new source only once it has the new language's compiler", async () => {
@@ -81,10 +83,10 @@ describe('Executor language change', () => {
     });
 
     it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
-        const {executor, compiled} = executorForEditor();
+        const {executor, compiled, editor} = executorForEditor();
         const libs = [{name: 'nimbase', ver: '242'}];
         const addLibs = vi.fn();
-        Object.assign(executor, {hub: {getEditorById: () => ({newPaneStart: () => ({libs})})}});
+        editor.newPaneStart = () => ({libs});
         let finishLoading = () => {};
         const loading = Reflect.get(executor, 'queueSetup').call(
             executor,

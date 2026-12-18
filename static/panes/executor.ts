@@ -1358,6 +1358,10 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     private async changeLanguage(newLangId: string) {
+        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        // Its editor's language now, rather than when the change was queued: e.g. a link's editor with no language of its
+        // own announces a default one, then takes this pane's.
+        if (editor?.currentLanguage) newLangId = editor.currentLanguage.id;
         if (!this.currentLangId || newLangId === this.currentLangId) return;
         const languages = languagesService.getLanguagesOrFail();
         const oldLangId = this.currentLangId;
@@ -1373,7 +1377,7 @@ export class Executor extends Pane<ExecutorState> {
         // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
         // needs), on top of its own, and their options for a language it hasn't had.
         const remembered = this.infoByLang[this.currentLangId];
-        const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+        const start = editor?.newPaneStart();
         await this.initLangAndCompiler({
             compilerName: '',
             id: 0,
@@ -1384,8 +1388,10 @@ export class Executor extends Pane<ExecutorState> {
         this.updateCompilersSelector(remembered ?? {options: start?.options});
         this.updateCompilerUI();
         this.updateState();
-        // Its text in the new language came while we had the old one, which ignores it: this has the editor resend it.
-        this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
+        // Its text in the new language came while we had the old one, which ignored it, so take it now.
+        if (editor && this.sourceEditorId && !this.sourceTreeId) {
+            this.onEditorChange(this.sourceEditorId, editor.getSource() ?? '', editor.currentLanguage?.id ?? '');
+        }
     }
 
     async getCurrentLangCompilers(): Promise<CompilerInfo[]> {
