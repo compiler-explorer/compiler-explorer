@@ -169,6 +169,8 @@ export class Conformance extends Pane<ConformanceViewState> {
         );
         // No callback is done on initialization, so make sure we store the current libs
         await this.libsWidget.stateLoaded;
+        // A language change meanwhile has its own update queued, which keys the widget by the new language.
+        if (this.langId !== langId) return;
         const loadedLibs = this.libsWidget.get();
         if (!areLibsEqual(loadedLibs, this.currentLibs)) {
             this.currentLibs = loadedLibs;
