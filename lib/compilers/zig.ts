@@ -172,10 +172,10 @@ export class ZigCompiler extends BaseCompiler {
         const name = filters.execute ? desiredName : desiredName.slice(0, -2);
 
         const writesC = this.writesC(userOptions);
-        // '-fno-strip' doesn't work on versions 0.7.0 - 0.9.0
+        // '-fno-strip' only exists from 0.10.0. Older versions have just '--strip', so they keep debug info anyway.
         if (this.compiler.semver) {
             const ver = asSafeVer(this.compiler.semver);
-            if (Semver.gt(ver, '0.9.0', true) || Semver.lt(ver, '0.7.0', true)) {
+            if (Semver.gt(ver, '0.9.0', true)) {
                 options.push('-fno-strip');
             }
             if (Semver.gte(ver, '0.11.0', true) && !filters.binary && !writesC) {

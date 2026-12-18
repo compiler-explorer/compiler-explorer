@@ -47,6 +47,26 @@ describe('Zig target', () => {
     });
 });
 
+describe('Zig debug info', () => {
+    const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
+    const options = (semver: string) =>
+        new ZigCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'zig', semver}), ce).optionsForFilter(
+            {},
+            '/tmp/x/output.s',
+            [],
+        );
+
+    it('passes -fno-strip only to versions that know it', () => {
+        // Before 0.10.0 there is only --strip, and debug info is kept unless it's given.
+        for (const semver of ['0.2.0', '0.3.0', '0.4.0', '0.5.0', '0.6.0', '0.7.0', '0.8.0', '0.9.0']) {
+            expect(options(semver), semver).not.toContain('-fno-strip');
+        }
+        for (const semver of ['0.10.0', '0.15.2', 'trunk']) {
+            expect(options(semver), semver).toContain('-fno-strip');
+        }
+    });
+});
+
 describe('Zig C output', () => {
     const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
     const makeZig = (semver: string) =>
