@@ -1,4 +1,5 @@
 @use 'sass:color';
+@use 'form-check';
 
 html[data-theme='default'] {
 
@@ -42,7 +43,7 @@ html[data-theme='default'] {
 }
 
 .lm_maximised .lm_controls .lm_maximise {
-    background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23000' d='M1.0096 8.0019v-.99809h6.9807v1.9962H1.0096z'/%3E%3C/svg%3E") !important;
+    background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M0 0h4v9H0zM1 2v6h2V2zM5 0h4v9H5zM6 2v6h2V2z'/%3E%3C/svg%3E") !important;
     background-size: 9px !important;
 }
 
@@ -53,6 +54,8 @@ body {
 .navbar-nav a.nav-link {
     border: rgb(140, 140, 140) 1px solid;
 }
+
+@include form-check.colours($border: #8c8c8c, $focus: #0d6efd);
 
 .float-link {
     background-color: rgba(128, 128, 128, 0.5);

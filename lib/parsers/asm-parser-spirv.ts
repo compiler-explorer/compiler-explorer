@@ -41,6 +41,17 @@ export class SPIRVAsmParser extends AsmParser {
         return files;
     }
 
+    private findLabelIndex(line: string, label: string, from: number): number {
+        for (const start of [from, 0]) {
+            let index = line.indexOf(label, start);
+            while (index !== -1) {
+                if (!/\w/.test(line.charAt(index + label.length))) return index;
+                index = line.indexOf(label, index + 1);
+            }
+        }
+        return -1;
+    }
+
     override getUsedLabelsInLine(line: string): AsmResultLabel[] {
         const labelsInLine: AsmResultLabel[] = [];
 
@@ -70,8 +81,11 @@ export class SPIRVAsmParser extends AsmParser {
             }
         }
 
+        let searchFrom = 0;
         for (const label of labels) {
-            const startCol = line.indexOf(label) + 1;
+            const index = this.findLabelIndex(line, label, searchFrom);
+            const startCol = index + 1;
+            searchFrom = index + label.length;
             labelsInLine.push({
                 name: label,
                 range: {
@@ -106,7 +120,7 @@ export class SPIRVAsmParser extends AsmParser {
         const opExtDbg = /OpExtInst\s+%void\s+%\d+\s+Debug/;
         const opExtDbgLine =
             /^\s*%\w+\s+=\s+OpExtInst\s+%\w+\s+%\w+\s+DebugLine\s+(%\w+)\s+(%\w+)\s+(%\w+)(?:\s+(%\w+)\s+(%\w+))?/;
-        const opExtDbgNoLine = /OpExtInst.*DebugNoLine/;
+        const opExtDbgNoLine = /OpExtInst\s+%\w+\s+%\w+\s+DebugNoLine\b/;
         const opModuleProcessed = /OpModuleProcessed/;
         const opString = /OpString/;
         const opSource = /OpSource/;

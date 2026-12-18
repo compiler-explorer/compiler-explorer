@@ -89,6 +89,11 @@ export class LeanCompiler extends BaseCompiler {
         return [];
     }
 
+    // The C that leanc compiles, also shown as the "Lean C" view.
+    protected override async getHandoffOutputs(result: CompilationResult, outputFilename: string) {
+        return {main: this.getLeanCOutputFilename(outputFilename), extraUnits: []};
+    }
+
     private async getLeanPrefix(compiler: string, execOptions: ExecutionOptionsWithEnv): Promise<string | null> {
         const prefixResult = await this.exec(compiler, ['--print-prefix'], execOptions);
         const prefix = prefixResult.stdout.trim();

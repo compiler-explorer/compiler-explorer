@@ -26,6 +26,7 @@ import {Dropdown} from 'bootstrap';
 import GoldenLayout from 'golden-layout';
 import {describe, expect, it} from 'vitest';
 
+import {DEFAULT_BENCHMARK_LIB} from '../../shared/benchmark-results.js';
 import {
     COMPILER_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
@@ -42,7 +43,9 @@ import {
     createDragSource,
     createLayoutItem,
     fromGoldenLayoutConfig,
+    getBenchmark,
     getCompiler,
+    getDerivedEditor,
     toGoldenLayoutConfig,
 } from '../../static/components.js';
 
@@ -114,6 +117,22 @@ describe('Components validation', () => {
                 };
                 const result = fromGoldenLayoutConfig(config);
                 expect(result).toEqual(config);
+            });
+
+            it('should accept a derived editor, and only with its upstream', () => {
+                const config = {content: [getDerivedEditor(1, 'c++')]};
+                expect(fromGoldenLayoutConfig(config)).toEqual(config);
+                const noUpstream = {content: [{...getDerivedEditor(1, 'c++'), componentState: {lang: 'c++'}}]};
+                expect(() => fromGoldenLayoutConfig(noUpstream)).toThrow();
+                const badOutput = {
+                    content: [
+                        {
+                            ...getDerivedEditor(1, 'c++'),
+                            componentState: {lang: 'c++', upstream: {compiler: 1, output: 3}},
+                        },
+                    ],
+                };
+                expect(() => fromGoldenLayoutConfig(badOutput)).toThrow();
             });
 
             it('should accept valid editor component', () => {
@@ -733,5 +752,18 @@ describe('createDragSource', () => {
             Dropdown.getInstance(toggle)?.dispose();
             group.remove();
         }
+    });
+});
+
+describe('New panes with a start', () => {
+    it('start a compiler with the given libraries and options', () => {
+        const start = {libs: [{name: 'cpp2util', ver: 'trunk'}], options: '-std=c++20'};
+        expect(getCompiler(2, 'c++', start).componentState).toEqual({source: 2, lang: 'c++', ...start});
+    });
+
+    it('keep Google Benchmark in a benchmark that starts with other libraries', () => {
+        const libs = [{name: 'cpp2util', ver: 'trunk'}];
+        expect(getBenchmark(2, 'c++', {libs}).componentState).toMatchObject({libs: [...libs, DEFAULT_BENCHMARK_LIB]});
+        expect(getBenchmark(2, 'c++').componentState).not.toHaveProperty('libs', expect.anything());
     });
 });

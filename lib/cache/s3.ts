@@ -69,14 +69,16 @@ export class S3Cache extends BaseCache {
         }
     }
 
-    override async putInternal(key: string, value: Buffer, creator?: string): Promise<void> {
+    override async putInternal(key: string, value: Buffer, creator?: string): Promise<boolean> {
         const options: S3HandlerOptions = {
             metadata: creator ? {CreatedBy: creator} : {},
         };
         try {
             await this.s3.put(key, value, this.path, options);
+            return true;
         } catch (e) {
             this.onError(e, 'write');
+            return false;
         }
     }
 
@@ -95,6 +97,10 @@ export class S3Cache extends BaseCache {
 
     override get isShared(): boolean {
         return true;
+    }
+
+    override get sharedPrefix(): string {
+        return `${this.path}/`;
     }
 
     override async putShared(

@@ -357,6 +357,17 @@ describe('Compiler execution', () => {
         ]);
     });
 
+    it('compiles extra units after the source, only when linking', () => {
+        const args = ['-o', 'out', '/tmp/dir/example.c', '-lfoo'];
+        const withUnits = (filters: Record<string, boolean>, extraUnits = ['other.c']) =>
+            (compiler as any).withExtraUnits(args, '/tmp/dir/example.c', {extraUnits}, filters);
+        const unit = path.join('/tmp/dir', 'other.c');
+        expect(withUnits({binary: true})).toEqual(['-o', 'out', '/tmp/dir/example.c', unit, '-lfoo']);
+        expect(withUnits({})).toEqual(args);
+        expect(withUnits({binary: true, binaryObject: true})).toEqual(args);
+        expect(() => withUnits({binary: true}, ['../escape.c'])).toThrow();
+    });
+
     it('win32 compiler should handle spaces in options correctly', () => {
         const userOptions: string[] = [];
         const filters = makeFakeParseFiltersAndOutputOptions({});
@@ -1725,6 +1736,43 @@ describe('Counting benchmark runs', () => {
         const result: any = {result: {code: 0}};
         expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
         expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not send a project build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const result: any = {result: {code: 0}, packageStoreFailed: true};
+        expect(await (compiler as any).executeProjectArtifact(projectBuild(), result)).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.execResult.stderr[0].text).toContain('Could not prepare the program to run');
+    });
+
+    it('does not send a build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const buildResult = {
+            code: 0,
+            executableFilename: __filename,
+            preparedLdPaths: [],
+            packageStoreFailed: true,
+        };
+        const started = await (compiler as any).executeBuildResult(
+            {libraries: []},
+            {...benchmark, env: {}},
+            'hash',
+            buildResult,
+        );
+        const result = await started.finish();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.stderr[0].text).toContain('Could not prepare the program to run');
     });
 
     it('does not count a project build that failed', async () => {

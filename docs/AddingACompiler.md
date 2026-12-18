@@ -144,6 +144,9 @@ You can also use the `+=` operator to append to existing string properties. See 
 | supportsBinary       | Boolean    | Whether this compiler supports linking to binary (e.g. compile, assemble and link to final executable program)                                                     |
 | supportsBinaryObject | Boolean    | Whether this compiler supports compiling to binary object (e.g. compile and assemble to binary object)                                                             |
 | supportsExecute      | Boolean    | Whether binary output from this compiler can be executed                                                                                                           |
+| handoffLanguage      | String     | The language id of the intermediate output this compiler can hand on as the source of other compilers                                                              |
+| handoffLibraries     | String     | `:`-separated `library.version` pairs that compilers of the handed-on output start with, e.g. for headers it includes                                              |
+| handoffOptions       | String     | Options that compilers of the handed-on output start with, e.g. the language standard it needs                                                                     |
 | versionFlag          | String     | The flag to pass to the compiler to make it emit its version                                                                                                       |
 | versionRe            | RegExp     | A regular expression used to capture the version from the version output                                                                                           |
 | compilerType         | String     | The name of the class handling this compiler                                                                                                                       |
@@ -168,6 +171,14 @@ override the `compilers` list to include your own compiler, and its configuratio
 Once you've done that, running `make` should pick up the configuration and during startup you should see your compiler
 being run and its version being extracted. If you don't, check for any errors, and try running with
 `make EXTRA_ARGS='--debug'` to see (a lot of) debug output.
+
+Be aware that a local instance caches the output of the commands it runs to probe a compiler at startup (its version,
+its supported arguments and targets, and so on) on disk in `out/compiler-cache` (set by `compilerCacheConfig`), and that
+this cache survives restarts. The cache key is the compiler's path, its modification time, the arguments and the
+execution options. Results are cached even when the command fails, so if you change something the key does not cover,
+such as the program a wrapper script calls or a file the compiler reads, CE keeps returning the old output, errors
+included. While experimenting with a compiler, delete `out/compiler-cache` before each restart, or start CE with
+`make EXTRA_ARGS='--no-cache'`, which turns this cache off along with the compilation result cache.
 
 If you're looking to add other language compilers for another language, obviously create the
 `etc/config/LANG.local.properties` in the above steps, and run with `make EXTRA_ARGS='--language LANG'` (e.g.

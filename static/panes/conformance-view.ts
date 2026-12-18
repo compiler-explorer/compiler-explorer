@@ -194,6 +194,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         this.eventHub.on('resize', this.resize, this);
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('languageChange', this.onLanguageChange, this);
 
         this.addCompilerButton.on('click', () => {
@@ -222,7 +223,10 @@ export class Conformance extends Pane<ConformanceViewState> {
                 // Compiler id which is being used
                 compilerId: '',
                 // Options which are in use: a new entry starts with the language's defaults
-                options: languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ?? '',
+                options:
+                    this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.newPaneStart()?.options ??
+                    languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ??
+                    '',
             };
         }
         const newSelector = this.selectorTemplate.clone();
@@ -301,7 +305,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
     override onCompiler(
         compilerId: number,
-        compiler: CompilerInfo,
+        compiler: CompilerInfo | null,
         options: string,
         editorId: number,
         treeId: number,
@@ -351,6 +355,14 @@ export class Conformance extends Pane<ConformanceViewState> {
         }
     }
 
+    onEditorReplace(editorId: number, newEditorId: number): void {
+        if (editorId !== this.compilerInfo.editorId) return;
+        this.compilerInfo.editorId = newEditorId;
+        this.eventHub.emit('conformanceViewOpen', newEditorId);
+        this.updateTitle();
+        this.saveState();
+    }
+
     private hasResultAnyOutput(result: CompilationResult): boolean {
         return (result.stdout || []).length > 0 || (result.stderr || []).length > 0;
     }
@@ -385,6 +397,17 @@ export class Conformance extends Pane<ConformanceViewState> {
         if (compilerId === '') return;
         compilerEntry.compilationOptions.displaySpinner();
 
+        const upstreamError = this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.getUpstreamError();
+        if (upstreamError) {
+            this.onCompileResponse(compilerEntry, {
+                asm: [],
+                code: -1,
+                stdout: [],
+                stderr: [{text: `<${upstreamError}>`}],
+                timedOut: false,
+            });
+            return;
+        }
         this.expandToFiles().then(expanded => {
             const request = {
                 source: expanded.source,

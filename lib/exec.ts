@@ -119,8 +119,7 @@ export async function executeDirect(
     }
 
     if (options.wrapper) {
-        args = args.slice(0); // prevent mutating the caller's arguments
-        args.unshift(command);
+        args = [...(options.wrapperArgs ?? []), command, ...args];
         command = options.wrapper;
 
         if (command.startsWith('./')) command = path.join(process.cwd(), command);

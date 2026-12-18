@@ -46,11 +46,21 @@ import {createStatsNoter, IStatsNoter} from './stats.js';
 
 type FindCompiler = (langId: LanguageKey, compilerId: string) => BaseCompiler | undefined;
 
-function findMultiarch(): string | null {
+const multiarchTimeoutMs = 10_000;
+
+export async function findMultiarch(): Promise<string | null> {
     // Multiarch is a Debian notion and Windows gcc prints nothing for it, so don't pay for a process start to ask.
     if (process.platform === 'win32') return null;
     try {
-        const multi = child_process.execSync('gcc -print-multiarch').toString().trim();
+        const output = await new Promise<string>((resolve, reject) => {
+            child_process.execFile(
+                'gcc',
+                ['-print-multiarch'],
+                {timeout: multiarchTimeoutMs, killSignal: 'SIGKILL'},
+                (err, stdout) => (err ? reject(err) : resolve(stdout.toString())),
+            );
+        });
+        const multi = output.trim();
         if (multi) {
             logger.info(`Multiarch: ${multi}`);
             return multi;
@@ -89,6 +99,7 @@ export class CompilationEnvironment {
         compilationQueue: CompilationQueue,
         public formattingService: FormattingService,
         doCache?: boolean,
+        multiarch: string | null = null,
     ) {
         this.ceProps = compilerProps.ceProps;
         this.awsProps = awsProps;
@@ -113,7 +124,7 @@ export class CompilationEnvironment {
             doCache === undefined || doCache ? this.ceProps('compilerCacheConfig', '') : '',
         );
         this.reportCacheEvery = this.ceProps('cacheReportEvery', 100);
-        this.multiarch = findMultiarch();
+        this.multiarch = multiarch;
         this.baseEnv = {};
         const envs = this.ceProps('environmentPassThrough', 'LD_LIBRARY_PATH,PATH,HOME').split(',');
         _.each(envs, environmentVariable => {
@@ -186,7 +197,7 @@ export class CompilationEnvironment {
         if (this.logCompilationCacheAccesses) {
             logger.info(`Compilation cache put ${key} ${this.describeCacheKey(object)}`);
         }
-        return this.cache.put(key, JSON.stringify(result), creator);
+        await this.cache.put(key, JSON.stringify(result), creator);
     }
 
     async compilerCacheGet(object: CacheableValue) {
@@ -205,7 +216,7 @@ export class CompilationEnvironment {
         if (this.logCompilerCacheAccesses) {
             logger.info(`Cache put ${JSON.stringify(object)} hash ${key}`);
         }
-        return this.compilerCache.put(key, JSON.stringify(result), creator);
+        await this.compilerCache.put(key, JSON.stringify(result), creator);
     }
 
     async cachePutWithTTL(object: CacheableValue, result: object, ttlDays: number, creator: string | undefined) {
@@ -217,12 +228,17 @@ export class CompilationEnvironment {
             return this.cache.putWithTTL(key, Buffer.from(jsonData), ttlDays, creator);
         } else {
             // Fallback to regular put for non-S3 caches
-            return this.cache.put(key, jsonData, creator);
+            await this.cache.put(key, jsonData, creator);
         }
     }
 
     hasSharedCache(): boolean {
         return this.cache.isShared;
+    }
+
+    // Where in its bucket the shared cache keeps what tempCachePutWithTTL returns a key for, such as "cache/".
+    sharedCachePrefix(): string | undefined {
+        return this.cache.sharedPrefix;
     }
 
     // Stores a value for another process to fetch and returns the key it went under, relative to
@@ -254,8 +270,8 @@ export class CompilationEnvironment {
         return filepath;
     }
 
-    async executablePut(key: string, filepath: string): Promise<void> {
-        await this.executableCache.put(key, await fs.readFile(filepath));
+    async executablePut(key: string, filepath: string): Promise<boolean> {
+        return await this.executableCache.put(key, await fs.readFile(filepath));
     }
 
     execCompilerOnce(hash: string, run: () => Promise<UnprocessedExecResult>): Promise<UnprocessedExecResult> {

@@ -35,6 +35,7 @@ import {
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
     COMPILER_COMPONENT_NAME,
     CONFORMANCE_VIEW_COMPONENT_NAME,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     EDITOR_COMPONENT_NAME,
@@ -76,6 +77,7 @@ import {Clangir as ClangirView} from './panes/clangir-view.js';
 import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
 import {Compiler} from './panes/compiler.js';
 import {Conformance as ConformanceView} from './panes/conformance-view.js';
+import {DerivedEditor} from './panes/derived-editor.js';
 import {DeviceAsm as DeviceView} from './panes/device-view.js';
 import {Diff} from './panes/diff.js';
 import {Editor} from './panes/editor.js';
@@ -119,7 +121,7 @@ export class Hub {
     public readonly executorIds: IdentifierSet = new IdentifierSet();
     public readonly treeIds: IdentifierSet = new IdentifierSet();
 
-    public trees: Tree[] = [];
+    private tree: Tree | undefined;
     public editors: any[] = []; // typeof Editor
 
     public readonly compilerService: CompilerService;
@@ -143,6 +145,9 @@ export class Hub {
 
         layout.registerComponentFactoryFunction(EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
             this.codeEditorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(DERIVED_EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.derivedEditorFactory(c, s),
         );
         layout.registerComponentFactoryFunction(COMPILER_COMPONENT_NAME, (c: GLC, s: any) =>
             this.compilerFactory(c, s),
@@ -352,28 +357,29 @@ export class Hub {
         this.deferredEmissions = [];
     }
 
-    public getTreeById(id: number): Tree | undefined {
-        return this.trees.find(t => t.id === id);
+    public getTree(): Tree | undefined {
+        return this.tree;
     }
 
-    public removeTree(id: number) {
-        this.trees = this.trees.filter(t => t.id !== id);
+    public getTreeById(id: number): Tree | undefined {
+        return this.tree?.id === id ? this.tree : undefined;
     }
 
     public hasTree(): boolean {
-        return this.trees.length > 0;
+        return this.tree !== undefined;
     }
 
-    public getTreesWithEditorId(editorId: number) {
-        return this.trees.filter(tree => tree.multifileService.isEditorPartOfProject(editorId));
-    }
-
-    public getTrees(): Tree[] {
-        return this.trees;
+    public removeTree(id: number) {
+        if (this.tree?.id === id) this.tree = undefined;
     }
 
     public getEditorById(id: number): Editor | undefined {
         return this.editors.find(e => e.id === id);
+    }
+
+    /** The id of the editor that takes the output of the compiler pane, if there is one. */
+    public derivedEditorId(compilerId: number): number | undefined {
+        return this.editors.find(editor => editor.handoffCompiler === compilerId)?.id;
     }
 
     public removeEditor(id: number) {
@@ -477,7 +483,8 @@ export class Hub {
     }
 
     public hasOpenEditorsOrFiles() {
-        return this.editors.length > 1 || this.getTrees().length > 0;
+        // A derived editor's source comes from another editor, so it doesn't count.
+        return this.editors.filter(editor => !editor.isDerived).length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {
@@ -528,9 +535,15 @@ export class Hub {
         return editor;
     }
 
+    private derivedEditorFactory(container: GoldenLayout.Container, state: InferComponentState<DerivedEditor>): Editor {
+        const editor = this.createPane(DerivedEditor, container, state);
+        this.editors.push(editor);
+        return editor;
+    }
+
     private treeFactory(container: GoldenLayout.Container, state: TreeState): Tree {
         const tree = new Tree(this, container, state);
-        this.trees.push(tree);
+        this.tree ??= tree;
         return tree;
     }
 

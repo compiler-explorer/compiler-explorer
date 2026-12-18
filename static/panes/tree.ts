@@ -41,6 +41,7 @@ import {LineColouring} from '../line-colouring.js';
 import {MultifileFile, MultifileService, MultifileServiceState} from '../multifile-service.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
@@ -146,6 +147,7 @@ export class Tree {
             onChange: (val: any) => this.onLanguageChange(val),
         });
 
+        highlightBestMatchOnSearch(this.selectize);
         this.selectize.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = this.selectize.getOption(this.multifileService.getLanguageId());
@@ -353,6 +355,21 @@ export class Tree {
 
     private onEditorOpen(editorId: number) {
         const file = this.multifileService.getFileByEditorId(editorId);
+        // Another compiler's output isn't a file of the project: building the tree would compile it without the files
+        // it needs, and without the upstream's errors. A layout saved before this knew may have it as one.
+        if (this.hub.getEditorById(editorId)?.isDerived) {
+            if (file) {
+                this.multifileService.removeFileByFileId(file.fileId);
+                for (const compilerId in this.ourCompilers) {
+                    const id = Number.parseInt(compilerId, 10);
+                    this.eventHub.emit('treeCompilerEditorExcludeChange', this.id, editorId, id);
+                }
+                if (file.isIncluded) this.sendCompileRequests();
+                this.refresh();
+                this.updateState();
+            }
+            return;
+        }
         if (!file) this.multifileService.addFileForEditorId(editorId);
         this.refresh();
         this.sendChangesToAllEditors();
@@ -613,27 +630,21 @@ export class Tree {
             drophere.hide();
 
             const dataTransfer = ev.originalEvent.dataTransfer;
-            if (dataTransfer.items) {
-                [...dataTransfer.items].forEach(async (item, i) => {
-                    if (item.kind === 'file') {
-                        const file = item.getAsFile();
-                        if (file.name.endsWith('.zip')) {
-                            this.openZipFile(file);
-                        } else {
-                            await this.addSingleFile(file);
-                        }
-                    }
-                });
-            } else {
-                [...dataTransfer.files].forEach(async (file, i) => {
-                    if (file.name.endsWith('.zip')) {
-                        this.openZipFile(file);
-                    } else {
-                        await this.addSingleFile(file);
-                    }
-                });
-            }
+            const files: File[] = dataTransfer.items
+                ? [...dataTransfer.items].filter(item => item.kind === 'file').map(item => item.getAsFile())
+                : [...dataTransfer.files];
+            await this.addDroppedFiles(files);
         });
+    }
+
+    private async addDroppedFiles(files: File[]) {
+        for (const file of files) {
+            if (file.name.endsWith('.zip')) {
+                this.openZipFile(file);
+            } else {
+                await this.addSingleFile(file);
+            }
+        }
     }
 
     private async openZipFile(htmlfile) {

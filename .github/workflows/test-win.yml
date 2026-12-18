@@ -4,6 +4,8 @@ on: [push, pull_request]
 
 jobs:
   test:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2022
 
     steps:

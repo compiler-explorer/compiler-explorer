@@ -29,20 +29,9 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
 import {
-    CompilationRequest,
-    CompilationRequestOptions,
-    CompilationResult,
-} from '../../types/compilation/compilation.interfaces.js';
-import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
-import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
-import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
-import {extendConfig} from '../monaco-config.js';
-import {options} from '../options.js';
-import type {SiteSettings} from '../settings.js';
-import type {Theme} from '../themes.js';
-import {
     ArchivedBenchmarks,
     BenchmarkRow,
+    DEFAULT_BENCHMARK_ARGS,
     DEFAULT_BENCHMARK_LIB,
     describeArchive,
     describeRatio,
@@ -50,6 +39,9 @@ import {
     findNoop,
     formatNs,
     formatNumber,
+    HARDWARE_GROUP_TITLE,
+    hardwareCell,
+    hardwareNote,
     isNoop,
     linkedDebugLibrary,
     looksOptimised,
@@ -67,11 +59,24 @@ import {
     TimeMetric,
     timeOf,
     useLogArgAxis,
-} from './benchmark-results.js';
+} from '../../shared/benchmark-results.js';
+import {
+    CompilationRequest,
+    CompilationRequestOptions,
+    CompilationResult,
+} from '../../types/compilation/compilation.interfaces.js';
+import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
+import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
+import {extendConfig} from '../monaco-config.js';
+import {options} from '../options.js';
+import type {SiteSettings} from '../settings.js';
+import type {Theme} from '../themes.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
-import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parseQuickBenchPerf} from './quick-bench-perf.js';
+import {describePerfFunction, formatPercent, heatLevel, PerfFunction, parsePerfAnnotation} from './quick-bench-perf.js';
 
 export type ChartMode = 'auto' | 'bar';
 
@@ -80,6 +85,7 @@ export type BenchmarkState = ExecutorState & {
     normalisation?: Normalisation;
     baseline?: string;
     showNoop?: boolean;
+    showCounters?: boolean;
     timeMetric?: TimeMetric;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
@@ -101,10 +107,15 @@ type ArchivedPerf =
     | {id: string; state: 'loaded'; functions: PerfFunction[]}
     | {id: string; state: 'error'};
 
-// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
-// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
-export const DEFAULT_BENCHMARK_ARGS =
-    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
+type TableColumn = {
+    title: string;
+    cell: (row: BenchmarkRow) => string;
+    // Hardware counter columns: the counter's description for the header, and each cell's working for its tooltip.
+    hardware?: boolean;
+    hint?: string;
+    cellHint?: (row: BenchmarkRow) => string | undefined;
+    unavailable?: (row: BenchmarkRow) => boolean;
+};
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f'];
 const NOOP_COLOUR = '#888888';
@@ -157,6 +168,7 @@ export class Benchmark extends Executor {
     private normalisation: Normalisation = 'absolute';
     private baseline?: string;
     private showNoop = false;
+    private showCounters = true;
     private timeMetric: TimeMetric = 'cpu';
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
@@ -178,6 +190,8 @@ export class Benchmark extends Executor {
     private archiveFingerprint?: string;
     private view: ResultView = 'chart';
     private perf?: ArchivedPerf;
+    // perf's annotation of this pane's latest run, from hosts that record one.
+    private livePerf?: PerfFunction[];
     private perfFunction = 0;
     private perfEditor?: monaco.editor.IStandaloneCodeEditor;
     private perfDecorations?: monaco.editor.IEditorDecorationsCollection;
@@ -196,6 +210,7 @@ export class Benchmark extends Executor {
         this.normalisation = state.normalisation ?? 'absolute';
         this.baseline = state.baseline;
         this.showNoop = state.showNoop ?? false;
+        this.showCounters = state.showCounters ?? true;
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.archived = state.archived;
         if (this.archived) {
@@ -250,25 +265,29 @@ export class Benchmark extends Executor {
             this.showNoop = !this.showNoop;
             this.onUserChange();
         });
+        menu.find('.benchmark-show-counters').on('click', () => {
+            this.showCounters = !this.showCounters;
+            this.onUserChange();
+        });
         this.resultsRoot.find('.benchmark-download').on('click', () => this.downloadChart());
         this.resultsRoot.find('.benchmark-source button').on('click', e => {
             this.resultSource = $(e.currentTarget).data('source') as ResultSource;
-            // The annotation is only of Quick Bench's run, so leaving that run leaves the annotation too.
-            if (this.resultSource === 'live') this.view = 'chart';
+            this.perfFunction = 0;
+            // Each run has its own annotation, if any, so a run without one shows its chart.
+            if (!this.perfOffered()) this.view = 'chart';
+            this.loadArchivedPerfIfShown();
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-view button').on('click', e => {
             this.view = $(e.currentTarget).data('view') as ResultView;
-            // The annotation is of Quick Bench's run, so asking for it shows that run.
-            if (this.view === 'perf') this.resultSource = 'archive';
-            // A failed fetch is tried again each time the view is asked for, never from a redraw, which a fetch's own
-            // completion triggers.
-            if (
-                this.view === 'perf' &&
-                this.archived &&
-                (this.perf?.id !== this.archived || this.perf.state === 'error')
-            )
-                void this.loadPerf(this.archived);
+            // The source asked for may be one that no longer applies, so start from the one on show.
+            this.resultSource = this.showingArchive() ? 'archive' : 'live';
+            // Asking for an annotation the shown run doesn't have shows the run that has one.
+            if (this.view === 'perf' && !this.perfOffered()) {
+                this.resultSource = this.showingArchive() ? 'live' : 'archive';
+                this.perfFunction = 0;
+            }
+            this.loadArchivedPerfIfShown();
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-perf-function').on('change', e => {
@@ -279,6 +298,18 @@ export class Benchmark extends Executor {
         this.redraw();
     }
 
+    // A failed fetch is tried again each time the annotation is asked for, never from a redraw, which a fetch's own
+    // completion triggers.
+    private loadArchivedPerfIfShown(): void {
+        if (
+            this.view === 'perf' &&
+            this.showingArchive() &&
+            this.archived &&
+            (this.perf?.id !== this.archived || this.perf.state === 'error')
+        )
+            void this.loadPerf(this.archived);
+    }
+
     private async loadPerf(id: string): Promise<void> {
         this.perf = {id, state: 'loading'};
         this.perfFunction = 0;
@@ -286,7 +317,7 @@ export class Benchmark extends Executor {
         try {
             const response = await getQuickBenchPerf(id);
             if (response.ok) {
-                const functions = parseQuickBenchPerf(await response.text());
+                const functions = parsePerfAnnotation(await response.text());
                 perf = functions.length > 0 ? {id, state: 'loaded', functions} : {id, state: 'error'};
             } else {
                 perf = {id, state: 'error'};
@@ -315,6 +346,10 @@ export class Benchmark extends Executor {
         }
     }
 
+    protected override statusWording(): StatusWording {
+        return {host: 'a benchmark host', run: 'benchmark'};
+    }
+
     override handleCompileRequestAndResponse(
         request: CompilationRequest,
         result: CompilationResult,
@@ -328,6 +363,10 @@ export class Benchmark extends Executor {
         const exec = result.execResult ?? (result.didExecute ? result : undefined);
         const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
         this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
+        const perfArtifact = exec?.artifacts?.find(a => a.type === ArtifactType.perfannotation);
+        const livePerf = perfArtifact ? parsePerfAnnotation(Benchmark.decode(perfArtifact)) : [];
+        this.livePerf = livePerf.length > 0 ? livePerf : undefined;
+        if (!this.showingArchive()) this.perfFunction = 0;
         this.cached = cached || !!exec?.retreivedFromCache;
         this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
@@ -336,8 +375,9 @@ export class Benchmark extends Executor {
         // A Quick Bench link opens on its archived results. With compile-on-change the first run is the automatic one on
         // load; any other run is the user's own, which they'll want to see.
         if (++this.liveRuns > this.automaticRuns()) {
+            if (this.showingArchive()) this.perfFunction = 0;
             this.resultSource = 'live';
-            this.view = 'chart';
+            if (!this.livePerf) this.view = 'chart';
         }
         this.redraw();
     }
@@ -355,6 +395,7 @@ export class Benchmark extends Executor {
             normalisation: this.normalisation,
             baseline: this.baseline,
             showNoop: this.showNoop,
+            showCounters: this.showCounters,
             timeMetric: this.timeMetric,
             ...(this.archiveStillMatches()
                 ? {
@@ -520,9 +561,9 @@ export class Benchmark extends Executor {
         note.find('.benchmark-note-text').text(text);
     }
 
-    // The annotation is of Quick Bench's run, so it's on offer only alongside Quick Bench's results.
+    // Each annotation is of its own run, so it's on offer only alongside that run's results.
     private perfOffered(): boolean {
-        return this.showingArchive() && !!this.archive?.hasPerf;
+        return this.showingArchive() ? !!this.archive?.hasPerf : !!this.livePerf;
     }
 
     private showingPerf(): boolean {
@@ -566,10 +607,10 @@ export class Benchmark extends Executor {
         // The toolbar holds the archive's switch, so it stays while the archive applies even if this run has no results.
         this.resultsRoot.find('.benchmark-toolbar').toggleClass('d-none', rows.length === 0 && !this.archiveApplies());
         const perf = this.showingPerf();
-        // Offered whenever the archive is, whichever results are shown, so the toolbar keeps its shape.
+        // Offered whenever either run has an annotation, whichever results are shown, so the toolbar keeps its shape.
         const view = this.resultsRoot
             .find('.benchmark-view')
-            .toggleClass('d-none', !this.archiveApplies() || !this.archive?.hasPerf);
+            .toggleClass('d-none', !(this.archiveApplies() && this.archive?.hasPerf) && !this.livePerf);
         view.find('button').each((_, button) => {
             const on = $(button).data('view') === (perf ? 'perf' : 'chart');
             $(button).toggleClass('active', on).attr('aria-pressed', String(on));
@@ -578,7 +619,9 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-chart-view').toggleClass('d-none', perf || rows.length === 0);
         this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
         if (!perf) this.resultsRoot.find('.benchmark-perf-function').addClass('d-none');
-        this.renderChartMenu(!!noop);
+        const hardware = this.shown()?.hardware;
+        this.renderChartMenu(!!noop, !!hardware);
+        this.note('.benchmark-counters-note', this.showCounters ? (hardwareNote(hardware) ?? '') : '');
         this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
         const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
         this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
@@ -596,7 +639,7 @@ export class Benchmark extends Executor {
         this.renderTable();
     }
 
-    private renderChartMenu(hasNoop: boolean): void {
+    private renderChartMenu(hasNoop: boolean, hasCounters: boolean): void {
         const menu = this.resultsRoot.find('.benchmark-chart-menu');
         const check = (attr: string, value: string) =>
             menu.find(`[${attr}]`).each((_, item) => {
@@ -608,17 +651,31 @@ export class Benchmark extends Executor {
         menu.find('[data-normalisation=noop]').prop('disabled', !hasNoop);
         menu.find('.benchmark-noop-controls').toggleClass('d-none', !hasNoop);
         menu.find('.benchmark-show-noop').attr('aria-checked', String(this.showNoop));
+        menu.find('.benchmark-counter-controls').toggleClass('d-none', !hasCounters);
+        menu.find('.benchmark-show-counters').attr('aria-checked', String(this.showCounters));
     }
 
     private renderPerf(): void {
         const root = this.resultsRoot.find('.benchmark-perf');
-        const perf = this.perf?.id === this.archived ? this.perf : undefined;
-        const functions = perf?.state === 'loaded' ? perf.functions : [];
-        const status = {
-            loading: 'Loading the annotation...',
-            error: "Couldn't load Quick Bench's annotation of this run.",
-            loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
-        }[perf?.state ?? 'loading'];
+        let functions: PerfFunction[];
+        let status: string;
+        if (this.showingArchive()) {
+            const perf = this.perf?.id === this.archived ? this.perf : undefined;
+            functions = perf?.state === 'loaded' ? perf.functions : [];
+            status = {
+                loading: 'Loading the annotation...',
+                error: "Couldn't load Quick Bench's annotation of this run.",
+                loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
+            }[perf?.state ?? 'loading'];
+        } else {
+            functions = this.livePerf ?? [];
+            // The host chooses the event, and perf samples task-clock rather than cycles on a machine without hardware
+            // counters, so say which it was.
+            const event = functions[0]?.event;
+            status =
+                'Sample percentages are of the samples taken in each function, from this run' +
+                (event ? ` (perf sampled ${event}).` : '.');
+        }
         root.find('.benchmark-perf-status').text(status);
         const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
@@ -642,7 +699,7 @@ export class Benchmark extends Executor {
                     {
                         language: 'asm',
                         readOnly: true,
-                        // Quick Bench numbered each line with its address, as perf does.
+                        // Numbered with each line's address, as perf does.
                         lineNumbers: (line: number) => this.perfShown?.lines[line - 1]?.address ?? '',
                         lineNumbersMinChars: 6,
                         minimap: {enabled: false},
@@ -650,7 +707,7 @@ export class Benchmark extends Executor {
                         glyphMargin: false,
                         scrollBeyondLastLine: false,
                         renderLineHighlight: 'none',
-                        ariaLabel: "Quick Bench's perf annotation",
+                        ariaLabel: 'perf annotation',
                         // The pane's font size control scales pre.content, not this.
                         fontSize: this.fontScale.scale,
                     },
@@ -859,8 +916,9 @@ export class Benchmark extends Executor {
         const counterNames = [...new Set(rows.flatMap(r => Object.keys(r.counters)))];
         const table = this.resultsRoot.find('table.benchmark-table');
         const fmt = (ns: number | undefined) => (ns === undefined ? '' : formatNs(ns));
-        // Leave out columns that would be empty for every row.
-        const columns: {title: string; cell: (row: BenchmarkRow) => string}[] = [
+        const hardware = this.showCounters ? this.shown()?.hardware : undefined;
+        // Leave out columns that would be empty for every row, except the hardware ones, which say why they are.
+        const candidates: TableColumn[] = [
             // The charted time first, with its spread.
             ...(metric === 'real'
                 ? [
@@ -878,14 +936,45 @@ export class Benchmark extends Executor {
                 title: norm.against ? `Ratio to ${norm.against}` : 'Ratio',
                 cell: row => (norm.mode === 'absolute' ? '' : formatNumber(timeOf(row, metric) / norm.divisor)),
             },
+            ...(hardware && !hardware.unavailable
+                ? hardware.counters.map(counter => ({
+                      title: counter.name,
+                      hint: counter.description,
+                      hardware: true,
+                      cell: (row: BenchmarkRow) => hardwareCell(row, counter)?.text ?? '',
+                      cellHint: (row: BenchmarkRow) => hardwareCell(row, counter)?.title,
+                      unavailable: (row: BenchmarkRow) => hardwareCell(row, counter)?.unavailable === true,
+                  }))
+                : []),
             ...counterNames.map(c => ({
                 title: c,
                 cell: (row: BenchmarkRow) => (row.counters[c] === undefined ? '' : formatNumber(row.counters[c])),
             })),
-        ].filter(col => rows.some(row => col.cell(row) !== ''));
+        ];
+        const columns = candidates.filter(col => col.hardware || rows.some(row => col.cell(row) !== ''));
+        const firstHardware = columns.findIndex(col => col.hardware);
+        const thead = table.find('thead').empty();
+        if (firstHardware >= 0) {
+            // One header over all the hardware columns, saying what their numbers are.
+            const hardwareColumns = columns.filter(col => col.hardware).length;
+            thead.append(
+                $('<tr/>').append(
+                    $('<th/>').attr('colspan', firstHardware + 1),
+                    $('<th class="benchmark-hw-first benchmark-hw-group"/>')
+                        .attr('colspan', hardwareColumns)
+                        .attr('title', HARDWARE_GROUP_TITLE)
+                        .text('Hardware counters, per iteration'),
+                ),
+            );
+        }
         const headRow = $('<tr/>').append($('<th/>').text('Benchmark'));
-        for (const col of columns) headRow.append($('<th/>').text(col.title));
-        table.find('thead').empty().append(headRow);
+        columns.forEach((col, i) => {
+            const th = $('<th/>').text(col.title);
+            if (col.hint) th.attr('title', col.hint);
+            if (i === firstHardware) th.addClass('benchmark-hw-first');
+            headRow.append(th);
+        });
+        thead.append(headRow);
         const body = table.find('tbody').empty();
         for (const row of rows) {
             const name = $('<td/>').text(row.name);
@@ -897,7 +986,14 @@ export class Benchmark extends Executor {
                 );
             }
             const tr = $('<tr/>').append(name);
-            for (const col of columns) tr.append($('<td/>').text(col.cell(row)));
+            columns.forEach((col, i) => {
+                const td = $('<td/>').text(col.cell(row));
+                if (i === firstHardware) td.addClass('benchmark-hw-first');
+                if (col.unavailable?.(row)) td.addClass('benchmark-hw-na');
+                const hint = col.cellHint?.(row);
+                if (hint) td.attr('title', hint);
+                tr.append(td);
+            });
             body.append(tr);
         }
     }

@@ -133,13 +133,58 @@ describe('EventsWsWaiter subscribe', () => {
         vi.useRealTimers();
     });
 
-    it('subscribes once the socket opens and leaves no timer behind', async () => {
+    it('asks for an acknowledgement once the socket opens', () => {
+        const waiter = new EventsWsWaiter(props);
+        waiter.subscribe('some-guid').catch(() => {});
+        latestSocket().emit('open');
+        expect(latestSocket().sent).toEqual(['subscribe-with-ack: some-guid']);
+    });
+
+    it('resolves only once the relay acknowledges, and leaves no timer behind', async () => {
+        const waiter = new EventsWsWaiter(props);
+        let resolved = false;
+        const subscribed = waiter.subscribe('some-guid').then(() => {
+            resolved = true;
+        });
+        latestSocket().emit('open');
+        latestSocket().emit('message', Buffer.from('subscribed: other-guid'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(resolved).toBe(false);
+        latestSocket().emit('message', Buffer.from('subscribed: some-guid'));
+        await subscribed;
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
+    it('rejects when the relay never acknowledges and stops polling', async () => {
+        const waiter = new EventsWsWaiter(props);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('not acknowledged within 5000ms');
+        latestSocket().emit('open');
+        vi.advanceTimersByTime(5000);
+        await assertion;
+        expect(vi.getTimerCount()).toEqual(0);
+    });
+
+    it('does not subscribe if the socket only opens after the deadline', async () => {
+        const waiter = new EventsWsWaiter(props);
+        const subscribed = waiter.subscribe('some-guid');
+        const assertion = expect(subscribed).rejects.toThrow('not acknowledged within 5000ms');
+        vi.advanceTimersByTime(5000);
+        await assertion;
+        latestSocket().emit('open');
+        expect(latestSocket().sent).toEqual([]);
+    });
+
+    it('does not take the acknowledgement for the result', async () => {
         const waiter = new EventsWsWaiter(props);
         const subscribed = waiter.subscribe('some-guid');
         latestSocket().emit('open');
+        latestSocket().emit('message', Buffer.from('subscribed: some-guid'));
         await subscribed;
-        expect(latestSocket().sent).toEqual(['subscribe: some-guid']);
-        expect(vi.getTimerCount()).toEqual(0);
+        const data = waiter.data();
+        latestSocket().emit('message', Buffer.from(JSON.stringify({guid: 'some-guid', code: 0})));
+        await expect(data).resolves.toEqual({code: 0});
+        await waiter.close();
     });
 
     it('rejects if sending the subscription throws and stops polling', async () => {

@@ -87,17 +87,17 @@ export class GnatDebug extends MonacoPane<monaco.editor.IStandaloneCodeEditor, G
 
     override onCompiler(
         compilerId: number,
-        compiler: CompilerInfo,
+        compiler: CompilerInfo | null,
         options: string,
         editorId?: number,
         treeId?: number,
     ): void {
         if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler.name;
+            this.compilerInfo.compilerName = compiler ? compiler.name : '';
             this.compilerInfo.editorId = editorId;
             this.compilerInfo.treeId = treeId;
             this.updateTitle();
-            if (!compiler.supportsGnatDebugViews) {
+            if (compiler && !compiler.supportsGnatDebugViews) {
                 this.showGnatDebugResults([{text: '<GNAT Debug output is not supported for this compiler>'}]);
             }
         }

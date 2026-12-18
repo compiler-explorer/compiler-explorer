@@ -1396,6 +1396,31 @@ html[data-theme='one-dark'] {
     cursor: pointer;
 }
 
+// A compiler's list of panes can be longer than the window is tall.
+.new-pane-dropdown {
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
+.read-only-note {
+    display: none;
+    align-items: center;
+    font-size: small;
+    opacity: 0.8;
+}
+
+// A derived editor shows another compiler's output, which can't be edited: hatch it like a disabled control.
+.derived-editor {
+    .read-only-note {
+        display: flex;
+    }
+
+    .monaco-editor-background,
+    .monaco-editor .margin {
+        background-image: repeating-linear-gradient(-45deg, rgba(128, 128, 128, 0.07) 0 6px, transparent 6px 12px);
+    }
+}
+
 .ctrlSNothing {
     font-size: small;
     border: none;
@@ -1866,6 +1891,22 @@ span.lib-info {
             text-align: right;
             white-space: nowrap;
         }
+    }
+
+    // The hardware counter columns are set apart by a rule, in the same translucent grey as the pane's other rules.
+    .benchmark-hw-first {
+        border-left: 1px solid rgba(128, 128, 128, 0.3);
+    }
+
+    .benchmark-table th.benchmark-hw-group {
+        text-align: center;
+        font-weight: 400;
+        font-size: 0.85em;
+        opacity: 0.8;
+    }
+
+    .benchmark-hw-na {
+        opacity: 0.6;
     }
 
     .benchmark-warning {

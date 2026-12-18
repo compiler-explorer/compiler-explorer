@@ -161,6 +161,7 @@ export abstract class Pane<S> {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ): void;
 
     /**
@@ -181,7 +182,12 @@ export abstract class Pane<S> {
      * @param compiler - The compiler object
      * @param result - The entire HTTP request response
      */
-    abstract onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void;
+    abstract onCompileResult(
+        compilerId: number,
+        compiler: CompilerInfo,
+        result: CompilationResult,
+        source: string,
+    ): void;
 
     /**
      * Perform any clean-up events when the pane is closed.

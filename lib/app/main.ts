@@ -36,6 +36,7 @@ import {executionWorkerThreads, startExecutionWorkerThread} from '../execution/s
 import {createFormDataHandler} from '../handlers/middleware.js';
 import {logger} from '../logger.js';
 import {setupMetricsServer} from '../metrics-server.js';
+import {Graceful} from '../node-graceful.js';
 import {ClientOptionsHandler} from '../options-handler.js';
 import {SetupSentry} from '../sentry.js';
 import {startSlotMetrics} from '../slot-metrics.js';
@@ -85,6 +86,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
 
     const compilerFinder = new CompilerFinder(compileHandler, compilerProps, appArgs, clientOptionsHandler);
 
+    Graceful.timeout = ceProps<number>('gracefulShutdownTimeoutMs', 30_000);
     const isExecutionWorker = ceProps<boolean>('execqueue.is_worker', false);
     const isCompilationWorker = ceProps<boolean>('compilequeue.is_worker', false);
     const healthCheckFilePath = ceProps('healthCheckFilePath', null) as string | null;

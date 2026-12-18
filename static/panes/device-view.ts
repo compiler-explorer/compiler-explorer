@@ -34,6 +34,7 @@ import {InstructionSet} from '../../types/instructionsets.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
 import * as monacoConfig from '../monaco-config.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {Compiler} from './compiler.js';
@@ -206,6 +207,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             dropdownParent: 'body',
             plugins: ['input_autogrow'],
         });
+        highlightBestMatchOnSearch(this.selectize);
     }
 
     override registerCallbacks(): void {

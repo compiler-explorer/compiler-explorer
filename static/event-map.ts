@@ -25,7 +25,7 @@
 import * as monaco from 'monaco-editor';
 
 import {ClangirBackendOptions} from '../types/compilation/clangir.interfaces.js';
-import {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../types/compilation/ir.interfaces.js';
 import {OptPipelineBackendOptions} from '../types/compilation/opt-pipeline-output.interfaces.js';
 import {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
@@ -59,13 +59,17 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     compilerClose: (compilerId: number, treeId: boolean | number) => void;
     compileResult: (
         compilerId: number,
         compiler: CompilerInfo,
         result: CompilationResult,
+        source: string,
         language: Language | undefined,
+        // The request that gave the result, where the compiler pane has one.
+        request?: CompilationRequest,
     ) => void;
     compilerFavoriteChange: (compilerId: number) => void;
     compilerFlagsChange: (compilerId: number, options: string) => void;
@@ -89,6 +93,8 @@ export type EventMap = {
     editorLinkLine: (editorId: number, lineNumber: number, colBegin: number, colEnd: number, reveal: boolean) => void;
     editorApplyQuickfix: (editorId: number, range: monaco.IRange, text: string | null) => void;
     editorOpen: (editorId: number) => void;
+    /** The panes of the first editor now belong to the second, which takes its place: the first closes next. */
+    editorReplace: (editorId: number, newEditorId: number) => void;
     executeResult: (executorId: number, compiler: any, result: any, language: Language) => void;
     executor: (
         executorId: number,
@@ -97,6 +103,7 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     executorClose: (executorId: number) => void;
     executorOpen: (executorId: number, editorId: boolean | number) => void;
@@ -161,6 +168,7 @@ export type EventMap = {
     ppViewOptionsUpdated: (compilerId: number, options: PPOptions, recompile: boolean) => void;
     renamePane: () => void;
     requestCompilation: (editorId: number | boolean, treeId: boolean | number) => void;
+    derivedEditorOpen: (compilerId: number) => void;
     requestMotd: () => void;
     requestSettings: () => void;
     requestTheme: () => void;

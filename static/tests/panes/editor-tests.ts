@@ -75,11 +75,11 @@ const tree = {
     },
 };
 
-function pane(id: number, trees: any[] = []) {
+function pane(id: number, tree?: unknown) {
     const view = Object.create(Editor.prototype) as Editor;
     Object.assign(view, {
         id,
-        hub: {trees},
+        hub: {getTree: () => tree},
         editor: {getModel: () => null},
         getTokenSpan: () => ({colBegin: 0, colEnd: 0}),
         currentLanguage: {extensions: ['.rs']},
@@ -99,13 +99,13 @@ describe('Editor diagnostics', () => {
     });
 
     it('marks the editor holding the file a diagnostic names, subdirectories included', () => {
-        expect(marked(pane(1, [tree]))).toEqual([[9, 'error[E0308]: mismatched types']]);
-        expect(marked(pane(2, [tree]))).toEqual([[1, 'note: function defined here']]);
+        expect(marked(pane(1, tree))).toEqual([[9, 'error[E0308]: mismatched types']]);
+        expect(marked(pane(2, tree))).toEqual([[1, 'note: function defined here']]);
     });
 
     it('marks no editor of a tree for a file the crate does not hold', () => {
         // b/mod.rs shares a basename with a/mod.rs and with the standard library's vec/mod.rs
-        expect(marked(pane(3, [tree]))).toEqual([]);
+        expect(marked(pane(3, tree))).toEqual([]);
     });
 
     it('still marks a single editor for a file named other than the compiled one', () => {

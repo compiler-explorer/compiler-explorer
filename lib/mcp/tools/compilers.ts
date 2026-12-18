@@ -194,6 +194,8 @@ export function registerCompilersTool(server: McpServer, apiHandler: ApiHandler)
                     supportsExecute: c.supportsExecute ?? false,
                     supportsBinary: c.supportsBinary ?? false,
                     supportsBinaryObject: c.supportsBinaryObject ?? false,
+                    // The language compile's `downstream` takes this compiler's output in.
+                    ...(c.handoffLanguage && {handoffLanguage: c.handoffLanguage}),
                 }),
                 'compilers',
                 undefined,

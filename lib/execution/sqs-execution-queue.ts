@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import crypto from 'node:crypto';
+
 import {SQS} from '@aws-sdk/client-sqs';
 
 import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation/compilation.interfaces.js';
@@ -37,6 +39,7 @@ import {getHash, sleep} from '../utils.js';
 import {LocalExecutionEnvironment} from './_all.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {frameBytes, PersistentEventsSender, remoteExecutionWaitMs, storeInTempCache} from './events-websocket.js';
+import {ExecutablePackageCacheMiss} from './execution-env.interfaces.js';
 import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
@@ -47,6 +50,10 @@ export type RemoteExecutionMessage = {
     sentTimestampMs?: number;
     /** How long the run may take. Requesters from before this field leave it out. */
     timeoutMs?: number;
+    /** How long the requester waits for the message to be picked up, on top of the run's own limit. */
+    queueWaitMs?: number;
+    /** Whether the requester wants to be told when the run starts. Requesters from before this field can't take it. */
+    wantsStatus?: boolean;
 };
 
 export class SqsExecuteQueueBase {
@@ -88,6 +95,15 @@ export class SqsExecuteRequester extends SqsExecuteQueueBase {
 
         return this.sendMsg(url, body, message.guid);
     }
+
+    /** How many executions are waiting to be picked up. */
+    async queued(triple: BaseExecutionTriple): Promise<number> {
+        const attributes = await this.sqs.getQueueAttributes({
+            QueueUrl: this.getSqsQueueUrl(triple),
+            AttributeNames: ['ApproximateNumberOfMessages'],
+        });
+        return Number.parseInt(attributes.Attributes?.ApproximateNumberOfMessages ?? '0', 10);
+    }
 }
 
 export class SqsWorkerMode extends SqsExecuteQueueBase {
@@ -109,12 +125,18 @@ export class SqsWorkerMode extends SqsExecuteQueueBase {
 
     private async receiveMsg(url: string) {
         try {
-            return await this.sqs.receiveMessage({
+            const response = await this.sqs.receiveMessage({
                 QueueUrl: url,
                 MaxNumberOfMessages: 1,
                 WaitTimeSeconds: 20, // Long polling - wait up to 20 seconds for a message
                 MessageSystemAttributeNames: ['SentTimestamp'],
+                // So the SDK's retry of a receive whose response was lost gets the message SQS already dequeued for it,
+                // rather than nothing while that message stays invisible for the whole visibility timeout (#10035).
+                ReceiveRequestAttemptId: crypto.randomUUID(),
             });
+            const attempts = response.$metadata.attempts ?? 1;
+            if (attempts > 1) logger.warn(`Received from ${url} after ${attempts} attempts`);
+            return response;
         } catch (e) {
             logger.error(`Error retreiving message from queue with URL: ${url}`);
             throw e;
@@ -214,10 +236,11 @@ async function sendResultViaWebsocket(
     guid: string,
     result: BasicExecutionResult,
     totalTimeMs?: number,
-    sentTimestampMs?: number,
 ) {
     try {
-        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result), sentTimestampMs);
+        // No deadline: the run was trimmed to fit its requester's wait, and that wait only starts once the request is
+        // queued, so a deadline from the SentTimestamp would stop retries while the requester is still listening.
+        await persistentSender.send(guid, await resultToSend(compilationEnvironment, guid, result));
         const timingInfo = totalTimeMs !== undefined ? ` (total time: ${totalTimeMs}ms)` : '';
         logger.info(`Successfully sent execution result for ${guid} via WebSocket${timingInfo}`);
     } catch (error) {
@@ -246,7 +269,7 @@ async function doOneExecution(
     const msg = await queue.pop();
     // A requester from before timeoutMs doesn't send it, and runs by its own binaryExecTimeoutMs, assumed to be this host's.
     const timeoutMs = msg?.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
-    const waitMs = remoteExecutionWaitMs(timeoutMs);
+    const waitMs = remoteExecutionWaitMs(timeoutMs) + (msg?.queueWaitMs ?? 0);
     if (msg?.guid && isAbandoned(msg, Date.now(), waitMs)) {
         // A worker that falls behind would otherwise spend its time on these while every newer
         // request waits behind them and is abandoned in turn.
@@ -266,6 +289,7 @@ async function doOneExecution(
                 const leftMs =
                     msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
                 if (leftMs <= 0) return undefined;
+                if (msg.wantsStatus) persistentSender.sendStatus(msg.guid, {state: 'running'});
                 localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
                 return await localExecutor.execute(msg.params);
             });
@@ -277,17 +301,9 @@ async function doOneExecution(
             const endTime = Date.now();
             const duration = endTime - startTime;
 
-            await sendResultViaWebsocket(
-                persistentSender,
-                compilationEnvironment,
-                msg.guid,
-                result,
-                duration,
-                msg.sentTimestampMs,
-            );
+            await sendResultViaWebsocket(persistentSender, compilationEnvironment, msg.guid, result, duration);
         } catch (e) {
-            // todo: e is undefined somehow?
-            logger.error(e);
+            logger.error(`Execution ${msg.guid} failed`, e);
             // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
             if (isAbandoned(msg, Date.now(), waitMs)) return;
 
@@ -300,7 +316,14 @@ async function doOneExecution(
                 msg.guid,
                 {
                     code: -1,
-                    stderr: [{text: 'Internal error when remotely executing'}],
+                    stderr: [
+                        {
+                            text:
+                                e instanceof ExecutablePackageCacheMiss
+                                    ? 'The program to run was not found in storage'
+                                    : 'Internal error when remotely executing',
+                        },
+                    ],
                     stdout: [],
                     okToCache: false,
                     timedOut: false,
@@ -308,7 +331,6 @@ async function doOneExecution(
                     execTime: 0,
                 },
                 duration,
-                msg.sentTimestampMs,
             );
         } finally {
             await executor?.cleanup();

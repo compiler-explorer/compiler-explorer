@@ -179,12 +179,12 @@ describe('Conformance view default options', () => {
         vi.restoreAllMocks();
     });
 
-    function conformanceView() {
+    function conformanceView(editor?: {newPaneStart: () => {options?: string} | undefined}) {
         mockLanguages();
         const view = Object.create(Conformance.prototype) as Conformance;
         Object.assign(view, {
             langId: 'c++',
-            hub: {},
+            hub: {getEditorById: () => editor},
             container: {layoutManager: {}},
             compilerInfo: {editorId: 1},
             compilerPickers: [],
@@ -210,6 +210,14 @@ describe('Conformance view default options', () => {
         view.addCompilerPicker();
 
         expect(entryOptions(view)).toEqual(['-O2']);
+    });
+
+    it('starts a new compiler entry with the options its editor gives new panes', () => {
+        const view = conformanceView({newPaneStart: () => ({options: '-std=c++20'})});
+
+        view.addCompilerPicker();
+
+        expect(entryOptions(view)).toEqual(['-std=c++20']);
     });
 
     it.each(['', '-O3'])('keeps the options %s of a restored or copied entry', options => {

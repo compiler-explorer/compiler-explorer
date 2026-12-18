@@ -231,8 +231,26 @@ describe('Historical URL Backward Compatibility', () => {
             ['a component without a name', "g:!((l:'5')),version:4"],
             ['non-array content', 'g:(h:codeEditor),version:4'],
             ['an invalid nested item', "g:!((g:!((h:codeEditor)),l:'2')),version:4"],
+            ['overrides given as an object', "g:!((h:compiler,i:(compiler:g152,overrides:()),l:'5')),version:4"],
+            ['libs given as an object', "g:!((h:compiler,i:(compiler:g152,libs:()),l:'5')),version:4"],
+            ['runtimeTools given as an object', "g:!((h:executor,i:(compiler:g152,runtimeTools:()),l:'5')),version:4"],
+            [
+                'a list field given as an object in a nested item',
+                "g:!((g:!((h:compiler,i:(libs:()),l:'5')),l:'2')),version:4",
+            ],
         ])('should reject a layout with %s', (_description, urlHash) => {
             expect(() => deserialiseState(urlHash)).toThrow('URL state is not a valid layout');
+        });
+
+        it('should accept list fields given as lists or null', () => {
+            const state = deserialiseState(
+                "g:!((h:compiler,i:(libs:!((name:fmt,ver:trunk)),overrides:!(),runtimeTools:!n),l:'5')),version:4",
+            );
+            expect(state.content[0].componentState).toEqual({
+                libs: [{name: 'fmt', ver: 'trunk'}],
+                overrides: [],
+                runtimeTools: null,
+            });
         });
 
         it('should accept a layout item with no content, as links from before golden-layout#22 have', () => {
@@ -283,6 +301,10 @@ describe('parseSavedLayoutState', () => {
         ['a component without a name', '{"content":[{"type":"component"}]}'],
         ['a layout item without content', '{"content":[{"type":"row"}]}'],
         ['an invalid nested item', '{"content":[{"type":"row","content":[{"type":"stack","content":[null]}]}]}'],
+        [
+            'a list field given as an object',
+            '{"content":[{"type":"component","componentName":"compiler","componentState":{"overrides":{}}}]}',
+        ],
     ])('should reject %s', (_description, savedState) => {
         expect(parseSavedLayoutState(savedState)).toBeNull();
     });

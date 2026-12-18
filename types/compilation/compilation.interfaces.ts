@@ -135,6 +135,11 @@ export type CompilationRequestOptions = {
         produceLeanC?: LeanCOptions | null;
         produceClojureMacroExp?: boolean;
         produceYul?: YulBackendOptions | null;
+        produceHandoff?: boolean;
+        // Files of the request to compile as translation units of their own, and link with the source.
+        extraUnits?: string[];
+        // The compile whose hand-off is this compile's source and files, as that compile's own request.
+        upstream?: UpstreamRequest;
         cmakeArgs?: string;
         customOutputFilename?: string;
         overrides?: ConfiguredOverrides;
@@ -179,10 +184,36 @@ export type CompilationRequest = {
     bypassCache?: BypassCache;
 };
 
+/** A compile request, with what finds its compiler, whose hand-off another compile takes as its input. */
+export type UpstreamRequest = Pick<CompilationRequest, 'source' | 'compiler' | 'options'> &
+    Partial<Pick<CompilationRequest, 'lang' | 'files'>>;
+
 export type PPOutput = {
     numberOfLinesFiltered: number;
     output: string;
 };
+
+/** A compiler's intermediate output, for another compiler to take as its input. */
+export type Handoff =
+    | {
+          /** The CE language id of the files. */
+          lang: string;
+          files: FiledataPair[];
+          mainFile: string;
+          /**
+           * Files to compile as translation units of their own, and link with the main file. Requesters don't get
+           * their contents: the server adds them to a compile that names this one as its upstream.
+           */
+          extraUnits?: string[];
+          /** Changes when the extra units do. */
+          extraUnitsDigest?: string;
+          /**
+           * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the
+           * hand-off names it, e.g. in #line directives), or null.
+           */
+          lineSources?: {file: string; lines: (number | null)[]};
+      }
+    | {error: string};
 
 export type CompilationResult = {
     code: number;
@@ -212,6 +243,7 @@ export type CompilationResult = {
     downloads?: BuildEnvDownloadInfo[];
     gccDumpOutput?: GccDumpOutput;
     languageId?: string;
+    handoff?: Handoff;
     asmKeywordTypes?: string[];
     result?: CompilationResult; // cmake inner result
 
@@ -259,15 +291,15 @@ export type CompilationResult = {
 
     retreivedFromCache?: boolean;
     retreivedFromCacheTime?: number;
+    buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
+    packageStoreFailed?: boolean;
     execTime?: number;
     processExecutionResultTime?: number;
     objdumpTime?: number;
     parsingTime?: number;
     queueTime?: number;
-
-    source?: string; // todo: this is a crazy hack, we should get rid of it
 
     instructionSet?: InstructionSet;
 
@@ -285,6 +317,8 @@ export type ExecutionOptions = {
     maxErrorOutput?: number;
     env?: Record<string, string>;
     wrapper?: any;
+    // Arguments for the wrapper, before the command it wraps.
+    wrapperArgs?: string[];
     maxOutput?: number;
     ldPath?: string[];
     appHome?: string;
@@ -398,5 +432,15 @@ export const WEBSOCKET_SIZE_THRESHOLD = 31 * 1024;
 // Set to 1 day to provide sufficient time for retrieval while ensuring
 // temporary data doesn't persist indefinitely
 export const TEMP_STORAGE_TTL_DAYS = 1;
+
+/**
+ * How far a long request has got, reported while it is still under way so that the user can see what it is waiting
+ * for: queued for a compiler, compiling, then for a run on another machine, waiting for a host and running.
+ */
+export type RequestStatus = {
+    state: 'queued' | 'compiling' | 'waiting-for-host' | 'running';
+    /** How many others were already waiting when this one joined its queue, where that is known. */
+    queueDepth?: number;
+};
 
 export type WithOptions<T> = {output: T} & Pick<CompilationResult, 'code' | 'compilationOptions'>;

@@ -100,6 +100,28 @@ describe('Stats', () => {
         });
     });
 
+    it("hashes a chained request's upstream as its source", () => {
+        const chained = (upstreamSource: string) =>
+            makeSafe(
+                someDate,
+                'g130',
+                {
+                    source: '',
+                    options: [],
+                    backendOptions: {upstream: {compiler: 'cppfront', source: upstreamSource, options: {}}},
+                    filters: {} as ParseFiltersAndOutputOptions,
+                    bypassCache: 0,
+                    tools: [],
+                    executeParameters: {},
+                    libraries: [],
+                },
+                [],
+                KnownBuildMethod.Compile,
+            ).sourceHash;
+        expect(chained('main: () = {}')).not.toEqual(chained('f: () = {}'));
+        expect(chained('main: () = {}')).toEqual(chained('main: () = {}'));
+    });
+
     it('should filter compiler arguments', () => {
         expect(filterCompilerOptions(['-moo', 'foo', '/moo'])).toEqual(['-moo', '/moo']);
         expect(filterCompilerOptions(['-Dsecret=1234', '/Dsecret'])).toEqual([]);

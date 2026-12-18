@@ -27,7 +27,7 @@
  *
  * Drives a real BaseCompiler.compile() in compilation-worker mode against an in-memory S3 that
  * records the exact object keys written, then replays what ce-router does with the s3Key it was
- * handed: GetObject on COMPILATION_RESULTS_PREFIX + s3Key.
+ * handed: GetObject on the s3Prefix the worker sends alongside it + s3Key.
  */
 
 import fs from 'node:fs';
@@ -47,8 +47,6 @@ import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {makeFakeCompilerInfo, makeFakeParseFiltersAndOutputOptions, newTempDir} from './utils.js';
 
 const BUCKET = 'storage.godbolt.org';
-// ce-router's COMPILATION_RESULTS_PREFIX default (src/services/result-waiter.ts).
-const ROUTER_PREFIX = 'cache/';
 
 const s3Objects = new Map<string, Buffer>();
 
@@ -75,9 +73,9 @@ function installFakeS3() {
 }
 
 // What ce-router's fetchResultFromS3 does with the key the worker reported.
-async function routerFetch(s3Key: string): Promise<any> {
+async function routerFetch(s3Prefix: string | undefined, s3Key: string): Promise<any> {
     const response: any = await new S3Client({region: 'us-east-1'}).send(
-        new GetObjectCommand({Bucket: BUCKET, Key: `${ROUTER_PREFIX}${s3Key}`}),
+        new GetObjectCommand({Bucket: BUCKET, Key: `${s3Prefix}${s3Key}`}),
     );
     return JSON.parse(await response.Body.transformToString());
 }
@@ -164,8 +162,11 @@ describe.skipIf(process.platform === 'win32')(
             // Exactly what etc/config/compiler-explorer.amazon.properties has.
             ['layered, as deployed', `InMemory(25);S3(${BUCKET},cache,us-east-1)`],
             ['a bare S3 cache', `S3(${BUCKET},cache,us-east-1)`],
+            // compiler-explorer.amazonwin.properties
+            ['the Windows cache', `InMemory(50);S3(${BUCKET},wincache,us-east-1)`],
         ])('is fetchable by ce-router with %s', async (_name, cacheConfig) => {
-            const compiler = makeWorkerCompiler(makeWorkerEnvironment(cacheConfig));
+            const env = makeWorkerEnvironment(cacheConfig);
+            const compiler = makeWorkerCompiler(env);
             const result = await doCompile(compiler);
 
             // Preconditions: this is the shape of result the issue is about.
@@ -173,7 +174,8 @@ describe.skipIf(process.platform === 'win32')(
             expect(JSON.stringify(result).length).toBeGreaterThan(31 * 1024);
             expect(result.s3Key).toBeDefined();
 
-            await expect(routerFetch(result.s3Key!)).resolves.toHaveProperty('asm');
+            // sendCompilationResultViaWebsocket sends this prefix with the key.
+            await expect(routerFetch(env.sharedCachePrefix(), result.s3Key!)).resolves.toHaveProperty('asm');
 
             // Hand the same bucket state to ce-router's own test, which runs the real ResultWaiter.
             if (process.env.ISSUE_9015_DUMP) {
@@ -181,6 +183,7 @@ describe.skipIf(process.platform === 'win32')(
                     process.env.ISSUE_9015_DUMP,
                     JSON.stringify({
                         bucket: BUCKET,
+                        s3Prefix: env.sharedCachePrefix(),
                         s3Key: result.s3Key,
                         objects: Object.fromEntries([...s3Objects].map(([k, v]) => [k, v.toString('utf8')])),
                     }),

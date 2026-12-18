@@ -72,7 +72,7 @@ export class LlvmIrParser {
         }
 
         this.debugReference = /!dbg (!\d+)/;
-        this.metaNodeRe = /^(!\d+) = (?:distinct )?!DI([A-Za-z]+)\(([^)]*?)\)/;
+        this.metaNodeRe = /^(!\d+) = (?:distinct )?!DI([A-Za-z]+)\((.*)\)/;
         // Anchored to a line start so IR embedded as a string in assembly (e.g. clang's
         // -fsycl/-foffload `.llvm.offloading` section) isn't mistaken for IR output.
         this.debugMetaNodeLine = /^!\d+ = (?:distinct )?!DI/m;

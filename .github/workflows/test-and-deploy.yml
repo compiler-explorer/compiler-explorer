@@ -4,6 +4,8 @@ on: [push, pull_request]
 
 jobs:
   test:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
 
     steps:
@@ -37,6 +39,8 @@ jobs:
           verbose: true
 
   build_minimum_support:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -123,15 +127,12 @@ jobs:
           retry npm run sentry -- releases set-commits --auto "${{ needs.build_dist.outputs.release_name }}"
           retry npm run sentry -- sourcemaps upload --release "${{ needs.build_dist.outputs.release_name }}" out/dist/static
       - name: Deploy
-        uses: jakejarvis/s3-sync-action@master
-        with:
-          args: --acl public-read --follow-symlinks
+        run: aws s3 sync out/dist-bin "s3://compiler-explorer/dist/gh/${BRANCH}" --acl public-read --follow-symlinks --no-progress
         env:
-          AWS_S3_BUCKET: compiler-explorer
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          SOURCE_DIR: out/dist-bin
-          DEST_DIR: dist/gh/${{ needs.build_dist.outputs.branch }}
+          AWS_DEFAULT_REGION: us-east-1
+          BRANCH: ${{ needs.build_dist.outputs.branch }}
       - name: Tag the commit
         # May 403 on branch builds whose commit changes workflow files (GITHUB_TOKEN can't hold workflows=write): https://github.com/orgs/community/discussions/26164
         uses: actions/github-script@v9

@@ -88,7 +88,9 @@ export function makeSafe(
     files: FiledataPair[],
     buildMethod: string,
 ): CompilationRecord {
-    const sourceHash = getHash(request.source + JSON.stringify(files));
+    // A chained request's own source is empty: what it compiles comes from the upstream it names.
+    const upstream = request.backendOptions?.upstream;
+    const sourceHash = getHash(request.source + JSON.stringify(files) + (upstream ? JSON.stringify(upstream) : ''));
     return {
         time: time.toISOString(),
         compilerId: compilerId,

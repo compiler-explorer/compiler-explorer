@@ -52,7 +52,7 @@ describe('ExplainView options', () => {
         const contentElement = $('<div>').text('unavailable');
         Object.assign(view, {explainApiEndpoint: '', isInitializing: false, showConsentUI, contentElement});
 
-        (view as any).handleCompilationResult({code: 0, source: 'int main() {}'});
+        (view as any).handleCompilationResult({code: 0}, 'int main() {}');
 
         expect(showConsentUI).not.toHaveBeenCalled();
         expect(contentElement.text()).toBe('unavailable');
