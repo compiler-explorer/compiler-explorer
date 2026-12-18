@@ -545,7 +545,7 @@ class GoldenLayoutComponents {
         };
     }
     createStackUsageComponent(
-        session: ClientStateSession,
+        session: ClientStateSession | null,
         compilerIndex: number,
         customSessionId?: number,
     ): GoldenLayoutComponentStruct {
@@ -568,14 +568,12 @@ class GoldenLayoutComponents {
     ): GoldenLayoutComponentStruct {
         return {
             type: 'component',
-            componentName: 'opt',
+            componentName: 'cfg',
             componentState: {
                 id: compilerIndex,
                 editorid: customSessionId || (session ? session.id : undefined),
-                options: {
-                    navigation: false,
-                    physics: false,
-                },
+                selectedFunction: null,
+                narrowtreelayout: true,
             },
             isClosable: true,
             reorderEnabled: true,
@@ -827,7 +825,7 @@ class GoldenLayoutComponents {
                 return this.createOptComponent(null, compilerId);
             }
             case 'stackusage': {
-                return this.createOptComponent(null, compilerId);
+                return this.createStackUsageComponent(null, compilerId);
             }
             case 'cfg': {
                 return this.createCfgComponent(null, compilerId);

@@ -301,6 +301,18 @@ describe('ClientState parsing', () => {
     });
 });
 
+describe('Special output panes', () => {
+    it('Should open the pane each special output names', () => {
+        const gl = new ClientStateGoldenifier();
+        const session = new ClientState({sessions: [{id: 1, language: 'c++', source: ''}]}).sessions[0];
+        for (const viewtype of ['ast', 'opt', 'stackusage', 'cfg', 'gccdump']) {
+            expect(gl.createSpecialOutputComponent(viewtype, session, 1).componentName).toEqual(viewtype);
+            expect(gl.createSpecialOutputComponentForTreeCompiler(viewtype, 1).componentName).toEqual(viewtype);
+        }
+        expect(gl.createSpecialOutputComponent('cfg', session, 1).componentState.narrowtreelayout).toBe(true);
+    });
+});
+
 describe('Benchmark panes', () => {
     it('survive a round trip through ClientState', () => {
         const layout: GoldenLayoutRootStruct = {
