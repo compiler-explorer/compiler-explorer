@@ -309,6 +309,7 @@ describe('Special output panes', () => {
             expect(gl.createSpecialOutputComponent(viewtype, session, 1).componentName).toEqual(viewtype);
             expect(gl.createSpecialOutputComponentForTreeCompiler(viewtype, 1).componentName).toEqual(viewtype);
         }
+        expect(gl.createSpecialOutputComponent('cfg', session, 1).componentState.narrowtreelayout).toBe(true);
     });
 });
 

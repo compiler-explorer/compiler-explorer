@@ -573,6 +573,7 @@ class GoldenLayoutComponents {
                 id: compilerIndex,
                 editorid: customSessionId || (session ? session.id : undefined),
                 selectedFunction: null,
+                narrowtreelayout: true,
             },
             isClosable: true,
             reorderEnabled: true,
