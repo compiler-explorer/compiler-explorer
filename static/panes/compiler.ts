@@ -2681,17 +2681,24 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     async initLibraries(state: WidgetState): Promise<void> {
+        // Without its libraries the pane still needs a widget, which the next language or compiler change fills.
+        let possibleLibs: LanguageLibs | null = null;
+        try {
+            possibleLibs = await LibUtils.getSupportedLibraries(
+                this.compiler ? this.compiler.libsArr : [],
+                this.currentLangId ?? '',
+                this.compiler?.remote,
+            );
+        } catch (e) {
+            SentryCapture(e, 'Compiler.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.currentLangId ?? '',
             this.compiler,
             this.libsButton,
             state,
             this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
-                this.compiler ? this.compiler.libsArr : [],
-                this.currentLangId ?? '',
-                this.compiler?.remote,
-            ),
+            possibleLibs,
         );
         // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
         await this.libsWidget.stateLoaded;
@@ -3404,7 +3411,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // NB must *not* be effective filters
             filters: this.filters.get(),
             wantOptInfo: this.wantOptInfo,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId ?? undefined,
             selection: this.selection,
             flagsViewOpen: this.flagsViewOpen,

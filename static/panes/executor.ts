@@ -937,17 +937,24 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     async initLibraries(state: PaneState & ExecutorState): Promise<void> {
+        // Without its libraries the pane still needs a widget, which the next language or compiler change fills.
+        let possibleLibs: LanguageLibs | null = null;
+        try {
+            possibleLibs = await LibUtils.getSupportedLibraries(
+                this.compiler ? this.compiler.libsArr : [],
+                this.currentLangId,
+                this.compiler?.remote ?? undefined,
+            );
+        } catch (e) {
+            SentryCapture(e, 'Executor.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.currentLangId,
             this.compiler,
             this.libsButton,
             state,
             this.onLibsChanged.bind(this),
-            await LibUtils.getSupportedLibraries(
-                this.compiler ? this.compiler.libsArr : [],
-                this.currentLangId,
-                this.compiler?.remote ?? undefined,
-            ),
+            possibleLibs,
         );
         // Wait for the lazily-loaded libraries to be selected before compiling or persisting state.
         await this.libsWidget.stateLoaded;
@@ -1210,7 +1217,7 @@ export class Executor extends Pane<ExecutorState> {
             options: this.options,
             execArgs: this.executionArguments,
             execStdin: this.executionStdin,
-            libs: this.libsWidget?.get(),
+            libs: this.libsWidget?.getLibsToSave(),
             lang: this.currentLangId,
             compilationPanelShown: !this.panelCompilation.hasClass('d-none'),
             compilerOutShown: !this.compilerOutputSection.hasClass('d-none'),
