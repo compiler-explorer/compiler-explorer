@@ -150,6 +150,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     }
 
     async initLibraries(state: PaneState & ConformanceViewState): Promise<void> {
+        const langId = this.langId;
         const compilerIds = this.getCurrentCompilersIds();
         // Without its libraries the view still needs a widget, which the next library update fills.
         let libs: CompilerLibs | null = null;
@@ -159,7 +160,7 @@ export class Conformance extends Pane<ConformanceViewState> {
             SentryCapture(e, 'Conformance.initLibraries');
         }
         this.libsWidget = new LibsWidget(
-            this.langId,
+            langId,
             compilerIds.join('|'),
             this.libsButton,
             state,
