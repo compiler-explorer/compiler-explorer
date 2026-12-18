@@ -154,6 +154,7 @@ export type EventMap = {
     stackUsageViewOpened: (compilerId: number) => void;
     outputClosed: (compilerId: number) => void;
     outputOpened: (compilerId: number) => void;
+    revealOutput: (compilerId: number) => void;
     panesLinkLine: (
         compilerId: number,
         lineNumber: number,

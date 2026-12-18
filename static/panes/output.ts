@@ -117,6 +117,7 @@ export class Output extends Pane<OutputState> {
     override registerCallbacks() {
         this.options.on('change', this.onOptionsChange.bind(this));
         this.eventHub.on('compiling', this.onCompiling, this);
+        this.eventHub.on('revealOutput', this.onRevealOutput, this);
         this.selectAllButton.on('click', this.onSelectAllButton.bind(this));
 
         this.clickCallback = e => {
@@ -181,6 +182,10 @@ export class Output extends Pane<OutputState> {
                 );
             }
         }
+    }
+
+    onRevealOutput(compilerId: number) {
+        if (this.compilerInfo.compilerId === compilerId) this.hub.activateTabForContainer(this.container);
     }
 
     onCompiling(compilerId: number) {
