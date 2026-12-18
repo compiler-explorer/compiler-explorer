@@ -67,6 +67,24 @@ describe('Zig debug info', () => {
     });
 });
 
+describe('Zig 0.2.0 output', () => {
+    const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
+    const zig = new ZigCompiler(makeFakeCompilerInfo({exe: '/dev/null', lang: 'zig', semver: '0.2.0'}), ce);
+
+    it('names assembly output instead of giving its path, which crashes it', () => {
+        expect(zig.optionsForFilter({}, '/tmp/x/output.s', [])).toEqual([
+            'build-obj',
+            '--cache-dir',
+            '/tmp/x',
+            '--name',
+            'output',
+            '--emit',
+            'asm',
+        ]);
+        expect(zig.optionsForFilter({binary: true, execute: true}, '/tmp/x/output.s', [])).toContain('--output');
+    });
+});
+
 describe('Zig C output', () => {
     const ce = makeCompilationEnvironment({languages: {zig: {id: 'zig' as LanguageKey}}});
     const makeZig = (semver: string) =>
