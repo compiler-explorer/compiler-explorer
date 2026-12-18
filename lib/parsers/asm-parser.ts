@@ -691,7 +691,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         let functionLabels: string[] = [];
         let functionHasUserCode = false;
         let truncated = false;
-        const mayRemoveFunction = () => filters.libraryCode && !functionHasUserCode;
+        let filterLibraryCode = false;
+        const mayRemoveFunction = () => filterLibraryCode && !functionHasUserCode;
         const removeFunctionIfLibrary = () => {
             if (!mayRemoveFunction()) return;
             asm.splice(functionStart);
@@ -722,6 +723,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
 
         if (filters.preProcessBinaryAsmLines) asmLines = filters.preProcessBinaryAsmLines(asmLines);
+        // Library code is told apart by its line records, so a binary built without debug info (e.g. a CMake build with
+        // no build type) has nothing to tell it by: filtering would remove all of it.
+        filterLibraryCode = !!filters.libraryCode && asmLines.some(line => this.lineRe.test(line));
 
         for (const line of asmLines) {
             const labelsInLine: AsmResultLabel[] = [];
@@ -779,7 +783,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             // Within the user's functions, library code is code without line information: code inlined from another
             // file is still the user's, even though it doesn't belong to the main source
-            if (filters.libraryCode && !source) continue;
+            if (filterLibraryCode && !source) continue;
 
             match = line.match(this.asmOpcodeRe);
             if (match) {
