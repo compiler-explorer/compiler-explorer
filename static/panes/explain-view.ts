@@ -362,7 +362,9 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        // Whatever happens next replaces any explanation still being fetched.
         this.explanationGeneration++;
+        this.hideLoading();
         if (result.code !== 0) {
             this.contentElement.text('Cannot explain: Compilation failed');
             return;
@@ -501,7 +503,6 @@ export class ExplainView extends Pane<ExplainViewState> {
     }
 
     private async fetchExplanation(bypassCache = false): Promise<void> {
-        const generation = ++this.explanationGeneration;
         const context = this.getExplainContext();
         const validationResult = validateExplainPreconditions(context);
 
@@ -523,6 +524,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        const generation = ++this.explanationGeneration;
         this.contentElement.empty();
         this.showLoading();
 
