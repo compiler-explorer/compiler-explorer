@@ -25,8 +25,8 @@
 import {promisify} from 'node:util';
 import zlib from 'node:zlib';
 
+import {Counter} from '@prometheus-io/client';
 import express from 'express';
-import {Counter} from 'prom-client';
 
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ClientState} from '../clientstate.js';

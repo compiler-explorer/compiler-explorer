@@ -25,7 +25,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {Counter} from 'prom-client';
+import {Counter} from '@prometheus-io/client';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredRuntimeTools, RuntimeToolType} from '../../types/execution/execution.interfaces.js';

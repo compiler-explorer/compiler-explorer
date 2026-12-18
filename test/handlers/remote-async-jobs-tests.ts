@@ -25,8 +25,8 @@
 import type {Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 
+import {register} from '@prometheus-io/client';
 import express from 'express';
-import {register} from 'prom-client';
 import request from 'supertest';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 

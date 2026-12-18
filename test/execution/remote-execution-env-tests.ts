@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import * as PromClient from 'prom-client';
+import * as PromClient from '@prometheus-io/client';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';

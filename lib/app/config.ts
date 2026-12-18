@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 
 import {BuildSystems} from '../../shared/build-systems.js';
 import type {Language, LanguageKey} from '../../types/languages.interfaces.js';

@@ -112,7 +112,7 @@ vi.mock('../../lib/properties.js', async () => {
     };
 });
 
-vi.mock('prom-client', () => {
+vi.mock('@prometheus-io/client', () => {
     class MockGauge {
         set = vi.fn();
     }
