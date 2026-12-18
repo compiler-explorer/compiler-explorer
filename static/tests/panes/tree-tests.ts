@@ -162,3 +162,88 @@ describe('Tree editors', () => {
         ]);
     });
 });
+
+/** A tree in a stack whose header holds its tab and the stack's close button, as GoldenLayout lays them out. */
+function treeInStack(hasUnopenedFiles: boolean) {
+    const header = $(`<div class="lm_header">
+        <ul class="lm_tabs"><li class="lm_tab"><span class="lm_title">Tree #1</span><div class="lm_close_tab"></div></li></ul>
+        <ul class="lm_controls"><li class="lm_close"></li></ul>
+    </div>`);
+    const stack = {remove: vi.fn()};
+    const tab = {
+        element: header.find('.lm_tab'),
+        closeElement: header.find('.lm_close_tab'),
+        header: {element: header, controlsContainer: header.find('.lm_controls'), parent: stack},
+    };
+    // What GoldenLayout itself does on these presses, which only runs if the tree lets them through.
+    const goldenLayoutCloses = vi.fn();
+    tab.closeElement.on('click', goldenLayoutCloses);
+    header.find('.lm_close').on('click', goldenLayoutCloses);
+    tab.element.on('mousedown', e => e.button === 1 && goldenLayoutCloses());
+
+    const container = {tab, close: vi.fn()};
+    const alertSystem = {ask: vi.fn()};
+    const tree = Object.create(Tree.prototype) as Tree;
+    Object.assign(tree, {container, alertSystem, multifileService: {hasUnopenedFiles: () => hasUnopenedFiles}});
+    (tree as any).guardClosing(tab.header);
+
+    const press = (selector: string, type = 'click', button = 0) =>
+        header.find(selector)[0].dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button}));
+    const answerYes = () => alertSystem.ask.mock.calls[0][2].yes();
+    return {tree: tree as any, container, stack, alertSystem, goldenLayoutCloses, press, answerYes};
+}
+
+describe('Tree closing', () => {
+    it.each<[string, string, string, number]>([
+        ['its close button', '.lm_close_tab', 'click', 0],
+        ['a middle click on its tab', '.lm_title', 'mousedown', 1],
+    ])('asks before %s closes a tree with files not open in an editor', (what, selector, type, button) => {
+        const made = treeInStack(true);
+
+        made.press(selector, type, button);
+
+        expect(made.alertSystem.ask).toHaveBeenCalledTimes(1);
+        expect(made.goldenLayoutCloses).not.toHaveBeenCalled();
+        expect(made.container.close).not.toHaveBeenCalled();
+        made.answerYes();
+        expect(made.container.close).toHaveBeenCalled();
+    });
+
+    it("asks before its stack's close button closes the stack", () => {
+        const made = treeInStack(true);
+
+        made.press('.lm_close');
+
+        expect(made.goldenLayoutCloses).not.toHaveBeenCalled();
+        made.answerYes();
+        expect(made.stack.remove).toHaveBeenCalled();
+    });
+
+    it('closes without asking when every file is open in an editor', () => {
+        const made = treeInStack(false);
+
+        made.press('.lm_close_tab');
+
+        expect(made.alertSystem.ask).not.toHaveBeenCalled();
+        expect(made.goldenLayoutCloses).toHaveBeenCalled();
+    });
+
+    it('lets presses that close nothing through', () => {
+        const made = treeInStack(true);
+
+        made.press('.lm_title', 'mousedown');
+        made.press('.lm_title');
+
+        expect(made.alertSystem.ask).not.toHaveBeenCalled();
+    });
+
+    it('stops guarding the header once closed', () => {
+        const made = treeInStack(true);
+
+        made.tree.unguardClosing();
+        made.press('.lm_close_tab');
+
+        expect(made.alertSystem.ask).not.toHaveBeenCalled();
+        expect(made.goldenLayoutCloses).toHaveBeenCalled();
+    });
+});

@@ -414,6 +414,22 @@ export class MultifileService {
         this.addFile(file);
     }
 
+    /** An included file keeps what its editor held when it closed; a file that was only open in it goes. */
+    public closeEditor(editorId: number) {
+        const file = this.getFileByEditorId(editorId);
+        if (!file) return;
+
+        if (!file.isIncluded) {
+            this.removeFileByFileId(file.fileId);
+            return;
+        }
+        const editor = this.hub.getEditorById(editorId);
+        file.isOpen = false;
+        file.langId = editor?.currentLanguage?.id ?? 'c++';
+        file.content = editor?.getSource() ?? '';
+        file.editorId = -1;
+    }
+
     public removeFileByFileId(fileId: number): MultifileFile | undefined {
         const file = this.getFileByFileId(fileId);
         if (file) {
@@ -469,6 +485,10 @@ export class MultifileService {
                 callback(file);
             }
         }
+    }
+
+    public hasUnopenedFiles(): boolean {
+        return this.files.some(file => !file.isOpen);
     }
 
     public forEachFile(callback: (File) => void) {

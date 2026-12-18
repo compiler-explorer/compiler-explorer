@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {saveAs} from 'file-saver';
-import {Container} from 'golden-layout';
+import {Container, Header, Tab} from 'golden-layout';
 import $ from 'jquery';
 import TomSelect from 'tom-select';
 import _ from 'underscore';
@@ -90,6 +90,7 @@ export class Tree {
     private readonly topBar: JQuery;
     private paneName: string;
     private paneRenaming: PaneRenaming;
+    private unguardClosing?: () => void;
 
     constructor(hub: Hub, container: Container, state: TreeState) {
         this.id = state.id || hub.nextTreeId();
@@ -235,6 +236,7 @@ export class Tree {
             this.eventHub.emit('treeOpen', this.id);
         });
         this.container.on('destroy', this.close, this);
+        this.container.on('tab', (tab: Tab) => this.guardClosing(tab.header));
 
         this.eventHub.on('renamePane', this.paneRenamedExternally, this);
 
@@ -376,20 +378,7 @@ export class Tree {
     }
 
     private onEditorClose(editorId: number) {
-        const file = this.multifileService.getFileByEditorId(editorId);
-
-        if (file) {
-            if (!file.isIncluded) {
-                this.multifileService.removeFileByFileId(file.fileId);
-            } else {
-                file.isOpen = false;
-                const editor = this.hub.getEditorById(editorId);
-                file.langId = editor?.currentLanguage?.id ?? 'c++';
-                file.content = editor?.getSource() ?? '';
-                file.editorId = -1;
-            }
-        }
-
+        this.multifileService.closeEditor(editorId);
         this.refresh();
     }
 
@@ -814,7 +803,55 @@ export class Tree {
         this.container.setTitle(name);
     }
 
+    /**
+     * GoldenLayout can't cancel a close, so the header's close controls are caught on their way down, before they act:
+     * the tab's close button, a middle click on the tab, and the close button of the stack holding it.
+     */
+    private guardClosing(header: Header) {
+        this.unguardClosing?.();
+        const element = header.element[0];
+        const listener = (event: Event) => this.onHeaderPress(event);
+        const types = ['click', 'touchstart', 'mousedown'];
+        for (const type of types) element.addEventListener(type, listener, true);
+        this.unguardClosing = () => {
+            for (const type of types) element.removeEventListener(type, listener, true);
+        };
+    }
+
+    private onHeaderPress(event: Event) {
+        const close = this.closingBy(event);
+        if (!close || !this.multifileService.hasUnopenedFiles()) return;
+
+        event.stopPropagation();
+        event.preventDefault();
+        this.alertSystem.ask(
+            'Close tree',
+            "Some of this tree's files aren't open in an editor. Opening a tree again brings them back, but until " +
+                'then shared links leave them out, and reloading the page loses them.',
+            {yes: close, yesClass: 'btn-danger', yesHtml: 'Close', noClass: 'btn-primary', noHtml: 'Cancel'},
+        );
+    }
+
+    /** What the press would close, if it closes the tree. */
+    private closingBy(event: Event): (() => void) | undefined {
+        const tab = this.container.tab;
+        const target = event.target;
+        if (!(target instanceof Node)) return undefined;
+
+        if (event.type === 'mousedown') {
+            const middleClick = event instanceof MouseEvent && event.button === 1;
+            return middleClick && tab.element[0].contains(target) ? () => this.container.close() : undefined;
+        }
+        if (tab.closeElement[0]?.contains(target)) return () => this.container.close();
+        if (tab.header.controlsContainer.find('.lm_close')[0]?.contains(target)) {
+            const stack = tab.header.parent;
+            return () => stack.remove();
+        }
+        return undefined;
+    }
+
     private close() {
+        this.unguardClosing?.();
         this.eventHub.unsubscribe();
         this.eventHub.emit('treeClose', this.id);
         this.hub.removeTree(this.id);
