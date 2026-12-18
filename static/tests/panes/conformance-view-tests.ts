@@ -26,6 +26,15 @@ import {describe, expect, it, vi} from 'vitest';
 
 import {Conformance} from '../../panes/conformance-view.js';
 import {SetupQueue} from '../../setup-queue.js';
+import {LibsWidget} from '../../widgets/libs-widget.js';
+
+vi.mock('../../widgets/libs-widget.js', async importOriginal => ({
+    ...(await importOriginal<object>()),
+    LibsWidget: vi.fn(function (this: any) {
+        this.stateLoaded = Promise.resolve();
+        this.get = () => [];
+    }),
+}));
 
 describe('Conformance view libraries', () => {
     it('ends with the libraries of the compilers it has, whichever lookup finishes last', async () => {
@@ -54,5 +63,19 @@ describe('Conformance view libraries', () => {
         await Promise.all([first, second]);
 
         expect(setNewLangId).toHaveBeenLastCalledWith('c++', 'g162', {g162: {}});
+    });
+
+    it('still gets a libraries widget when its first library lookup fails', async () => {
+        const view = Object.create(Conformance.prototype) as Conformance;
+        Object.assign(view, {
+            langId: 'c++',
+            currentLibs: [],
+            getCurrentCompilersIds: () => ['g162'],
+            getOverlappingLibraries: async () => {
+                throw new Error('no libraries');
+            },
+        });
+        await view.initLibraries({} as any);
+        expect(LibsWidget).toHaveBeenCalledWith('c++', 'g162', undefined, {}, expect.any(Function), null);
     });
 });

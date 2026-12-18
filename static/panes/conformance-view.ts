@@ -39,6 +39,7 @@ import {SourceAndFiles} from '../download-service.js';
 import * as LibUtils from '../lib-utils.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
 import {options} from '../options.js';
+import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
 import {SetupQueue} from '../setup-queue.js';
 import * as utils from '../utils.js';
@@ -80,7 +81,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     private compilerPickers: CompilerEntry[] = [];
     private expandedSourceAndFiles: SourceAndFiles | null;
     private currentLibs: Lib[];
-    // Runs the library updates in order, each starting from the compilers and language there are then: one that
+    // Runs the library updates in order, each using the compilers and language current when it starts: an update that
     // finished after a later one would set the libraries for compilers no longer there.
     private librariesSetup = new SetupQueue(() => {});
     private stateByLang: Record<string, ConformanceViewState>;
@@ -150,7 +151,13 @@ export class Conformance extends Pane<ConformanceViewState> {
 
     async initLibraries(state: PaneState & ConformanceViewState): Promise<void> {
         const compilerIds = this.getCurrentCompilersIds();
-        const libs = await this.getOverlappingLibraries(compilerIds);
+        // Without its libraries the view still needs a widget, which the next library update fills.
+        let libs: CompilerLibs | null = null;
+        try {
+            libs = await this.getOverlappingLibraries(compilerIds);
+        } catch (e) {
+            SentryCapture(e, 'Conformance.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
             this.langId,
             compilerIds.join('|'),
