@@ -29,7 +29,9 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../../../types/compilation/compiler-overrides.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
+import type {Language, LanguageKey} from '../../../types/languages.interfaces.js';
 import {CompilerShared} from '../../compiler-shared.js';
+import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
@@ -37,6 +39,7 @@ import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
 import {libsService} from '../../services/libs.service.js';
+import {SetupQueue} from '../../setup-queue.js';
 
 const platform = vi.hoisted(() => ({isMacintosh: false}));
 
@@ -146,7 +149,7 @@ describe('Compiler default options', () => {
         const fixture = compilerWithOptions(storedOptions ?? '');
         const state: CompilerState = {compiler: 'gdefault', options: storedOptions};
 
-        await Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, state);
+        await Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, state);
 
         expect(fixture.displayedOptions()).toBe(expectedOptions);
         expect(fixture.sentOptions).toEqual([expectedOptions]);
@@ -172,7 +175,7 @@ describe('Compiler default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+        const initializing = Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, {
             compiler: 'gdefault',
         });
 
@@ -204,7 +207,7 @@ describe('Compiler default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+        const initializing = Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, {
             compiler: 'gdefault',
         });
 
@@ -236,8 +239,14 @@ describe('Compiler language change', () => {
             c: {id: 'c'},
         } as LanguageMap);
         const compiler = Object.create(Compiler.prototype) as Compiler;
+        const editor = {
+            id: 1,
+            currentLanguage: {id: 'c++'},
+            getSource: () => 'int main() {}',
+            newPaneStart: vi.fn((): NewPaneStart => ({})),
+        };
         Object.assign(compiler, {
-            initialStateLoaded: true,
+            setup: new SetupQueue(() => compiler.undefer()),
             deferCompiles: false,
             needsCompile: false,
             sourceEditorId: 1,
@@ -258,10 +267,16 @@ describe('Compiler language change', () => {
             getActiveTools: vi.fn(() => []),
             compileFromEditorSource: vi.fn(),
             optPipelineViewOpenCount: vi.fn(),
-            hub: {derivedEditorId: () => undefined, getEditorById: () => undefined},
+            hub: {derivedEditorId: () => undefined, getEditorById: () => editor},
             compilerShared: {getOverrides: vi.fn(() => []), setOverrides: vi.fn()},
         });
         return compiler;
+    }
+
+    // As its editor does: it takes the new language, then says so.
+    function changeEditorLanguage(compiler: Compiler, lang: string) {
+        Reflect.get(compiler, 'hub').getEditorById(1).currentLanguage = {id: lang} as Language;
+        compiler.onLanguageChange(1, lang as LanguageKey);
     }
 
     it('restores the overrides of a language when switching back to it', async () => {
@@ -279,12 +294,12 @@ describe('Compiler language change', () => {
             },
         });
 
-        compiler.onLanguageChange(1, 'c');
+        changeEditorLanguage(compiler, 'c');
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(1));
         expect(overrides).toEqual([]);
 
         overrides = [{name: CompilerOverrideType.stdver, value: 'c11'}];
-        compiler.onLanguageChange(1, 'c++');
+        changeEditorLanguage(compiler, 'c++');
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(2));
         expect(overrides).toEqual(cppOverrides);
     });
@@ -296,7 +311,7 @@ describe('Compiler language change', () => {
         const compiler = compilerForEditor(compileOnChange);
 
         // The editor broadcasts the new language, then its new source, before the compiler for that language loads
-        compiler.onLanguageChange(1, 'c');
+        changeEditorLanguage(compiler, 'c');
         compiler.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
 
@@ -307,19 +322,50 @@ describe('Compiler language change', () => {
         const compiler = compilerForEditor(false);
         const libs = [{name: 'nimbase', ver: '242'}];
         const addLibs = vi.fn();
-        Object.assign(compiler, {
-            hub: {getEditorById: () => ({newPaneStart: () => ({libs, options: '-w'})})},
-            libsWidget: {addLibs},
-        });
-        compiler.onLanguageChange(1, 'c');
+        Reflect.get(compiler, 'hub').getEditorById(1).newPaneStart = () => ({libs, options: '-w'});
+        Object.assign(compiler, {libsWidget: {addLibs}});
+        changeEditorLanguage(compiler, 'c');
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
         expect(addLibs).toHaveBeenCalledWith(libs);
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
     });
 
+    it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
+        const compiler = compilerForEditor(false);
+        const libs = [{name: 'nimbase', ver: '242'}];
+        const addLibs = vi.fn();
+        Reflect.get(compiler, 'hub').getEditorById(1).newPaneStart = () => ({libs});
+        let finishLoading = () => {};
+        const loading = Reflect.get(compiler, 'queueSetup').call(
+            compiler,
+            () =>
+                new Promise<void>(resolve => {
+                    finishLoading = () => {
+                        Object.assign(compiler, {libsWidget: {addLibs}});
+                        resolve();
+                    };
+                }),
+        );
+        changeEditorLanguage(compiler, 'c');
+        await Promise.resolve();
+        expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
+        finishLoading();
+        await loading;
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
+        expect(addLibs).toHaveBeenCalledWith(libs);
+    });
+
+    it("goes by its editor's language when the change runs, not when it was queued", async () => {
+        const compiler = compilerForEditor(false);
+        // A link's editor with no language announces a default one while the pane loads, then takes the pane's.
+        compiler.onLanguageChange(1, 'c');
+        await Reflect.get(compiler, 'queueSetup').call(compiler, async () => {});
+        expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
+    });
+
     it('still compiles when asked to while switching, whatever compileOnChange says', async () => {
         const compiler = compilerForEditor(false);
-        compiler.onLanguageChange(1, 'c');
+        changeEditorLanguage(compiler, 'c');
         compiler.onEditorChange(1, 'int main() {}', 'c');
         compiler.onRequestCompilation(1, false);
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
@@ -406,6 +452,7 @@ describe('Compiler change', () => {
             updateCompilerUI: vi.fn(),
             compile: vi.fn(() => compiledWith.push(compilerShared.getOverrides())),
             sendCompiler: vi.fn(),
+            setup: new SetupQueue(() => compiler.undefer()),
         });
 
         await compiler.onCompilerChange('r1840');

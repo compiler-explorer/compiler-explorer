@@ -101,6 +101,7 @@ import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
 import {SentryCapture} from '../sentry.js';
+import {SetupQueue} from '../setup-queue.js';
 import {getStaticImage} from '../utils.js';
 import {CompilerVersionInfo, setCompilerVersionPopoverForPane} from '../widgets/compiler-version-info.js';
 
@@ -201,6 +202,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private recentInstructionSet: InstructionSet | null;
     private currentLangId: string | null;
     private initialStateLoaded: boolean;
+    private setup: SetupQueue;
     private filters: Toggles;
     private optButton: JQuery<HTMLButtonElement>;
     private stackUsageButton: JQuery<HTMLButtonElement>;
@@ -332,6 +334,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.deferCompiles = true;
         this.needsCompile = false;
         this.initialStateLoaded = false;
+        // Compiles wait for every step, and until the hub has every pane.
+        this.setup = new SetupQueue(() => {
+            if (!this.hub.deferred) this.undefer();
+        });
 
         this.source = '';
         this.assembly = [];
@@ -377,20 +383,22 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.emit('requestTheme');
         new CompilationOptions(this, this.id, result => result.result ?? result, this.filters);
 
-        this.postInit(state);
+        this.queueSetup(() => this.loadState(state));
     }
 
-    private async postInit(state: MonacoPaneState & CompilerState) {
+    /** Runs a step of our setup after those already asked for: until none is left, nothing compiles. */
+    private queueSetup(step: () => Promise<void>): Promise<void> {
+        this.deferCompiles = true;
+        return this.setup.run(step);
+    }
+
+    private async loadState(state: MonacoPaneState & CompilerState) {
         await this.initLangAndCompiler(state);
         if (state.options === undefined && !this.optionsChangedBeforeInitialStateLoad) {
             this.options =
                 languagesService.getLanguagesOrFail()[this.currentLangId as LanguageKey]?.defaultOptions ?? '';
             this.optionsField.val(this.options);
         }
-        // The lang/compiler are now resolved from our own state. Only after this point may we
-        // react to languageChange broadcasts; an earlier one (e.g. the editor's initial firstTime
-        // broadcast, which can arrive while the await above is still pending) would otherwise reset
-        // us to the language's default compiler and lose the compiler from the loaded state.
         this.initialStateLoaded = true;
 
         this.compilerPicker = new CompilerPicker(
@@ -414,10 +422,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (!this.hub.deferred) {
             // Re-emit compilerOpen so the editor resends the source via editorChange.
-            // The initial compilerOpen fires synchronously before postInit completes,
+            // The initial compilerOpen fires synchronously before loadState completes,
             // so the editorChange arrives before currentLangId is set and gets ignored.
             this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
-            this.undefer();
         }
     }
 
@@ -3201,7 +3208,13 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.on('languageChange', this.onLanguageChange, this);
         this.eventHub.on('themeChange', this.onThemeChange, this);
 
-        this.eventHub.on('initialised', this.undefer, this);
+        this.eventHub.on(
+            'initialised',
+            () => {
+                if (!this.setup.busy) this.undefer();
+            },
+            this,
+        );
 
         // Dismiss on any click that isn't either in the opening element, inside
         // the popover or on any alert
@@ -3329,21 +3342,18 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.resize();
     }
 
-    async onCompilerChange(value: string): Promise<void> {
-        this.compiler = await this.compilerService.findCompiler(this.currentLangId ?? '', value);
+    onCompilerChange(value: string): Promise<void> {
+        return this.queueSetup(async () => {
+            this.compiler = await this.compilerService.findCompiler(this.currentLangId ?? '', value);
+            this.needsCompile = true;
 
-        this.deferCompiles = true;
-        this.needsCompile = true;
-
-        await this.updateLibraries();
-        // Let the overrides catch up with the new compiler before they are saved and compiled with.
-        await this.compilerShared.updateState(this.getCurrentState());
-        this.updateState();
-        this.updateCompilerUI();
-
-        this.undefer();
-
-        this.sendCompiler();
+            await this.updateLibraries();
+            // Let the overrides catch up with the new compiler before they are saved and compiled with.
+            await this.compilerShared.updateState(this.getCurrentState());
+            this.updateState();
+            this.updateCompilerUI();
+            this.sendCompiler();
+        });
     }
 
     // Also when our state has no compiler, e.g. when a link's compiler and its language have both gone: a derived
@@ -3907,43 +3917,52 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: LanguageKey, treeId?: number | boolean): void {
-        // Ignore language broadcasts that arrive before we've resolved our own initial state, otherwise
-        // we'd reset to the language's default compiler and lose the compiler from the loaded state.
-        if (!this.initialStateLoaded) return;
         if (
             (this.sourceEditorId && this.sourceEditorId === editorId) ||
             (this.sourceTreeId && this.sourceTreeId === treeId)
         ) {
-            const languages = languagesService.getLanguagesOrFail();
-            const oldLangId = this.currentLangId ?? '';
-            this.currentLangId = newLangId;
-            // Store the current selected stuff to come back to it later in the same session (Not state stored!)
-            this.infoByLang[oldLangId] = {
-                compiler: this.compiler?.id
-                    ? this.compiler.id
-                    : (languages[oldLangId as LanguageKey]?.defaultCompiler ?? ''),
-                options: this.options,
-                overrides: this.compilerShared.getOverrides(),
-            };
+            // After our own state has loaded, so that (e.g. the editor's first broadcast) can't reset us to the
+            // language's default compiler, and after our libraries, which the change adds to.
+            this.queueSetup(() => this.changeLanguage(newLangId));
+        }
+    }
 
-            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
-            // needs), on top of its own, and their options for a language it hasn't had.
-            const remembered = this.infoByLang[this.currentLangId];
-            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
-            const info = remembered ?? {options: start?.options};
-            this.deferCompiles = true;
-            this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler}).then(() => {
-                if (start?.libs) this.libsWidget?.addLibs(start.libs);
-                this.updateCompilersSelector(info);
-                this.updateState();
-                this.updateCompilerUI();
-                this.setAssembly({asm: this.fakeAsm('')});
-                // The libraries widget asks for a compile whenever its language changes, whatever compileOnChange says.
-                // One that was asked for, e.g. by a derived editor whose language followed its hand-off, still happens.
-                if (!this.settings.compileOnChange && !this.compileRequested) this.needsCompile = false;
-                this.undefer();
-                this.sendCompiler();
-            });
+    private async changeLanguage(newLangId: LanguageKey) {
+        const editor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        // Its editor's language now, rather than when the change was queued: e.g. a link's editor with no language of its
+        // own announces a default one, then takes this pane's.
+        if (editor?.currentLanguage) newLangId = editor.currentLanguage.id as LanguageKey;
+        if (newLangId === this.currentLangId) return;
+        const languages = languagesService.getLanguagesOrFail();
+        const oldLangId = this.currentLangId ?? '';
+        this.currentLangId = newLangId;
+        // Store the current selected stuff to come back to it later in the same session (Not state stored!)
+        this.infoByLang[oldLangId] = {
+            compiler: this.compiler?.id
+                ? this.compiler.id
+                : (languages[oldLangId as LanguageKey]?.defaultCompiler ?? ''),
+            options: this.options,
+            overrides: this.compilerShared.getOverrides(),
+        };
+
+        // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+        // needs), on top of its own, and their options for a language it hasn't had.
+        const remembered = this.infoByLang[this.currentLangId];
+        const start = editor?.newPaneStart();
+        const info = remembered ?? {options: start?.options};
+        await this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler});
+        if (start?.libs) this.libsWidget?.addLibs(start.libs);
+        this.updateCompilersSelector(info);
+        this.updateState();
+        this.updateCompilerUI();
+        this.setAssembly({asm: this.fakeAsm('')});
+        // The libraries widget asks for a compile whenever its language changes, whatever compileOnChange says.
+        // One that was asked for, e.g. by a derived editor whose language followed its hand-off, still happens.
+        if (!this.settings.compileOnChange && !this.compileRequested) this.needsCompile = false;
+        this.sendCompiler();
+        // Its text in the new language came while we had the old one, which ignored it, so take it now.
+        if (editor && this.sourceEditorId && !this.sourceTreeId) {
+            this.onEditorChange(this.sourceEditorId, editor.getSource() ?? '', editor.currentLanguage?.id ?? '');
         }
     }
 

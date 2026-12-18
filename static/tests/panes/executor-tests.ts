@@ -25,47 +25,112 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import {Executor} from '../../panes/executor.js';
 import {compilersService} from '../../services/compilers.service.js';
 import {languagesService} from '../../services/languages.service.js';
 import {libsService} from '../../services/libs.service.js';
+import {SetupQueue} from '../../setup-queue.js';
 
 describe('Executor language change', () => {
     afterEach(() => {
         vi.restoreAllMocks();
     });
 
-    it("compiles the new source only once it has the new language's compiler", async () => {
+    const executorForEditor = () => {
         vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
         const executor = Object.create(Executor.prototype) as Executor;
-        let compilerOf = 'g++';
         const compiled: string[] = [];
+        const state = {compilerOf: 'g++', compiled};
+        // Its editor, already in the new language
+        const editor = {
+            id: 1,
+            currentLanguage: {id: 'c'},
+            getSource: () => 'int main() {}',
+            newPaneStart: (): NewPaneStart => ({}),
+        };
         Object.assign(executor, {
-            initialStateLoaded: true,
+            setup: new SetupQueue(() => executor.undefer()),
             sourceEditorId: 1,
             currentLangId: 'c++',
             deferCompiles: false,
             infoByLang: {},
             settings: {compileOnChange: true},
             compilerShared: {getOverrides: () => []},
-            hub: {getEditorById: () => undefined},
+            hub: {getEditorById: () => editor},
             initLangAndCompiler: vi.fn(async () => {
                 await Promise.resolve();
-                compilerOf = 'gcc';
+                state.compilerOf = 'gcc';
             }),
             updateCompilersSelector: vi.fn(),
             updateCompilerUI: vi.fn(),
             updateState: vi.fn(),
             compile: function (this: any) {
                 if (this.deferCompiles) this.needsCompile = true;
-                else compiled.push(compilerOf);
+                else compiled.push(state.compilerOf);
             },
         });
+        return {executor, compiled, editor};
+    };
+
+    it("compiles the new source only once it has the new language's compiler", async () => {
+        const {executor, compiled} = executorForEditor();
         // The editor broadcasts the new language, then its new source, before the compiler for that language loads
         executor.onLanguageChange(1, 'c');
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+
+    it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
+        const {executor, compiled, editor} = executorForEditor();
+        const libs = [{name: 'nimbase', ver: '242'}];
+        const addLibs = vi.fn();
+        editor.newPaneStart = () => ({libs});
+        let finishLoading = () => {};
+        const loading = Reflect.get(executor, 'queueSetup').call(
+            executor,
+            () =>
+                new Promise<void>(resolve => {
+                    finishLoading = () => {
+                        Object.assign(executor, {libsWidget: {addLibs}});
+                        resolve();
+                    };
+                }),
+        );
+        executor.onLanguageChange(1, 'c');
+        executor.onEditorChange(1, 'int main() {}', 'c');
+        await Promise.resolve();
+        expect(executor.initLangAndCompiler).not.toHaveBeenCalled();
+        finishLoading();
+        await loading;
+        await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+        expect(addLibs).toHaveBeenCalledWith(libs);
+    });
+
+    it('compiles with a new compiler only once, after its libraries are in', async () => {
+        const {executor, compiled} = executorForEditor();
+        let libsIn: (() => void) | undefined;
+        Object.assign(executor, {
+            hub: {compilerService: {findCompiler: async () => ({id: 'clang'})}},
+            compilerShared: {updateState: async () => {}},
+            getCurrentState: vi.fn(),
+            // The libraries widget asks for a compile once it has the new compiler's libraries
+            updateLibraries: () =>
+                new Promise<void>(resolve => {
+                    libsIn = () => {
+                        executor.compile();
+                        resolve();
+                    };
+                }),
+        });
+        const changed = executor.onCompilerChange('clang');
+        await vi.waitFor(() => expect(libsIn).toBeDefined());
+        await new Promise(resolve => setTimeout(resolve));
+        expect(compiled).toEqual([]);
+        libsIn?.();
+        await changed;
+        expect(compiled).toHaveLength(1);
     });
 });
 

@@ -109,7 +109,7 @@ describe('Executor default options', () => {
         const fixture = executorWithOptions(storedOptions ?? '');
         const state = {compiler: 'gdefault', options: storedOptions} as ExecutorState;
 
-        await Reflect.get(fixture.executor, 'postInit').call(fixture.executor, state);
+        await Reflect.get(fixture.executor, 'loadState').call(fixture.executor, state);
 
         expect(Reflect.get(fixture.executor, 'options')).toBe(expectedOptions);
         expect(fixture.displayedOptions()).toBe(expectedOptions);
@@ -129,7 +129,7 @@ describe('Executor default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.executor, 'postInit').call(fixture.executor, {compiler: 'gdefault'});
+        const initializing = Reflect.get(fixture.executor, 'loadState').call(fixture.executor, {compiler: 'gdefault'});
 
         fixture.executor.onOptionsChange('-Og');
         finishInit();
@@ -158,7 +158,7 @@ describe('Executor default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.executor, 'postInit').call(fixture.executor, {compiler: 'gdefault'});
+        const initializing = Reflect.get(fixture.executor, 'loadState').call(fixture.executor, {compiler: 'gdefault'});
 
         vi.advanceTimersByTime(100);
         for (const edit of edits) {
