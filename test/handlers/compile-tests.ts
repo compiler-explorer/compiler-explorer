@@ -902,4 +902,72 @@ describe('Compile request logging', () => {
         expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
         expect(logged).toContain('"userArguments":"-O2"');
     });
+
+    it('logs only allowlisted fields and omits unknown or sensitive request fields', () => {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const req = {
+            body: {
+                compiler: 'g130',
+                source: 'secret source',
+                files: [{filename: 'helper.h', contents: 'secret header'}],
+                unknownTopLevel: 'secret top level',
+                options: {
+                    userArguments: '-Wall',
+                    filters: {intel: true},
+                    libraries: [{id: 'fmt', version: '1000', extraSecret: 'secret lib'}],
+                    tools: [{id: 'clang-tidy', args: ['-checks=*'], stdin: 'secret tool stdin'}],
+                    executeParameters: {args: ['arg'], stdin: 'secret exec stdin'},
+                    compilerOptions: {
+                        produceAst: true,
+                        customSecret: 'secret compiler option',
+                        upstream: {
+                            compiler: 'cppfront',
+                            lang: 'cpp2',
+                            source: 'secret upstream source',
+                        },
+                    },
+                    unknownOption: 'secret option',
+                },
+            },
+            query: {},
+            get: () => 'application/json',
+        };
+
+        handler.logCompileRequest(req, {getInfo: () => ({id: 'g130'})});
+
+        const logged = String(info.mock.calls[0][0]);
+        expect(logged).not.toContain('secret');
+        expect(logged).not.toContain('unknownTopLevel');
+        expect(logged).not.toContain('unknownOption');
+        expect(logged).not.toContain('executeParameters');
+        expect(logged).not.toContain('stdin');
+        expect(logged).toContain('sourceLength=13');
+        expect(logged).toContain('files=["helper.h"]');
+        expect(logged).toContain('"compiler":"g130"');
+        expect(logged).toContain('"userArguments":"-Wall"');
+        expect(logged).toContain('"filters":{"intel":true}');
+        expect(logged).toContain('"libraries":[{"id":"fmt","version":"1000"}]');
+        expect(logged).toContain('"tools":[{"id":"clang-tidy","args":["-checks=*"]}]');
+        expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
+    });
+
+    it('handles null and plain-string request bodies safely', () => {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+
+        handler.logCompileRequest(
+            {body: null, query: {}, get: () => 'application/json'},
+            {getInfo: () => ({id: 'g130'})},
+        );
+        handler.logCompileRequest(
+            {body: 'int main() {}', query: {}, get: () => 'text/plain'},
+            {getInfo: () => ({id: 'g130'})},
+        );
+
+        expect(String(info.mock.calls[0][0])).toContain('sourceLength=0 files=[] body={}');
+        expect(String(info.mock.calls[1][0])).toContain('sourceLength=13 files=[] body={}');
+    });
 });

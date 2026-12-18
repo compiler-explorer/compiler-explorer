@@ -826,24 +826,44 @@ export class CompileHandler implements ICompileHandler {
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
-        const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
-        // An upstream carries its own source and files, which stay out of the log as the request's do.
-        const upstream = rest.options?.compilerOptions?.upstream;
-        if (upstream) {
-            rest.options = {
-                ...rest.options,
-                compilerOptions: {
-                    ...rest.options.compilerOptions,
+        const body = typeof req.body === 'object' && req.body !== null ? req.body : {};
+        const loggedBody: Record<string, unknown> = {};
+        if (body.compiler !== undefined) loggedBody.compiler = body.compiler;
+        if (body.userArguments !== undefined) loggedBody.userArguments = body.userArguments;
+        if (typeof body.options === 'object' && body.options !== null) {
+            const loggedOptions: Record<string, unknown> = {};
+            if (body.options.userArguments !== undefined) loggedOptions.userArguments = body.options.userArguments;
+            if (body.options.filters !== undefined) loggedOptions.filters = body.options.filters;
+            if (Array.isArray(body.options.libraries)) {
+                loggedOptions.libraries = body.options.libraries.map((lib: Record<string, unknown>) => ({
+                    id: lib?.id,
+                    version: lib?.version,
+                    ...(lib?.buildType !== undefined ? {buildType: lib.buildType} : {}),
+                }));
+            }
+            if (Array.isArray(body.options.tools)) {
+                loggedOptions.tools = body.options.tools.map((tool: Record<string, unknown>) => ({
+                    id: tool?.id,
+                    args: tool?.args,
+                }));
+            }
+            const upstream = body.options.compilerOptions?.upstream;
+            if (upstream) {
+                loggedOptions.compilerOptions = {
                     upstream: {compiler: upstream.compiler, lang: upstream.lang},
-                },
-            };
+                };
+            }
+            if (Object.keys(loggedOptions).length > 0) {
+                loggedBody.options = loggedOptions;
+            }
         }
-        const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
+        const fileSummary = Array.isArray(body.files) ? body.files.map((f: FiledataPair) => f.filename) : [];
+        const source = typeof body.source === 'string' ? body.source : typeof req.body === 'string' ? req.body : '';
         logger.info(
             `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
                 ` query=${JSON.stringify(req.query)}` +
-                ` sourceLength=${(source ?? (typeof req.body === 'string' ? req.body : '')).length}` +
-                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(rest)}`,
+                ` sourceLength=${source.length}` +
+                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(loggedBody)}`,
         );
     }
 
