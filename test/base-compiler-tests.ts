@@ -820,6 +820,22 @@ describe('getDefaultExecOptions', () => {
         const paths = options.env.PATH.split(path.delimiter);
         expect(paths).toEqual(['/usr/local/ninja', '/tmp/p1', '/tmp/p2']);
     });
+
+    it('sets the compiler envVars, still putting the extra paths ahead of its PATH', () => {
+        const compiler = new BaseCompiler(
+            {
+                ...noExecuteSupportCompilerInfo,
+                envVars: [
+                    ['GOARCH', 'arm64'],
+                    ['PATH', '/opt/bin'],
+                ],
+            },
+            ce,
+        );
+        const env = compiler.getDefaultExecOptions().env;
+        expect(env.GOARCH).toEqual('arm64');
+        expect(env.PATH.split(path.delimiter)).toEqual(['/usr/local/ninja', '/tmp/p1', '/tmp/p2', '/opt/bin']);
+    });
 });
 
 describe('Target hints', () => {
