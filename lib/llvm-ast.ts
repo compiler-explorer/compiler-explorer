@@ -109,7 +109,7 @@ export class LlvmAstParser {
     }
 
     processAst(result: CompilationResult): AstResultLine[] {
-        const output: AstResultLine[] = result.stdout.map(({text}) => ({text}));
+        const lines = result.stdout.map(line => line.text);
 
         // Top level decls start with |- or `-
         const topLevelRegex = /^([`|])-/;
@@ -135,16 +135,16 @@ export class LlvmAstParser {
 
         let mostRecentIsSource = false;
 
-        const isBlockUserSource = (output: AstResultLine[], start: number, mostRecentIsSource: boolean) => {
-            for (let i = start + 1; i < output.length; ++i) {
-                if (topLevelRegex.test(output[i].text)) {
+        const isBlockUserSource = (lines: string[], start: number, mostRecentIsSource: boolean) => {
+            for (let i = start + 1; i < lines.length; ++i) {
+                if (topLevelRegex.test(lines[i])) {
                     // Scanned through the block without encountering new info
                     return mostRecentIsSource;
                 }
-                if (systemSource.test(output[i].text)) {
+                if (systemSource.test(lines[i])) {
                     return false;
                 }
-                if (userSource.test(output[i].text)) {
+                if (userSource.test(lines[i])) {
                     return true;
                 }
             }
@@ -153,42 +153,43 @@ export class LlvmAstParser {
         };
 
         // Remove all AST nodes which aren't directly from the user's source code
-        for (let i = 0; i < output.length; ++i) {
-            if (topLevelRegex.test(output[i].text)) {
-                if (lineRegex.test(output[i].text) && mostRecentIsSource) {
+        for (let i = 0; i < lines.length; ++i) {
+            if (topLevelRegex.test(lines[i])) {
+                if (lineRegex.test(lines[i]) && mostRecentIsSource) {
                     // do nothing
-                } else if (sourceRegex.test(output[i].text)) {
+                } else if (sourceRegex.test(lines[i])) {
                     mostRecentIsSource = true;
                 } else {
                     // This is a system header or implicit definition,
                     // remove everything up to the next top level decl
                     // Top level decls with invalid sloc as the file don't change the most recent file
-                    if (systemSource.test(output[i].text)) {
+                    if (systemSource.test(lines[i])) {
                         // skip ast from this source
-                    } else if (userSource.test(output[i].text)) {
+                    } else if (userSource.test(lines[i])) {
                         continue;
                     } else {
-                        mostRecentIsSource = isBlockUserSource(output, i, mostRecentIsSource);
+                        mostRecentIsSource = isBlockUserSource(lines, i, mostRecentIsSource);
                         if (mostRecentIsSource) continue;
                     }
 
                     let spliceMax = i + 1;
-                    while (output[spliceMax] && !topLevelRegex.test(output[spliceMax].text)) {
+                    while (spliceMax < lines.length && !topLevelRegex.test(lines[spliceMax])) {
                         spliceMax++;
                     }
-                    output.splice(i, spliceMax - i);
+                    lines.splice(i, spliceMax - i);
                     --i;
                 }
             }
             // Filter out the symbol addresses
-            output[i].text = output[i].text.replaceAll(addressRegex, '$1');
+            lines[i] = lines[i].replaceAll(addressRegex, '$1');
 
             // Filter out <invalid sloc> and <<invalid sloc>>
-            output[i].text = output[i].text.replaceAll(slocRegex2, '');
+            lines[i] = lines[i].replaceAll(slocRegex2, '');
 
             // Unify file references
-            output[i].text = output[i].text.replaceAll(sourceRegex, 'line');
+            lines[i] = lines[i].replaceAll(sourceRegex, 'line');
         }
+        const output: AstResultLine[] = lines.map(text => ({text}));
         this.parseAndSetSourceLines(output);
         return output;
     }
