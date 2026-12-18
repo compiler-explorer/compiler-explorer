@@ -162,6 +162,21 @@ const TEST_MATRIX: Record<PropertyKey, [string, string, string, string][]> = {
             'https://docs.nvidia.com/cuda/cuda-binary-utilities/index.html#instruction-set-reference',
         ],
     ],
+    riscv32: [
+        [
+            'addi',
+            'ADDI adds the sign-extended 12-bit immediate to register rs1.',
+            '<b>ADDI</b> rd, rs1, imm12',
+            'https://five-embeddev.github.io/riscv-docs-html//riscv-user-isa-manual/Priv-v1.12/rv32.html',
+        ],
+        ['SGT', 'Psuedo Instruction.', '<b>SGT</b> rd, rs, rt', 'https://five-embeddev.github.io/riscv-docs-html/'],
+        [
+            'CZERO.EQZ',
+            '(ISA: Zicond)',
+            '<b>CZERO.EQZ</b> rd, rs1, rs2',
+            'https://instructionsets.com/risc-v/czero_eqz/',
+        ],
+    ],
     riscv64: [
         ['SGT', 'Psuedo Instruction.', '<b>SGT</b> rd, rs, rt', 'https://five-embeddev.github.io/riscv-docs-html/'],
         ['VANDN.VV', '(ISA: Zvbb)', '<b>VANDN.VV</b> vd, vs2, vs1, vm', 'https://instructionsets.com/risc-v/vandn_vv/'],
