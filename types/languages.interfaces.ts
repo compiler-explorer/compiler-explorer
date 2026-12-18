@@ -56,6 +56,7 @@ export type LanguageKey =
     | 'cutedsl'
     | 'd'
     | 'dart'
+    | 'doolang'
     | 'duckling'
     | 'elixir'
     | 'erlang'
