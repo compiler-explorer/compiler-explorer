@@ -30,6 +30,7 @@ import {Executor} from '../../panes/executor.js';
 import {compilersService} from '../../services/compilers.service.js';
 import {languagesService} from '../../services/languages.service.js';
 import {libsService} from '../../services/libs.service.js';
+import {SetupQueue} from '../../setup-queue.js';
 
 describe('Executor language change', () => {
     afterEach(() => {
@@ -42,8 +43,13 @@ describe('Executor language change', () => {
         const compiled: string[] = [];
         const state = {compilerOf: 'g++', compiled};
         Object.assign(executor, {
-            initialStateLoaded: true,
-            librariesLoaded: true,
+            setup: new SetupQueue(() => executor.undefer()),
+            // Its editor, which resends its text in its language when an executor announces itself
+            eventHub: {
+                emit: vi.fn((event: string) => {
+                    if (event === 'executorOpen') executor.onEditorChange(1, 'int main() {}', 'c');
+                }),
+            },
             sourceEditorId: 1,
             currentLangId: 'c++',
             deferCompiles: false,
@@ -74,23 +80,28 @@ describe('Executor language change', () => {
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
     });
 
-    it('waits for its libraries to load, so it keeps the ones its editor starts panes with', async () => {
+    it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
         const {executor, compiled} = executorForEditor();
         const libs = [{name: 'nimbase', ver: '242'}];
         const addLibs = vi.fn();
-        Object.assign(executor, {
-            librariesLoaded: false,
-            hub: {getEditorById: () => ({newPaneStart: () => ({libs})})},
-            libsWidget: {addLibs},
-        });
+        Object.assign(executor, {hub: {getEditorById: () => ({newPaneStart: () => ({libs})})}});
+        let finishLoading = () => {};
+        const loading = Reflect.get(executor, 'queueSetup').call(
+            executor,
+            () =>
+                new Promise<void>(resolve => {
+                    finishLoading = () => {
+                        Object.assign(executor, {libsWidget: {addLibs}});
+                        resolve();
+                    };
+                }),
+        );
         executor.onLanguageChange(1, 'c');
-        expect(executor.initLangAndCompiler).not.toHaveBeenCalled();
-        (executor as any).onLibrariesLoaded();
-        // The page finishing its layout mustn't let it compile before it has the new compiler
-        (executor as any).onInitialised();
-        expect((executor as any).deferCompiles).toBe(true);
-        // The editor resends its source when the pane announces itself, once its libraries have loaded
         executor.onEditorChange(1, 'int main() {}', 'c');
+        await Promise.resolve();
+        expect(executor.initLangAndCompiler).not.toHaveBeenCalled();
+        finishLoading();
+        await loading;
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
         expect(addLibs).toHaveBeenCalledWith(libs);
     });

@@ -37,6 +37,7 @@ import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
 import {libsService} from '../../services/libs.service.js';
+import {SetupQueue} from '../../setup-queue.js';
 
 const platform = vi.hoisted(() => ({isMacintosh: false}));
 
@@ -146,7 +147,7 @@ describe('Compiler default options', () => {
         const fixture = compilerWithOptions(storedOptions ?? '');
         const state: CompilerState = {compiler: 'gdefault', options: storedOptions};
 
-        await Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, state);
+        await Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, state);
 
         expect(fixture.displayedOptions()).toBe(expectedOptions);
         expect(fixture.sentOptions).toEqual([expectedOptions]);
@@ -172,7 +173,7 @@ describe('Compiler default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+        const initializing = Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, {
             compiler: 'gdefault',
         });
 
@@ -204,7 +205,7 @@ describe('Compiler default options', () => {
                     };
                 }),
         );
-        const initializing = Reflect.get(fixture.compiler, 'postInit').call(fixture.compiler, {
+        const initializing = Reflect.get(fixture.compiler, 'loadState').call(fixture.compiler, {
             compiler: 'gdefault',
         });
 
@@ -237,8 +238,13 @@ describe('Compiler language change', () => {
         } as LanguageMap);
         const compiler = Object.create(Compiler.prototype) as Compiler;
         Object.assign(compiler, {
-            initialStateLoaded: true,
-            librariesLoaded: true,
+            setup: new SetupQueue(() => compiler.undefer()),
+            // Its editor, which resends its text in its language when a compiler announces itself
+            eventHub: {
+                emit: vi.fn((event: string) => {
+                    if (event === 'compilerOpen') compiler.onEditorChange(1, 'int main() {}', 'c');
+                }),
+            },
             deferCompiles: false,
             needsCompile: false,
             sourceEditorId: 1,
@@ -318,23 +324,37 @@ describe('Compiler language change', () => {
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
     });
 
-    it('waits for its libraries to load, so it keeps the ones its editor starts panes with', async () => {
+    it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
         const compiler = compilerForEditor(false);
         const libs = [{name: 'nimbase', ver: '242'}];
         const addLibs = vi.fn();
-        Object.assign(compiler, {
-            librariesLoaded: false,
-            hub: {getEditorById: () => ({newPaneStart: () => ({libs})})},
-            libsWidget: {addLibs},
-        });
+        Object.assign(compiler, {hub: {getEditorById: () => ({newPaneStart: () => ({libs})})}});
+        let finishLoading = () => {};
+        const loading = Reflect.get(compiler, 'queueSetup').call(
+            compiler,
+            () =>
+                new Promise<void>(resolve => {
+                    finishLoading = () => {
+                        Object.assign(compiler, {libsWidget: {addLibs}});
+                        resolve();
+                    };
+                }),
+        );
         compiler.onLanguageChange(1, 'c');
+        await Promise.resolve();
         expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
-        (compiler as any).onLibrariesLoaded();
-        // The page finishing its layout mustn't let it compile before it has the new compiler
-        (compiler as any).onInitialised();
-        expect((compiler as any).deferCompiles).toBe(true);
+        finishLoading();
+        await loading;
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
         expect(addLibs).toHaveBeenCalledWith(libs);
+    });
+
+    it("ignores its editor's language once loaded, if it's the one it has", async () => {
+        const compiler = compilerForEditor(false);
+        await Reflect.get(compiler, 'queueSetup').call(compiler, async () => {});
+        compiler.onLanguageChange(1, 'c++');
+        await Reflect.get(compiler, 'queueSetup').call(compiler, async () => {});
+        expect(compiler.initLangAndCompiler).not.toHaveBeenCalled();
     });
 
     it('still compiles when asked to while switching, whatever compileOnChange says', async () => {
@@ -426,6 +446,7 @@ describe('Compiler change', () => {
             updateCompilerUI: vi.fn(),
             compile: vi.fn(() => compiledWith.push(compilerShared.getOverrides())),
             sendCompiler: vi.fn(),
+            setup: new SetupQueue(() => compiler.undefer()),
         });
 
         await compiler.onCompilerChange('r1840');

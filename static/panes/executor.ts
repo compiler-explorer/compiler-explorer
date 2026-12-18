@@ -48,6 +48,7 @@ import {LanguageLibs} from '../options.interfaces.js';
 import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import {SetupQueue} from '../setup-queue.js';
 import type {Theme} from '../themes.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
@@ -100,11 +101,7 @@ export class Executor extends Pane<ExecutorState> {
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
     private initialStateLoaded = false;
-    // As for a compiler: a change of our editor's language waits for our libraries to load, or loses some.
-    private librariesLoaded = false;
-    private languageChangeWhileLoading?: string;
-    // As for a compiler: set while a change of language waits for its compiler.
-    private switchingLanguage = false;
+    private setup: SetupQueue;
     private optionsChangedBeforeInitialStateLoad = false;
     private toggleWrapButton: Toggles;
     private outputContentRoot: JQuery<HTMLElement>;
@@ -154,6 +151,10 @@ export class Executor extends Pane<ExecutorState> {
         this.infoByLang = {};
         this.deferCompiles = true;
         this.needsCompile = false;
+        // As for a compiler: compiles wait for every step, and until the hub has every pane.
+        this.setup = new SetupQueue(() => {
+            if (!this.hub.deferred) this.undefer();
+        });
         this.source = '';
         this.lastResult = {code: -1, timedOut: false, stdout: [], stderr: []};
         this.lastTimeTaken = 0;
@@ -181,10 +182,16 @@ export class Executor extends Pane<ExecutorState> {
         this.eventHub.emit('requestTheme');
         new ExecutionCompilationOptions(this, this.id, result => result.buildResult ?? result.result);
 
-        this.postInit(state);
+        this.queueSetup(() => this.loadState(state));
     }
 
-    private async postInit(state: PaneState & ExecutorState) {
+    /** Runs a step of our setup after those already asked for: until none is left, nothing compiles. */
+    private queueSetup(step: () => Promise<void>): Promise<void> {
+        this.deferCompiles = true;
+        return this.setup.run(step);
+    }
+
+    private async loadState(state: PaneState & ExecutorState) {
         await this.initLangAndCompiler(state);
         if (state.options === undefined && !this.optionsChangedBeforeInitialStateLoad) {
             this.options =
@@ -202,15 +209,9 @@ export class Executor extends Pane<ExecutorState> {
             this.compilerIsVisible,
         );
 
-        // As for a compiler: also when they fail to load, and a change that waited undefers once it has its compiler.
-        try {
-            await this.initLibraries(state);
-        } finally {
-            this.onLibrariesLoaded();
-        }
-        const switching = this.switchingLanguage;
+        await this.initLibraries(state);
         this.updateCompilerInfo();
-        if (!switching) this.updateState();
+        this.updateState();
 
         if (this.sourceTreeId) {
             this.compile();
@@ -218,7 +219,6 @@ export class Executor extends Pane<ExecutorState> {
 
         if (!this.hub.deferred) {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
-            if (!switching) this.undefer();
         }
     }
 
@@ -1093,7 +1093,13 @@ export class Executor extends Pane<ExecutorState> {
             }
         });
 
-        this.eventHub.on('initialised', this.onInitialised, this);
+        this.eventHub.on(
+            'initialised',
+            () => {
+                if (!this.setup.busy) this.undefer();
+            },
+            this,
+        );
 
         if (MutationObserver !== undefined) {
             new MutationObserver(this.resize.bind(this)).observe(this.execStdinField[0], {
@@ -1169,14 +1175,16 @@ export class Executor extends Pane<ExecutorState> {
         this.resize();
     }
 
-    async onCompilerChange(value: string): Promise<void> {
-        this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
-        this.updateLibraries();
-        // Let the overrides catch up with the new compiler before they are saved and compiled with.
-        await this.compilerShared.updateState(this.getCurrentState());
-        this.updateState();
-        this.compile();
-        this.updateCompilerUI();
+    onCompilerChange(value: string): Promise<void> {
+        return this.queueSetup(async () => {
+            this.compiler = await this.hub.compilerService.findCompiler(this.currentLangId, value);
+            this.updateLibraries();
+            // Let the overrides catch up with the new compiler before they are saved and compiled with.
+            await this.compilerShared.updateState(this.getCurrentState());
+            this.updateState();
+            this.needsCompile = true;
+            this.updateCompilerUI();
+        });
     }
 
     onToggleWrapChange(): void {
@@ -1344,59 +1352,40 @@ export class Executor extends Pane<ExecutorState> {
         }
     }
 
-    /** Applies a change of language that waited for our libraries. */
-    private onLibrariesLoaded() {
-        this.librariesLoaded = true;
-        const newLangId = this.languageChangeWhileLoading;
-        this.languageChangeWhileLoading = undefined;
-        if (newLangId && newLangId !== this.currentLangId)
-            this.onLanguageChange(this.sourceEditorId ?? false, newLangId);
-    }
-
-    private onInitialised() {
-        if (!this.switchingLanguage) this.undefer();
-    }
-
     onLanguageChange(editorId: number | boolean, newLangId: string): void {
-        // As for a compiler: one that arrives before the pane has its own language and compiler would reset them.
-        if (!this.initialStateLoaded) return;
-        if (this.sourceEditorId === editorId && this.currentLangId) {
-            if (!this.librariesLoaded) {
-                this.languageChangeWhileLoading = newLangId;
-                return;
-            }
-            const languages = languagesService.getLanguagesOrFail();
-            const oldLangId = this.currentLangId;
-            this.currentLangId = newLangId;
-            // Store the current selected stuff to come back to it later in the same session (Not state stored!)
-            this.infoByLang[oldLangId] = {
-                compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
-                options: this.options,
-                overrides: this.compilerShared.getOverrides(),
-                execArgs: this.executionArguments,
-                execStdin: this.executionStdin,
-            };
-            // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
-            // needs), on top of its own, and their options for a language it hasn't had.
-            const remembered = this.infoByLang[this.currentLangId];
-            const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
-            // Its editor sends the new source straight after this: compiling that with the old compiler would be wrong.
-            this.deferCompiles = true;
-            this.switchingLanguage = true;
-            this.initLangAndCompiler({
-                compilerName: '',
-                id: 0,
-                lang: newLangId,
-                compiler: remembered?.compiler ?? '',
-            }).then(() => {
-                this.switchingLanguage = false;
-                if (start?.libs) this.libsWidget?.addLibs(start.libs);
-                this.updateCompilersSelector(remembered ?? {options: start?.options});
-                this.updateCompilerUI();
-                this.updateState();
-                this.undefer();
-            });
-        }
+        // As for a compiler: after our own state and libraries have loaded.
+        if (this.sourceEditorId === editorId) this.queueSetup(() => this.changeLanguage(newLangId));
+    }
+
+    private async changeLanguage(newLangId: string) {
+        if (!this.currentLangId || newLangId === this.currentLangId) return;
+        const languages = languagesService.getLanguagesOrFail();
+        const oldLangId = this.currentLangId;
+        this.currentLangId = newLangId;
+        // Store the current selected stuff to come back to it later in the same session (Not state stored!)
+        this.infoByLang[oldLangId] = {
+            compiler: this.compiler?.id ? this.compiler.id : (languages[oldLangId]?.defaultCompiler ?? ''),
+            options: this.options,
+            overrides: this.compilerShared.getOverrides(),
+            execArgs: this.executionArguments,
+            execStdin: this.executionStdin,
+        };
+        // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
+        // needs), on top of its own, and their options for a language it hasn't had.
+        const remembered = this.infoByLang[this.currentLangId];
+        const start = this.hub.getEditorById(this.sourceEditorId ?? 0)?.newPaneStart();
+        await this.initLangAndCompiler({
+            compilerName: '',
+            id: 0,
+            lang: newLangId,
+            compiler: remembered?.compiler ?? '',
+        });
+        if (start?.libs) this.libsWidget?.addLibs(start.libs);
+        this.updateCompilersSelector(remembered ?? {options: start?.options});
+        this.updateCompilerUI();
+        this.updateState();
+        // Its text in the new language came while we had the old one, which ignores it: this has the editor resend it.
+        this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
     }
 
     async getCurrentLangCompilers(): Promise<CompilerInfo[]> {
