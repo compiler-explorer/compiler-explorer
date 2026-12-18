@@ -35,7 +35,7 @@ import {BasicExecutionResult, ConfiguredRuntimeTools} from '../execution/executi
 import {ParseFiltersAndOutputOptions} from '../features/filters.interfaces.js';
 import {InstructionSet} from '../instructionsets.js';
 import {SelectedLibraryVersion} from '../libraries/libraries.interfaces.js';
-import {ResultLine} from '../resultline/resultline.interfaces.js';
+import {AstResultLine, ResultLine} from '../resultline/resultline.interfaces.js';
 import {Artifact, ToolResult} from '../tool.interfaces.js';
 import {CFGResult} from './cfg.interfaces.js';
 import {ClangirBackendOptions} from './clangir.interfaces.js';
@@ -255,7 +255,7 @@ export type CompilationResult = {
     stackUsageOutput?: suCodeEntry[];
     stackUsagePath?: string;
 
-    astOutput?: ResultLine[];
+    astOutput?: AstResultLine[];
 
     irOutput?: {
         asm: ParsedAsmResultLine[];

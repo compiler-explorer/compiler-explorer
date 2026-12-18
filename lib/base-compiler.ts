@@ -84,7 +84,7 @@ import type {CompilerOutputOptions, ParseFiltersAndOutputOptions} from '../types
 import {InstructionSet} from '../types/instructionsets.js';
 import type {Language} from '../types/languages.interfaces.js';
 import type {SelectedLibraryVersion} from '../types/libraries/libraries.interfaces.js';
-import type {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import type {AstResultLine, ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {type ToolResult, type ToolTypeKey} from '../types/tool.interfaces.js';
 import {moveArtifactsIntoResult} from './artifact-utils.js';
 import {assert, unwrap} from './assert.js';
@@ -1586,7 +1586,7 @@ export class BaseCompiler {
         return userOptions;
     }
 
-    async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         // These options make Clang produce an AST dump
         const newOptions = options
             .filter(option => option !== '-fcolor-diagnostics')
