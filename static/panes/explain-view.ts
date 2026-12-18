@@ -115,6 +115,8 @@ export class ExplainView extends Pane<ExplainViewState> {
     // Store compilation results that arrive before initialization completes
     private pendingCompilationResult: CompilationResult | null = null;
     private pendingCompilationSource = '';
+    // Counts what the pane has been asked to show, so a request that finishes after a newer one leaves it alone.
+    private explanationGeneration = 0;
 
     override initialize(state: ExplainViewState): void {
         super.initialize(state);
@@ -360,6 +362,9 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        // Whatever happens next replaces any explanation still being fetched.
+        this.explanationGeneration++;
+        this.hideLoading();
         if (result.code !== 0) {
             this.contentElement.text('Cannot explain: Compilation failed');
             return;
@@ -519,6 +524,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        const generation = ++this.explanationGeneration;
         this.contentElement.empty();
         this.showLoading();
 
@@ -536,8 +542,10 @@ export class ExplainView extends Pane<ExplainViewState> {
             }
 
             const data = await this.fetchFromAPI(payload);
+            if (generation !== this.explanationGeneration) return;
             this.processExplanationResponse(data, cacheKey);
         } catch (error) {
+            if (generation !== this.explanationGeneration) return;
             this.handleFetchError(error);
         }
     }
