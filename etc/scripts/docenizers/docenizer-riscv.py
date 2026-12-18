@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import argparse
 import html
+import io
 import json
-from urllib import request
-from urllib import parse
+import os
+import tarfile
+from collections import defaultdict
 
 import requests
 import yaml
@@ -15,10 +17,16 @@ opcodes_yaml = "https://five-embeddev.github.io/riscv-docs-html/opcodes.yaml"
 htmlhost = "https://five-embeddev.github.io/riscv-docs-html/"
 instructionsets_data = "https://instructionsets.com/data/riscv.json"
 instructionsets_host = "https://instructionsets.com/risc-v/"
+riscv_opcodes_data = "https://github.com/riscv/riscv-opcodes/archive/refs/heads/master.tar.gz"
 
 # Records in the InstructionSets data that describe instructions which are not part of the ratified ISA
 SUPPLEMENT_SKIPPED_OPCODES = {"URET"}
 SUPPLEMENT_SKIPPED_EXTENSION_MARKERS = ("draft",)
+
+# riscv-opcodes gives an instruction's RV32 encoding its own name when RV64 encodes it differently,
+# e.g. slli_rv32 or rev8.rv32: both are written slli and rev8 in assembly
+RV32_ENCODING_SUFFIX = re.compile(r"[._]rv32$")
+EXTENSION_FILE_XLENS = {"rv": {32, 64}, "rv32": {32}, "rv64": {64}}
 
 parser = argparse.ArgumentParser(description='Scrape the five-embeddev quick reference page and generate the riscv documentation')
 parser.add_argument('-i', '--opcode-data', type=str, help='Input opcode data in YAML format.',
@@ -27,8 +35,15 @@ parser.add_argument('-s', '--supplement-data', type=str,
                     help='InstructionSets.com RISC-V data (CC0) in JSON format, used only for opcodes missing from the '
                          'opcode data. Pass "none" to disable.',
                     default=instructionsets_data)
-parser.add_argument('-o', '--outputpath', type=str, help='Final path of the .ts file. Default is ./asm-docs-riscv64.ts',
-                    default='./asm-docs-riscv64.ts')
+parser.add_argument('-x', '--xlen', type=int, choices=(32, 64), default=64,
+                    help='Base integer register width to document. 32 leaves out the instructions that exist only on '
+                         'RV64. Default is 64, which documents every instruction.')
+parser.add_argument('-r', '--riscv-opcodes', type=str,
+                    help='riscv-opcodes (BSD-3-Clause) source tarball, or its extensions directory, which says which '
+                         'base widths each instruction exists on. Read only when --xlen is 32.',
+                    default=riscv_opcodes_data)
+parser.add_argument('-o', '--outputpath', type=str,
+                    help='Final path of the .ts file. Default is ./asm-docs-riscv<xlen>.ts')
 
 def bold_keyword(text, keyword):
     for keywordr in (keyword.upper(), keyword.lower()):
@@ -46,6 +61,7 @@ class operation:
         self.opcode_alias = None
         if 'opcode_alias' in yaml_record:
             self.opcode_alias = yaml_record['opcode_alias'].upper()
+        self.base_opcodes = [line.split()[0].upper() for line in yaml_record.get('psuedo_to_base', []) if line.split()]
 
         tool_opcode_args = opcode + " " + ', '.join(yaml_record['opcode_args']) + "\n"
         html_opcode_args = f"<span class=\"opcode\"><b>{opcode}</b> {', '.join(yaml_record['opcode_args'])}</span>"
@@ -111,6 +127,47 @@ def load_text(location):
     with open(location, 'r') as fin:
         return fin.read()
 
+def riscv_opcodes_extension_files(location):
+    """Yield the name and text of each file of riscv-opcodes' ratified extensions"""
+    if os.path.isdir(location):
+        for name in sorted(os.listdir(location)):
+            path = os.path.join(location, name)
+            if os.path.isfile(path):
+                with open(path) as fin:
+                    yield name, fin.read()
+        return
+    if location[:4] == "http":
+        r = requests.get(location)
+        r.raise_for_status()
+        archive = io.BytesIO(r.content)
+    else:
+        with open(location, 'rb') as fin:
+            archive = io.BytesIO(fin.read())
+    with tarfile.open(fileobj=archive, mode='r:gz') as tar:
+        for member in tar.getmembers():
+            # <repository>-<branch>/extensions/<file>: the unratified extensions are a directory below it
+            parts = member.name.split('/')
+            if member.isfile() and len(parts) == 3 and parts[1] == 'extensions':
+                yield parts[2], tar.extractfile(member).read().decode('utf-8')
+
+def instruction_xlens(location):
+    """Map each instruction in riscv-opcodes to the base widths it exists on, from the rv_, rv32_ or rv64_ prefix of
+    the extension files that define it or, with $pseudo_op, define it again with another encoding"""
+    xlens = defaultdict(set)
+    for name, text in riscv_opcodes_extension_files(location):
+        widths = EXTENSION_FILE_XLENS.get(name.split('_')[0])
+        if not widths:
+            continue
+        for line in text.splitlines():
+            tokens = line.split()
+            if not tokens or tokens[0].startswith('#') or tokens[0] == '$import':
+                continue
+            mnemonic = tokens[2] if tokens[0] == '$pseudo_op' else tokens[0]
+            xlens[RV32_ENCODING_SUFFIX.sub('', mnemonic).upper()] |= widths
+    if not xlens:
+        raise ValueError(f"No instructions found in riscv-opcodes data at {location}")
+    return xlens
+
 def supplement_record(instruction):
     opcode = instruction['mnemonic'].upper()
     syntax = instruction['syntax'].strip()
@@ -138,28 +195,19 @@ def supplement_opcodes(supplement_data, known_opcodes):
 
 if __name__ == '__main__':
     args = parser.parse_args()
-    yaml_text=None
+    yaml_data=None
     try:
-        if args.opcode_data[:4] == "http":
-            r = requests.get(args.opcode_data)
-            r.encoding = 'utf-8'
-            yaml_text = r.text
-        else:
-            with open(args.opcode_data, 'r') as fin :
-                yaml_text=fin.read()
-    except:
+        yaml_data = yaml.safe_load(load_text(args.opcode_data))
+    except (OSError, requests.RequestException, yaml.YAMLError) as exc:
         print("ERROR: Loading YAML file or URL: " + args.opcode_data + ":")
         print(exc)
         sys.exit(-1)
-    yaml_data=None    
-    try:
-        yaml_data = yaml.safe_load(yaml_text)
-    except yaml.YAMLError as exc:
-        print("ERROR: Parsing YAML file: " + args.opcode_data + ":")
-        print(exc)
-        sys.exit(-1)
 
-    with open(args.outputpath, "w") as output:
+    rv64_only = set()
+    if args.xlen == 32:
+        rv64_only = {mnemonic for mnemonic, widths in instruction_xlens(args.riscv_opcodes).items() if widths == {64}}
+
+    with open(args.outputpath or f'./asm-docs-riscv{args.xlen}.ts', "w") as output:
         
         output.write("""
 import type {AssemblyInstructionInfo} from '../../../types/assembly-docs.interfaces.js';
@@ -187,9 +235,13 @@ export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInf
         for record in [operation(o, yaml_data) for o in yaml_data['opcodes'].values()]:
             # for each opcode
             known_opcodes.add(record.opcode)
-            output.write(f'        case "{record.opcode}":\n')
             if record.opcode_alias:
                 known_opcodes.add(record.opcode_alias)
+            # A pseudoinstruction is left out with the instructions it stands for, e.g. NEGW with SUBW
+            if rv64_only.intersection([record.opcode, *record.base_opcodes]):
+                continue
+            output.write(f'        case "{record.opcode}":\n')
+            if record.opcode_alias:
                 output.write(f'        case "{record.opcode_alias}":\n')
             output.write(f'            return {str(record)[:-1]}            }};\n\n')
 
@@ -197,16 +249,18 @@ export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInf
         if args.supplement_data != "none":
             supplement_data = json.loads(load_text(args.supplement_data))
             for opcode, info in supplement_opcodes(supplement_data, known_opcodes):
+                if opcode in rv64_only:
+                    continue
                 info_json = json.dumps(info, indent=16, separators=(',', ': '), sort_keys=True)
                 output.write(f'        case "{opcode}":\n')
                 output.write(f'            return {info_json[:-1]}            }};\n\n')
 
         for pseudo in extra_pseudos:
             op = pseudo["opcode"]
-            args = pseudo["args"]
+            operands = pseudo["args"]
             equiv = pseudo["equivalent"]
             html = (
-                f'<div><span class="opcode"><b>{op}</b> {args}</span>'
+                f'<div><span class="opcode"><b>{op}</b> {operands}</span>'
                 f'<br><div><b>Equivalent ASM:</b><pre>{equiv}</pre></div>'
                 f'<br><div><b>ISA</b>: (pseudo)</div></div>'
             )

@@ -45,6 +45,7 @@ export {PerlDocumentationProvider} from './perl.js';
 export {PowerDocumentationProvider} from './power.js';
 export {PTXDocumentationProvider} from './ptx.js';
 export {PythonDocumentationProvider} from './python.js';
+export {Riscv32DocumentationProvider} from './riscv32.js';
 export {Riscv64DocumentationProvider} from './riscv64.js';
 export {SASSDocumentationProvider} from './sass.js';
 export {WDC65c816DocumentationProvider} from './wdc65c816.js';
