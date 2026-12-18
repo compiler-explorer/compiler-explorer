@@ -2757,7 +2757,9 @@ export class BaseCompiler {
         const cached = await this.unpackExecutablePackage(packaged, key, executablePackageHash, dirPath);
         if (cached) return {dirPath, cached};
 
-        // A timed-out unpack can still open files in its directory. The rebuild packages the whole directory it uses.
+        // The cache had a package, but it could not be used. A failed unpack or read can leave files behind, and an
+        // unpack that timed out may still be writing here. The rebuild needs an empty directory and packages all of
+        // it, so give it a fresh one.
         await this.removeTempDir(dirPath);
         return {dirPath: await this.newTempDir()};
     }
