@@ -69,6 +69,8 @@ export class ClientStateCompiler {
     overrides: any[] = [];
     source?: number;
     tree?: number;
+    /** Sessions whose source is this compiler's hand-off: chained compilers, each with a derived editor. */
+    downstream?: ClientStateSession[];
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -115,6 +117,10 @@ export class ClientStateCompiler {
             this.overrides = [];
         } else {
             this.overrides = jsondata.overrides;
+        }
+
+        if (Array.isArray(jsondata.downstream)) {
+            this.downstream = jsondata.downstream.map((session: any) => new ClientStateSession(session));
         }
     }
 }
@@ -344,6 +350,8 @@ export class ClientStateSession {
     compilers: ClientStateCompiler[] = [];
     executors: ClientStateExecutor[] = [];
     filename = undefined;
+    /** For a layout only: the compiler whose hand-off is this session's source. */
+    upstream?: ClientStateCompiler;
 
     constructor(jsondata?: any) {
         if (jsondata) this.fromJsonData(jsondata);

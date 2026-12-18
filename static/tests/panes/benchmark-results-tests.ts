@@ -24,7 +24,6 @@
 
 import {describe, expect, it} from 'vitest';
 
-import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {
     describeArchive,
     describeRatio,
@@ -46,7 +45,8 @@ import {
     splitFamily,
     suitsLineChart,
     useLogArgAxis,
-} from '../../panes/benchmark-results.js';
+} from '../../../shared/benchmark-results.js';
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
     name,

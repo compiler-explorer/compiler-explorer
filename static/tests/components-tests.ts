@@ -26,6 +26,7 @@ import {Dropdown} from 'bootstrap';
 import GoldenLayout from 'golden-layout';
 import {describe, expect, it} from 'vitest';
 
+import {DEFAULT_BENCHMARK_LIB} from '../../shared/benchmark-results.js';
 import {
     COMPILER_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
@@ -47,7 +48,6 @@ import {
     getDerivedEditor,
     toGoldenLayoutConfig,
 } from '../../static/components.js';
-import {DEFAULT_BENCHMARK_LIB} from '../../static/panes/benchmark-results.js';
 
 describe('Components validation', () => {
     describe('fromGoldenLayoutConfig', () => {

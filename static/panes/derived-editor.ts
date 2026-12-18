@@ -74,9 +74,17 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
 
+    override get isDerived(): boolean {
+        return true;
+    }
+
     /** The compiler whose hand-off this takes: none for an output it doesn't support. */
-    get handoffCompiler(): number | undefined {
+    override get handoffCompiler(): number | undefined {
         return this.unsupportedOutput() ? undefined : this.upstream;
+    }
+
+    override get upstreamEditor(): number {
+        return this.upstreamEditorId;
     }
 
     override initializeStateDependentProperties(state: MonacoPaneState & DerivedEditorPaneState): void {
@@ -167,6 +175,10 @@ export class DerivedEditor extends Editor {
         this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
         this.upstreamEditorId = editorId;
         this.updateTitle();
+        if (!compiler) {
+            this.showError(`Compiler #${this.upstream} has no compiler selected`);
+            return;
+        }
         // A hand-edited link could make a loop, where nothing ever compiles.
         let id = editorId;
         for (let hops = 0; id && hops <= this.hub.editors.length; hops++) {
@@ -174,8 +186,7 @@ export class DerivedEditor extends Editor {
                 this.showError('This editor is the source of its own compiler');
                 return;
             }
-            const editor = this.hub.getEditorById(id);
-            id = editor instanceof DerivedEditor ? editor.upstreamEditorId : 0;
+            id = this.hub.getEditorById(id)?.upstreamEditor ?? 0;
         }
     }
 

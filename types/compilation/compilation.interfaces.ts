@@ -294,6 +294,7 @@ export type CompilationResult = {
     buildEnvSetupTime?: number;
     packageDownloadAndUnzipTime?: number;
     packageStoreTime?: number;
+    packageStoreFailed?: boolean;
     execTime?: number;
     processExecutionResultTime?: number;
     objdumpTime?: number;

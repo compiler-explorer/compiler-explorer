@@ -1396,5 +1396,11 @@ export class Executor extends Pane<ExecutorState> {
 
     onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {}
 
-    onCompiler(compilerId: number, compiler: CompilerInfo, options: string, editorId: number, treeId: number): void {}
+    onCompiler(
+        compilerId: number,
+        compiler: CompilerInfo | null,
+        options: string,
+        editorId: number,
+        treeId: number,
+    ): void {}
 }

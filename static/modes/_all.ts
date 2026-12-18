@@ -75,6 +75,7 @@ import './lapila-mode';
 import './mielia-mode';
 import './odin-mode';
 import './openclc-mode';
+import './pony-mode';
 import './ptx-mode';
 import './perl-concise-mode';
 import './revare-mode';
