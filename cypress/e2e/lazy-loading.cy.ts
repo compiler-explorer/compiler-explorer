@@ -267,8 +267,8 @@ describe('Lazy-loaded JS and CSS chunks', () => {
                 tokens.some(t => t.includes('keyword')),
                 'preloaded nc mode tokenized C keywords',
             ).to.be.true;
-            // Verify an async chunk beyond runtime/vendor/main/editor.worker was fetched during main load.
-            const asyncChunks = loadedJs.filter(url => !/\/(runtime|vendor|main|editor\.worker)\./.test(url));
+            // Verify an async chunk beyond runtime/monaco/vendor/main/editor.worker was fetched during main load.
+            const asyncChunks = loadedJs.filter(url => !/\/(runtime|monaco|vendor|main|editor\.worker)\./.test(url));
             expect(asyncChunks.length, 'preloaded nc mode async JS chunk fetched during main load').to.be.greaterThan(
                 0,
             );

@@ -146,6 +146,13 @@ export default {
         runtimeChunk: 'single',
         splitChunks: {
             cacheGroups: {
+                monaco: {
+                    test: /[/\\]node_modules[/\\]monaco-editor[/\\]/,
+                    name: 'monaco',
+                    chunks: chunk => chunk.name === 'main',
+                    priority: 0,
+                    enforce: true,
+                },
                 vendors: {
                     test: /[/\\]node_modules[/\\]/,
                     name: 'vendor',
