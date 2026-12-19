@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {ExecutionOptions} from '../compilation/compilation.interfaces.js';
+import {Diagnostic} from '../diagnostics/diagnostics.interfaces.js';
 import {ResultLine} from '../resultline/resultline.interfaces.js';
 
 export type FilenameTransformFunc = (filename: string) => string;
@@ -51,6 +52,7 @@ export type BasicExecutionResult = {
     filenameTransform: FilenameTransformFunc;
     stdout: ResultLine[];
     stderr: ResultLine[];
+    diagnostics?: Diagnostic[];
     execTime: number;
     processExecutionResultTime?: number;
     timedOut: boolean;
