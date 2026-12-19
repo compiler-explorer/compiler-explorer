@@ -24,11 +24,11 @@
 
 import {EventEmitter} from 'golden-layout';
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 import _ from 'underscore';
 
 import type {BuildSystemId} from '../shared/build-systems.js';
 import {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import {SizedLruCache} from './lru-cache.js';
 import {options} from './options.js';
 
 import jqXHR = JQuery.jqXHR;
@@ -88,11 +88,11 @@ type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 
 export class CompilerService {
     private readonly base = window.httpRoot;
     private allowStoreCodeDebug: boolean;
-    private cache: LRUCache<string, CompilationResult>;
+    private cache: SizedLruCache<string, CompilationResult>;
 
     constructor(eventHub: EventEmitter) {
         this.allowStoreCodeDebug = true;
-        this.cache = new LRUCache({
+        this.cache = new SizedLruCache({
             maxSize: 200 * 1024,
             sizeCalculation: n => JSON.stringify(n).length,
         });
