@@ -566,11 +566,23 @@ editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classLis
 
 export class Themer {
     private currentTheme: Theme | null = null;
+    private isSystemTheme = false;
+    private systemColorSchemeQuery: MediaQueryList | null = null;
+    private readonly onSystemColorSchemeChange = () => {
+        if (this.isSystemTheme) {
+            this.setTheme(themes.system);
+        }
+    };
 
     constructor(
         private eventHub: GoldenLayout.EventEmitter,
         initialSettings: SiteSettings,
     ) {
+        if (typeof window.matchMedia === 'function') {
+            this.systemColorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+            this.systemColorSchemeQuery.addEventListener?.('change', this.onSystemColorSchemeChange);
+        }
+
         this.onSettingsChange(initialSettings);
 
         this.eventHub.on('settingsChange', this.onSettingsChange, this);
@@ -585,15 +597,19 @@ export class Themer {
     }
 
     public setTheme(theme: Theme) {
-        if (this.currentTheme === theme) return;
-        if (theme.id === 'system') {
+        this.isSystemTheme = theme.id === 'system';
+        if (this.isSystemTheme) {
             if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
                 theme = themes.dark;
             } else {
                 theme = themes.default;
             }
         }
-        $('html').attr('data-theme', theme.path);
+        if (this.currentTheme === theme) {
+            document.documentElement.dataset.theme = theme.path;
+            return;
+        }
+        document.documentElement.dataset.theme = theme.path;
         $('#meta-theme').prop('content', theme.mainColor);
         editor.setTheme(theme.monaco);
         this.eventHub.emit('resize');

@@ -83,11 +83,12 @@ import {HistoryWidget} from './widgets/history-widget.js';
 import {SimpleCook} from './widgets/simplecook.js';
 import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js';
 
+import '@fortawesome/fontawesome-free/css/all.min.css';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'golden-layout/src/css/goldenlayout-base.css';
 import 'tom-select/dist/css/tom-select.bootstrap5.css';
-import './styles/colours.scss';
-import './styles/explorer.scss';
+import './styles/colours.css';
+import './styles/explorer.css';
 
 // Check to see if the current unload is a UI reset.
 // Forgive me the global usage here
