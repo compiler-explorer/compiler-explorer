@@ -1,0 +1,61 @@
+#local-compilers-modal.modal.fade.gl_keep(tabindex="-1" role="dialog" aria-labelledby="local-compilers-modal-title")
+  .modal-dialog.modal-lg
+    .modal-content
+      .modal-header
+        h5#local-compilers-modal-title.modal-title Local Compilers (Loopback / Docker Bridge)
+        button.btn-close(type="button" data-bs-dismiss="modal" aria-label="Close")
+      .modal-body
+        p.small.text-muted.mb-3
+          | Connect Compiler Explorer to a local compiler running on
+          code 127.0.0.1
+          |  via Chrome&apos;s Local Network Access API. Discovered compilers are pinned at the top of the compiler dropdown under
+          strong Local
+          | . Configuration stays in your browser&apos;s local storage and is never included in shared links.
+
+        .row.g-2.mb-3
+          .col-md-5
+            label.form-label.small(for="local-compiler-endpoint") Loopback port or URL
+            input#local-compiler-endpoint.form-control.form-control-sm(
+              type="text"
+              placeholder="10240 or http://127.0.0.1:10240"
+              value="http://127.0.0.1:10240"
+              data-cy="local-compiler-endpoint-input"
+            )
+          .col-md-4
+            label.form-label.small(for="local-compiler-name-override") Display name override (optional)
+            input#local-compiler-name-override.form-control.form-control-sm(
+              type="text"
+              placeholder="e.g. My LLVM Patch"
+              data-cy="local-compiler-name-input"
+            )
+          .col-md-3
+            label.form-label.small(for="local-compiler-token") Pairing token (optional)
+            input#local-compiler-token.form-control.form-control-sm(
+              type="password"
+              autocomplete="off"
+              placeholder="X-CE-Local-Token"
+              data-cy="local-compiler-token-input"
+            )
+
+        .d-flex.align-items-center.gap-2.mb-3
+          button#local-compiler-connect.btn.btn-primary.btn-sm(type="button" data-cy="local-compiler-connect-btn")
+            span.fas.fa-plug.me-1
+            | Connect
+          button#local-compiler-disconnect.btn.btn-outline-secondary.btn-sm.d-none(type="button" data-cy="local-compiler-disconnect-btn")
+            | Disconnect
+          span#local-compiler-status.small.ms-2(data-cy="local-compiler-status")
+
+        #local-compiler-list-section.d-none.mb-3
+          h6.small.text-uppercase.text-muted.mb-2 Connected local compilers
+          ul#local-compiler-list.list-group.list-group-flush.small(data-cy="local-compiler-list")
+
+        details.small
+          summary.text-muted.mb-2 How to start a local compiler bridge (Docker / macOS)
+          .mb-2
+            .fw-semibold.mb-1 Docker (Linux ELF compiler build mounted read-only):
+            pre#local-compiler-docker-cmd.p-2.rounded.border.mb-1.user-select-all
+          .mb-1
+            .fw-semibold.mb-1 macOS native (Mach-O LLVM build directly on host):
+            pre#local-compiler-node-cmd.p-2.rounded.border.mb-0.user-select-all
+      .modal-footer
+        button.btn.btn-outline-primary.btn-sm(type="button" data-bs-dismiss="modal") Close

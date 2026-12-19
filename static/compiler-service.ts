@@ -41,6 +41,7 @@ import {IncludeDownloads, SourceAndFiles} from './download-service.js';
 import {SentryCapture} from './sentry.js';
 import {compilersService} from './services/compilers.service.js';
 import {languagesService} from './services/languages.service.js';
+import {LOCAL_COMPILER_GROUP, localCompilersService} from './services/local-compilers.service.js';
 import {SiteSettings} from './settings.js';
 
 const ASCII_COLORS_RE = new RegExp(/\x1B\[[\d;]*m(.\[K)?/g);
@@ -166,7 +167,11 @@ export class CompilerService {
 
     public async getGroupsInUse(langId: string): Promise<{value: string; label: string}[]> {
         const compilers = (await this.getCompilersForLang(langId)) ?? {};
-        return _.uniq(Object.values(compilers), false, compiler => compiler.group)
+        return _.uniq(
+            Object.values(compilers).filter(c => c.group !== LOCAL_COMPILER_GROUP),
+            false,
+            compiler => compiler.group,
+        )
             .map(compiler => {
                 return {value: compiler.group, label: compiler.groupName || compiler.group};
             })
@@ -254,6 +259,9 @@ export class CompilerService {
     }
 
     public async submit(request: Record<string, any>, progress?: RequestProgress) {
+        if (localCompilersService.isLocalCompiler(request.compiler)) {
+            return localCompilersService.compile(request.compiler, request);
+        }
         request.allowStoreCodeDebug = this.allowStoreCodeDebug;
         const jsonRequest = JSON.stringify(request);
         if (options.doCache && !request.bypassCache) {
@@ -352,6 +360,13 @@ export class CompilerService {
     }
 
     public requestPopularArguments(compilerId: string, usedOptions: string) {
+        if (localCompilersService.isLocalCompiler(compilerId)) {
+            return Promise.resolve({
+                request: compilerId,
+                result: {},
+                localCacheHit: false,
+            });
+        }
         return new Promise((resolve, reject) => {
             $.ajax({
                 type: 'POST',

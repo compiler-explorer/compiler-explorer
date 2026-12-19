@@ -31,6 +31,7 @@ import {CompilerService} from '../compiler-service.js';
 import {EventHub} from '../event-hub.js';
 import {Hub} from '../hub.js';
 import {localStorage} from '../local.js';
+import {LOCAL_COMPILER_GROUP, localCompilersService} from '../services/local-compilers.service.js';
 import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import {CompilerPickerPopup} from './compiler-picker-popup.js';
 
@@ -39,6 +40,7 @@ type Favourites = {
 };
 
 export class CompilerPicker {
+    static readonly localGroupName = LOCAL_COMPILER_GROUP;
     static readonly favoriteGroupName = '__favorites__';
     static readonly favoriteStoreKey = 'favCompilerIds';
     static nextSelectorId = 1;
@@ -55,6 +57,7 @@ export class CompilerPicker {
     toolbarPopoutButton: JQuery<HTMLElement>;
     popupTooltip: JQuery<HTMLElement> | null = null;
     private initNonce: number = 0;
+    private unsubscribeLocalCompilers: (() => void) | null = null;
     constructor(
         domRoot: JQuery,
         hub: Hub,
@@ -84,6 +87,11 @@ export class CompilerPicker {
         this.compilerService = hub.compilerService;
         this.onCompilerChange = onCompilerChange;
         this.eventHub.on('compilerFavoriteChange', this.onCompilerFavoriteChange, this);
+        this.unsubscribeLocalCompilers = localCompilersService.onChange(() => {
+            if (this.lastLangId) {
+                this.update(this.lastLangId, this.lastCompilerId);
+            }
+        });
         this.tomSelect = null;
         if (compilerIsVisible) {
             this.compilerIsVisible = compilerIsVisible;
@@ -99,6 +107,8 @@ export class CompilerPicker {
     destroy() {
         // An initialisation still waiting on the compiler list then gives up instead of rebuilding a closed picker.
         ++this.initNonce;
+        this.unsubscribeLocalCompilers?.();
+        this.unsubscribeLocalCompilers = null;
         this.eventHub.unsubscribe();
         if (this.tomSelect) this.tomSelect.destroy();
         this.tomSelect = null;
@@ -150,9 +160,14 @@ export class CompilerPicker {
                 option: (data, escapeHtml) => {
                     const isFavoriteGroup = data.$groups.indexOf(CompilerPicker.favoriteGroupName) !== -1;
                     const extraClasses = isFavoriteGroup ? 'fas fa-star fav' : 'far fa-star';
+                    const localBadge =
+                        data.group === CompilerPicker.localGroupName
+                            ? '<span class="badge bg-info text-dark ms-2 local-compiler-badge">Local</span>'
+                            : '';
                     return (
-                        '<div class="d-flex"><div>' +
+                        '<div class="d-flex align-items-center"><div>' +
                         escapeHtml(data.name) +
+                        localBadge +
                         '</div>' +
                         '<div title="Click to mark or unmark as a favorite" class="ms-auto toggle-fav">' +
                         '<i class="' +
@@ -162,7 +177,13 @@ export class CompilerPicker {
                         '</div>'
                     );
                 },
-                item: (data, escapeHtml) => `<div title="${escapeHtml(data.name)}">${escapeHtml(data.name)}</div>`,
+                item: (data, escapeHtml) => {
+                    const localBadge =
+                        data.group === CompilerPicker.localGroupName
+                            ? '<span class="badge bg-info text-dark me-1 local-compiler-badge">Local</span>'
+                            : '';
+                    return `<div title="${escapeHtml(data.name)}">${localBadge}${escapeHtml(data.name)}</div>`;
+                },
             },
         });
 
@@ -259,6 +280,16 @@ export class CompilerPicker {
             value: CompilerPicker.favoriteGroupName,
             label: 'Favorites',
         });
+        const compilers = await this.compilerService.getCompilersForLang(langId);
+        const hasLocal = Object.values(compilers).some(
+            c => c.group === CompilerPicker.localGroupName && this.compilerIsVisible(c) && !c.hidden,
+        );
+        if (hasLocal) {
+            optgroups.unshift({
+                value: CompilerPicker.localGroupName,
+                label: 'Local',
+            });
+        }
         return optgroups;
     }
 
