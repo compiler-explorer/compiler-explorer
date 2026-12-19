@@ -1,0 +1,25 @@
+{
+  "name": "@compiler-explorer/local-compiler",
+  "version": "0.1.0",
+  "description": "Expose a local compiler build directory (e.g. LLVM/Clang) over loopback HTTP for live Compiler Explorer via Chrome Local Network Access",
+  "type": "module",
+  "license": "BSD-2-Clause",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "bin": {
+    "ce-local-compiler": "./bin/cli.mjs"
+  },
+  "exports": {
+    ".": "./src/server.mjs",
+    "./config": "./src/config.mjs",
+    "./compile": "./src/compile.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "Dockerfile",
+    "docker-run.sh",
+    "README.md"
+  ]
+}
