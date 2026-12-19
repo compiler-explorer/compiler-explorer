@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
 import _ from 'underscore';
@@ -57,6 +56,7 @@ import {
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
+import {SizedLruCache} from '../lru-cache.js';
 import * as monacoConfig from '../monaco-config.js';
 import {LanguageLibs} from '../options.interfaces.js';
 import {options} from '../options.js';
@@ -109,7 +109,7 @@ type CachedOpcode = {
     found: boolean;
     data: AssemblyInstructionInfo | string;
 };
-const OpcodeCache = new LRUCache<string, CachedOpcode>({
+const OpcodeCache = new SizedLruCache<string, CachedOpcode>({
     maxSize: 64 * 1024,
     sizeCalculation: n => JSON.stringify(n).length,
 });
