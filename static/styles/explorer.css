@@ -3,6 +3,7 @@
 @import "./themes/goldenlayout-dark.css";
 @import "./themes/default-theme.css";
 @import "./themes/dark-theme.css";
+@import "./ansi-stream.css";
 @import "./markdown.css";
 
 /*

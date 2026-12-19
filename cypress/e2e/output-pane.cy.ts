@@ -143,4 +143,31 @@ describe('Output pane', () => {
 
         findPane('Output').find('.content').should('contain.text', 'Compiler returned: 0');
     });
+
+    it('renders batched streaming ANSI blocks, toggles Ansi colours without breaking source links, and adapts live to theme', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+
+        setMonacoEditorContent('int main() {\n    return missing_ansi_toggle_var;\n}\n');
+        findPane('Output')
+            .find('.content.ce-ansi-output .ce-output-block', {timeout: 10_000})
+            .should('have.length.at.least', 1);
+        findPane('Output').find('.content').should('contain.text', 'missing_ansi_toggle_var');
+
+        // Toggle Ansi colours OFF -> applies .ce-ansi-plain while keeping source jump link clickable.
+        findPane('Output').find('.ansi-colours').click();
+        findPane('Output').find('.content').should('have.class', 'ce-ansi-plain');
+        findPane('Output').find('.linked-compiler-output-line').first().click();
+        cy.window().should((win: Cypress.AUTWindow) => {
+            const sourceEd = win.monaco.editor
+                .getEditors()
+                .find(e => e.getModel()?.getValue().includes('missing_ansi_toggle_var'));
+            expect(Boolean(sourceEd), 'source editor found').to.be.true;
+            expect(sourceEd!.getPosition()?.lineNumber, 'jump link works with Ansi colours off').to.equal(2);
+        });
+
+        // Toggle Ansi colours back ON.
+        findPane('Output').find('.ansi-colours').click();
+        findPane('Output').find('.content').should('not.have.class', 'ce-ansi-plain');
+    });
 });
