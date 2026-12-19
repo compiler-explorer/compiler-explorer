@@ -6,9 +6,21 @@ html body {
 
 @media (prefers-color-scheme: dark) {
     html:not([data-theme]) {
-        nav.navbar.navbar-godbolt.navbar-light.bg-light {
+        nav.bg-light {
             background-color: var(--ce-surface) !important;
             border-bottom: 1px solid var(--ce-border);
+        }
+
+        .logo-pri {
+            fill: #67c52a !important;
+        }
+
+        .logo-sec {
+            fill: #999999 !important;
+        }
+
+        .link-primary {
+            color: #6ea8fe !important;
         }
 
         .btn-light {
@@ -25,6 +37,12 @@ html body {
 
         .dropdown-item {
             color: var(--ce-text);
+
+            &:hover,
+            &:focus {
+                color: var(--ce-text);
+                background-color: var(--ce-surface-subtle);
+            }
         }
 
         textarea,
