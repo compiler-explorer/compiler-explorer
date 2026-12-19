@@ -136,10 +136,23 @@ describe('Output filters', () => {
     });
 
     it('should show comment-only lines when comment filter is toggled off', () => {
+        const hasCommentOnlyLine = ($lines: JQuery<HTMLElement>) =>
+            [...$lines].some(el => /^\s*(?:#|;|\/\/)/.test((el.textContent ?? '').replaceAll('\u00a0', ' ')));
+
+        compilerOutput()
+            .find('.view-line')
+            .should($lines => {
+                expect(hasCommentOnlyLine($lines), 'comment-only lines hidden by default').to.be.false;
+            });
+
         compilerPane().find('button[title="Compiler output filters"]').click();
         cy.get('button[data-bind="commentOnly"]:visible').first().click();
 
-        monacoEditorTextShouldContain(compilerOutput(), 'GNU C++');
+        compilerOutput()
+            .find('.view-line', {timeout: 10000})
+            .should($lines => {
+                expect(hasCommentOnlyLine($lines), 'comment-only lines shown when filter is off').to.be.true;
+            });
     });
 });
 

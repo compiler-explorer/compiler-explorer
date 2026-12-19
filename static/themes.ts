@@ -566,11 +566,23 @@ editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classLis
 
 export class Themer {
     private currentTheme: Theme | null = null;
+    private isSystemTheme = false;
+    private systemColorSchemeQuery: MediaQueryList | null = null;
+    private readonly onSystemColorSchemeChange = () => {
+        if (this.isSystemTheme) {
+            this.setTheme(themes.system);
+        }
+    };
 
     constructor(
         private eventHub: GoldenLayout.EventEmitter,
         initialSettings: SiteSettings,
     ) {
+        if (typeof window.matchMedia === 'function') {
+            this.systemColorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+            this.systemColorSchemeQuery.addEventListener?.('change', this.onSystemColorSchemeChange);
+        }
+
         this.onSettingsChange(initialSettings);
 
         this.eventHub.on('settingsChange', this.onSettingsChange, this);
@@ -585,20 +597,28 @@ export class Themer {
     }
 
     public setTheme(theme: Theme) {
-        if (this.currentTheme === theme) return;
-        if (theme.id === 'system') {
-            if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                theme = themes.dark;
-            } else {
-                theme = themes.default;
-            }
+        this.isSystemTheme = theme.id === 'system';
+        if (this.isSystemTheme) {
+            const prefersDark =
+                this.systemColorSchemeQuery?.matches ??
+                (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            theme = prefersDark ? themes.dark : themes.default;
         }
-        $('html').attr('data-theme', theme.path);
+        if (this.currentTheme === theme) {
+            document.documentElement.dataset.theme = theme.path;
+            return;
+        }
+        document.documentElement.dataset.theme = theme.path;
         $('#meta-theme').prop('content', theme.mainColor);
         editor.setTheme(theme.monaco);
         this.eventHub.emit('resize');
         this.currentTheme = theme;
         this.eventHub.emit('themeChange', theme);
+    }
+
+    public dispose() {
+        this.systemColorSchemeQuery?.removeEventListener?.('change', this.onSystemColorSchemeChange);
+        this.systemColorSchemeQuery = null;
     }
 
     public getCurrentTheme() {
@@ -610,10 +630,11 @@ export class Themer {
             newSettings.theme = 'darkplus';
         }
         const themeId = options.embedded && options.theme !== undefined ? options.theme : newSettings.theme;
-        const newTheme =
-            themeId && Object.prototype.hasOwnProperty.call(themes, themeId)
+        const newTheme = themeId
+            ? Object.prototype.hasOwnProperty.call(themes, themeId)
                 ? themes[themeId as Themes]
-                : themes.default;
+                : themes.default
+            : themes.system;
         if (!newTheme.monaco) newTheme.monaco = 'vs';
         this.setTheme(newTheme);
     }
