@@ -25,7 +25,6 @@ const EXCLUDE_PATTERNS = [
     /^etc\/scripts\/docenizer\/vendor\//,
     /\.d\.ts$/,
     // Third-party code carrying its own upstream license (not CE's BSD-2 banner).
-    /^static\/ansi-to-html\.ts$/, // MIT, Rob Burns
     /^lib\/node-graceful\.ts$/, // MIT, node-graceful
     /^shared\/rison\.ts$/, // Nanonid/rison port
     // CE-authored files that pre-date this check and carry an MIT header rather than

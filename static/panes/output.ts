@@ -23,14 +23,14 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import * as monaco from 'monaco-editor';
+import type * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Fix} from '../../types/resultline/resultline.interfaces.js';
-import * as AnsiToHtml from '../ansi-to-html.js';
+import {LineRenderOptions, SourceLocationEvent, StreamingOutputRenderer} from '../ansi-stream-renderer.js';
 import {returnCodeText, updateAndCalcTopBarHeight} from '../utils.js';
 import {FontScale} from '../widgets/fontscale.js';
 import {Toggles} from '../widgets/toggles.js';
@@ -38,24 +38,16 @@ import {OutputState} from './output.interfaces.js';
 import {PaneState} from './pane.interfaces.js';
 import {Pane} from './pane.js';
 
-function makeAnsiToHtml(color?: string) {
-    return new AnsiToHtml.Filter({
-        fg: color ? color : '#333',
-        bg: '#f5f5f5',
-        stream: true,
-        escapeXML: true,
-    });
-}
-
 export class Output extends Pane<OutputState> {
     contentRoot: JQuery<HTMLElement>;
     optionsToolbar: JQuery<HTMLElement>;
     fontScale: FontScale;
     wrapButton: JQuery<HTMLElement>;
+    ansiColoursButton: JQuery<HTMLElement>;
     selectAllButton: JQuery;
-    normalAnsiToHtml: AnsiToHtml.Filter;
-    errorAnsiToHtml: AnsiToHtml.Filter;
+    renderer: StreamingOutputRenderer;
     wrapTitle: string;
+    ansiColoursTitle: string;
     options: Toggles;
 
     clickCallback: (e: JQuery.ClickEvent) => void;
@@ -69,16 +61,61 @@ export class Output extends Pane<OutputState> {
         if ((state as any).compiler) state.id = (state as any).compiler;
         if ((state as any).editor) state.editorid = (state as any).editor;
         if ((state as any).tree) state.treeid = (state as any).tree;
+        if (state.ansiColours === undefined) {
+            state.ansiColours = true;
+        }
         super.initialize(state);
         this.contentRoot = this.domRoot.find('.content');
         this.optionsToolbar = this.domRoot.find('.options-toolbar');
         this.fontScale = new FontScale(this.domRoot, state, '.content');
         this.fontScale.on('change', this.updateState.bind(this));
-        this.normalAnsiToHtml = makeAnsiToHtml();
-        this.errorAnsiToHtml = makeAnsiToHtml('var(--terminal-red)');
+        this.renderer = new StreamingOutputRenderer({
+            container: this.contentRoot[0],
+            ansiColours: this.getEffectiveOptions().ansiColours ?? true,
+            knownFilenames: () => this.getKnownFilenames(),
+            onSourceLinkClick: loc => this.handleSourceLink(loc, true),
+            onSourceLinkHover: loc => this.handleSourceLink(loc, false),
+            onQuickfixClick: (fixes, filename) => this.applyQuickfixes(fixes, filename),
+        });
         this.eventHub.emit('outputOpened', this.compilerInfo.compilerId);
         this.eventHub.on('printrequest', this.sendPrintData, this);
         this.onOptionsChange();
+    }
+
+    private getKnownFilenames(): ReadonlySet<string> {
+        const names = new Set<string>();
+        if (this.compilerInfo.treeId) {
+            const tree = this.hub.getTreeById(this.compilerInfo.treeId);
+            if (tree) {
+                for (const file of tree.multifileService.getFiles()) {
+                    if (file.filename) names.add(file.filename);
+                }
+            }
+        }
+        return names;
+    }
+
+    private handleSourceLink(loc: SourceLocationEvent, goto: boolean): void {
+        this.emitEditorLinkLine(loc.line, loc.column, loc.filename, goto);
+    }
+
+    private applyQuickfixes(fixes: Fix[], filename: string): void {
+        for (const fix of fixes) {
+            for (const {text, line, endline, column, endcolumn} of fix.edits) {
+                if (line && endline && column && endcolumn) {
+                    this.emitEditorApplyQuickfix(
+                        filename,
+                        {
+                            startLineNumber: line,
+                            startColumn: column,
+                            endLineNumber: endline,
+                            endColumn: endcolumn,
+                        },
+                        text,
+                    );
+                }
+            }
+        }
     }
 
     private onClickCallback(e: JQuery.ClickEvent) {
@@ -108,8 +145,10 @@ export class Output extends Pane<OutputState> {
 
     override registerButtons(state: OutputState & PaneState) {
         this.wrapButton = this.domRoot.find('.wrap-lines');
+        this.ansiColoursButton = this.domRoot.find('.ansi-colours');
         this.selectAllButton = this.domRoot.find('.select-all');
         this.wrapTitle = this.wrapButton.prop('title');
+        this.ansiColoursTitle = this.ansiColoursButton.prop('title') ?? 'Ansi colours';
         // TODO: Would be nice to be able to get rid of this cast
         this.options = new Toggles(this.domRoot.find('.options'), state as unknown as Record<string, boolean>);
     }
@@ -134,8 +173,13 @@ export class Output extends Pane<OutputState> {
 
     onOptionsChange() {
         const options = this.getEffectiveOptions();
+        const ansiColours = options.ansiColours ?? true;
         this.contentRoot.toggleClass('wrap', options.wrap);
         this.wrapButton.prop('title', '[' + (options.wrap ? 'ON' : 'OFF') + '] ' + this.wrapTitle);
+        if (this.ansiColoursButton.length > 0) {
+            this.ansiColoursButton.prop('title', '[' + (ansiColours ? 'ON' : 'OFF') + '] ' + this.ansiColoursTitle);
+        }
+        this.renderer?.setAnsiColours(ansiColours);
         this.updateState();
     }
 
@@ -161,6 +205,18 @@ export class Output extends Pane<OutputState> {
         return state as any;
     }
 
+    public clear(): void {
+        this.renderer.clear();
+    }
+
+    public onCompileStreamChunk(chunk: string): void {
+        this.renderer.appendChunk(chunk);
+    }
+
+    public finishStream(): void {
+        this.renderer.finishStream();
+    }
+
     addOutputLines(result: CompilationResult) {
         // When MS upgrade to a server version later than Nov 11, 2022 (the merge of PR #4278)
         // the `undefined` check can be removed.
@@ -170,15 +226,9 @@ export class Output extends Pane<OutputState> {
             const lineNumber = obj.tag ? obj.tag.line : obj.line;
             const columnNumber = obj.tag ? obj.tag.column : -1;
             if (obj.text === '') {
-                this.add('<br/>');
+                this.renderer.appendLine('');
             } else {
-                this.add(
-                    this.normalAnsiToHtml.toHtml(obj.text),
-                    lineNumber,
-                    columnNumber,
-                    obj.tag?.file,
-                    obj.tag?.fixes,
-                );
+                this.add(obj.text, lineNumber, columnNumber, obj.tag?.file, obj.tag?.fixes);
             }
         }
     }
@@ -193,11 +243,7 @@ export class Output extends Pane<OutputState> {
         if (compilerId !== this.compilerInfo.compilerId) return;
         this.compilerInfo.compilerName = compiler.name;
 
-        this.contentRoot.empty();
-
-        // reset stream colors
-        this.normalAnsiToHtml.reset();
-        this.errorAnsiToHtml.reset();
+        this.clear();
 
         if (result.buildsteps) {
             for (const step of result.buildsteps) {
@@ -225,25 +271,19 @@ export class Output extends Pane<OutputState> {
             }
 
             if (result.execResult.stderr.length || result.execResult.stdout.length) {
+                this.renderer.resetAnsiState();
                 for (const obj of result.execResult.stderr) {
-                    // Conserve empty lines as they are discarded by ansiToHtml
-                    if (obj.text === '') {
-                        this.programOutput('<br/>');
-                    } else {
-                        this.programOutput(this.errorAnsiToHtml.toHtml(obj.text), 'var(--terminal-red)');
-                    }
+                    this.programOutput(obj.text, true);
                 }
 
+                this.renderer.resetAnsiState();
                 for (const obj of result.execResult.stdout) {
-                    // Conserve empty lines as they are discarded by ansiToHtml
-                    if (obj.text === '') {
-                        this.programOutput('<br/>');
-                    } else {
-                        this.programOutput(this.normalAnsiToHtml.toHtml(obj.text));
-                    }
+                    this.programOutput(obj.text, false);
                 }
             }
         }
+
+        this.renderer.flush();
         this.setCompileStatus(false);
         this.updateTitle();
     }
@@ -256,10 +296,13 @@ export class Output extends Pane<OutputState> {
         treeId: number,
     ) {}
 
-    programOutput(msg: string, color?: string) {
-        const elem = $('<div/>').appendTo(this.contentRoot).html(msg).addClass('program-exec-output');
-
-        if (color) elem.css('color', color);
+    programOutput(msg: string, isStderr = false) {
+        const lineOpts: LineRenderOptions = {
+            extraClass: 'program-exec-output',
+            defaultColorClass: isStderr ? 'ce-program-stderr' : undefined,
+            linkWholeLine: false,
+        };
+        this.renderer.appendLine(msg, lineOpts);
     }
 
     getEditorIdByFilename(filename: string) {
@@ -295,67 +338,14 @@ export class Output extends Pane<OutputState> {
     }
 
     add(msg: string, lineNum?: number, column?: number, filename?: string, fixes?: Fix[]) {
-        const elem = $('<div/>').appendTo(this.contentRoot);
-        if (lineNum && column && filename) {
-            elem.empty();
-            const span = $('<span class="linked-compiler-output-line"></span>')
-                .html(msg)
-                .on('click', e => {
-                    if (this.hasActiveSelection()) {
-                        return;
-                    }
-                    this.emitEditorLinkLine(lineNum, column, filename, true);
-                    // do not bring user to the top of index.html
-                    // http://stackoverflow.com/questions/3252730
-                    e.preventDefault();
-                    return false;
-                })
-                .on('mouseover', () => {
-                    this.emitEditorLinkLine(lineNum, column, filename, false);
-                })
-                .on('click', '.diagnostic-url', e => {
-                    e.stopPropagation();
-                });
-
-            if (fixes) {
-                this.addQuickfixHandlers(span, msg, fixes, filename);
-            }
-
-            span.appendTo(elem);
-        } else {
-            elem.html(msg);
-        }
-    }
-
-    private addQuickfixHandlers(span: JQuery<HTMLElement>, msg: string, fixes: Fix[], filename: string): void {
-        if (fixes.length === 0) {
-            return;
-        }
-
-        span.attr('title', fixes[0].title).addClass('quickfix-action');
-        for (const fix of fixes) {
-            span.on('click', e => {
-                if (this.hasActiveSelection()) {
-                    return;
-                }
-                for (const {text, line, endline, column, endcolumn} of fix.edits) {
-                    if (line && endline && column && endcolumn) {
-                        this.emitEditorApplyQuickfix(
-                            filename,
-                            {
-                                startLineNumber: line,
-                                startColumn: column,
-                                endLineNumber: endline,
-                                endColumn: endcolumn,
-                            },
-                            text,
-                        );
-                    }
-                }
-                $(e.delegateTarget).replaceWith($('<span></span>').html(msg));
-                return false;
-            });
-        }
+        const linkWholeLine = Boolean(lineNum && column && filename);
+        this.renderer.appendLine(msg, {
+            lineNumber: lineNum,
+            columnNumber: column,
+            filename,
+            fixes,
+            linkWholeLine,
+        });
     }
 
     override getDefaultPaneName() {
@@ -378,6 +368,7 @@ export class Output extends Pane<OutputState> {
     }
 
     override close() {
+        this.renderer?.dispose();
         this.eventHub.emit('outputClosed', this.compilerInfo.compilerId);
         this.eventHub.unsubscribe();
         $(document).off('click', this.clickCallback);
@@ -396,7 +387,8 @@ export class Output extends Pane<OutputState> {
         this.eventHub.emit(
             'printdata',
 
-            `<h1>Output Pane: ${escapeHTML(this.getPaneName())}</h1>` + `<code>${this.contentRoot.html()}</code>`,
+            `<h1>Output Pane: ${escapeHTML(this.getPaneName())}</h1>` +
+                `<code>${escapeHTML(this.contentRoot[0].textContent ?? '')}</code>`,
         );
     }
 }

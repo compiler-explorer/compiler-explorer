@@ -31,7 +31,7 @@ import {unwrap, unwrapString} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
-import * as AnsiToHtml from '../ansi-to-html.js';
+import {SourceLocationEvent, StreamingOutputRenderer} from '../ansi-stream-renderer.js';
 import {CompilerService} from '../compiler-service.js';
 import {ComponentConfig, NewToolSettings, TOOL_INPUT_VIEW_COMPONENT_NAME, ToolState} from '../components.interfaces.js';
 import * as Components from '../components.js';
@@ -41,15 +41,6 @@ import * as utils from '../utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
-
-function makeAnsiToHtml(color?: string) {
-    return new AnsiToHtml.Filter({
-        fg: color ?? '#333',
-        bg: '#f5f5f5',
-        stream: true,
-        escapeXML: true,
-    });
-}
 
 export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolState> {
     toolId: any;
@@ -64,7 +55,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
     monacoEditorOpen: boolean;
     monacoEditorHasBeenAutoOpened: boolean;
     monacoStdinField = '';
-    normalAnsiToHtml: AnsiToHtml.Filter;
+    outputRenderer: StreamingOutputRenderer;
     optionsField: JQuery;
     localStdinField: JQuery;
     createToolInputView: () => ComponentConfig<typeof TOOL_INPUT_VIEW_COMPONENT_NAME>;
@@ -96,7 +87,12 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
         this.monacoStdin = state.monacoStdin || false;
         this.monacoEditorOpen = state.monacoEditorOpen || false;
         this.monacoEditorHasBeenAutoOpened = state.monacoEditorHasBeenAutoOpened || false;
-        this.normalAnsiToHtml = makeAnsiToHtml();
+        this.outputRenderer = new StreamingOutputRenderer({
+            container: this.plainContentRoot[0],
+            linkifyPlainUrls: true,
+            onSourceLinkClick: loc => this.handleSourceLink(loc, true),
+            onSourceLinkHover: loc => this.handleSourceLink(loc, false),
+        });
 
         this.createToolInputView = () =>
             Components.getToolInputViewWith(this.compilerInfo.compilerId, this.toolId, this.toolName);
@@ -421,12 +417,14 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
         }
     }
 
-    clickableUrls(text: string) {
-        return text.replace(
-            // URL detection regex grabbed from https://stackoverflow.com/a/3809435
-            /(https?:\/\/(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&//=]*))/,
-            '<a href="$1" target="_blank">$1</a>',
-        );
+    private handleSourceLink(loc: SourceLocationEvent, goto: boolean) {
+        if (!this.compilerInfo.editorId) return;
+        const editorId = unwrap(this.compilerInfo.editorId);
+        this.eventHub.emit('editorLinkLine', editorId, loc.line, loc.column, loc.column + 1, goto);
+        if (goto && loc.flow) {
+            // TODO(jeremy-rifkin): Flow's type does not match what the event expects.
+            this.eventHub.emit('editorDisplayFlow', editorId, loc.flow as any);
+        }
     }
 
     override onCompiler(
@@ -485,7 +483,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
             }
 
             // reset stream styles
-            this.normalAnsiToHtml.reset();
+            this.outputRenderer.clear();
 
             if (toolResult) {
                 if (toolResult.languageId && toolResult.languageId === 'stderr') {
@@ -497,19 +495,19 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
                 if (toolResult.languageId) {
                     this.setEditorContent(_.pluck(toolResult.stdout, 'text').join('\n'));
                 } else {
-                    this.plainContentRoot.empty();
                     for (const obj of (toolResult.stdout || []).concat(toolResult.stderr || [])) {
                         if (obj.text === '') {
-                            this.add('<br/>');
+                            this.outputRenderer.appendLine('');
                         } else {
                             this.add(
-                                this.clickableUrls(this.normalAnsiToHtml.toHtml(obj.text)),
+                                obj.text,
                                 obj.tag ? obj.tag.line : obj.line,
                                 obj.tag ? obj.tag.column : 0,
-                                obj.tag ? obj.tag.flow : null,
+                                obj.tag ? obj.tag.flow : undefined,
                             );
                         }
                     }
+                    this.outputRenderer.flush();
                 }
 
                 this.toolName = toolResult.name;
@@ -547,36 +545,18 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
         } catch (e: any) {
             this.setLanguage(false);
             this.add('javascript error: ' + e.message);
+            this.outputRenderer.flush();
         }
     }
 
-    add(msg: string, lineNum?: number, maybeColumn?: number, flow?: number) {
-        const elem = $('<div/>').appendTo(this.plainContentRoot);
-        if (lineNum && this.compilerInfo.editorId) {
-            const column = maybeColumn ?? -1;
-            elem.empty();
-            const editorId = unwrap(this.compilerInfo.editorId);
-            $('<span class="linked-compiler-output-line"></span>')
-                .html(msg)
-                .on('click', e => {
-                    if (this.hasActiveSelection()) {
-                        return;
-                    }
-                    this.eventHub.emit('editorLinkLine', editorId, lineNum, column, column + 1, true);
-                    if (flow) {
-                        // TODO(jeremy-rifkin): Flow's type does not match what the event expects.
-                        this.eventHub.emit('editorDisplayFlow', editorId, flow as any);
-                    }
-                    e.preventDefault();
-                    return false;
-                })
-                .on('mouseover', () =>
-                    this.eventHub.emit('editorLinkLine', editorId, lineNum, column, column + 1, false),
-                )
-                .appendTo(elem);
-        } else {
-            elem.html(msg);
-        }
+    add(msg: string, lineNum?: number, maybeColumn?: number, flow?: any) {
+        const linkWholeLine = Boolean(lineNum && this.compilerInfo.editorId);
+        this.outputRenderer.appendLine(msg, {
+            lineNumber: lineNum,
+            columnNumber: maybeColumn ?? -1,
+            flow,
+            linkWholeLine,
+        });
     }
 
     setEditorContent(content: string) {
@@ -601,6 +581,7 @@ export class Tool extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ToolSt
     }
 
     override close() {
+        this.outputRenderer?.dispose();
         this.eventHub.emit('toolClosed', this.compilerInfo.compilerId, this.getCurrentState());
         this.eventHub.unsubscribe();
         this.editor.dispose();
