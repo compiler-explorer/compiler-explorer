@@ -314,43 +314,26 @@ export class FPCCompiler extends BaseCompiler {
         return valueInBrackets;
     }
 
-    getExtraAsmHint(asm: string, currentFileId: number) {
-        const ref = FPCCompiler.sourceRef(asm);
-        if (ref !== undefined) {
-            if (Number.isNaN(Number(ref))) {
-                return `  .file ${currentFileId} "${ref}"`;
-            }
-            return `  .loc ${currentFileId} ${ref} 0`;
-        }
-        if (asm.startsWith('.Le')) {
-            return '  .cfi_endproc';
-        }
-        return false;
-    }
-
-    tryGetFilenumber(asm: string, files: Record<string, number>) {
-        const ref = FPCCompiler.sourceRef(asm);
-        if (ref !== undefined && Number.isNaN(Number(ref)) && !files[ref]) {
-            let maxFileId = _.max(files);
-            if (maxFileId === Number.NEGATIVE_INFINITY) {
-                maxFileId = 0;
-            }
-            files[ref] = maxFileId + 1;
-            return maxFileId + 1;
-        }
-        return false;
-    }
-
     preProcessLines(asmLines: string[]) {
         let i = 0;
         const files: Record<string, number> = {};
         let currentFileId = 1;
 
         while (i < asmLines.length) {
-            const newFileId = this.tryGetFilenumber(asmLines[i], files);
-            if (newFileId) currentFileId = newFileId;
+            const ref = FPCCompiler.sourceRef(asmLines[i]);
+            let extraHint: string | undefined;
+            if (ref === undefined) {
+                if (asmLines[i].startsWith('.Le')) extraHint = '  .cfi_endproc';
+            } else if (Number.isNaN(Number(ref))) {
+                if (!files[ref]) {
+                    currentFileId = Math.max(0, ...Object.values(files)) + 1;
+                    files[ref] = currentFileId;
+                }
+                extraHint = `  .file ${currentFileId} "${ref}"`;
+            } else {
+                extraHint = `  .loc ${currentFileId} ${ref} 0`;
+            }
 
-            const extraHint = this.getExtraAsmHint(asmLines[i], currentFileId);
             if (extraHint) {
                 i++;
                 asmLines.splice(i, 0, extraHint);
