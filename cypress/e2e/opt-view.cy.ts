@@ -22,11 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {requireCapability} from '../support/capabilities';
 import {assertNoConsoleOutput, findPane, openOptRemarks, visitPage, waitForEditors} from '../support/utils';
 
 function optPane() {
     return findPane('Opt');
 }
+
+before(function () {
+    requireCapability(this, 'supportsOptOutput', 'default compiler does not support optimisation remarks');
+});
 
 beforeEach(visitPage);
 

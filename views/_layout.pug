@@ -21,6 +21,7 @@ html(lang="en")
 
     block styles
         link(href=require("vendor.css") rel="stylesheet")
+        link(href=require("monaco.css") rel="stylesheet")
         link(href=require("main.css") rel="stylesheet")
 
     //- partially apply theme as soon as possible to minimize the page load flashbang duration when using dark theme
@@ -49,7 +50,8 @@ html(lang="en")
       |     document.documentElement.setAttribute('data-theme', theme);
       |
       |   } catch (e) {
-      |     document.documentElement.setAttribute('data-theme', 'default');
+      |     var fallback = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
+      |     document.documentElement.setAttribute('data-theme', fallback);
       |   }
       | })();
 
@@ -71,6 +73,14 @@ html(lang="en")
 
     block scripts
         div#config(extraOptions=encodeURIComponent(compilerExplorerOptions), httpRoot=httpRoot, staticRoot=staticRoot, optionsHash=optionsHash)
+        script
+          | window.MonacoEnvironment = {
+          |   getWorkerUrl: function (_moduleId, label) {
+          |     if (label === 'typescript' || label === 'javascript') return !{JSON.stringify(require("ts.worker.js"))};
+          |     return !{JSON.stringify(require("editor.worker.js"))};
+          |   }
+          | };
         script(src=require("runtime.js"))
+        script(src=require("monaco.js"))
         script(src=require("vendor.js"))
         script(src=require("main.js"))

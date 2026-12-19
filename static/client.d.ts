@@ -36,10 +36,9 @@ declare module '*.pug' {
     export default content;
 }
 
-// Side-effect CSS/SCSS imports; webpack handles the actual bundling. TS6 defaults
+// Side-effect CSS imports; webpack handles the actual bundling. TS6 defaults
 // noUncheckedSideEffectImports to true, so these need ambient declarations.
 declare module '*.css';
-declare module '*.scss';
 
 declare module '*.svg' {
     const src: string;
@@ -74,11 +73,6 @@ declare module 'monaco-editor/editor/common/commands/shiftCommand' {
             languageConfigurationService: unknown,
         );
     }
-}
-
-declare module 'lodash.clonedeep' {
-    const cloneDeep: <T>(value: T) => T;
-    export = cloneDeep;
 }
 
 // Only used by monaco-config-tests, to check that context menus survive a diff editor being disposed.
