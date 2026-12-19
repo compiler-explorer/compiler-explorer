@@ -72,6 +72,24 @@ function sendJson(res, statusCode, payload) {
     res.end(body);
 }
 
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sendHtml(res, statusCode, html) {
+    res.writeHead(statusCode, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': Buffer.byteLength(html),
+        'Cache-Control': 'no-store',
+    });
+    res.end(html);
+}
+
 function readJsonBody(req) {
     return new Promise((resolve, reject) => {
         const chunks = [];
@@ -117,20 +135,71 @@ export function createLocalCompilerServer(config) {
             return;
         }
 
+        const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+        const pathname = url.pathname;
+
+        if (req.method === 'GET' && pathname === '/') {
+            const authorized = isTokenAuthorized(req, config.token);
+            const publicCompilers = authorized
+                ? compilerInfos.map(c => ({
+                      id: c.id,
+                      name: c.name,
+                      lang: c.lang,
+                      instructionSet: c.instructionSet,
+                      version: c.version,
+                  }))
+                : [];
+            const accept = String(req.headers.accept || '');
+            if (accept.includes('text/html')) {
+                const items = authorized
+                    ? publicCompilers
+                          .map(
+                              c =>
+                                  `<li><code>[${escapeHtml(c.lang)} / ${escapeHtml(c.instructionSet)}]</code> <strong>${escapeHtml(c.name)}</strong> — ${escapeHtml(c.version)}</li>`,
+                          )
+                          .join('')
+                    : '<li><em>Pairing token required (<code>X-CE-Local-Token</code>) to list compilers.</em></li>';
+                sendHtml(
+                    res,
+                    200,
+                    `<!doctype html><meta charset="utf-8"><title>${escapeHtml(config.serverName)}</title>` +
+                        `<body style="font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem">` +
+                        `<h1>${escapeHtml(config.serverName)}</h1>` +
+                        `<p>Status: <strong>running</strong>. Connect from Compiler Explorer via <strong>More &rarr; Local Compilers...</strong>.</p>` +
+                        `<ul>${items}</ul>` +
+                        `<p><a href="/api/local/info">/api/local/info</a> &middot; <a href="/api/compilers">/api/compilers</a></p>` +
+                        `</body>`,
+                );
+                return;
+            }
+            sendJson(res, 200, {
+                status: 'ok',
+                name: config.serverName,
+                version: '0.1.0',
+                tokenRequired: Boolean(config.token),
+                endpoints: ['/api/local/info', '/api/compilers', '/api/compilers/:lang', '/api/compiler/:id/compile'],
+                compilers: publicCompilers,
+            });
+            return;
+        }
+
         if (!isTokenAuthorized(req, config.token)) {
             sendJson(res, 401, {error: 'Missing or invalid X-CE-Local-Token'});
             return;
         }
-
-        const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
-        const pathname = url.pathname;
 
         if (req.method === 'GET' && (pathname === '/api/local/info' || pathname === '/api/health')) {
             sendJson(res, 200, {
                 name: config.serverName,
                 version: '0.1.0',
                 tokenRequired: Boolean(config.token),
-                compilers: compilerInfos.map(c => ({id: c.id, name: c.name, lang: c.lang, version: c.version})),
+                compilers: compilerInfos.map(c => ({
+                    id: c.id,
+                    name: c.name,
+                    lang: c.lang,
+                    instructionSet: c.instructionSet,
+                    version: c.version,
+                })),
             });
             return;
         }

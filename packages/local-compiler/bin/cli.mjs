@@ -36,6 +36,7 @@ Options:
   --name <label>            Override compiler display name in CE dropdown [env: CE_COMPILER_NAME]
   --id <id>                 Override compiler ID [env: CE_COMPILER_ID]
   --lang <lang>             Override language (c++, c, llvm) [env: CE_COMPILER_LANG]
+  --isa <isa>               Override instruction set (aarch64, amd64, riscv64, ...) [env: CE_COMPILER_ISA]
   --args <flags>            Default extra compiler arguments [env: CE_COMPILER_ARGS]
   --config <file.json>      JSON config file defining one or more compilers [env: CE_LOCAL_CONFIG]
   --demangler <path>        Explicit path to llvm-cxxfilt / c++filt [env: CE_DEMANGLER_EXE]

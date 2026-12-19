@@ -179,6 +179,29 @@ function findDemangler(dir, explicitDemangler) {
     return null;
 }
 
+function parseTargetArch(fullVersion) {
+    if (!fullVersion) return null;
+    const match = fullVersion.match(/^\s*(?:Default\s+)?Target:\s*([^\s]+)/im);
+    return match ? match[1].toLowerCase() : null;
+}
+
+export function inferInstructionSet(fullVersion, kind) {
+    if (kind === 'llc' || kind === 'opt') return 'llvm';
+    const target = parseTargetArch(fullVersion);
+    const arch = target ? target.split('-')[0] : process.arch;
+    if (arch === 'arm64' || arch.startsWith('aarch64') || arch.startsWith('arm64')) return 'aarch64';
+    if (arch === 'x64' || arch === 'x86_64' || arch === 'amd64') return 'amd64';
+    if (arch === 'ia32' || arch === 'x86' || /^i[3-6]86$/.test(arch)) return 'x86';
+    if (arch.startsWith('riscv64')) return 'riscv64';
+    if (arch.startsWith('riscv32')) return 'riscv32';
+    if (arch.startsWith('arm') || arch.startsWith('thumb')) return 'arm32';
+    if (arch.startsWith('wasm')) return 'wasm32';
+    if (arch.startsWith('ppc64') || arch.startsWith('powerpc64')) return 'ppc64';
+    if (arch.startsWith('mips')) return 'mips';
+    if (arch.startsWith('s390x')) return 's390x';
+    return 'amd64';
+}
+
 function buildCompilerEntry(spec, orderIndex, demanglerExe) {
     const exe = path.resolve(spec.exe);
     if (!isExecutableFile(exe)) {
@@ -187,6 +210,7 @@ function buildCompilerEntry(spec, orderIndex, demanglerExe) {
     const lang = spec.lang || inferLangFromExe(exe);
     const kind = spec.kind || inferKindFromExe(exe, lang);
     const {version, fullVersion} = probeVersion(exe);
+    const instructionSet = spec.instructionSet || inferInstructionSet(fullVersion, kind);
     const baseName = path.basename(exe);
     const id = sanitizeCompilerId(spec.id || `local_${baseName}`);
     const name = spec.name || `Local ${baseName}`;
@@ -200,6 +224,7 @@ function buildCompilerEntry(spec, orderIndex, demanglerExe) {
         exe,
         version,
         fullVersion,
+        instructionSet,
         baseName,
         defaultArgs,
         demanglerExe: spec.demanglerExe ?? demanglerExe,
@@ -211,7 +236,8 @@ function buildCompilerEntry(spec, orderIndex, demanglerExe) {
  * Convert an internal local compiler entry to a CE-compatible CompilerInfo object.
  */
 export function toCompilerInfo(entry) {
-    const isLlvmIr = entry.kind === 'llc' || entry.kind === 'opt';
+    const instructionSet = entry.instructionSet || inferInstructionSet(entry.fullVersion, entry.kind);
+    const supportsIntel = instructionSet === 'amd64' || instructionSet === 'x86';
     return {
         id: entry.id,
         name: entry.name,
@@ -226,7 +252,7 @@ export function toCompilerInfo(entry) {
         tools: [],
         libsArr: [],
         hidden: false,
-        instructionSet: isLlvmIr ? 'llvm' : 'amd64',
+        instructionSet,
         unwiseOptions: [],
         compilerCategories: ['local'],
         semver: 'local',
@@ -235,7 +261,7 @@ export function toCompilerInfo(entry) {
         $order: entry.order,
         supportsExecute: false,
         supportsAsmDocs: true,
-        supportsIntel: !isLlvmIr,
+        supportsIntel,
         supportsBinary: false,
         supportsBinaryObject: false,
         supportsOptOutput: false,
@@ -290,6 +316,7 @@ function discoverInDirectory(dir, overrides, demanglerExe) {
                         name,
                         lang: overrides.lang && isPrimary ? overrides.lang : candidate.lang,
                         kind: candidate.kind,
+                        instructionSet: overrides.instructionSet && isPrimary ? overrides.instructionSet : undefined,
                         args: overrides.args,
                     },
                     discovered.length,
@@ -334,6 +361,9 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
                 break;
             case '--lang':
                 cli.lang = next();
+                break;
+            case '--isa':
+                cli.instructionSet = next();
                 break;
             case '--args':
                 cli.args = next();
@@ -418,6 +448,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
         name: cli.name || env.CE_COMPILER_NAME || fileConfig.name,
         id: cli.id || env.CE_COMPILER_ID || fileConfig.id,
         lang: cli.lang || env.CE_COMPILER_LANG || fileConfig.lang,
+        instructionSet: cli.instructionSet || env.CE_COMPILER_ISA || fileConfig.instructionSet,
         args: cli.args ?? env.CE_COMPILER_ARGS ?? fileConfig.args ?? '',
     };
     const demanglerExe = findDemangler(dir, cli.demangler || env.CE_DEMANGLER_EXE || fileConfig.demangler);
@@ -443,6 +474,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
                     id: overrides.id,
                     name: overrides.name,
                     lang: overrides.lang,
+                    instructionSet: overrides.instructionSet,
                     args: overrides.args,
                 },
                 0,

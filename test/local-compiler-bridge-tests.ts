@@ -29,7 +29,7 @@ import path from 'node:path';
 
 import {afterEach, describe, expect, it} from 'vitest';
 
-import {loadConfig, splitArgs} from '../packages/local-compiler/src/config.mjs';
+import {inferInstructionSet, loadConfig, splitArgs} from '../packages/local-compiler/src/config.mjs';
 import {createLocalCompilerServer, isOriginAllowed} from '../packages/local-compiler/src/server.mjs';
 
 function makeFakeCompilerDir(): string {
@@ -42,6 +42,7 @@ function makeFakeCompilerDir(): string {
         `#!/usr/bin/env sh
 if [ "$1" = "--version" ]; then
     echo "clang version 23.0.0-local (test)"
+    echo "Target: arm64-apple-darwin27.0.0"
     exit 0
 fi
 OUT=""
@@ -108,6 +109,17 @@ describe('local-compiler bridge package', () => {
         while (tempDirs.length > 0) {
             fs.rmSync(tempDirs.pop()!, {recursive: true, force: true});
         }
+    });
+
+    it('infers instructionSet and supportsIntel accurately from compiler Target line', () => {
+        expect(inferInstructionSet('Homebrew clang version 23.1.4\nTarget: arm64-apple-darwin27.0.0', 'clang')).toBe(
+            'aarch64',
+        );
+        expect(inferInstructionSet('clang version 20.0.0\nTarget: x86_64-unknown-linux-gnu', 'clang')).toBe('amd64');
+        expect(inferInstructionSet('clang version 20.0.0\nTarget: riscv64-unknown-elf', 'clang')).toBe('riscv64');
+        expect(inferInstructionSet('LLVM version 23.1.4\nDefault target: arm64-apple-darwin27.0.0', 'llc')).toBe(
+            'llvm',
+        );
     });
 
     it('splits quoted arguments safely without shell expansion', () => {
@@ -182,7 +194,22 @@ describe('local-compiler bridge package', () => {
         expect(compilers).toHaveLength(1);
         expect(compilers[0].name).toBe('Custom Clang');
         expect(compilers[0].group).toBe('__local__');
+        expect(compilers[0].instructionSet).toBe('aarch64');
+        expect(compilers[0].supportsIntel).toBe(false);
         expect(compilers[0].supportsExecute).toBe(false);
+
+        // Root status page works without token but hides compiler details when token-protected
+        const rootUnauth = await requestHttp(port, 'GET', '/', {Accept: 'text/html'});
+        expect(rootUnauth.status).toBe(200);
+        expect(rootUnauth.body).toContain('Pairing token required');
+        expect(rootUnauth.body).not.toContain('Custom Clang');
+
+        const rootAuth = await requestHttp(port, 'GET', '/', {
+            Accept: 'application/json',
+            'X-CE-Local-Token': 'secret-token-123',
+        });
+        expect(rootAuth.status).toBe(200);
+        expect(JSON.parse(rootAuth.body).compilers[0].instructionSet).toBe('aarch64');
 
         // Compile valid code -> asm + source line mapping
         const okCompile = await requestHttp(
