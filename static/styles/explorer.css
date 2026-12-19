@@ -4,6 +4,7 @@
 @import "./themes/default-theme.css";
 @import "./themes/dark-theme.css";
 @import "./ansi-stream.css";
+@import "./diagnostics-outline.css";
 @import "./markdown.css";
 
 /*
