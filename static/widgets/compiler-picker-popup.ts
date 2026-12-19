@@ -186,10 +186,14 @@ export class CompilerPickerPopup {
                 // its name it could interfere with the highlighting (e.g. if your text search is for "<" that won't
                 // highlight). I'm going to defer handling that to a future PR though.
                 const name = escapeHTML(compiler.name);
+                const localBadge =
+                    compiler.group === CompilerPicker.localGroupName
+                        ? '<span class="badge bg-info text-dark ms-2 local-compiler-badge">Local</span>'
+                        : '';
                 const compiler_elem = $(
                     `
-                    <div class="compiler d-flex" data-value="${compiler.id}">
-                        <div>${searchRegexes ? highlight(name, searchRegexes) : name}</div>
+                    <div class="compiler d-flex" data-value="${escapeHTML(compiler.id)}">
+                        <div>${searchRegexes ? highlight(name, searchRegexes) : name}${localBadge}</div>
                         <div title="Click to mark or unmark as a favorite" class="ms-auto toggle-fav">
                             <i class="${extraClasses}"></i>
                         </div>
