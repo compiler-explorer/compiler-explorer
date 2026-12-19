@@ -459,6 +459,109 @@ describe('perf counter attribution', () => {
         expect(block).toEqual({counters: info, unavailable: 'unmatched'});
     });
 
+    describe('with the header noted after the first timer started', () => {
+        const names = {all: ['BM'], failed: new Set<string>()};
+        // The timer starts in sample 1, so the loop's first slice runs from 1 ms to 2 ms. It counted its own amounts.
+        const slices = [{clock: 1}, {instructions: 7, l1d: 5}, ...timed(29), {clock: 1}, {}];
+        const end = flushAfter(slices.length);
+
+        it('gives the first benchmark a timed slice that was under way when the header was noted', () => {
+            const block = attributeSlices(
+                sliceSamples(samplesOf(slices)),
+                progressAt([flushAfter(1), end]),
+                names,
+                counters,
+                new Map(),
+            );
+            expect(block.unavailable).toBeUndefined();
+            expect(block.benchmarks!.BM).toMatchObject({
+                cpuNs: 30000000,
+                counts: {instructions: 87000007, l1d: 29005},
+            });
+        });
+
+        it('does so for each thread that had one', () => {
+            const block = attributeSlices(
+                sliceSamples(samplesOf(slices, slices)),
+                progressAt([flushAfter(1), end]),
+                names,
+                counters,
+                new Map(),
+            );
+            expect(block.benchmarks!.BM).toMatchObject({cpuNs: 60000000, counts: {instructions: 174000014}});
+        });
+
+        it('is still unmatched if the slice was over as the header was noted', () => {
+            const block = attributeSlices(
+                sliceSamples(samplesOf(slices)),
+                progressAt([START_NS + 2n * MS, end]),
+                names,
+                counters,
+                new Map(),
+            );
+            expect(block).toEqual({counters: info, unavailable: 'unmatched'});
+        });
+
+        it('is still unmatched if another thread had a timed slice that was over before the header was noted', () => {
+            const sample = (tid: string, microseconds: number, clock = 0): CounterSample => ({
+                tid,
+                timeNs: START_NS + BigInt(microseconds) * 1000n,
+                deltas: new Map([
+                    ['timer', 1000000],
+                    ['clock', clock],
+                    ['instructions', 3000000],
+                    ['l1d', 1000],
+                ]),
+            });
+            // Thread 1's timer is running from 1 ms and its next sample is at 4 ms, so that slice is under way when
+            // the header is noted at 2.5 ms. Thread 2's slice, from 1.2 ms to 2.2 ms, began after it and was over.
+            const samples = [sample('1', 1000, 1), sample('2', 1200, 1), sample('2', 2200), sample('1', 4000)];
+            const block = attributeSlices(
+                sliceSamples(samples),
+                progressAt([flushAfter(2), flushAfter(10)]),
+                names,
+                counters,
+                new Map(),
+            );
+            expect(block).toEqual({counters: info, unavailable: 'unmatched'});
+        });
+
+        it('gives no counts to a program whose own call to the CPU clock made that slice look timed', () => {
+            // One call of the program's own before the header turns the timer's calls odd where they are even: the
+            // slice under way at the header looks timed, the 30 ms of the timing loop don't, and what follows it does.
+            const stray = [{clock: 1}, {}, {clock: 1}, ...timed(30), {clock: 1}, {}, {}];
+            const blockOf = (finalCpuNs: Map<string, number>) =>
+                attributeSlices(
+                    sliceSamples(samplesOf(stray)),
+                    progressAt([flushAfter(1), flushAfter(stray.length)]),
+                    names,
+                    counters,
+                    finalCpuNs,
+                );
+            // Against the 30 ms that Google Benchmark timed, the window has 3 ms.
+            expect(blockOf(new Map([['BM', 30e6]])).benchmarks).toEqual({BM: {unavailable: 'timing-unclear'}});
+            // Without that figure, the window is too short to count.
+            expect(blockOf(new Map()).benchmarks).toEqual({BM: {unavailable: 'too-short'}});
+        });
+
+        it('leaves the slices where they are if the first flush already had a benchmark in it', () => {
+            // No note of the header alone. The first note says A had finished, and is put part way through A's
+            // slices, where no real run has it, so that a slice is under way at it.
+            const first = benchmark(30);
+            const second = benchmark(36);
+            const block = attributeSlices(
+                sliceSamples(samplesOf([...first, ...second])),
+                progressAt([flushAfter(25), flushAfter(first.length + second.length)], 1),
+                {all: ['A', 'B'], failed: new Set()},
+                counters,
+                new Map(),
+            );
+            // The slice from 25 ms to 26 ms was under way at the note, and stays with the window it started in.
+            expect(block.benchmarks!.A).toMatchObject({cpuNs: 25000000});
+            expect(block.benchmarks!.B).toMatchObject({cpuNs: 41000000});
+        });
+    });
+
     describe('with a benchmark too quick to have a sample, or an event, of its own', () => {
         // A loop the compiler emptied: Google Benchmark's own figure for the final runs is next to nothing.
         const quick = new Map([['Noop', 2e5]]);

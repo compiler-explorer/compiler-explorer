@@ -363,6 +363,12 @@ const NEGLIGIBLE_NS = 1e6;
  * sampled after the last flush, and would make a window of its own. The windows and the slices, ordered by their start,
  * are both in time order, so one pass over the two gives every slice its window.
  *
+ * The header is the exception. Its flush is noted a little after it was written, and the first benchmark starts its
+ * timer straight after writing it, so a timed slice can begin before the note and still be under way at it. Google
+ * Benchmark times nothing before it has written the header, so that slice is taken to be the first benchmark's; a
+ * program that calls the CPU clock itself before then can have one of its own there. A timed slice that was over
+ * before the header was noted is still timed code that no benchmark owns.
+ *
  * Each benchmark's CPU time in its final runs, where Google Benchmark's results say, is checked against the window's, to
  * catch a program that calls the CPU clock itself and so turns the timer's system calls odd where they are even.
  */
@@ -385,10 +391,16 @@ export function attributeSlices(
         counts: {},
     }));
     const byStart = [...slices].sort((a, b) => (a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0));
+    // When the header was noted, if the first flush was the header alone and not also a benchmark's report.
+    const headerNs = progress.length > 0 && progress[0].finished === 0 ? progress[0].timeNs : undefined;
     let windowIndex = 0;
     for (const slice of byStart) {
         while (windowIndex < progress.length && progress[windowIndex].timeNs < slice.startNs) windowIndex++;
-        const window = windows[windowIndex];
+        // Only this slice goes on to the first benchmark's window: one that another thread began after it, and that
+        // was over before the header was noted, is still timed code that no benchmark owns.
+        const underWayAtHeader =
+            windowIndex === 0 && slice.kind === 'timed' && headerNs !== undefined && slice.timeNs > headerNs;
+        const window = windows[underWayAtHeader ? 1 : windowIndex];
         if (slice.kind === 'idle') continue;
         if (slice.kind === 'boundary') {
             window.boundary++;
