@@ -22,7 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import * as Sentry from '@sentry/browser';
+import {defineLazyLoader} from './lazy.js';
+
+const sentrySdkLoader = defineLazyLoader(() => import('@sentry/browser'));
 
 const READY = 'ce-monaco-worker-ready';
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
@@ -78,6 +80,7 @@ async function retryWorker(firstAttempt: Promise<Attempt>, url: string, label: s
         }
     }
     if ('worker' in attempt) return attempt.worker;
+    const Sentry = await sentrySdkLoader.load();
     Sentry.captureMessage(`Monaco ${label} worker failed to load`, {
         level: 'warning',
         fingerprint: ['monaco-worker-load-failure', label],

@@ -1,0 +1,311 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {
+    assertNoConsoleOutput,
+    openConformanceView,
+    openDiffView,
+    setMonacoEditorContent,
+    setupAndWaitForCompilation,
+    sourceEditor,
+    stubConsoleOutput,
+    visitPage,
+    waitForEditors,
+} from '../support/utils';
+
+beforeEach(visitPage);
+
+afterEach(() => {
+    return cy.window().then(_win => {
+        assertNoConsoleOutput();
+    });
+});
+
+function openSettingsModal() {
+    let shown = false;
+    cy.get('#settings').then($modal => {
+        $modal[0].addEventListener(
+            'shown.bs.modal',
+            () => {
+                shown = true;
+            },
+            {once: true},
+        );
+    });
+    cy.get('#moreDropdown').click();
+    cy.get('#setting').click();
+    cy.wrap(null).should(() => {
+        expect(shown, 'settings modal shown.bs.modal event').to.be.true;
+    });
+    cy.get('#settings.show').should('be.visible');
+}
+
+describe('Monaco editor features after trimming unused contrib modules', () => {
+    it('supports Find widget search across source lines', () => {
+        waitForEditors();
+        setMonacoEditorContent('int alpha = 1;\nint beta = 2;\nint alpha2 = alpha;\n');
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.trigger('test', 'actions.find', {});
+        });
+        sourceEditor()
+            .find('.find-widget.visible textarea[aria-label="Find"]')
+            .should('exist')
+            .type('alpha', {force: true});
+        sourceEditor().find('.find-widget .matchesCount').should('contain.text', 'of 3');
+    });
+
+    it('toggles line comments with editor.action.commentLine', () => {
+        waitForEditors();
+        setMonacoEditorContent('int answer = 42;\n');
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 1, column: 1});
+            editor.focus();
+            editor.trigger('test', 'editor.action.commentLine', {});
+            expect(editor.getModel()!.getLineContent(1)).to.equal('// int answer = 42;');
+            editor.trigger('test', 'editor.action.commentLine', {});
+            expect(editor.getModel()!.getLineContent(1)).to.equal('int answer = 42;');
+        });
+    });
+
+    it('opens the Command Palette and Go to Line quick input widgets', () => {
+        waitForEditors();
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.trigger('test', 'editor.action.quickCommand', {});
+        });
+        cy.get('.quick-input-widget:visible').should('exist');
+        cy.get('body').type('{esc}');
+
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.trigger('test', 'editor.action.gotoLine', {});
+        });
+        cy.get('.quick-input-widget:visible').should('exist');
+        cy.get('body').type('{esc}');
+    });
+
+    it('folds and unfolds a multi-line function block', () => {
+        waitForEditors();
+        setMonacoEditorContent('int compute(int x) {\n    int y = x + 1;\n    int z = y * 2;\n    return z;\n}\n');
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 1, column: 1});
+            editor.focus();
+            editor.trigger('test', 'editor.fold', {});
+        });
+        sourceEditor().find('.view-line').should('have.length', 1);
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.trigger('test', 'editor.unfold', {});
+        });
+        sourceEditor().find('.view-line').should('have.length.at.least', 5);
+    });
+});
+
+describe('Lazy-loaded JS and CSS chunks', () => {
+    it('loads async JS chunks on demand when opening non-core panes', () => {
+        setupAndWaitForCompilation();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        openDiffView();
+        openConformanceView();
+
+        cy.wrap(null).should(() => {
+            expect(loadedJs.length, 'async pane JS chunks fetched').to.be.greaterThan(0);
+        });
+    });
+
+    it('loads async custom CE language modes on demand and tokenizes source', () => {
+        waitForEditors();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const ids = win.monaco.languages.getLanguages().map(l => l.id);
+            expect(ids).to.include.members(['zig', 'llvm-ir']);
+            const zigModel = win.monaco.editor.createModel('pub fn main() void {}', 'zig');
+            const irModel = win.monaco.editor.createModel('define i32 @f() { ret i32 0 }', 'llvm-ir');
+            cy.wrap({zigModel, irModel});
+        });
+
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const zigTokens = win.monaco.editor.tokenize('pub fn main() void {}', 'zig')[0].map(t => t.type);
+            const irTokens = win.monaco.editor.tokenize('define i32 @f() { ret i32 0 }', 'llvm-ir')[0].map(t => t.type);
+            expect(
+                zigTokens.some(t => t.includes('keyword')),
+                'zig keywords tokenized',
+            ).to.be.true;
+            expect(
+                irTokens.some(t => t.includes('keyword')),
+                'llvm-ir keywords tokenized',
+            ).to.be.true;
+            expect(loadedJs.length, 'async mode JS chunks fetched').to.be.greaterThan(0);
+        });
+    });
+
+    it('loads async theme CSS chunks on demand when switching to one-dark and pink', () => {
+        setupAndWaitForCompilation();
+        const loadedCss: string[] = [];
+        cy.intercept('GET', '**/*.css', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.equal(200);
+                loadedCss.push(req.url);
+            });
+        });
+
+        openSettingsModal();
+        cy.get('#settings select.theme').select('onedark');
+        cy.get('body', {timeout: 10_000}).should('have.css', 'background-color', 'rgb(40, 44, 52)');
+        cy.get('#settings select.theme').select('pink');
+        cy.get('body', {timeout: 10_000}).should('have.css', 'background-color', 'rgb(250, 198, 250)');
+        cy.get('#settings .modal-footer button[data-bs-dismiss="modal"]').click();
+        cy.get('#settings.show').should('not.exist');
+
+        cy.wrap(null).should(() => {
+            expect(loadedCss.length, 'async theme CSS chunks fetched').to.be.at.least(2);
+        });
+    });
+
+    it('loads the changelog document lazily when clicking Changelog', () => {
+        waitForEditors();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        cy.get('#otherDropdown').click();
+        cy.get('#changes').click();
+        cy.get('#alert.show', {timeout: 10_000}).should('be.visible').and('contain.text', 'Changelog');
+        cy.wrap(null).should(() => {
+            expect(loadedJs.length, 'async changelog chunk fetched').to.be.greaterThan(0);
+        });
+    });
+
+    it('loads monaco-vim lazily when Vim mode is enabled in settings', () => {
+        waitForEditors();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        openSettingsModal();
+        cy.get('#settings a[href="#keybindings"]').click();
+        cy.get('#settings input.useVim').check();
+        cy.get('#settings .modal-footer button[data-bs-dismiss="modal"]').click();
+        cy.get('#settings.show').should('not.exist');
+
+        cy.get('.v-status', {timeout: 10_000}).should('be.visible');
+        cy.wrap(null).should(() => {
+            expect(loadedJs.length, 'async monaco-vim chunk fetched').to.be.greaterThan(0);
+        });
+    });
+
+    it('preloads a non-core language mode during initial main load when selected as default language', () => {
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({defaultLanguage: 'c'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            // `c` uses lazy custom mode `nc`, which should already be preloaded & active during main boot.
+            const tokens = win.monaco.editor.tokenize('int main(void) { return 0; }', 'nc')[0].map(t => t.type);
+            expect(
+                tokens.some(t => t.includes('keyword')),
+                'preloaded nc mode tokenized C keywords',
+            ).to.be.true;
+            // Verify an async chunk beyond runtime/vendor/main/editor.worker was fetched during main load.
+            const asyncChunks = loadedJs.filter(url => !/\/(runtime|vendor|main|editor\.worker)\./.test(url));
+            expect(asyncChunks.length, 'preloaded nc mode async JS chunk fetched during main load').to.be.greaterThan(
+                0,
+            );
+        });
+    });
+
+    it('loads chart.js lazily when opening the compilation timing breakdown modal', () => {
+        setupAndWaitForCompilation();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        let shown = false;
+        cy.get('#timing-info').then($modal => {
+            $modal[0].addEventListener(
+                'shown.bs.modal',
+                () => {
+                    shown = true;
+                },
+                {once: true},
+            );
+        });
+        cy.get('.full-timing-info').first().click();
+        cy.wrap(null, {timeout: 10_000}).should(() => {
+            expect(shown, '#timing-info modal finished opening').to.be.true;
+        });
+        cy.get('#timing-info.show').should('be.visible');
+        cy.get('#timing-info #timing-chart').should('exist');
+        cy.get('#timing-info .modal-footer button[data-bs-dismiss="modal"], #timing-info .btn-close').first().click();
+        cy.get('#timing-info.show').should('not.exist');
+
+        cy.wrap(null).should(() => {
+            expect(loadedJs.length, 'async chart.js chunk fetched on demand').to.be.greaterThan(0);
+        });
+    });
+});

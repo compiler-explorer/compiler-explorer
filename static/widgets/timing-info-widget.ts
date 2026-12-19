@@ -22,15 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Chart, ChartData, defaults} from 'chart.js';
+import type {ChartData} from 'chart.js';
 import $ from 'jquery';
 
 import {unwrap} from '../../shared/assert.js';
 import {isString} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
+import {defineLazyLoader} from '../lazy.js';
 import {Settings} from '../settings.js';
-import 'chart.js/auto';
+
+const chartJsLoader = defineLazyLoader(() => import(/* webpackChunkName: "chart-js" */ 'chart.js/auto'));
 
 type Data = ChartData<'bar', number[], string> & {steps: number};
 
@@ -148,7 +150,8 @@ function initializeChartDataFromResult(compileResult: CompilationResult, totalTi
     return data;
 }
 
-function displayData(data: Data) {
+async function displayData(data: Data): Promise<void> {
+    const {Chart, defaults} = await chartJsLoader.load();
     const modal = $('#timing-info');
 
     const chartDiv = modal.find('#chart');
@@ -205,9 +208,10 @@ function displayData(data: Data) {
     BootstrapUtils.showModal(modal);
 }
 
-export function displayCompilationTiming(compileResult: CompilationResult | null, totalTime: number) {
+export function displayCompilationTiming(compileResult: CompilationResult | null, totalTime: number): Promise<void> {
     if (compileResult) {
         const data = initializeChartDataFromResult(compileResult, totalTime);
-        displayData(data);
+        return displayData(data);
     }
+    return Promise.resolve();
 }

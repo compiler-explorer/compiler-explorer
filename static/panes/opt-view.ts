@@ -47,9 +47,9 @@ export class Opt extends MonacoPane<monaco.editor.IStandaloneCodeEditor, OptStat
     private optRemarkViewZoneIds: string[];
 
     override initialize(state: OptState & MonacoPaneState): void {
-        super.initialize(state);
         this.optRemarks = state.optOutput ?? [];
         this.optRemarkViewZoneIds = [];
+        super.initialize(state);
         this.eventHub.emit('optViewOpened', this.compilerInfo.compilerId);
     }
 

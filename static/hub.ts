@@ -70,44 +70,16 @@ import {
 import {EventHub} from './event-hub.js';
 import {EventMap} from './event-map.js';
 import {IdentifierSet} from './identifier-set.js';
+import {defineLazyRegistry} from './lazy.js';
+import {diffEditorLoader} from './monaco-diff.js';
 import type {MultifileService} from './multifile-service.js';
-import {Ast as AstView} from './panes/ast-view.js';
-import {Benchmark} from './panes/benchmark.js';
-import {Cfg as CfgView} from './panes/cfg-view.js';
-import {Clangir as ClangirView} from './panes/clangir-view.js';
-import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
 import {Compiler} from './panes/compiler.js';
-import {Conformance as ConformanceView} from './panes/conformance-view.js';
 import {DerivedEditor} from './panes/derived-editor.js';
-import {DeviceAsm as DeviceView} from './panes/device-view.js';
-import {Diff} from './panes/diff.js';
 import {Editor} from './panes/editor.js';
 import {Executor} from './panes/executor.js';
-import {ExplainView} from './panes/explain-view.js';
-import {Flags as FlagsView} from './panes/flags-view.js';
-import {GccDump as GCCDumpView} from './panes/gccdump-view.js';
-import {GnatDebug as GnatDebugView} from './panes/gnatdebug-view.js';
-import {GnatDebugTree as GnatDebugTreeView} from './panes/gnatdebugtree-view.js';
-import {HaskellCmm as HaskellCmmView} from './panes/haskellcmm-view.js';
-import {HaskellCore as HaskellCoreView} from './panes/haskellcore-view.js';
-import {HaskellStg as HaskellStgView} from './panes/haskellstg-view.js';
-import {Ir as IrView} from './panes/ir-view.js';
-import {JvmBytecode} from './panes/jvm-bytecode-view.js';
-import {LeanC as LeanCView} from './panes/leanc-view.js';
-import {MachIr as MachIrView} from './panes/machir-view.js';
-import {OptPipeline} from './panes/opt-pipeline.js';
-import {Opt as OptView} from './panes/opt-view.js';
 import {Output} from './panes/output.js';
 import {Pane} from './panes/pane.js';
-import {PP as PreProcessorView} from './panes/pp-view.js';
-import {RustHir as RustHirView} from './panes/rusthir-view.js';
-import {RustMacroExp as RustMacroExpView} from './panes/rustmacroexp-view.js';
-import {RustMir as RustMirView} from './panes/rustmir-view.js';
-import {StackUsage as StackUsageView} from './panes/stack-usage-view.js';
-import {Tool} from './panes/tool.js';
-import {ToolInputView} from './panes/tool-input-view.js';
 import {Tree, TreeState} from './panes/tree.js';
-import {Yul as YulView} from './panes/yul-view.js';
 
 type GLC = GoldenLayout.Container;
 
@@ -207,7 +179,7 @@ export class Hub {
             this.machIrViewFactory(c, s),
         );
         layout.registerComponentFactoryFunction(JVM_BYTECODE_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
-            this.createPane(JvmBytecode, c, s),
+            this.jvmBytecodeViewFactory(c, s),
         );
         layout.registerComponentFactoryFunction(LEAN_C_VIEW_COMPONENT_NAME, (c: GLC, s: any) =>
             this.leanCViewFactory(c, s),
@@ -540,6 +512,23 @@ export class Hub {
         return pane;
     }
 
+    private createAsyncPane(key: AsyncPaneKey, container: GoldenLayout.Container, state: any): Record<string, never> {
+        let destroyed = false;
+        container.on('destroy', () => {
+            destroyed = true;
+        });
+        void asyncPaneRegistry.load(key).then(Ctor => {
+            if (destroyed) return;
+            const pane = new Ctor(this, container);
+            (container.parent as any).instance = pane;
+            pane.initialize(state);
+            if (container.layoutManager.isInitialised) {
+                pane.resize();
+            }
+        });
+        return {};
+    }
+
     private codeEditorFactory(container: GoldenLayout.Container, state: InferComponentState<Editor>): Editor {
         // Ensure editors are closable: some older versions had 'isClosable' false.
         // NB there doesn't seem to be a better way to do this than reach into the config and rely on the fact nothing
@@ -576,155 +565,171 @@ export class Hub {
         return this.createPane(Executor, container, state);
     }
 
-    public benchmarkFactory(container: GoldenLayout.Container, state: InferComponentState<Benchmark>): Benchmark {
-        return this.createPane(Benchmark, container, state);
+    public benchmarkFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('benchmark', container, state);
     }
 
     public outputFactory(container: GoldenLayout.Container, state: InferComponentState<Output>): Output {
         return this.createPane(Output, container, state);
     }
 
-    public toolFactory(container: GoldenLayout.Container, state: InferComponentState<Tool>): Tool {
-        return this.createPane(Tool, container, state);
+    public toolFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('tool', container, state);
     }
 
-    public diffFactory(container: GoldenLayout.Container, state: InferComponentState<Diff>): Diff {
-        return this.createPane(Diff, container, state);
+    public diffFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('diff', container, state);
     }
 
-    public toolInputViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<ToolInputView>,
-    ): ToolInputView {
-        return this.createPane(ToolInputView, container, state);
+    public toolInputViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('toolInputView', container, state);
     }
 
-    public optViewFactory(container: GoldenLayout.Container, state: InferComponentState<OptView>): OptView {
-        return this.createPane(OptView, container, state);
+    public optViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('opt', container, state);
     }
 
-    public stackUsageViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<StackUsageView>,
-    ): StackUsageView {
-        return this.createPane(StackUsageView, container, state);
+    public stackUsageViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('stackusage', container, state);
     }
 
-    public flagsViewFactory(container: GoldenLayout.Container, state: InferComponentState<FlagsView>): FlagsView {
-        return this.createPane(FlagsView, container, state);
+    public flagsViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('flags', container, state);
     }
 
-    public ppViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<PreProcessorView>,
-    ): PreProcessorView {
-        return this.createPane(PreProcessorView, container, state);
+    public ppViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('pp', container, state);
     }
 
-    public astViewFactory(container: GoldenLayout.Container, state: InferComponentState<AstView>): AstView {
-        return this.createPane(AstView, container, state);
+    public astViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('ast', container, state);
     }
 
-    public irViewFactory(container: GoldenLayout.Container, state: InferComponentState<IrView>): IrView {
-        return this.createPane(IrView, container, state);
+    public irViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('ir', container, state);
     }
 
-    public clangirViewFactory(container: GoldenLayout.Container, state: InferComponentState<ClangirView>): ClangirView {
-        return this.createPane(ClangirView, container, state);
+    public clangirViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('clangir', container, state);
     }
 
-    public optPipelineFactory(container: GoldenLayout.Container, state: InferComponentState<OptPipeline>): OptPipeline {
-        return this.createPane(OptPipeline, container, state);
+    public optPipelineFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('optPipeline', container, state);
     }
 
-    public deviceViewFactory(container: GoldenLayout.Container, state: InferComponentState<DeviceView>): DeviceView {
-        return this.createPane(DeviceView, container, state);
+    public deviceViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('device', container, state);
     }
 
-    public gnatDebugTreeViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<GnatDebugTreeView>,
-    ): GnatDebugTreeView {
-        return this.createPane(GnatDebugTreeView, container, state);
+    public gnatDebugTreeViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('gnatdebugtree', container, state);
     }
 
-    public gnatDebugViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<GnatDebugView>,
-    ): GnatDebugView {
-        return this.createPane(GnatDebugView, container, state);
+    public gnatDebugViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('gnatdebug', container, state);
     }
 
-    public rustMirViewFactory(container: GoldenLayout.Container, state: InferComponentState<RustMirView>): RustMirView {
-        return this.createPane(RustMirView, container, state);
+    public rustMirViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('rustmir', container, state);
     }
 
-    public rustMacroExpViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<RustMacroExpView>,
-    ): RustMacroExpView {
-        return this.createPane(RustMacroExpView, container, state);
+    public rustMacroExpViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('rustmacroexp', container, state);
     }
 
-    public rustHirViewFactory(container: GoldenLayout.Container, state: InferComponentState<RustHirView>): RustHirView {
-        return this.createPane(RustHirView, container, state);
+    public rustHirViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('rusthir', container, state);
     }
 
-    public haskellCoreViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<HaskellCoreView>,
-    ): HaskellCoreView {
-        return this.createPane(HaskellCoreView, container, state);
+    public haskellCoreViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('haskellCore', container, state);
     }
 
-    public haskellStgViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<HaskellStgView>,
-    ): HaskellStgView {
-        return this.createPane(HaskellStgView, container, state);
-    }
-    public haskellCmmViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<HaskellCmmView>,
-    ): HaskellCmmView {
-        return this.createPane(HaskellCmmView, container, state);
+    public haskellStgViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('haskellStg', container, state);
     }
 
-    public leanCViewFactory(container: GoldenLayout.Container, state: InferComponentState<LeanCView>): LeanCView {
-        return this.createPane(LeanCView, container, state);
+    public haskellCmmViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('haskellCmm', container, state);
     }
 
-    public machIrViewFactory(container: GoldenLayout.Container, state: InferComponentState<MachIrView>): MachIrView {
-        return this.createPane(MachIrView, container, state);
+    public leanCViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('leanc', container, state);
     }
 
-    public clojureMacroExpViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<ClojureMacroExpView>,
-    ): ClojureMacroExpView {
-        return this.createPane(ClojureMacroExpView, container, state);
+    public machIrViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('machIr', container, state);
     }
 
-    public gccDumpViewFactory(container: GoldenLayout.Container, state: InferComponentState<GCCDumpView>): GCCDumpView {
-        return this.createPane(GCCDumpView, container, state);
+    public jvmBytecodeViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('jvmBytecode', container, state);
     }
 
-    public cfgViewFactory(container: GoldenLayout.Container, state: InferComponentState<CfgView>): CfgView {
-        return this.createPane(CfgView, container, state);
+    public clojureMacroExpViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('clojuremacroexp', container, state);
     }
 
-    public conformanceViewFactory(
-        container: GoldenLayout.Container,
-        state: InferComponentState<ConformanceView>,
-    ): ConformanceView {
-        return this.createPane(ConformanceView, container, state);
+    public gccDumpViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('gccdump', container, state);
     }
 
-    public explainViewFactory(container: GoldenLayout.Container, state: any): ExplainView {
-        return this.createPane(ExplainView, container, state);
+    public cfgViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('cfg', container, state);
     }
 
-    public yulViewFactory(container: GoldenLayout.Container, state: InferComponentState<YulView>): YulView {
-        return this.createPane(YulView, container, state);
+    public conformanceViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('conformance', container, state);
+    }
+
+    public explainViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('explain', container, state);
+    }
+
+    public yulViewFactory(container: GoldenLayout.Container, state: any): Record<string, never> {
+        return this.createAsyncPane('yul', container, state);
     }
 }
+
+type AsyncPaneCtor = new (hub: Hub, container: GoldenLayout.Container) => Pane<any>;
+
+export const asyncPaneRegistry = defineLazyRegistry({
+    benchmark: async (): Promise<AsyncPaneCtor> => (await import('./panes/benchmark.js')).Benchmark,
+    tool: async (): Promise<AsyncPaneCtor> => (await import('./panes/tool.js')).Tool,
+    diff: async (): Promise<AsyncPaneCtor> => {
+        const [, mod] = await Promise.all([diffEditorLoader.load(), import('./panes/diff.js')]);
+        return mod.Diff;
+    },
+    toolInputView: async (): Promise<AsyncPaneCtor> => (await import('./panes/tool-input-view.js')).ToolInputView,
+    opt: async (): Promise<AsyncPaneCtor> => (await import('./panes/opt-view.js')).Opt,
+    stackusage: async (): Promise<AsyncPaneCtor> => (await import('./panes/stack-usage-view.js')).StackUsage,
+    flags: async (): Promise<AsyncPaneCtor> => (await import('./panes/flags-view.js')).Flags,
+    pp: async (): Promise<AsyncPaneCtor> => (await import('./panes/pp-view.js')).PP,
+    ast: async (): Promise<AsyncPaneCtor> => (await import('./panes/ast-view.js')).Ast,
+    ir: async (): Promise<AsyncPaneCtor> => (await import('./panes/ir-view.js')).Ir,
+    clangir: async (): Promise<AsyncPaneCtor> => (await import('./panes/clangir-view.js')).Clangir,
+    optPipeline: async (): Promise<AsyncPaneCtor> => {
+        const [, mod] = await Promise.all([diffEditorLoader.load(), import('./panes/opt-pipeline.js')]);
+        return mod.OptPipeline;
+    },
+    device: async (): Promise<AsyncPaneCtor> => (await import('./panes/device-view.js')).DeviceAsm,
+    gnatdebugtree: async (): Promise<AsyncPaneCtor> => (await import('./panes/gnatdebugtree-view.js')).GnatDebugTree,
+    gnatdebug: async (): Promise<AsyncPaneCtor> => (await import('./panes/gnatdebug-view.js')).GnatDebug,
+    rustmir: async (): Promise<AsyncPaneCtor> => (await import('./panes/rustmir-view.js')).RustMir,
+    rustmacroexp: async (): Promise<AsyncPaneCtor> => (await import('./panes/rustmacroexp-view.js')).RustMacroExp,
+    rusthir: async (): Promise<AsyncPaneCtor> => (await import('./panes/rusthir-view.js')).RustHir,
+    haskellCore: async (): Promise<AsyncPaneCtor> => (await import('./panes/haskellcore-view.js')).HaskellCore,
+    haskellStg: async (): Promise<AsyncPaneCtor> => (await import('./panes/haskellstg-view.js')).HaskellStg,
+    haskellCmm: async (): Promise<AsyncPaneCtor> => (await import('./panes/haskellcmm-view.js')).HaskellCmm,
+    leanc: async (): Promise<AsyncPaneCtor> => (await import('./panes/leanc-view.js')).LeanC,
+    machIr: async (): Promise<AsyncPaneCtor> => (await import('./panes/machir-view.js')).MachIr,
+    jvmBytecode: async (): Promise<AsyncPaneCtor> => (await import('./panes/jvm-bytecode-view.js')).JvmBytecode,
+    clojuremacroexp: async (): Promise<AsyncPaneCtor> =>
+        (await import('./panes/clojuremacroexp-view.js')).ClojureMacroExp,
+    gccdump: async (): Promise<AsyncPaneCtor> => (await import('./panes/gccdump-view.js')).GccDump,
+    cfg: async (): Promise<AsyncPaneCtor> => (await import('./panes/cfg-view.js')).Cfg,
+    conformance: async (): Promise<AsyncPaneCtor> => (await import('./panes/conformance-view.js')).Conformance,
+    explain: async (): Promise<AsyncPaneCtor> => (await import('./panes/explain-view.js')).ExplainView,
+    yul: async (): Promise<AsyncPaneCtor> => (await import('./panes/yul-view.js')).Yul,
+});
+
+type AsyncPaneKey = (typeof asyncPaneRegistry.keys)[number];

@@ -85,6 +85,9 @@ export class ToolInputView extends MonacoPane<monaco.editor.IStandaloneCodeEdito
             this.maybeEmitChange(false);
         });
         this.eventHub.on('initialised', () => this.maybeEmitChange(false), this);
+        if (this.container.layoutManager.isInitialised) {
+            this.maybeEmitChange(false);
+        }
 
         this.editor.getModel()?.onDidChangeContent(() => {
             this.debouncedEmitChange();
