@@ -110,6 +110,8 @@ export class DiagnosticsOutline {
     private diagnostics: Diagnostic[] = [];
     private activeFilter: DiagnosticFilter = 'all';
     private open = false;
+    private disposed = false;
+    private hasSarif = false;
     private counts: DiagnosticCounts = {errors: 0, warnings: 0, notes: 0, total: 0};
 
     constructor(options: DiagnosticsOutlineOptions) {
@@ -295,7 +297,7 @@ export class DiagnosticsOutline {
     }
 
     public setOpen(open: boolean): void {
-        if (this.open === open) return;
+        if (this.disposed || this.open === open) return;
         this.open = open;
         this.panelEl.classList.toggle('d-none', !open);
         this.buttonEl.classList.toggle('active', open);
@@ -313,7 +315,7 @@ export class DiagnosticsOutline {
     }
 
     public setFilter(filter: DiagnosticFilter): void {
-        if (this.activeFilter === filter) return;
+        if (this.disposed || this.activeFilter === filter) return;
         this.activeFilter = filter;
         for (const [id, btn] of this.filterButtons) {
             const active = id === filter;
@@ -321,30 +323,47 @@ export class DiagnosticsOutline {
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
         }
         this.renderList();
+        if (this.open) this.onResize?.();
     }
 
     public clear(): void {
+        if (this.disposed) return;
         this.diagnostics = [];
         this.counts = {errors: 0, warnings: 0, notes: 0, total: 0};
+        this.hasSarif = false;
         this.updateButtonCounts();
         this.renderList();
+        if (this.open) this.onResize?.();
     }
 
     public setDiagnostics(diagnostics: readonly Diagnostic[]): void {
+        if (this.disposed) return;
         this.diagnostics = diagnostics.slice();
         this.counts = countDiagnostics(this.diagnostics);
+        this.hasSarif = this.diagnostics.some(d => d.origin === 'sarif');
         this.updateButtonCounts();
         this.renderList();
+        if (this.open) this.onResize?.();
     }
 
     /** Appends newly-arrived streaming diagnostics incrementally without tearing down existing rows. */
     public appendDiagnostics(newDiagnostics: readonly Diagnostic[]): void {
-        if (newDiagnostics.length === 0) return;
+        if (this.disposed || newDiagnostics.length === 0) return;
         const startIndex = this.diagnostics.length;
         for (const diag of newDiagnostics) {
             this.diagnostics.push(diag);
+            if (diag.severity === DiagnosticSeverity.Warning) {
+                this.counts.warnings++;
+            } else if (diag.severity === DiagnosticSeverity.Note) {
+                this.counts.notes++;
+            } else {
+                this.counts.errors++;
+            }
+            this.counts.total++;
+            if (diag.origin === 'sarif') {
+                this.hasSarif = true;
+            }
         }
-        this.counts = countDiagnostics(this.diagnostics);
         this.updateButtonCounts();
 
         const frag = document.createDocumentFragment();
@@ -360,6 +379,7 @@ export class DiagnosticsOutline {
                 this.emptyEl.remove();
             }
             this.listEl.appendChild(frag);
+            if (this.open) this.onResize?.();
         }
     }
 
@@ -404,8 +424,7 @@ export class DiagnosticsOutline {
         this.updateFilterLabel('warning', 'Warnings', warnings);
         this.updateFilterLabel('note', 'Notes', notes);
 
-        const hasSarif = this.diagnostics.some(d => d.origin === 'sarif');
-        this.sarifBadgeEl.classList.toggle('d-none', !hasSarif);
+        this.sarifBadgeEl.classList.toggle('d-none', !this.hasSarif);
     }
 
     private updateFilterLabel(id: DiagnosticFilter, label: string, count: number): void {
@@ -443,30 +462,38 @@ export class DiagnosticsOutline {
         wrapper.setAttribute('role', 'listitem');
         wrapper.dataset.cy = 'diag-outline-item';
 
-        const row = document.createElement('button');
-        row.type = 'button';
+        const row = document.createElement('div');
         row.className = 'diag-outline-row';
         row.dataset.diagIndex = String(index);
         if (!diag.location) {
             row.classList.add('diag-no-location');
         }
 
+        const rowBtn = document.createElement('button');
+        rowBtn.type = 'button';
+        rowBtn.className = 'diag-outline-row-btn';
+        if (!diag.location) {
+            rowBtn.classList.add('diag-no-location');
+        }
+
         const icon = document.createElement('span');
         icon.className = `diag-severity-icon ${meta.iconClass}`;
         icon.setAttribute('aria-label', meta.label);
-        row.appendChild(icon);
+        rowBtn.appendChild(icon);
 
         if (diag.location) {
             const locEl = document.createElement('span');
             locEl.className = 'diag-location';
             locEl.textContent = formatLocation(diag.location);
-            row.appendChild(locEl);
+            rowBtn.appendChild(locEl);
         }
 
         const msgEl = document.createElement('span');
         msgEl.className = 'diag-message';
         msgEl.textContent = diag.message;
-        row.appendChild(msgEl);
+        rowBtn.appendChild(msgEl);
+
+        row.appendChild(rowBtn);
 
         if (diag.code?.value) {
             const safeUrl = sanitizeDiagnosticUrl(diag.code.url);
@@ -535,6 +562,12 @@ export class DiagnosticsOutline {
     }
 
     public dispose(): void {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.open = false;
+        this.hasSarif = false;
+        this.diagnostics = [];
+        this.counts = {errors: 0, warnings: 0, notes: 0, total: 0};
         this.abortController.abort();
         this.panelEl.textContent = '';
     }

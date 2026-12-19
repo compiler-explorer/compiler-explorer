@@ -250,4 +250,33 @@ describe('Compiler & Tool diagnostic extraction integration', () => {
             location: {file: 'example.cpp', line: 7, column: 3},
         });
     });
+
+    it('remaps sandboxed filenameTransform paths and enriches stdout/stderr independently without lineIndex collision', () => {
+        const ce = makeCompilationEnvironment({languages}) as unknown as CompilationEnvironment;
+        const compiler = new TestableCompiler(
+            makeFakeCompilerInfo({lang: 'c++', exe: '/usr/bin/g++', name: 'g++ 16', supportsSarif: true}),
+            ce,
+        );
+
+        const execInput = makeExec('plain stderr banner\n', '/app/example.cpp:5:2: warning: stdout warning [-Wfoo]\n');
+        execInput.streamedDiagnostics = {
+            stderr: [],
+            stdout: [
+                {
+                    severity: DiagnosticSeverity.Warning,
+                    message: 'stdout warning',
+                    location: {file: '/app/example.cpp', line: 5, column: 2},
+                    code: {value: '-Wfoo'},
+                    origin: 'problem-matcher',
+                    lineIndex: 0,
+                },
+            ],
+        };
+
+        const result = compiler.runProcessExecutionResult(execInput, '/app/example.cpp');
+        // Stderr line 0 must NOT be corrupted by stdout diagnostic lineIndex 0
+        expect(result.stderr[0].tag).toBeUndefined();
+        expect(result.diagnostics).toHaveLength(1);
+        expect(result.diagnostics?.[0].location?.file).toBe('example.cpp');
+    });
 });

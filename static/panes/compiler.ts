@@ -276,6 +276,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
     private diagnosticsOutline: DiagnosticsOutline | null = null;
+    private lastHighlightedEditorId: number | null = null;
     private libsWidget: LibsWidget | null;
     private isLabelCtxKey: monaco.editor.IContextKey<boolean>;
     private revealJumpStackHasElementsCtxKey: monaco.editor.IContextKey<boolean>;
@@ -4033,13 +4034,17 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private linkDiagnosticLocation(loc: DiagnosticLocation, goto: boolean): void {
         const editorId = this.resolveEditorIdForLocation(loc);
         if (!editorId) return;
-        const col = loc.column ?? 1;
-        const endCol = loc.endColumn ?? col + 1;
+        const col = loc.column ?? -1;
+        const endCol = loc.endColumn !== undefined && col >= 0 ? Math.max(col, loc.endColumn - 1) : col;
+        if (!goto) {
+            this.lastHighlightedEditorId = editorId;
+        }
         this.eventHub.emit('editorLinkLine', editorId, loc.line, col, endCol, goto);
     }
 
     private clearDiagnosticHighlight(): void {
-        const editorId = this.sourceEditorId;
+        const editorId = this.lastHighlightedEditorId ?? this.sourceEditorId;
+        this.lastHighlightedEditorId = null;
         if (editorId) {
             this.eventHub.emit('editorLinkLine', editorId, -1, -1, -1, false);
         }

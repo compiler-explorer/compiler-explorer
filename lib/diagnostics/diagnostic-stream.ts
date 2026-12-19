@@ -36,6 +36,7 @@ import {
     DiagnosticParseContext,
     DiagnosticStreamExtractor,
     MAX_DIAGNOSTICS_PER_STREAM,
+    SyncDiagnosticExtractorSpec,
     sanitizeHttpsUrl,
 } from './types.js';
 
@@ -55,31 +56,51 @@ function finalizeDiagnostic(diag: Diagnostic, context: DiagnosticParseContext, d
     };
 }
 
+function capExtractor(inner: DiagnosticStreamExtractor, context: DiagnosticParseContext): DiagnosticStreamExtractor {
+    let emitted = 0;
+    const take = (items: Diagnostic[]): Diagnostic[] => {
+        if (items.length === 0 || emitted >= MAX_DIAGNOSTICS_PER_STREAM) return [];
+        const out: Diagnostic[] = [];
+        for (const item of items) {
+            if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) break;
+            out.push(finalizeDiagnostic(item, context));
+            emitted++;
+        }
+        return out;
+    };
+    return {
+        push(chunk: string): Diagnostic[] {
+            if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return [];
+            return take(inner.push(chunk));
+        },
+        flush(): Diagnostic[] {
+            if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return [];
+            return take(inner.flush());
+        },
+    };
+}
+
 /**
- * Instantiates a stateful, chunk-safe `DiagnosticStreamExtractor` from any `DiagnosticExtractorSpec`
- * (SARIF 2.1.0, VS Code Problem Matcher(s), stream function, custom extractor, or composite pipeline).
+ * Instantiates a stateful, chunk-safe `DiagnosticStreamExtractor` from any synchronous `SyncDiagnosticExtractorSpec`
+ * (SARIF 2.1.0, JSON-to-SARIF mapper, VS Code Problem Matcher(s), stream function, custom extractor, or composite).
  */
 export function createDiagnosticExtractor(
-    spec: DiagnosticExtractorSpec,
+    spec: SyncDiagnosticExtractorSpec,
     context: DiagnosticParseContext = {},
 ): DiagnosticStreamExtractor {
     switch (spec.kind) {
         case 'sarif':
-            return createSarifExtractor(context, spec.source);
+            return capExtractor(createSarifExtractor(context, spec.source), context);
         case 'json-sarif': {
             const mapper = 'createExtractor' in spec.mapper ? spec.mapper : defineJsonToSarifMapper(spec.mapper);
-            return mapper.createExtractor(context, spec.source);
+            return capExtractor(mapper.createExtractor(context, spec.source), context);
         }
         case 'problem-matcher':
-            return createProblemMatcherExtractor(spec.matcher, context, spec.source);
+            return capExtractor(createProblemMatcherExtractor(spec.matcher, context, spec.source), context);
         case 'stream-fn':
-            return createStreamFnExtractor(spec.parse, context, spec.source);
-        case 'async-stream-fn':
-            throw new Error(
-                'Async stream-fn extractors must be consumed via DiagnosticStream.parseAsyncChunks() or fromReadable()',
-            );
+            return capExtractor(createStreamFnExtractor(spec.parse, context, spec.source), context);
         case 'custom':
-            return spec.create(context);
+            return capExtractor(spec.create(context), context);
         case 'composite': {
             const children = spec.extractors.map(child => createDiagnosticExtractor(child, context));
             const seen = new Set<string>();
@@ -122,7 +143,7 @@ export function createDiagnosticExtractor(
  * automatically extracts SARIF 2.1.0 payloads (e.g. `-fdiagnostics-format=sarif-stderr`)
  * alongside GCC/Clang/MSVC/TypeScript/generic VS Code Problem Matchers.
  */
-export const DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC: DiagnosticExtractorSpec = {
+export const DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC: SyncDiagnosticExtractorSpec = {
     kind: 'composite',
     extractors: [{kind: 'sarif'}, {kind: 'problem-matcher', matcher: CE_DEFAULT_PROBLEM_MATCHERS}],
 };
@@ -145,6 +166,11 @@ export class DiagnosticStream {
 
     /** Creates an incremental push/flush extractor for event-driven streaming callers. */
     createExtractor(): DiagnosticStreamExtractor {
+        if (this.spec.kind === 'async-stream-fn') {
+            throw new Error(
+                'Async stream-fn extractors must be consumed via DiagnosticStream.parseAsyncChunks() or fromReadable()',
+            );
+        }
         return createDiagnosticExtractor(this.spec, this.context);
     }
 

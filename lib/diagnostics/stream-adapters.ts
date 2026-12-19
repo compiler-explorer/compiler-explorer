@@ -35,7 +35,9 @@ import {
     DiagnosticStreamExtractor,
     DiagnosticStreamFn,
     diagnosticToResultLineTag,
+    MAX_DIAGNOSTIC_LINE_LENGTH,
     MAX_DIAGNOSTICS_PER_STREAM,
+    MAX_STREAM_FN_BUFFER_BYTES,
     mapSeverityName,
     normalizeDiagnosticFile,
     sanitizeHttpsUrl,
@@ -172,6 +174,7 @@ export function createRustcJsonExtractor(
         ? {...context, sourceName: context.sourceName ?? defaultSource}
         : context;
     let pending = '';
+    let discardingOversizeLine = false;
     let lineIndex = 0;
     let emitted = 0;
 
@@ -194,25 +197,44 @@ export function createRustcJsonExtractor(
             let start = 0;
             for (let i = 0; i < chunk.length; i++) {
                 if (chunk[i] === '\n') {
-                    const line = pending + chunk.slice(start, i);
-                    pending = '';
-                    const diag = parseLine(line);
-                    if (diag) {
-                        out.push(diag);
-                        emitted++;
-                        if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return out;
+                    if (discardingOversizeLine) {
+                        discardingOversizeLine = false;
+                        pending = '';
+                        lineIndex++;
+                    } else {
+                        const segment = chunk.slice(start, i);
+                        if (pending.length + segment.length <= MAX_DIAGNOSTIC_LINE_LENGTH) {
+                            const line = pending + segment;
+                            pending = '';
+                            const diag = parseLine(line);
+                            if (diag) {
+                                out.push(diag);
+                                emitted++;
+                                if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return out;
+                            }
+                        } else {
+                            pending = '';
+                            lineIndex++;
+                        }
                     }
                     start = i + 1;
                 }
             }
-            if (start < chunk.length) {
-                pending += chunk.slice(start);
+            if (start < chunk.length && !discardingOversizeLine) {
+                const tail = chunk.slice(start);
+                if (pending.length + tail.length > MAX_DIAGNOSTIC_LINE_LENGTH) {
+                    pending = '';
+                    discardingOversizeLine = true;
+                } else {
+                    pending += tail;
+                }
             }
             return out;
         },
 
         flush(): Diagnostic[] {
-            if (!pending || emitted >= MAX_DIAGNOSTICS_PER_STREAM) {
+            if (discardingOversizeLine || !pending || emitted >= MAX_DIAGNOSTICS_PER_STREAM) {
+                discardingOversizeLine = false;
                 pending = '';
                 return [];
             }
@@ -256,15 +278,21 @@ export function createStreamFnExtractor(
     defaultSource?: string,
 ): DiagnosticStreamExtractor {
     const chunks: string[] = [];
+    let bufferedBytes = 0;
 
     return {
         push(chunk: string): Diagnostic[] {
-            if (chunk) chunks.push(chunk);
+            if (!chunk || bufferedBytes >= MAX_STREAM_FN_BUFFER_BYTES) return [];
+            const remaining = MAX_STREAM_FN_BUFFER_BYTES - bufferedBytes;
+            const accepted = chunk.length > remaining ? chunk.slice(0, remaining) : chunk;
+            chunks.push(accepted);
+            bufferedBytes += accepted.length;
             return [];
         },
         flush(): Diagnostic[] {
             if (chunks.length === 0) return [];
             const captured = chunks.splice(0, chunks.length);
+            bufferedBytes = 0;
             const effectiveCtx: DiagnosticParseContext = defaultSource
                 ? {...context, sourceName: context.sourceName ?? defaultSource}
                 : context;

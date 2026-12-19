@@ -148,25 +148,44 @@ function resolveArtifactUri(
     uriBases: Record<string, SarifArtifactLocation> | undefined,
 ): string | undefined {
     if (!artifact?.uri) return undefined;
-    if (!artifact.uriBaseId || !uriBases) return artifact.uri;
-    const base = uriBases[artifact.uriBaseId]?.uri;
+    if (!artifact.uriBaseId || !uriBases || !Object.hasOwn(uriBases, artifact.uriBaseId)) return artifact.uri;
+    const baseObj = uriBases[artifact.uriBaseId];
+    const base = isRecord(baseObj) && typeof baseObj.uri === 'string' ? baseObj.uri : undefined;
     if (!base) return artifact.uri;
     const normalizedBase = base.endsWith('/') ? base : `${base}/`;
     return `${normalizedBase}${artifact.uri}`;
 }
 
 function resolveMessage(message: SarifMessage | undefined, rule: SarifRule | undefined): string | undefined {
-    if (!message) return undefined;
-    let text = message.text ?? message.markdown;
-    if (!text && message.id && rule?.messageStrings?.[message.id]) {
+    if (!message || !isRecord(message)) return undefined;
+    let text =
+        typeof message.text === 'string'
+            ? message.text
+            : typeof message.markdown === 'string'
+              ? message.markdown
+              : undefined;
+    if (
+        !text &&
+        typeof message.id === 'string' &&
+        isRecord(rule?.messageStrings) &&
+        Object.hasOwn(rule.messageStrings, message.id)
+    ) {
         const template = rule.messageStrings[message.id];
-        text = template.text ?? template.markdown;
+        if (isRecord(template)) {
+            text =
+                typeof template.text === 'string'
+                    ? template.text
+                    : typeof template.markdown === 'string'
+                      ? template.markdown
+                      : undefined;
+        }
     }
     if (!text) return undefined;
     if (Array.isArray(message.arguments) && message.arguments.length > 0) {
         text = text.replace(/\{(\d+)\}/g, (match, idxStr: string) => {
             const idx = Number.parseInt(idxStr, 10);
-            return idx >= 0 && idx < message.arguments!.length ? message.arguments![idx] : match;
+            const arg = idx >= 0 && idx < message.arguments!.length ? message.arguments![idx] : undefined;
+            return typeof arg === 'string' ? arg : match;
         });
     }
     return text.trim();
@@ -289,7 +308,12 @@ export function parseSarifDocument(
 
             const rule: SarifRule | undefined =
                 (typeof result.ruleId === 'string' ? byId.get(result.ruleId) : undefined) ??
-                (typeof result.ruleIndex === 'number' ? byIndex[result.ruleIndex] : undefined);
+                (typeof result.ruleIndex === 'number' &&
+                Number.isInteger(result.ruleIndex) &&
+                result.ruleIndex >= 0 &&
+                result.ruleIndex < byIndex.length
+                    ? byIndex[result.ruleIndex]
+                    : undefined);
 
             const message = resolveMessage(result.message, rule);
             if (!message) continue;
@@ -451,6 +475,13 @@ export function createSarifExtractor(
                 buffer += ch;
 
                 if (inString) {
+                    // RFC 8259 forbids unescaped control characters including raw newlines inside JSON strings;
+                    // abort capture immediately so a stray quote in non-JSON stderr never swallows the stream.
+                    if (ch === '\n' || ch === '\r') {
+                        resetCapture();
+                        atLineStart = true;
+                        continue;
+                    }
                     if (escaped) {
                         escaped = false;
                     } else if (ch === '\\') {

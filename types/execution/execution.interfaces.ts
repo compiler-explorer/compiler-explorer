@@ -28,6 +28,11 @@ import {ResultLine} from '../resultline/resultline.interfaces.js';
 
 export type FilenameTransformFunc = (filename: string) => string;
 
+export type StreamedDiagnostics = {
+    stderr: Diagnostic[];
+    stdout: Diagnostic[];
+};
+
 export type UnprocessedExecResult = {
     code: number;
     okToCache: boolean;
@@ -39,7 +44,7 @@ export type UnprocessedExecResult = {
     languageId?: string;
     truncated: boolean;
     /** Diagnostics streamed live from stdout/stderr while the child process ran, when enabled. */
-    streamedDiagnostics?: Diagnostic[];
+    streamedDiagnostics?: StreamedDiagnostics;
 };
 
 export type TypicalExecutionFunc = (

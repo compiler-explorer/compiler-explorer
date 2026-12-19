@@ -158,7 +158,9 @@ function readPositiveIntField(obj: unknown, fieldPath: JsonFieldPath | undefined
     const val = readJsonField(obj, fieldPath);
     if (typeof val === 'number' && Number.isInteger(val) && val >= 1) return val;
     if (typeof val === 'string') {
-        const parsed = Number.parseInt(val.trim(), 10);
+        const trimmed = val.trim();
+        if (!/^\d+$/.test(trimmed)) return undefined;
+        const parsed = Number.parseInt(trimmed, 10);
         if (Number.isInteger(parsed) && parsed >= 1) return parsed;
     }
     return undefined;
@@ -259,7 +261,7 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
                 const rawUrl =
                     readStringField(record, fieldMap.codeUrl) ??
                     (fieldMap.codeUrlTemplate
-                        ? fieldMap.codeUrlTemplate.replace('{code}', encodeURIComponent(ruleId))
+                        ? fieldMap.codeUrlTemplate.replaceAll('{code}', encodeURIComponent(ruleId))
                         : undefined);
                 const helpUri = sanitizeHttpsUrl(rawUrl);
                 rulesById.set(ruleId, {id: ruleId, ...(helpUri && {helpUri})});
@@ -354,6 +356,7 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
 
     function createExtractor(context: DiagnosticParseContext = {}, defaultSource?: string): DiagnosticStreamExtractor {
         let capturing = false;
+        let awaitingFirstToken = false;
         let openChar: '{' | '[' = '{';
         let closeChar: '}' | ']' = '}';
         let atLineStart = true;
@@ -365,10 +368,26 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
 
         function reset() {
             capturing = false;
+            awaitingFirstToken = false;
             depth = 0;
             inString = false;
             escaped = false;
             buffer = '';
+        }
+
+        function isValidFirstToken(ch: string): boolean {
+            if (openChar === '{') return ch === '"' || ch === '}';
+            return (
+                ch === '{' ||
+                ch === '[' ||
+                ch === ']' ||
+                ch === '"' ||
+                ch === '-' ||
+                (ch >= '0' && ch <= '9') ||
+                ch === 't' ||
+                ch === 'f' ||
+                ch === 'n'
+            );
         }
 
         function emitPayload(payload: string, out: Diagnostic[]) {
@@ -401,6 +420,7 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
                             // Remain at line start
                         } else if (atLineStart && (ch === '{' || ch === '[')) {
                             capturing = true;
+                            awaitingFirstToken = true;
                             openChar = ch;
                             closeChar = ch === '{' ? '}' : ']';
                             atLineStart = false;
@@ -414,6 +434,19 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
                         continue;
                     }
 
+                    if (awaitingFirstToken) {
+                        if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+                            buffer += ch;
+                            continue;
+                        }
+                        if (!isValidFirstToken(ch)) {
+                            reset();
+                            atLineStart = false;
+                            continue;
+                        }
+                        awaitingFirstToken = false;
+                    }
+
                     if (buffer.length >= MAX_JSON_BUFFER_BYTES) {
                         reset();
                         atLineStart = ch === '\n' || ch === '\r';
@@ -423,6 +456,11 @@ export function defineJsonToSarifMapper(fieldMap: JsonToSarifFieldMap): JsonToSa
                     buffer += ch;
 
                     if (inString) {
+                        if (ch === '\n' || ch === '\r') {
+                            reset();
+                            atLineStart = true;
+                            continue;
+                        }
                         if (escaped) {
                             escaped = false;
                         } else if (ch === '\\') {

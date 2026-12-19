@@ -1685,13 +1685,12 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
                 let colBegin = 0;
                 let colEnd = Number.POSITIVE_INFINITY;
-                let lineBegin = loc.line;
-                let lineEnd = loc.line;
+                const lineBegin = loc.line;
+                let lineEnd = loc.endLine ?? loc.line;
                 if (loc.column) {
                     if (loc.endColumn) {
                         colBegin = loc.column;
                         colEnd = loc.endColumn;
-                        lineBegin = loc.line;
                         lineEnd = loc.endLine ?? loc.line;
                     } else {
                         const span = this.getTokenSpan(loc.line, loc.column);
@@ -1710,16 +1709,35 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                         : diag.code.value;
                 }
 
+                const resolveResourceForFile = (file: string | undefined): monaco.Uri | undefined => {
+                    if (!editorModel) return undefined;
+                    if (!file) return editorModel.uri;
+                    if (tree) {
+                        const targetId = tree.multifileService.getEditorIdByFilename(file);
+                        if (!targetId) return undefined;
+                        if (targetId === this.id) return editorModel.uri;
+                        return this.hub.getEditorById?.(targetId)?.editor.getModel()?.uri;
+                    }
+                    if (file.startsWith('../')) return undefined;
+                    return editorModel.uri;
+                };
+
                 const relatedInformation: monaco.editor.IRelatedInformation[] | undefined =
                     editorModel && diag.related && diag.related.length > 0
-                        ? diag.related.map(rel => ({
-                              resource: editorModel.uri,
-                              message: rel.file ? `${rel.file}: ${rel.message}` : rel.message,
-                              startLineNumber: rel.line,
-                              startColumn: rel.column ?? 1,
-                              endLineNumber: rel.endLine ?? rel.line,
-                              endColumn: rel.endColumn ?? (rel.column ?? 1) + 1,
-                          }))
+                        ? _.compact(
+                              diag.related.map(rel => {
+                                  const resource = resolveResourceForFile(rel.file);
+                                  if (!resource) return undefined;
+                                  return {
+                                      resource,
+                                      message: rel.file ? `${rel.file}: ${rel.message}` : rel.message,
+                                      startLineNumber: rel.line,
+                                      startColumn: rel.column ?? 1,
+                                      endLineNumber: rel.endLine ?? rel.line,
+                                      endColumn: rel.endColumn ?? (rel.column ?? 1) + 1,
+                                  };
+                              }),
+                          )
                         : undefined;
 
                 const marker: monaco.editor.IMarkerData = {
@@ -1731,12 +1749,21 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                     endLineNumber: lineEnd,
                     endColumn: colEnd,
                     ...(code !== undefined && {code}),
-                    ...(relatedInformation && {relatedInformation}),
+                    ...(relatedInformation && relatedInformation.length > 0 && {relatedInformation}),
                 };
 
                 if (diag.fixes && editorModel) {
+                    const applicableFixes = diag.fixes.filter(fix =>
+                        fix.edits.every(edit => {
+                            if (!edit.file) return true;
+                            if (tree) {
+                                return tree.multifileService.getEditorIdByFilename(edit.file) === this.id;
+                            }
+                            return !edit.file.startsWith('../') && (!loc.file || edit.file === loc.file);
+                        }),
+                    );
                     fixes = fixes.concat(
-                        diag.fixes.map(
+                        applicableFixes.map(
                             (fix, ind): monaco.languages.CodeAction => ({
                                 title: fix.title,
                                 diagnostics: [marker],

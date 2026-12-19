@@ -148,7 +148,23 @@
     line-height: 1.35;
 }
 
-.diag-outline-row.diag-no-location {
+.diag-outline-row-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+}
+
+.diag-outline-row.diag-no-location,
+.diag-outline-row-btn.diag-no-location {
     cursor: default;
 }
 

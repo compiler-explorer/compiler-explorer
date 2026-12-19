@@ -123,4 +123,48 @@ describe('Frontend diagnostics helpers', () => {
 
         expect(countDiagnostics(collected)).toEqual({errors: 1, warnings: 1, notes: 1, total: 3});
     });
+
+    it('preserves distinct same-line errors and tool legacy tags when compiler diagnostics share the same line', () => {
+        const result: CompilationResult = {
+            code: 1,
+            timedOut: false,
+            stdout: [],
+            stderr: [],
+            diagnostics: [
+                {
+                    severity: DiagnosticSeverity.Error,
+                    message: 'compiler error on line 4',
+                    location: {file: 'example.cpp', line: 4, column: 2},
+                    origin: 'problem-matcher',
+                },
+            ],
+            tools: [
+                {
+                    id: 'sonar',
+                    name: 'Sonar',
+                    code: 0,
+                    stdout: [
+                        {
+                            text: '4:2 sonar issue',
+                            tag: {
+                                file: 'example.cpp',
+                                line: 4,
+                                column: 2,
+                                text: 'sonar issue',
+                                severity: DiagnosticSeverity.Error,
+                            },
+                        },
+                    ],
+                    stderr: [],
+                },
+            ],
+        };
+
+        const collected = collectCompilationDiagnostics(result, 'g++ 16');
+        expect(collected).toHaveLength(2);
+        expect(collected.map(d => [d.source, d.message])).toEqual([
+            ['g++ 16', 'compiler error on line 4'],
+            ['Sonar', 'sonar issue'],
+        ]);
+    });
 });

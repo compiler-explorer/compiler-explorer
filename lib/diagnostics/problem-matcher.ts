@@ -33,6 +33,7 @@ import {filterEscapeSequences} from '../utils.js';
 import {
     DiagnosticParseContext,
     DiagnosticStreamExtractor,
+    MAX_DIAGNOSTIC_LINE_LENGTH,
     MAX_DIAGNOSTICS_PER_STREAM,
     mapSeverityName,
     normalizeDiagnosticFile,
@@ -306,6 +307,7 @@ export function createProblemMatcherExtractor(
     const runners = matchers.map(createRunnerState);
 
     let pendingLine = '';
+    let discardingOversizeLine = false;
     let lineIndex = 0;
     let emitted = 0;
 
@@ -313,7 +315,7 @@ export function createProblemMatcherExtractor(
         const currentLineIndex = lineIndex++;
         if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return;
 
-        const cleanLine = filterEscapeSequences(rawLine.replace(/\r$/, ''));
+        const cleanLine = filterEscapeSequences(rawLine.replace(/\r$/, '')).trimEnd();
         if (!cleanLine) {
             // Blank lines reset any in-progress multi-line matcher cleanly
             for (const runner of runners) {
@@ -357,20 +359,43 @@ export function createProblemMatcherExtractor(
             let start = 0;
             for (let i = 0; i < chunk.length; i++) {
                 if (chunk[i] === '\n') {
-                    const line = pendingLine + chunk.slice(start, i);
-                    pendingLine = '';
-                    processLine(line, out);
+                    if (discardingOversizeLine) {
+                        discardingOversizeLine = false;
+                        pendingLine = '';
+                        lineIndex++;
+                    } else {
+                        const segment = chunk.slice(start, i);
+                        if (pendingLine.length + segment.length <= MAX_DIAGNOSTIC_LINE_LENGTH) {
+                            const line = pendingLine + segment;
+                            pendingLine = '';
+                            processLine(line, out);
+                        } else {
+                            pendingLine = '';
+                            lineIndex++;
+                        }
+                    }
                     start = i + 1;
                 }
             }
-            if (start < chunk.length) {
-                pendingLine += chunk.slice(start);
+            if (start < chunk.length && !discardingOversizeLine) {
+                const tail = chunk.slice(start);
+                if (pendingLine.length + tail.length > MAX_DIAGNOSTIC_LINE_LENGTH) {
+                    pendingLine = '';
+                    discardingOversizeLine = true;
+                } else {
+                    pendingLine += tail;
+                }
             }
             return out;
         },
 
         flush(): Diagnostic[] {
             const out: Diagnostic[] = [];
+            if (discardingOversizeLine) {
+                discardingOversizeLine = false;
+                pendingLine = '';
+                return out;
+            }
             if (pendingLine.length > 0) {
                 const line = pendingLine;
                 pendingLine = '';

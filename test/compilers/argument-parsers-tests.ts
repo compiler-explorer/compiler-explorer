@@ -165,7 +165,7 @@ describe('clang parser', () => {
         expect(result.compiler.supportsSarif).toBeUndefined();
     });
     it('should detect supportsSarif when clang SARIF probe emits SARIF 2.1.0', async () => {
-        const compiler = makeCompiler('  -fcolor-diagnostics');
+        const compiler = makeCompiler('  -fsyntax-only\n  -fcolor-diagnostics');
         const baseExec = compiler.execCompilerCached;
         compiler.execCompilerCached = (_exe: string, args: string[]) => {
             if (args.includes('-fdiagnostics-format=sarif')) {
@@ -180,6 +180,22 @@ describe('clang parser', () => {
         const parser = new ClangParser(compiler);
         const result = await parser.parse();
         expect(result.compiler.supportsSarif).toBe(true);
+    });
+    it('should skip clang SARIF probe when -fsyntax-only is unsupported (non-C-family tools)', async () => {
+        const compiler = makeCompiler('  -fcolor-diagnostics');
+        let probed = false;
+        const baseExec = compiler.execCompilerCached;
+        compiler.execCompilerCached = (_exe: string, args: string[]) => {
+            if (args.includes('-fdiagnostics-format=sarif')) {
+                probed = true;
+                return Promise.resolve({code: 0, stdout: '', stderr: '{"version":"2.1.0","runs":[]}'});
+            }
+            return baseExec();
+        };
+        const parser = new ClangParser(compiler);
+        const result = await parser.parse();
+        expect(probed).toBe(false);
+        expect(result.compiler.supportsSarif).toBeUndefined();
     });
 });
 

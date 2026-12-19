@@ -92,10 +92,12 @@ describe('DiagnosticsOutline widget', () => {
         expect(panelEl.classList.contains('d-none')).toBe(false);
         expect(onResize).toHaveBeenCalledTimes(1);
 
-        // Click primary diagnostic row -> jumps to line 5 col 12
-        const firstRow = panelEl.querySelector<HTMLButtonElement>('.diag-outline-row');
-        firstRow?.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
-        firstRow?.click();
+        // Click primary diagnostic row -> jumps to line 5 col 12 (and code link is NOT nested inside <button>)
+        const firstRowBtn = panelEl.querySelector<HTMLButtonElement>('.diag-outline-row-btn');
+        expect(firstRowBtn?.querySelector('a')).toBeNull();
+        expect(panelEl.querySelector('a.diag-code-link')?.closest('button')).toBeNull();
+        firstRowBtn?.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+        firstRowBtn?.click();
         expect(highlighted).toEqual([{file: 'example.cpp', line: 5, column: 12}]);
         expect(jumped).toEqual([{file: 'example.cpp', line: 5, column: 12}]);
 

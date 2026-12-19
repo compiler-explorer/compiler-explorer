@@ -33,7 +33,7 @@ import {ProblemMatcher} from '../../types/diagnostics/diagnostics.interfaces.js'
 export const GCC_PROBLEM_MATCHER: ProblemMatcher = {
     name: '$gcc',
     pattern: {
-        regexp: /^\s*(<source>|<stdin>|.+?):(\d+)(?::(\d+))?:\s*(fatal error|error|warning|note|remark):\s*(.*?)(?:\s+\[([-\w.=:+/]+)\])?\s*$/i,
+        regexp: /^\s*(<source>|<stdin>|[^:\r\n]+):(\d+)(?::(\d+))?:\s*(fatal error|error|warning|note|remark):\s*([^\r\n]*?)(?:\s+\[([-\w.=:+/]+)\])?$/i,
         file: 1,
         line: 2,
         column: 3,
@@ -51,7 +51,7 @@ export const GCC_PROBLEM_MATCHER: ProblemMatcher = {
 export const MSVC_PROBLEM_MATCHER: ProblemMatcher = {
     name: '$msCompile',
     pattern: {
-        regexp: /^\s*(<source>|<stdin>|.+?)\((\d+(?:,\d+(?:,\d+,\d+)?)?)\)\s*:\s*(fatal error|error|warning|note|info)(?:\s+([A-Z]+\d+))?\s*:\s*(.+?)\s*$/i,
+        regexp: /^\s*(<source>|<stdin>|[^(\r\n]+)\((\d+(?:,\d+(?:,\d+,\d+)?)?)\)\s*:\s*(fatal error|error|warning|note|info)(?:\s+([A-Z]+\d+))?\s*:\s*([^\r\n]+)$/i,
         file: 1,
         location: 2,
         severity: 3,
@@ -67,7 +67,7 @@ export const MSVC_PROBLEM_MATCHER: ProblemMatcher = {
 export const TSC_PROBLEM_MATCHER: ProblemMatcher = {
     name: '$tsc',
     pattern: {
-        regexp: /^\s*(<source>|<stdin>|.+?)\((\d+),(\d+)\):\s*(error|warning|message)\s+(TS\d+):\s*(.+?)\s*$/i,
+        regexp: /^\s*(<source>|<stdin>|[^(\r\n]+)\((\d+),(\d+)\):\s*(error|warning|message)\s+(TS\d+):\s*([^\r\n]+)$/i,
         file: 1,
         line: 2,
         column: 3,
@@ -108,7 +108,7 @@ export const GENERIC_CE_PROBLEM_MATCHER: ProblemMatcher = {
     name: '$ce-generic',
     severity: 'error',
     pattern: {
-        regexp: /^\s*(<source>|<stdin>|[\w.-]*\.[\w.]+):(\d+)(?::(\d+))?:\s*(.+?)\s*$/,
+        regexp: /^\s*(<source>|<stdin>|[\w-]+(?:\.[\w-]+)+):(\d+)(?::(\d+))?:\s*([^\r\n]+)$/,
         file: 1,
         line: 2,
         column: 3,
@@ -124,7 +124,7 @@ export const GENERIC_PAREN_PROBLEM_MATCHER: ProblemMatcher = {
     name: '$ce-generic-paren',
     severity: 'error',
     pattern: {
-        regexp: /^\s*(<source>|<stdin>|[\w.-]*\.[\w.]+)\((\d+(?:,\s*\d+)?)\):\s*(.+?)\s*$/,
+        regexp: /^\s*(<source>|<stdin>|[\w-]+(?:\.[\w-]+)+)\((\d+(?:,\s*\d+)?)\):\s*([^\r\n]+)$/,
         file: 1,
         location: 2,
         message: 3,

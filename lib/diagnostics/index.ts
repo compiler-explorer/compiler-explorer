@@ -62,12 +62,16 @@ export type {
     DiagnosticParseContext,
     DiagnosticStreamExtractor,
     DiagnosticStreamFn,
+    SyncDiagnosticExtractorSpec,
 } from './types.js';
 export {
     diagnosticToResultLineTag,
+    MAX_DIAGNOSTIC_LINE_LENGTH,
     MAX_DIAGNOSTIC_URL_LENGTH,
     MAX_DIAGNOSTICS_PER_STREAM,
+    MAX_STREAM_FN_BUFFER_BYTES,
     mapSeverityName,
     normalizeDiagnosticFile,
+    remapDiagnosticFiles,
     sanitizeHttpsUrl,
 } from './types.js';

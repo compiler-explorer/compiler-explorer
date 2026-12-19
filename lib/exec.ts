@@ -168,7 +168,16 @@ export async function executeDirect(
     function setupStream(stream: Stream, name: 'stdout' | 'stderr', onChunk?: (chunk: string) => void) {
         if (stream === undefined) return;
         let currentLength = 0;
+        let decoderEnded = false;
         const decoder = onChunk ? new StringDecoder('utf8') : undefined;
+        const emitChunk = (text: string) => {
+            if (!text || !onChunk) return;
+            try {
+                onChunk(text);
+            } catch (err) {
+                logger.warn(`Diagnostic stream callback failed on ${name}: `, err);
+            }
+        };
         stream.on('data', (data: Buffer) => {
             if (streams.truncated) return;
             const newLength = currentLength + data.length;
@@ -178,9 +187,9 @@ export async function executeDirect(
                 const slice = Buffer.from(data).subarray(0, spaceLeft);
                 streams[name].push(slice);
                 streams[name].push(Buffer.from(truncatedMsg));
-                if (onChunk && decoder) {
-                    const text = decoder.write(slice) + decoder.end();
-                    if (text) onChunk(text);
+                if (decoder && !decoderEnded) {
+                    decoderEnded = true;
+                    emitChunk(decoder.write(slice) + decoder.end());
                 }
                 streams.truncated = true;
                 kill();
@@ -188,17 +197,16 @@ export async function executeDirect(
             }
             const copy = Buffer.from(data);
             streams[name].push(copy);
-            if (onChunk && decoder) {
-                const text = decoder.write(copy);
-                if (text) onChunk(text);
+            if (decoder && !decoderEnded) {
+                emitChunk(decoder.write(copy));
             }
             currentLength = newLength;
         });
-        if (onChunk && decoder) {
+        if (decoder) {
             stream.on('end', () => {
-                if (streams.truncated) return;
-                const tail = decoder.end();
-                if (tail) onChunk(tail);
+                if (decoderEnded) return;
+                decoderEnded = true;
+                emitChunk(decoder.end());
             });
         }
         setupOnError(stream, name);

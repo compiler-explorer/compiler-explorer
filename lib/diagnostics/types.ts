@@ -31,6 +31,8 @@ import type {JsonToSarifFieldMap, JsonToSarifMapper} from './json-to-sarif.js';
 
 export const MAX_DIAGNOSTICS_PER_STREAM = 5000;
 export const MAX_DIAGNOSTIC_URL_LENGTH = 2048;
+export const MAX_DIAGNOSTIC_LINE_LENGTH = 16 * 1024;
+export const MAX_STREAM_FN_BUFFER_BYTES = 16 * 1024 * 1024;
 
 export type DiagnosticParseContext = {
     inputFilename?: string;
@@ -53,15 +55,19 @@ export type AsyncDiagnosticStreamFn = (
     context: DiagnosticParseContext,
 ) => AsyncIterable<Diagnostic>;
 
-/** Declarative specification for how a compiler or tool extracts structured diagnostics. */
-export type DiagnosticExtractorSpec =
+/** Synchronous extractor specs supported by push/flush extractors, composite pipelines, and transforms. */
+export type SyncDiagnosticExtractorSpec =
     | {kind: 'sarif'; source?: string}
     | {kind: 'json-sarif'; mapper: JsonToSarifFieldMap | JsonToSarifMapper; source?: string}
     | {kind: 'problem-matcher'; matcher: ProblemMatcher | readonly ProblemMatcher[]; source?: string}
     | {kind: 'stream-fn'; parse: DiagnosticStreamFn; source?: string}
-    | {kind: 'async-stream-fn'; parse: AsyncDiagnosticStreamFn; source?: string}
     | {kind: 'custom'; create: (context: DiagnosticParseContext) => DiagnosticStreamExtractor}
-    | {kind: 'composite'; extractors: readonly DiagnosticExtractorSpec[]};
+    | {kind: 'composite'; extractors: readonly SyncDiagnosticExtractorSpec[]};
+
+/** Declarative specification for how a compiler or tool extracts structured diagnostics. */
+export type DiagnosticExtractorSpec =
+    | SyncDiagnosticExtractorSpec
+    | {kind: 'async-stream-fn'; parse: AsyncDiagnosticStreamFn; source?: string};
 
 /** Strictly validates an external diagnostic documentation URL (only `https:` permitted). */
 export function sanitizeHttpsUrl(raw: string | undefined): string | undefined {
@@ -148,13 +154,55 @@ export function normalizeDiagnosticFile(
         }
         const root = path.dirname(context.inputFilename);
         if (root && root !== '.') {
-            const rel = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
+            const resolved = path.resolve(root, file);
+            const rel = path.relative(root, resolved).split(path.sep).join('/');
+            // Avoid turning sandbox `/app/...` paths into `../../app/...` when inputFilename is a host temp path
+            if (rel.startsWith('../') && file.startsWith('/app/')) {
+                return maskRootdir(file).replace(/^\.\//, '');
+            }
             return rel;
         }
     }
 
     file = maskRootdir(file).replace(/^\.\//, '');
     return file;
+}
+
+/**
+ * Re-normalises diagnostic file paths once `filenameTransform(inputFilename)` is known (e.g. under nsjail/firejail
+ * where the compiler saw `/app/example.cpp` while the host input path was `/tmp/ce-.../example.cpp`).
+ */
+export function remapDiagnosticFiles(
+    diagnostics: readonly Diagnostic[],
+    context: DiagnosticParseContext,
+): Diagnostic[] {
+    if (diagnostics.length === 0) return [];
+    return diagnostics.map(diag => ({
+        ...diag,
+        ...(diag.location && {
+            location: {
+                ...diag.location,
+                ...(diag.location.file !== undefined && {
+                    file: normalizeDiagnosticFile(diag.location.file, context),
+                }),
+            },
+        }),
+        ...(diag.related && {
+            related: diag.related.map(rel => ({
+                ...rel,
+                ...(rel.file !== undefined && {file: normalizeDiagnosticFile(rel.file, context)}),
+            })),
+        }),
+        ...(diag.fixes && {
+            fixes: diag.fixes.map(fix => ({
+                ...fix,
+                edits: fix.edits.map(edit => ({
+                    ...edit,
+                    ...(edit.file !== undefined && {file: normalizeDiagnosticFile(edit.file, context)}),
+                })),
+            })),
+        }),
+    }));
 }
 
 /** Converts a structured `Diagnostic` into a legacy `ResultLineTag` for backwards-compatible consumers. */

@@ -121,6 +121,7 @@ import {
     type DiagnosticExtractorSpec,
     DiagnosticStream,
     enrichResultLinesWithDiagnostics,
+    remapDiagnosticFiles,
 } from './diagnostics/index.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
@@ -803,9 +804,11 @@ export class BaseCompiler {
         streamedStderr.push(...stderrExtractor.flush());
         streamedStdout.push(...stdoutExtractor.flush());
 
-        const streamedDiagnostics = [...streamedStderr, ...streamedStdout];
-        if (streamedDiagnostics.length > 0) {
-            result.streamedDiagnostics = streamedDiagnostics;
+        if (streamedStderr.length > 0 || streamedStdout.length > 0) {
+            result.streamedDiagnostics = {
+                stderr: streamedStderr,
+                stdout: streamedStdout,
+            };
         }
 
         return {
@@ -2848,19 +2851,30 @@ export class BaseCompiler {
 
     protected processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
         const result = utils.processExecutionResult(input, inputFilename);
-        if (input.streamedDiagnostics && input.streamedDiagnostics.length > 0) {
-            result.stderr = enrichResultLinesWithDiagnostics(result.stderr, input.streamedDiagnostics);
-            result.diagnostics = input.streamedDiagnostics;
+        const context = {
+            inputFilename,
+            sourceName: this.compiler.name,
+        };
+        if (input.streamedDiagnostics) {
+            const stderrDiags = remapDiagnosticFiles(input.streamedDiagnostics.stderr, context);
+            const stdoutDiags = remapDiagnosticFiles(input.streamedDiagnostics.stdout, context);
+            if (stderrDiags.length > 0) {
+                result.stderr = enrichResultLinesWithDiagnostics(result.stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                result.stdout = enrichResultLinesWithDiagnostics(result.stdout, stdoutDiags);
+            }
+            const combined = [...stderrDiags, ...stdoutDiags];
+            if (combined.length > 0) {
+                result.diagnostics = combined;
+            }
             return result;
         }
 
         const spec = this.getDiagnosticExtractor();
         if (!spec) return result;
 
-        const stream = new DiagnosticStream(spec, {
-            inputFilename,
-            sourceName: this.compiler.name,
-        });
+        const stream = new DiagnosticStream(spec, context);
         const stderrDiags = stream.parseText(input.stderr);
         const stdoutDiags = stream.parseText(input.stdout);
 

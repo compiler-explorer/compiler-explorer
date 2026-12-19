@@ -137,10 +137,12 @@ function resultLineToDiagnostic(line: ResultLine, lineIndex: number, source?: st
 export function collectCompilationDiagnostics(result: CompilationResult, defaultSource?: string): Diagnostic[] {
     const out: Diagnostic[] = [];
     const seen = new Set<string>();
-    const structuredLocations = new Set<string>();
+    const structuredKeys = new Set<string>();
+    const structuredSourcesWithLines = new Set<string>();
 
     function pushStructured(diags: readonly Diagnostic[] | undefined, source?: string) {
         if (!diags) return;
+        const scopeSource = source ?? '';
         for (const raw of diags) {
             const url = sanitizeDiagnosticUrl(raw.code?.url);
             const code = raw.code ? {value: raw.code.value, ...(url && {url})} : undefined;
@@ -152,8 +154,13 @@ export function collectCompilationDiagnostics(result: CompilationResult, default
             const key = diagnosticDedupeKey(diag);
             if (seen.has(key)) continue;
             seen.add(key);
+            if (diag.lineIndex !== undefined) {
+                structuredSourcesWithLines.add(`${scopeSource}\0${diag.lineIndex}`);
+            }
             if (diag.location) {
-                structuredLocations.add(`${diag.severity}\0${diag.location.file ?? ''}\0${diag.location.line}`);
+                structuredKeys.add(
+                    `${scopeSource}\0${diag.severity}\0${diag.location.file ?? ''}\0${diag.location.line}\0${diag.location.column ?? ''}`,
+                );
             }
             out.push(diag);
         }
@@ -161,15 +168,20 @@ export function collectCompilationDiagnostics(result: CompilationResult, default
 
     function pushLegacyLines(lines: readonly ResultLine[] | undefined, source?: string) {
         if (!lines) return;
+        const scopeSource = source ?? '';
         for (let i = 0; i < lines.length; i++) {
             const diag = resultLineToDiagnostic(lines[i], i, source);
             if (!diag) continue;
             const key = diagnosticDedupeKey(diag);
             if (seen.has(key)) continue;
-            // Avoid duplicating a line already emitted by a structured extractor at the same severity+file+line
+            // Suppress only when the SAME source already produced a structured diagnostic for this output line
+            // or exact (source, severity, file, line, column) coordinate — preserving distinct errors and tool tags.
+            if (structuredSourcesWithLines.has(`${scopeSource}\0${i}`)) continue;
             if (
                 diag.location &&
-                structuredLocations.has(`${diag.severity}\0${diag.location.file ?? ''}\0${diag.location.line}`)
+                structuredKeys.has(
+                    `${scopeSource}\0${diag.severity}\0${diag.location.file ?? ''}\0${diag.location.line}\0${diag.location.column ?? ''}`,
+                )
             ) {
                 continue;
             }

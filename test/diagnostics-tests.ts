@@ -669,6 +669,29 @@ describe('Diagnostics streaming & extractors', () => {
             expect(readJsonField({a: 1}, 'constructor.name')).toBeUndefined();
             expect(readJsonField({a: 1}, 'prototype')).toBeUndefined();
         });
+
+        it('recovers from non-JSON bracket/quote lines and rejects non-numeric line strings', () => {
+            const mapper = defineJsonToSarifMapper({
+                toolName: 'tool',
+                message: 'msg',
+                location: {file: 'file', line: 'line'},
+            });
+            const raw = [
+                '[note] compiler banner with "unclosed quote',
+                '    {',
+                '        int x = "also unclosed;',
+                JSON.stringify({file: 'a.cpp', line: '12abc', msg: 'bad line int'}),
+                JSON.stringify({file: 'a.cpp', line: 9, msg: 'recovered diagnostic'}),
+            ].join('\n');
+
+            const diags = new DiagnosticStream(mapper.toExtractorSpec()).parseText(raw);
+            expect(diags).toHaveLength(2);
+            expect(diags[0].location).toBeUndefined();
+            expect(diags[1]).toMatchObject({
+                message: 'recovered diagnostic',
+                location: {file: 'a.cpp', line: 9},
+            });
+        });
     });
 
     describe('Node & Web streaming APIs', () => {

@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import * as Sentry from '@sentry/node';
@@ -158,13 +159,17 @@ export class GCCParser extends BaseParser {
         }
     }
 
+    protected getSarifProbeLanguage(): string {
+        return 'c++';
+    }
+
     async checkAndSetSarifIfSupported() {
         const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
             '-fsyntax-only',
             '-fdiagnostics-format=sarif-stderr',
             '-x',
-            'c++',
-            '/dev/null',
+            this.getSarifProbeLanguage(),
+            os.devNull,
         ]);
         if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
             this.compiler.compiler.supportsSarif = true;
@@ -283,13 +288,17 @@ export class GCCParser extends BaseParser {
 export class ClangParser extends BaseParser {
     mllvmOptions = new Set<string>();
 
+    protected getSarifProbeLanguage(): string {
+        return 'c++';
+    }
+
     async checkAndSetSarifIfSupported() {
         const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
             '-fsyntax-only',
             '-fdiagnostics-format=sarif',
             '-x',
-            'c++',
-            '/dev/null',
+            this.getSarifProbeLanguage(),
+            os.devNull,
         ]);
         if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
             this.compiler.compiler.supportsSarif = true;
@@ -353,7 +362,7 @@ export class ClangParser extends BaseParser {
         if (this.hasSupportStartsWith(options, '--target=')) this.compiler.compiler.supportsTargetIs = true;
         if (this.hasSupportStartsWith(options, '--target ')) this.compiler.compiler.supportsTarget = true;
 
-        if (keys.length > 0) {
+        if (this.hasSupport(options, '-fsyntax-only') && this.hasSupport(options, '-fcolor-diagnostics')) {
             await this.checkAndSetSarifIfSupported();
         }
     }
@@ -521,15 +530,26 @@ export class GCCCParser extends GCCParser {
     override getLanguageSpecificHelpFlags(): string[] {
         return ['-fsyntax-only', '--help=c'];
     }
+
+    protected override getSarifProbeLanguage(): string {
+        return 'c';
+    }
 }
 
 export class ClangCParser extends ClangParser {
     override getStdVersHelpOptions(): string[] {
         return ['-std=c9999999', '-x', 'c', '/dev/null', '-c'];
     }
+
+    protected override getSarifProbeLanguage(): string {
+        return 'c';
+    }
 }
 
 export class ClangCLParser extends ClangCParser {
+    // clang-cl uses MSVC driver syntax and does not accept `-fsyntax-only -fdiagnostics-format=sarif` directly
+    override async checkAndSetSarifIfSupported() {}
+
     // clang-cl ignores --help with a warning, then fails for lack of input files
     override getMainHelpOptions(): string[] {
         return ['-help'];

@@ -46,6 +46,7 @@ import {
     DiagnosticStream,
     enrichResultLinesWithDiagnostics,
     RUSTC_PROBLEM_MATCHER,
+    remapDiagnosticFiles,
 } from '../diagnostics/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
@@ -394,20 +395,29 @@ export class RustCompiler extends BaseCompiler {
         let stdout = parseRustOutput(input.stdout, inputFilename);
         let stderr = parseRustOutput(input.stderr, inputFilename);
 
-        if (input.streamedDiagnostics && input.streamedDiagnostics.length > 0) {
-            stderr = enrichResultLinesWithDiagnostics(stderr, input.streamedDiagnostics);
+        const context = {
+            inputFilename,
+            sourceName: this.compiler.name,
+        };
+        if (input.streamedDiagnostics) {
+            const stderrDiags = remapDiagnosticFiles(input.streamedDiagnostics.stderr, context);
+            const stdoutDiags = remapDiagnosticFiles(input.streamedDiagnostics.stdout, context);
+            if (stderrDiags.length > 0) {
+                stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+            }
+            const diagnostics = [...stderrDiags, ...stdoutDiags];
             return {
                 ...input,
                 stdout,
                 stderr,
-                diagnostics: input.streamedDiagnostics,
+                ...(diagnostics.length > 0 && {diagnostics}),
             };
         }
 
-        const stream = new DiagnosticStream(this.getDiagnosticExtractor(), {
-            inputFilename,
-            sourceName: this.compiler.name,
-        });
+        const stream = new DiagnosticStream(this.getDiagnosticExtractor(), context);
         const stderrDiags = stream.parseText(input.stderr);
         const stdoutDiags = stream.parseText(input.stdout);
         if (stderrDiags.length > 0) {
