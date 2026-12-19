@@ -154,7 +154,7 @@ export default {
                     enforce: true,
                 },
                 vendors: {
-                    test: /[/\\]node_modules[/\\]/,
+                    test: /[/\\]node_modules[/\\]|fontawesome-subset\.css$/,
                     name: 'vendor',
                     chunks: chunk => chunk.name === 'main' || chunk.name === 'noscript',
                     priority: -10,
@@ -178,6 +178,7 @@ export default {
         rules: [
             {
                 test: /\.css$/,
+                exclude: /fontawesome-subset\.css$/,
                 use: [
                     {
                         loader: MiniCssExtractPlugin.loader,
@@ -186,6 +187,19 @@ export default {
                         },
                     },
                     'css-loader',
+                ],
+            },
+            {
+                test: /fontawesome-subset\.css$/,
+                use: [
+                    {
+                        loader: MiniCssExtractPlugin.loader,
+                        options: {
+                            publicPath: './',
+                        },
+                    },
+                    'css-loader',
+                    path.resolve(__dirname, 'etc/webpack/fontawesome-subset-loader.js'),
                 ],
             },
             {

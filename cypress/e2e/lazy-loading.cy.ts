@@ -308,4 +308,26 @@ describe('Lazy-loaded JS and CSS chunks', () => {
             expect(loadedJs.length, 'async chart.js chunk fetched on demand').to.be.greaterThan(0);
         });
     });
+
+    it('renders FontAwesome icons via inline SVG mask-image without loading woff2 webfonts', () => {
+        const woffRequests: string[] = [];
+        cy.intercept('GET', '**/*.woff*', req => {
+            woffRequests.push(req.url);
+        });
+        setupAndWaitForCompilation();
+
+        cy.get('.status-icon.fa-check-circle')
+            .first()
+            .then($el => {
+                const win = $el[0].ownerDocument.defaultView!;
+                const before = win.getComputedStyle($el[0], '::before');
+                const mask = before.maskImage || before.webkitMaskImage;
+                expect(mask, 'fa-check-circle ::before mask-image').to.contain('data:image/svg+xml');
+                expect(Number.parseFloat(before.width), 'fa-check-circle ::before width > 0').to.be.greaterThan(0);
+            });
+
+        cy.wrap(null).should(() => {
+            expect(woffRequests, 'zero FontAwesome woff2 requests').to.have.length(0);
+        });
+    });
 });
