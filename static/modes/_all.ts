@@ -22,77 +22,93 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import './ada-mode';
-import './algol68-mode';
-import './asm6502-mode';
+import * as monaco from 'monaco-editor';
+
+import {defineLazyRegistry} from '../lazy.js';
+
+// Core modes kept eager for the default C++ source + assembly layout.
 import './asm-mode';
-import './asmruby-mode';
-import './c3-mode';
-import './carbon-mode';
-import './clean-mode';
-import './clang-ast-mode';
-import './cmake-mode';
-import './co2-mode';
-import './cobol-mode';
-import './cppcircle-mode';
-import './cpp-for-opencl-mode';
-import './cppfront-mode';
 import './cppp-mode';
-import './cppx-blue-mode';
-import './cppx-gold-mode';
-import './crystal-mode';
-import './cuda-mode';
-import './d-mode';
-import './duckling-mode';
-import './no-highlight-mode';
-import './erlang-mode';
-import './fortran-mode';
-import './gccdump-rtl-gimple-mode';
-import './gleam-mode';
-import './glsl-mode';
-import './haskell-mode';
-import './hlsl-mode';
-import './hook-mode';
-import './hylo-mode';
-import './ispc-mode';
-import './jakt-mode';
-import './koka-mode';
-import './lean-mode';
-import './llvm-ir-mode';
-import './mach-ir-mode';
-import './mach-mode';
-import './makefile-mode';
-import './metal-mode';
-import './mlir-mode';
-import './modula2-mode';
-import './mojo-mode';
-import './nc-mode';
-import './nexium-mode';
-import './nim-mode';
-import './nix-mode';
-import './ocaml-mode';
-import './lapila-mode';
-import './mielia-mode';
-import './odin-mode';
-import './openclc-mode';
-import './pony-mode';
-import './ptx-mode';
-import './perl-concise-mode';
-import './phorm-mode';
-import './revare-mode';
-import './ruby-mode';
-import './rust-mode';
-import './sail-mode';
-import './salam-mode';
-import './slang-mode';
-import './spice-mode';
-import './spirv-mode';
-import './sway-mode';
-import './swift-mode';
-import './tablegen-mode';
-import './toml-mode';
-import './v-mode';
-import './vala-mode';
-import './wat-mode';
-import './yul-mode';
-import './zig-mode';
+
+// Non-core modes register their language IDs synchronously and fetch their tokenizer chunks on demand.
+export const lazyLanguageModes = defineLazyRegistry({
+    ada: () => import('./ada-mode'),
+    algol68: () => import('./algol68-mode'),
+    asm6502: () => import('./asm6502-mode'),
+    asmruby: () => import('./asmruby-mode'),
+    c3: () => import('./c3-mode'),
+    carbon: () => import('./carbon-mode'),
+    'clang-ast': () => import('./clang-ast-mode'),
+    clean: () => import('./clean-mode'),
+    cmake: () => import('./cmake-mode'),
+    co2: () => import('./co2-mode'),
+    cobol: () => import('./cobol-mode'),
+    'cpp-for-opencl': () => import('./cpp-for-opencl-mode'),
+    'cpp2-cppfront': () => import('./cppfront-mode'),
+    cppcircle: () => import('./cppcircle-mode'),
+    'cppx-blue': () => import('./cppx-blue-mode'),
+    'cppx-gold': () => import('./cppx-gold-mode'),
+    crystal: () => import('./crystal-mode'),
+    cuda: () => import('./cuda-mode'),
+    d: () => import('./d-mode'),
+    duckling: () => import('./duckling-mode'),
+    erlang: () => import('./erlang-mode'),
+    fortran: () => import('./fortran-mode'),
+    'gccdump-rtl-gimple': () => import('./gccdump-rtl-gimple-mode'),
+    gleam: () => import('./gleam-mode'),
+    glsl: () => import('./glsl-mode'),
+    haskell: () => import('./haskell-mode'),
+    hlsl: () => import('./hlsl-mode'),
+    hook: () => import('./hook-mode'),
+    hylo: () => import('./hylo-mode'),
+    ispc: () => import('./ispc-mode'),
+    jakt: () => import('./jakt-mode'),
+    koka: () => import('./koka-mode'),
+    lapila: () => import('./lapila-mode'),
+    lean: () => import('./lean-mode'),
+    'llvm-ir': () => import('./llvm-ir-mode'),
+    mach: () => import('./mach-mode'),
+    'mach-ir': () => import('./mach-ir-mode'),
+    makefile: () => import('./makefile-mode'),
+    metal: () => import('./metal-mode'),
+    mielia: () => import('./mielia-mode'),
+    mlir: () => import('./mlir-mode'),
+    modula2: () => import('./modula2-mode'),
+    mojo: () => import('./mojo-mode'),
+    nc: () => import('./nc-mode'),
+    nexium: () => import('./nexium-mode'),
+    nim: () => import('./nim-mode'),
+    nix: () => import('./nix-mode'),
+    'no-highlight': () => import('./no-highlight-mode'),
+    ocaml: () => import('./ocaml-mode'),
+    odin: () => import('./odin-mode'),
+    openclc: () => import('./openclc-mode'),
+    'perl-concise': () => import('./perl-concise-mode'),
+    phorm: () => import('./phorm-mode'),
+    pony: () => import('./pony-mode'),
+    ptx: () => import('./ptx-mode'),
+    revare: () => import('./revare-mode'),
+    rubyp: () => import('./ruby-mode'),
+    rustp: () => import('./rust-mode'),
+    sail: () => import('./sail-mode'),
+    salam: () => import('./salam-mode'),
+    slang: () => import('./slang-mode'),
+    spice: () => import('./spice-mode'),
+    spirv: () => import('./spirv-mode'),
+    sway: () => import('./sway-mode'),
+    swiftp: () => import('./swift-mode'),
+    tablegen: () => import('./tablegen-mode'),
+    toml: () => import('./toml-mode'),
+    v: () => import('./v-mode'),
+    vala: () => import('./vala-mode'),
+    wat: () => import('./wat-mode'),
+    yul: () => import('./yul-mode'),
+    zig: () => import('./zig-mode'),
+});
+
+for (const id of lazyLanguageModes.keys) {
+    monaco.languages.register({id});
+    monaco.languages.onLanguage(id, () => {
+        void lazyLanguageModes.load(id);
+    });
+}

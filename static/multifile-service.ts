@@ -22,11 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import JSZip from 'jszip';
 import path from 'path-browserify';
 import _ from 'underscore';
 
 import {unwrap} from '../shared/assert.js';
+import {defineLazyLoader} from './lazy.js';
+
+const jsZipLoader = defineLazyLoader(() => import('jszip').then(m => m.default));
+
 import {
     type BuildSystemDescriptor,
     getBuildSystemByManifestFilename,
@@ -161,6 +164,7 @@ export class MultifileService {
         const zipFilename = path.basename(f.name, '.zip');
         // A loaded project is most often a CMake one, so keep looking for CMakeLists.txt when no build system is set.
         const mainSourcefilename = this.getBuildSystemDescriptor()?.manifestFilename ?? this.cmakeMainSourceFilename;
+        const JSZip = await jsZipLoader.load();
         const zip = await JSZip.loadAsync(f);
 
         zip.forEach(async (relativePath, zipEntry) => {
@@ -201,6 +205,7 @@ export class MultifileService {
     }
 
     public async saveProjectToZipfile(callback: (any) => void) {
+        const JSZip = await jsZipLoader.load();
         const zip = new JSZip();
 
         this.forEachFile((file: MultifileFile) => {

@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +30,6 @@ import {fileURLToPath} from 'node:url';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 import CssMinimizerPlugin from 'css-minimizer-webpack-plugin';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
-import MonacoEditorWebpackPlugin from 'monaco-editor-webpack-plugin';
 import TerserPlugin from 'terser-webpack-plugin';
 import Webpack from 'webpack';
 import {WebpackManifestPlugin} from 'webpack-manifest-plugin';
@@ -52,58 +50,10 @@ const manifestPath = path.resolve(__dirname, 'out', 'dist');
 const staticPath = path.resolve(__dirname, 'out', 'webpack', 'static');
 const hasGit = fs.existsSync(path.resolve(__dirname, '.git'));
 
-// monaco-editor-webpack-plugin computes a worker's [contenthash] from its tiny entry stub, not from the bundle webpack
-// builds from it, so toolchain changes alter the worker's bytes without altering its name. The CDN requires a name to
-// always map to the same bytes, so fold the versions of everything that shapes the bundle into the name.
-const workerBuildPackages = [
-    'monaco-editor',
-    'monaco-editor-webpack-plugin',
-    'terser',
-    'terser-webpack-plugin',
-    'webpack',
-];
-function installedVersion(pkg: string): string {
-    return JSON.parse(fs.readFileSync(path.resolve(__dirname, 'node_modules', pkg, 'package.json'), 'utf8')).version;
-}
-const workerBuildSalt = createHash('sha256')
-    .update(
-        workerBuildPackages.map(pkg => `${pkg}@${installedVersion(pkg)}`).join('\n'),
-    )
-    .digest('hex')
-    .slice(0, 8);
-
 const plugins: Webpack.WebpackPluginInstance[] = [
-    new MonacoEditorWebpackPlugin({
-        languages: [
-            'cpp',
-            'go',
-            'pascal',
-            'perl',
-            'python',
-            'rust',
-            'swift',
-            'java',
-            'julia',
-            'kotlin',
-            'scala',
-            'ruby',
-            'csharp',
-            'fsharp',
-            'vb',
-            'dart',
-            'typescript',
-            'solidity',
-            'scheme',
-            'objective-c',
-            'elixir',
-            'clojure',
-            'lua',
-            'xml',
-        ],
-        filename: isDev ? '[name].worker.js' : `[name].worker.${workerBuildSalt}.[contenthash].js`,
-    }),
     new MiniCssExtractPlugin({
         filename: isDev ? '[name].css' : '[name].[contenthash].css',
+        chunkFilename: isDev ? '[name].chunk.css' : '[name].[contenthash].css',
     }),
     new WebpackManifestPlugin({
         fileName: path.resolve(manifestPath, 'manifest.json'),
@@ -111,6 +61,11 @@ const plugins: Webpack.WebpackPluginInstance[] = [
     }),
     new Webpack.DefinePlugin({
         'window.PRODUCTION': JSON.stringify(!isDev),
+        __SENTRY_DEBUG__: JSON.stringify(false),
+        __SENTRY_TRACING__: JSON.stringify(false),
+        __RRWEB_EXCLUDE_IFRAME__: JSON.stringify(true),
+        __RRWEB_EXCLUDE_SHADOW_DOM__: JSON.stringify(true),
+        __SENTRY_EXCLUDE_REPLAY_WORKER__: JSON.stringify(true),
     }),
     new CopyWebpackPlugin({
         patterns: [{from: './public', to: staticPath}],
@@ -126,9 +81,20 @@ export default {
     entry: {
         main: './static/main.ts',
         noscript: './static/noscript.ts',
+        'editor.worker': {
+            import: 'monaco-editor/editor/editor.worker',
+            runtime: false,
+            chunkLoading: false,
+        },
+        'ts.worker': {
+            import: 'monaco-editor/languages/features/typescript/ts.worker',
+            runtime: false,
+            chunkLoading: false,
+        },
     },
     output: {
         filename: isDev ? '[name].js' : '[name].[contenthash].js',
+        chunkFilename: isDev ? '[name].chunk.js' : '[name].[contenthash].js',
         path: staticPath,
     },
     cache: {
@@ -154,6 +120,15 @@ export default {
             // The package's "browser" export is a UMD bundle with its own copy of monaco-editor inlined, which
             // is out of step with ours. The exports map blocks deep imports, hence the absolute path.
             'monaco-vim$': path.resolve(__dirname, 'node_modules/monaco-vim/dist/index.mjs'),
+            // Monaco's internal workers.js side-effect-imports all 64 editor features; keep only createWebWorker.
+            'monaco-editor/esm/vs/internal/common/workers.js$': path.resolve(
+                __dirname,
+                'etc/webpack/monaco-workers-shim.js',
+            ),
+            'monaco-editor/internal/common/workers.js$': path.resolve(
+                __dirname,
+                'etc/webpack/monaco-workers-shim.js',
+            ),
         },
         fallback: {
             path: 'path-browserify',
@@ -174,7 +149,7 @@ export default {
                 vendors: {
                     test: /[/\\]node_modules[/\\]/,
                     name: 'vendor',
-                    chunks: 'all',
+                    chunks: chunk => chunk.name === 'main' || chunk.name === 'noscript',
                     priority: -10,
                 },
             },

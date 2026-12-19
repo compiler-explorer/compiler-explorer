@@ -72,6 +72,13 @@ html(lang="en")
 
     block scripts
         div#config(extraOptions=encodeURIComponent(compilerExplorerOptions), httpRoot=httpRoot, staticRoot=staticRoot, optionsHash=optionsHash)
+        script
+          | window.MonacoEnvironment = {
+          |   getWorkerUrl: function (_moduleId, label) {
+          |     if (label === 'typescript' || label === 'javascript') return !{JSON.stringify(require("ts.worker.js"))};
+          |     return !{JSON.stringify(require("editor.worker.js"))};
+          |   }
+          | };
         script(src=require("runtime.js"))
         script(src=require("vendor.js"))
         script(src=require("main.js"))

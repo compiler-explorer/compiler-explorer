@@ -27,6 +27,7 @@ import $ from 'jquery';
 import {editor} from 'monaco-editor';
 
 import {isString} from '../shared/common-utils.js';
+import {defineLazyRegistry} from './lazy.js';
 import {options} from './options.js';
 import {SiteSettings} from './settings.js';
 
@@ -564,6 +565,21 @@ editor.defineTheme('ce-one-dark', {
 // context menus in an editor's container, outside `.monaco-editor`.
 editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
 
+export const lazyThemeStylesheets = defineLazyRegistry<'one-dark' | 'pink', unknown>({
+    'one-dark': () => import('./styles/themes/one-dark-theme.css'),
+    pink: () => import('./styles/themes/pink-theme.css'),
+});
+
+function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmitter): void {
+    if (!lazyThemeStylesheets.has(themePath) || lazyThemeStylesheets.isLoaded(themePath)) return;
+    void lazyThemeStylesheets
+        .load(themePath)
+        .then(() => {
+            eventHub.emit('resize');
+        })
+        .catch(() => {});
+}
+
 export class Themer {
     private currentTheme: Theme | null = null;
     private isSystemTheme = false;
@@ -604,6 +620,7 @@ export class Themer {
                 (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
             theme = prefersDark ? themes.dark : themes.default;
         }
+        loadThemeStylesheet(theme.path, this.eventHub);
         if (this.currentTheme === theme) {
             document.documentElement.dataset.theme = theme.path;
             return;

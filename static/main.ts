@@ -28,6 +28,7 @@ import {SentryCapture, setSentryLayout} from './sentry.js';
 
 // Then configure the options so that window.staticRoot/httpRoot are set
 import './options.js';
+import './monaco-setup.js';
 
 import 'whatwg-fetch';
 import '@popperjs/core';
@@ -57,9 +58,9 @@ import * as BootstrapUtils from './bootstrap-utils.js';
 import {ComponentConfig, ComponentStateMap, GoldenLayoutConfig} from './components.interfaces.js';
 import * as Components from './components.js';
 import {createDragSource, createLayoutItem, toGoldenLayoutConfig} from './components.js';
-import changelogDocument from './generated/changelog.pug';
 import cookiesDocument from './generated/cookies.pug';
 import privacyDocument from './generated/privacy.pug';
+import {generatedDocs} from './generated-docs.js';
 import {CompilerExplorerOptions} from './global.js';
 import * as History from './history.js';
 import {Hub} from './hub.js';
@@ -218,8 +219,9 @@ function setupButtons(options: CompilerExplorerOptions, hub: Hub) {
     });
 
     $('#changes').on('click', () => {
-        // TODO(jeremy-rifkin): Fix types
-        alertSystem.alert('Changelog', changelogDocument.text);
+        void generatedDocs.load('changelog').then(changelogDocument => {
+            alertSystem.alert('Changelog', changelogDocument.text);
+        });
     });
 
     $.get(window.location.origin + window.httpRoot + 'bits/icons.html')
