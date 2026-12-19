@@ -415,6 +415,24 @@ describe('llvm-ir processIr filters', () => {
             expect(result.asm[1].source).toEqual({file: null, line: 2, column: 33});
         });
 
+        it('should pass over an inlinedAt frame with no file information', async () => {
+            const ir = [
+                'define void @f() !dbg !4 {',
+                '  ret void, !dbg !2',
+                '}',
+                '!1 = !DIFile(filename: "/usr/include/header.h", directory: "")',
+                '!2 = !DILocation(line: 10, scope: !5, inlinedAt: !3)',
+                '!3 = !DILocation(line: 20, scope: !6, inlinedAt: !7)',
+                '!4 = distinct !DISubprogram(name: "f", scope: !8, file: !8, line: 1)',
+                '!5 = distinct !DISubprogram(name: "g", scope: !1, file: !1, line: 9)',
+                '!6 = distinct !DISubprogram(name: "h", line: 19)',
+                '!7 = !DILocation(line: 2, column: 5, scope: !4)',
+                '!8 = !DIFile(filename: "/app/example.cpp", directory: "/app")',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({file: null, line: 2, column: 5});
+        });
+
         it('should stop on an inlinedAt cycle', async () => {
             const ir = [
                 'define void @f() {',

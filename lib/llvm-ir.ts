@@ -106,28 +106,24 @@ export class LlvmIrParser {
         this.libraryFunctionDefine = /^define\s+.*@jfptr_/;
     }
 
-    getFileName(debugInfo: Record<string, MetaNode>, scope: string): string | null {
-        const stdInLooking = /.*<stdin>|^-$|example\.[^/]+$|<source>/;
+    // Returns undefined when the scope chain has no file information.
+    private findFilename(debugInfo: Record<string, MetaNode>, scope: string): string | undefined {
+        const node = debugInfo[scope];
+        if (!node) return undefined;
+        if (node.filename) return node.filename;
+        if (node.file) return this.findFilename(debugInfo, node.file);
+        if (node.scope) return this.findFilename(debugInfo, node.scope);
+        return undefined;
+    }
 
-        if (!debugInfo[scope]) {
-            // No such meta info.
-            return null;
-        }
-        // MetaInfo is a file node
-        if (debugInfo[scope].filename) {
-            const filename = debugInfo[scope].filename;
-            return stdInLooking.test(filename!) ? null : filename!;
-        }
-        // MetaInfo has a file reference.
-        if (debugInfo[scope].file) {
-            return this.getFileName(debugInfo, debugInfo[scope].file!);
-        }
-        if (!debugInfo[scope].scope) {
-            // No higher scope => can't find file.
-            return null;
-        }
-        // "Bubbling" up.
-        return this.getFileName(debugInfo, debugInfo[scope].scope!);
+    private isUserSourceFile(filename: string): boolean {
+        return /.*<stdin>|^-$|example\.[^/]+$|<source>/.test(filename);
+    }
+
+    // Null for the user's source, and also when the scope has no file information.
+    getFileName(debugInfo: Record<string, MetaNode>, scope: string): string | null {
+        const filename = this.findFilename(debugInfo, scope);
+        return filename === undefined || this.isUserSourceFile(filename) ? null : filename;
     }
 
     getSourceLineNumber(debugInfo: Record<string, MetaNode>, scope: string): number | null {
@@ -150,7 +146,8 @@ export class LlvmIrParser {
         const visited = new Set<string>();
         let location: string | undefined = scope;
         while (location && !visited.has(location)) {
-            if (this.getFileName(debugInfo, location) === null) return location;
+            const filename = this.findFilename(debugInfo, location);
+            if (filename !== undefined && this.isUserSourceFile(filename)) return location;
             visited.add(location);
             location = debugInfo[location]?.inlinedAt;
         }
