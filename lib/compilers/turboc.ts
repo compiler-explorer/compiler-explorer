@@ -24,14 +24,21 @@
 
 import path from 'node:path';
 
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
-import {logger} from '../logger.js';
+import {CompilationEnvironment} from '../compilation-env.js';
 import {TurboCParser} from './argument-parsers.js';
 import {DosboxCompiler} from './dosbox-compiler.js';
 
 export class TurboCCompiler extends DosboxCompiler {
     static get key() {
         return 'turboc';
+    }
+
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(info, env);
+        // Turbo C's version comes from running it with no arguments.
+        this.compiler.versionFlag = [];
     }
 
     override optionsForFilter() {
@@ -44,26 +51,6 @@ export class TurboCCompiler extends DosboxCompiler {
 
     override getSharedLibraryPathsAsLdLibraryPaths(libraries: object[]) {
         return [];
-    }
-
-    override async getVersion() {
-        logger.info(`Gathering ${this.compiler.id} version information on ${this.compiler.exe}...`);
-        if (this.compiler.explicitVersion) {
-            logger.debug(`${this.compiler.id} has forced version output: ${this.compiler.explicitVersion}`);
-            return {stdout: this.compiler.explicitVersion, stderr: '', code: 0};
-        }
-        const execOptions = this.getDefaultExecOptions();
-        const versionFlag: string[] = [];
-        execOptions.timeoutMs = 0;
-        execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([]);
-
-        try {
-            const res = await this.execCompilerCached(this.compiler.exe, versionFlag, execOptions);
-            return {stdout: res.stdout, stderr: res.stderr, code: res.code};
-        } catch (err) {
-            logger.error(`Unable to get version for compiler '${this.compiler.exe}' - ${err}`);
-            return null;
-        }
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: object) {
