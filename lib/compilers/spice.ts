@@ -46,20 +46,22 @@ export class SpiceCompiler extends BaseCompiler {
         this.compiler.supportsIntel = true;
         this.compiler.supportsIrView = true;
 
-        // The --abort-after-dump option was introduced in v0.19.3. Do not use it before that.
-        if (Semver.gte(asSafeVer(this.compiler.semver), '0.19.3', true)) {
-            this.compiler.irArg = ['-ir', '--abort-after-dump'];
-            this.compiler.minIrArgs = ['-ir', '--abort-after-dump'];
-        } else {
-            this.compiler.irArg = ['-ir'];
-            this.compiler.minIrArgs = ['-ir'];
-        }
+        // Before v0.24.4 there is no --output-container, so linking can only be avoided with --abort-after-dump.
+        // That option was introduced in v0.19.3. Do not use it before that.
+        const abortArgs = this.usesAbortAfterDump() ? ['--abort-after-dump'] : [];
+        this.compiler.irArg = ['-ir', ...abortArgs];
+        this.compiler.minIrArgs = ['-ir', ...abortArgs];
 
         this.compiler.optPipeline = {
             arg: ['-llvm', '-print-after-all', '-llvm', '-print-before-all'],
             moduleScopeArg: ['-llvm', '-print-module-scope'],
             noDiscardValueNamesArg: [],
         };
+    }
+
+    private usesAbortAfterDump(): boolean {
+        const version = asSafeVer(this.compiler.semver);
+        return Semver.lt(version, '0.24.4', true) && Semver.gte(version, '0.19.3', true);
     }
 
     override getSharedLibraryPathsAsArguments() {
@@ -71,7 +73,12 @@ export class SpiceCompiler extends BaseCompiler {
         outputFilename: string,
         userOptions: string[],
     ): string[] {
-        const options = ['build', '-g', '-o', outputFilename, '--dump-to-files', '-asm', '--abort-after-dump'];
+        if (filters.execute) {
+            return ['build', '-g', '-o', outputFilename];
+        }
+
+        const objectBase = path.join(path.dirname(outputFilename), this.outputFilebase);
+        const options = ['build', '-g', '-o', objectBase, '--output-container', 'obj', '--dump-to-files', '-asm'];
 
         // The -q option to silence the compile progress bar was introduced in v0.28.2. Do not use it before that.
         if (Semver.gte(asSafeVer(this.compiler.semver), '0.28.2', true)) {
@@ -111,12 +118,16 @@ export class SpiceCompiler extends BaseCompiler {
 
     override getDefaultExecOptions(): ExecutionOptionsWithEnv {
         const opts = super.getDefaultExecOptions();
-        opts.env.SPICE_STD_DIR = path.join(path.dirname(this.compiler.exe), 'std');
+        opts.env.SPICE_STD_DIR = process.env.SPICE_STD_DIR || path.join(path.dirname(this.compiler.exe), 'std');
         return opts;
     }
 
     override runExecutable(executable: string, executeParameters: ExecutableExecutionOptions, homeDir: string) {
         return super.runExecutable(executable, executeParameters, homeDir);
+    }
+
+    override getExecutableFilename(dirPath: string, outputFilebase: string): string {
+        return path.join(dirPath, outputFilebase);
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
@@ -136,7 +147,7 @@ export class SpiceCompiler extends BaseCompiler {
 
     override getObjdumpInputFilename(inputFilename: string): string {
         const dirPath = path.dirname(inputFilename);
-        return path.join(dirPath, this.outputFilebase);
+        return path.join(dirPath, `${this.outputFilebase}.o`);
     }
 
     override filterUserOptions(userOptions: string[]): string[] {
