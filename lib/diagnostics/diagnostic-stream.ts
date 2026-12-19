@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {Diagnostic} from '../../types/diagnostics/diagnostics.interfaces.js';
+import {defineJsonToSarifMapper} from './json-to-sarif.js';
 import {CE_DEFAULT_PROBLEM_MATCHERS} from './matchers.js';
 import {createProblemMatcherExtractor} from './problem-matcher.js';
 import {createSarifExtractor} from './sarif.js';
@@ -62,6 +63,10 @@ export function createDiagnosticExtractor(
     switch (spec.kind) {
         case 'sarif':
             return createSarifExtractor(context, spec.source);
+        case 'json-sarif': {
+            const mapper = 'createExtractor' in spec.mapper ? spec.mapper : defineJsonToSarifMapper(spec.mapper);
+            return mapper.createExtractor(context, spec.source);
+        }
         case 'problem-matcher':
             return createProblemMatcherExtractor(spec.matcher, context, spec.source);
         case 'stream-fn':

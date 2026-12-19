@@ -129,7 +129,8 @@ type SarifRun = {
     results?: SarifResult[];
 };
 
-type SarifLog = {
+export type SarifLog = {
+    $schema?: string;
     version?: string;
     runs?: SarifRun[];
 };

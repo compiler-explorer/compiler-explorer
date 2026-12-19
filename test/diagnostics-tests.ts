@@ -31,13 +31,16 @@ import {
     createSarifExtractor,
     DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
     DiagnosticStream,
+    defineJsonToSarifMapper,
     diagnosticToResultLineTag,
     enrichResultLinesWithDiagnostics,
     GCC_PROBLEM_MATCHER,
+    isSarifLog,
     MSVC_PROBLEM_MATCHER,
     parseProblemLocation,
     parseSarifDocument,
     RUSTC_PROBLEM_MATCHER,
+    readJsonField,
     rustcJsonDiagnosticStream,
     sanitizeHttpsUrl,
     TSC_PROBLEM_MATCHER,
@@ -499,6 +502,170 @@ describe('Diagnostics streaming & extractors', () => {
 
             const enriched = enrichResultLinesWithDiagnostics([{text: 'raw line'}], diags);
             expect(enriched[0].tag).toEqual(tag);
+        });
+    });
+
+    describe('JsonToSarifMapper declarative field-mapping trait', () => {
+        it('maps nested JSON object records (e.g. static analyser output) directly to SARIF 2.1.0 and Diagnostics', () => {
+            const mapper = defineJsonToSarifMapper({
+                toolName: 'my-analyser',
+                records: 'issues',
+                message: ['message', 'text'],
+                severity: 'sev',
+                severityMap: {critical: 'error', minor: 'warning'},
+                code: 'ruleKey',
+                codeUrlTemplate: 'https://rules.example.com/{code}',
+                location: {
+                    file: 'file',
+                    line: 'startLine',
+                    column: 'startCol',
+                    endLine: 'endLine',
+                    endColumn: 'endCol',
+                },
+                related: {
+                    items: 'parts',
+                    file: 'file',
+                    line: 'line',
+                    column: 'col',
+                    message: 'note',
+                },
+                fixes: {
+                    items: 'quickfixes',
+                    title: 'label',
+                    edits: 'changes',
+                    edit: {
+                        file: 'file',
+                        line: 'line',
+                        column: 'col',
+                        endLine: 'endLine',
+                        endColumn: 'endCol',
+                        replacement: 'replace',
+                    },
+                },
+            });
+
+            const payload = {
+                issues: [
+                    {
+                        ruleKey: 'S100',
+                        sev: 'critical',
+                        text: 'null dereference',
+                        file: '/app/example.cpp',
+                        startLine: 8,
+                        startCol: 5,
+                        endLine: 8,
+                        endCol: 10,
+                        parts: [{file: '/app/example.cpp', line: 4, col: 3, note: 'assigned null here'}],
+                        quickfixes: [
+                            {
+                                label: 'Guard pointer',
+                                changes: [
+                                    {
+                                        file: '/app/example.cpp',
+                                        line: 8,
+                                        col: 5,
+                                        endLine: 8,
+                                        endCol: 10,
+                                        replace: 'if (p) *p',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            };
+
+            const sarif = mapper.toSarif(payload);
+            expect(isSarifLog(sarif)).toBe(true);
+            expect(sarif.runs?.[0]?.tool?.driver?.name).toBe('my-analyser');
+            expect(sarif.runs?.[0]?.tool?.driver?.rules).toEqual([
+                {id: 'S100', helpUri: 'https://rules.example.com/S100'},
+            ]);
+
+            const stream = new DiagnosticStream(mapper.toExtractorSpec(), {inputFilename: '/app/example.cpp'});
+            const diags = stream.parseText(JSON.stringify(payload));
+            expect(diags).toHaveLength(1);
+            expect(diags[0]).toEqual({
+                severity: DiagnosticSeverity.Error,
+                message: 'null dereference',
+                location: {file: 'example.cpp', line: 8, column: 5, endLine: 8, endColumn: 10},
+                code: {value: 'S100', url: 'https://rules.example.com/S100'},
+                source: 'my-analyser',
+                origin: 'sarif',
+                related: [{file: 'example.cpp', line: 4, column: 3, message: 'assigned null here'}],
+                fixes: [
+                    {
+                        title: 'Guard pointer',
+                        edits: [
+                            {
+                                file: 'example.cpp',
+                                line: 8,
+                                column: 5,
+                                endLine: 8,
+                                endColumn: 10,
+                                replacement: 'if (p) *p',
+                            },
+                        ],
+                    },
+                ],
+            });
+        });
+
+        it('streams NDJSON records with predicate filtering (`when`) and `primaryWhen` span selection across chunks', () => {
+            const mapper = defineJsonToSarifMapper({
+                toolName: 'json-compiler',
+                when: {field: 'kind', equals: 'diag'},
+                message: 'msg',
+                severity: 'level',
+                code: 'code.id',
+                location: {
+                    from: 'spans',
+                    primaryWhen: 'primary',
+                    file: 'path',
+                    line: 'line',
+                    column: 'col',
+                },
+            });
+
+            const raw = [
+                JSON.stringify({kind: 'phase', name: 'parse'}),
+                JSON.stringify({
+                    kind: 'diag',
+                    level: 'warning',
+                    code: {id: 'W42'},
+                    msg: 'shadowed binding',
+                    spans: [
+                        {path: '/app/example.rs', line: 1, col: 5, primary: false},
+                        {path: '/app/example.rs', line: 6, col: 9, primary: true},
+                    ],
+                }),
+            ].join('\n');
+
+            const extractor = createDiagnosticExtractor(
+                {kind: 'json-sarif', mapper},
+                {inputFilename: '/app/example.rs'},
+            );
+            const emitted: Diagnostic[] = [];
+            for (let i = 0; i < raw.length; i += 23) {
+                emitted.push(...extractor.push(raw.slice(i, i + 23)));
+            }
+            emitted.push(...extractor.flush());
+
+            expect(emitted).toHaveLength(1);
+            expect(emitted[0]).toMatchObject({
+                severity: DiagnosticSeverity.Warning,
+                message: 'shadowed binding',
+                code: {value: 'W42'},
+                source: 'json-compiler',
+                origin: 'sarif',
+                location: {file: 'example.rs', line: 6, column: 9},
+            });
+        });
+
+        it('blocks prototype traversal in readJsonField', () => {
+            expect(readJsonField({a: 1}, '__proto__.toString')).toBeUndefined();
+            expect(readJsonField({a: 1}, 'constructor.name')).toBeUndefined();
+            expect(readJsonField({a: 1}, 'prototype')).toBeUndefined();
         });
     });
 });

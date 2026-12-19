@@ -27,6 +27,17 @@ export {
     DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
     DiagnosticStream,
 } from './diagnostic-stream.js';
+export type {
+    JsonFieldPath,
+    JsonFixEditFieldMap,
+    JsonFixFieldMap,
+    JsonLocationFieldMap,
+    JsonRelatedFieldMap,
+    JsonSarifLevel,
+    JsonToSarifFieldMap,
+    JsonToSarifMapper,
+} from './json-to-sarif.js';
+export {defineJsonToSarifMapper, readJsonField} from './json-to-sarif.js';
 export {
     CE_DEFAULT_PROBLEM_MATCHERS,
     GCC_PROBLEM_MATCHER,
@@ -37,6 +48,7 @@ export {
     TSC_PROBLEM_MATCHER,
 } from './matchers.js';
 export {createProblemMatcherExtractor, parseProblemLocation} from './problem-matcher.js';
+export type {SarifLog} from './sarif.js';
 export {createSarifExtractor, isSarifLog, parseSarifDocument} from './sarif.js';
 export {
     createStreamFnExtractor,

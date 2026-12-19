@@ -27,6 +27,7 @@ import path from 'node:path';
 import {Diagnostic, DiagnosticSeverity, ProblemMatcher} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {Fix, MessageWithLocation, ResultLineTag} from '../../types/resultline/resultline.interfaces.js';
 import {maskRootdir} from '../utils.js';
+import type {JsonToSarifFieldMap, JsonToSarifMapper} from './json-to-sarif.js';
 
 export const MAX_DIAGNOSTICS_PER_STREAM = 5000;
 export const MAX_DIAGNOSTIC_URL_LENGTH = 2048;
@@ -55,6 +56,7 @@ export type AsyncDiagnosticStreamFn = (
 /** Declarative specification for how a compiler or tool extracts structured diagnostics. */
 export type DiagnosticExtractorSpec =
     | {kind: 'sarif'; source?: string}
+    | {kind: 'json-sarif'; mapper: JsonToSarifFieldMap | JsonToSarifMapper; source?: string}
     | {kind: 'problem-matcher'; matcher: ProblemMatcher | readonly ProblemMatcher[]; source?: string}
     | {kind: 'stream-fn'; parse: DiagnosticStreamFn; source?: string}
     | {kind: 'custom'; create: (context: DiagnosticParseContext) => DiagnosticStreamExtractor}
