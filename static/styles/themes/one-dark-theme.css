@@ -47,11 +47,11 @@ html[data-theme="one-dark"] {
     --ce-ansi-14: #76cbd6;
     --ce-ansi-15: #e6efff;
 
-    ::-webkit-scrollbar {
+    & ::-webkit-scrollbar {
         background: var(--lighter);
     }
 
-    ::-webkit-scrollbar-thumb {
+    & ::-webkit-scrollbar-thumb {
         background: color-mix(in oklab, var(--lighter), white 10%);
     }
 

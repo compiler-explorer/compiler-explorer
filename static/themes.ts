@@ -599,11 +599,10 @@ export class Themer {
     public setTheme(theme: Theme) {
         this.isSystemTheme = theme.id === 'system';
         if (this.isSystemTheme) {
-            if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                theme = themes.dark;
-            } else {
-                theme = themes.default;
-            }
+            const prefersDark =
+                this.systemColorSchemeQuery?.matches ??
+                (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            theme = prefersDark ? themes.dark : themes.default;
         }
         if (this.currentTheme === theme) {
             document.documentElement.dataset.theme = theme.path;
@@ -615,6 +614,11 @@ export class Themer {
         this.eventHub.emit('resize');
         this.currentTheme = theme;
         this.eventHub.emit('themeChange', theme);
+    }
+
+    public dispose() {
+        this.systemColorSchemeQuery?.removeEventListener?.('change', this.onSystemColorSchemeChange);
+        this.systemColorSchemeQuery = null;
     }
 
     public getCurrentTheme() {

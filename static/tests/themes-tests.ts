@@ -90,9 +90,12 @@ describe('Themer', () => {
         expect(document.documentElement.dataset.theme).toBe(theme.path);
     });
 
-    it('updates data-theme live when OS colour scheme changes under system theme', () => {
+    it('updates data-theme live when OS colour scheme changes under system theme and cleans up on dispose', () => {
         let matches = false;
         let changeListener: (() => void) | undefined;
+        const removeEventListener = vi.fn(() => {
+            changeListener = undefined;
+        });
         vi.spyOn(window, 'matchMedia').mockImplementation(
             () =>
                 ({
@@ -102,11 +105,12 @@ describe('Themer', () => {
                     addEventListener: (_event: string, listener: () => void) => {
                         changeListener = listener;
                     },
+                    removeEventListener,
                 }) as unknown as MediaQueryList,
         );
         const {eventHub, emit} = makeEventHub();
 
-        new Themer(eventHub, {theme: 'system'} as SiteSettings);
+        const themer = new Themer(eventHub, {theme: 'system'} as SiteSettings);
         expect(document.documentElement.dataset.theme).toBe('default');
 
         matches = true;
@@ -114,6 +118,9 @@ describe('Themer', () => {
 
         expect(document.documentElement.dataset.theme).toBe('dark');
         expect(emit).toHaveBeenLastCalledWith('themeChange', themes.dark);
+
+        themer.dispose();
+        expect(removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
     });
 });
 

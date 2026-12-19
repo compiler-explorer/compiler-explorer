@@ -110,7 +110,7 @@ html[data-theme="system"] {
     }
 }
 
-.form-check-input {
+html[data-theme] .form-check-input {
     --bs-form-check-bg: var(--ce-form-check-bg);
     --bs-border-color: var(--ce-form-check-border);
 

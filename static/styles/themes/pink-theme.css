@@ -46,11 +46,11 @@ html[data-theme="pink"] {
     --ce-ansi-14: #087f9b;
     --ce-ansi-15: #2b2129;
 
-    ::-webkit-scrollbar {
+    & ::-webkit-scrollbar {
         background: color-mix(in oklab, #1e1e1e, white 10%);
     }
 
-    ::-webkit-scrollbar-thumb {
+    & ::-webkit-scrollbar-thumb {
         background: color-mix(in oklab, #1e1e1e, white 20%);
     }
 
@@ -100,14 +100,6 @@ html[data-theme="pink"] {
 
             &.compiling {
                 background-color: var(--ce-output-compiling-bg) !important;
-            }
-        }
-
-        .content {
-            background-color: #1e1e1e !important;
-
-            .compiling {
-                background-color: #101010 !important;
             }
         }
     }

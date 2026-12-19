@@ -983,18 +983,18 @@ div.populararguments div.dropdown-menu {
 }
 
 .corporate .ces {
+    height: 20em;
     .btn {
         --bs-btn-font-size: 24px;
     }
-    height: 20em;
 }
 
 .legendary .ces {
+    height: 20em;
     .btn {
         --bs-btn-font-size: 24px;
         padding: 1em;
     }
-    height: 20em;
 }
 
 .ces-logo {
@@ -1440,6 +1440,7 @@ html[data-theme="one-dark"] {
         justify-content: space-between;
         margin-bottom: 4px;
         gap: 3px;
+        cursor: pointer;
         .title {
             flex: 1 1 auto;
         }
@@ -1451,7 +1452,6 @@ html[data-theme="one-dark"] {
                 background: rgba(0, 0, 0, 0.4);
             }
         }
-        cursor: pointer;
     }
 }
 
@@ -1636,6 +1636,17 @@ html[data-theme="one-dark"] {
     }
 }
 
+@keyframes glide {
+    0%,
+    90% {
+        background-position: 0vw;
+    }
+    90%,
+    100% {
+        background-position: 20vw;
+    }
+}
+
 #true-dark {
     .content {
         display: none; /* turned on conditionally by a script */
@@ -1666,17 +1677,6 @@ html[data-theme="one-dark"] {
         animation: glide 10s linear infinite;
 
         background-size: 200px 50px;
-
-        @keyframes glide {
-            0%,
-            90% {
-                background-position: 0vw;
-            }
-            90%,
-            100% {
-                background-position: 20vw;
-            }
-        }
 
         .dark-close {
             position: absolute;

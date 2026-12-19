@@ -34,11 +34,11 @@ html[data-theme="dark"] {
     --ce-ansi-13: #e899ff;
     --ce-ansi-14: #76eaec;
     --ce-ansi-15: #ffffff;
-    ::-webkit-scrollbar {
+    & ::-webkit-scrollbar {
         background: color-mix(in oklab, var(--ce-output-bg), white 10%);
     }
 
-    ::-webkit-scrollbar-thumb {
+    & ::-webkit-scrollbar-thumb {
         background: color-mix(in oklab, var(--ce-output-bg), white 20%);
     }
 

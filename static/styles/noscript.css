@@ -4,6 +4,39 @@ html body {
     color: var(--ce-text);
 }
 
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme]) {
+        nav.navbar.navbar-godbolt.navbar-light.bg-light {
+            background-color: var(--ce-surface) !important;
+            border-bottom: 1px solid var(--ce-border);
+        }
+
+        .btn-light {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-elevated);
+            border-color: var(--ce-border);
+        }
+
+        .dropdown-menu {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-elevated);
+            border-color: var(--ce-border);
+        }
+
+        .dropdown-item {
+            color: var(--ce-text);
+        }
+
+        textarea,
+        input,
+        select {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-subtle);
+            border-color: var(--ce-border);
+        }
+    }
+}
+
 form {
     padding: 10px;
 }
