@@ -39,11 +39,13 @@ type MetaNode = {
     line?: number;
     column?: number;
     scope?: string;
+    inlinedAt?: string;
 };
 
 export class LlvmIrParser {
     private maxIrLines: number;
     private debugReference: RegExp;
+    private moduleStart: RegExp;
     private metaNodeRe: RegExp;
     private debugMetaNodeLine: RegExp;
     private otherMetaDirective: RegExp;
@@ -72,6 +74,7 @@ export class LlvmIrParser {
         }
 
         this.debugReference = /!dbg (!\d+)/;
+        this.moduleStart = /^; ModuleID = /;
         this.metaNodeRe = /^(!\d+) = (?:distinct )?!DI([A-Za-z]+)\((.*)\)/;
         // Anchored to a line start so IR embedded as a string in assembly (e.g. clang's
         // -fsycl/-foffload `.llvm.offloading` section) isn't mistaken for IR output.
@@ -140,6 +143,20 @@ export class LlvmIrParser {
         return null;
     }
 
+    // An inlined instruction's location is in the callee. When the callee is outside the user's
+    // source (a library header, or Julia's `*` from int.jl), the call site it was inlined at is
+    // the user-visible line, so follow `inlinedAt` until a location in the user's source.
+    findUserSourceLocation(debugInfo: Record<string, MetaNode>, scope: string): string {
+        const visited = new Set<string>();
+        let location: string | undefined = scope;
+        while (location && !visited.has(location)) {
+            if (this.getFileName(debugInfo, location) === null) return location;
+            visited.add(location);
+            location = debugInfo[location]?.inlinedAt;
+        }
+        return scope;
+    }
+
     getSourceColumn(debugInfo: Record<string, MetaNode>, scope: string): number | undefined {
         if (!debugInfo[scope]) {
             return;
@@ -181,7 +198,10 @@ export class LlvmIrParser {
     async processIr(ir: string, options: LLVMIrBackendOptions) {
         const result: IRResultLine[] = [];
         const irLines = utils.splitLines(ir);
-        const debugInfo: Record<string, MetaNode> = {};
+        // Each module numbers its metadata from !0, and some compilers print several modules one
+        // after another (Julia prints one per method), so a !dbg reference resolves in its own module.
+        let debugInfo: Record<string, MetaNode> = {};
+        const lineDebugInfo = new Map<IRResultLine, Record<string, MetaNode>>();
         // Set to true initially to prevent any leading newlines as a result of filtering
         let prevLineEmpty = true;
 
@@ -245,10 +265,15 @@ export class LlvmIrParser {
                     text: newLine,
                 };
 
+                if (this.moduleStart.test(line)) {
+                    debugInfo = {};
+                }
+
                 // Non-Meta IR line. Metadata is attached to it using "!dbg !123"
                 const debugReferenceMatch = line.match(this.debugReference);
                 if (debugReferenceMatch) {
                     resultLine.scope = debugReferenceMatch[1];
+                    lineDebugInfo.set(resultLine, debugInfo);
                 }
 
                 const metaNode = this.parseMetaNode(line);
@@ -272,11 +297,13 @@ export class LlvmIrParser {
         }
 
         for (const line of result) {
-            if (!line.scope) continue;
+            const moduleDebugInfo = lineDebugInfo.get(line);
+            if (!line.scope || !moduleDebugInfo) continue;
+            const location = this.findUserSourceLocation(moduleDebugInfo, line.scope);
             line.source = {
-                file: this.getFileName(debugInfo, line.scope),
-                line: this.getSourceLineNumber(debugInfo, line.scope),
-                column: this.getSourceColumn(debugInfo, line.scope),
+                file: this.getFileName(moduleDebugInfo, location),
+                line: this.getSourceLineNumber(moduleDebugInfo, location),
+                column: this.getSourceColumn(moduleDebugInfo, location),
             };
         }
 
