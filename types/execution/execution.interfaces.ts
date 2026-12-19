@@ -38,6 +38,8 @@ export type UnprocessedExecResult = {
     timedOut: boolean;
     languageId?: string;
     truncated: boolean;
+    /** Diagnostics streamed live from stdout/stderr while the child process ran, when enabled. */
+    streamedDiagnostics?: Diagnostic[];
 };
 
 export type TypicalExecutionFunc = (

@@ -329,6 +329,9 @@ export type ExecutionOptions = {
     // Stdin
     input?: any;
     killChild?: () => void;
+    /** Optional live streaming callbacks invoked as UTF-8 chunks arrive from the child process. */
+    onStdoutChunk?: (chunk: string) => void;
+    onStderrChunk?: (chunk: string) => void;
 };
 
 export type ExecutionOptionsWithEnv = ExecutionOptions & {env: Record<string, string>};

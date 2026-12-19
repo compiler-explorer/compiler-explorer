@@ -27,6 +27,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Stream} from 'node:stream';
+import {StringDecoder} from 'node:string_decoder';
 import buffer from 'buffer';
 
 import treeKill from 'tree-kill';
@@ -164,30 +165,48 @@ export async function executeDirect(
             streams.stderr.push(Buffer.from(`\n${timeoutMessage(options)}\n`, 'utf8'));
         }, timeoutMs);
 
-    function setupStream(stream: Stream, name: 'stdout' | 'stderr') {
+    function setupStream(stream: Stream, name: 'stdout' | 'stderr', onChunk?: (chunk: string) => void) {
         if (stream === undefined) return;
         let currentLength = 0;
+        const decoder = onChunk ? new StringDecoder('utf8') : undefined;
         stream.on('data', (data: Buffer) => {
             if (streams.truncated) return;
             const newLength = currentLength + data.length;
             if (maxOutput > 0 && newLength > maxOutput) {
                 const truncatedMsg = '\n[Truncated]';
                 const spaceLeft = Math.max(maxOutput - currentLength - truncatedMsg.length, 0);
-                streams[name].push(Buffer.from(data).subarray(0, spaceLeft));
+                const slice = Buffer.from(data).subarray(0, spaceLeft);
+                streams[name].push(slice);
                 streams[name].push(Buffer.from(truncatedMsg));
+                if (onChunk && decoder) {
+                    const text = decoder.write(slice) + decoder.end();
+                    if (text) onChunk(text);
+                }
                 streams.truncated = true;
                 kill();
                 return;
             }
-            streams[name].push(Buffer.from(data));
+            const copy = Buffer.from(data);
+            streams[name].push(copy);
+            if (onChunk && decoder) {
+                const text = decoder.write(copy);
+                if (text) onChunk(text);
+            }
             currentLength = newLength;
         });
+        if (onChunk && decoder) {
+            stream.on('end', () => {
+                if (streams.truncated) return;
+                const tail = decoder.end();
+                if (tail) onChunk(tail);
+            });
+        }
         setupOnError(stream, name);
     }
 
     setupOnError(child.stdin, 'stdin');
-    setupStream(child.stdout, 'stdout');
-    setupStream(child.stderr, 'stderr');
+    setupStream(child.stdout, 'stdout', options.onStdoutChunk);
+    setupStream(child.stderr, 'stderr', options.onStderrChunk);
     child.on('exit', code => {
         logger.debug('Execution', {type: 'exited', code: code});
         if (timeout !== undefined) clearTimeout(timeout);

@@ -41,10 +41,11 @@ import {BaseCompiler} from '../base-compiler.js';
 import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {
+    createRustcJsonExtractor,
+    type DiagnosticExtractorSpec,
     DiagnosticStream,
     enrichResultLinesWithDiagnostics,
     RUSTC_PROBLEM_MATCHER,
-    rustcJsonDiagnosticStream,
 } from '../diagnostics/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
@@ -379,20 +380,34 @@ export class RustCompiler extends BaseCompiler {
         return true;
     }
 
+    protected override getDiagnosticExtractor(): DiagnosticExtractorSpec {
+        return {
+            kind: 'composite',
+            extractors: [
+                {kind: 'custom', create: ctx => createRustcJsonExtractor(ctx)},
+                {kind: 'problem-matcher', matcher: RUSTC_PROBLEM_MATCHER},
+            ],
+        };
+    }
+
     override processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
         let stdout = parseRustOutput(input.stdout, inputFilename);
         let stderr = parseRustOutput(input.stderr, inputFilename);
 
-        const stream = new DiagnosticStream(
-            {
-                kind: 'composite',
-                extractors: [
-                    {kind: 'stream-fn', parse: rustcJsonDiagnosticStream},
-                    {kind: 'problem-matcher', matcher: RUSTC_PROBLEM_MATCHER},
-                ],
-            },
-            {inputFilename, sourceName: this.compiler.name},
-        );
+        if (input.streamedDiagnostics && input.streamedDiagnostics.length > 0) {
+            stderr = enrichResultLinesWithDiagnostics(stderr, input.streamedDiagnostics);
+            return {
+                ...input,
+                stdout,
+                stderr,
+                diagnostics: input.streamedDiagnostics,
+            };
+        }
+
+        const stream = new DiagnosticStream(this.getDiagnosticExtractor(), {
+            inputFilename,
+            sourceName: this.compiler.name,
+        });
         const stderrDiags = stream.parseText(input.stderr);
         const stdoutDiags = stream.parseText(input.stdout);
         if (stderrDiags.length > 0) {

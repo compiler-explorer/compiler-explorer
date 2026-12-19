@@ -161,13 +161,16 @@ function parseRustcJsonRecord(
 }
 
 /**
- * Streaming diagnostic parser for `rustc --error-format=json` (newline-delimited JSON).
- * Yields each `Diagnostic` immediately as complete `\n`-terminated JSON lines arrive across chunks.
+ * Incremental push/flush extractor for `rustc --error-format=json` (newline-delimited JSON).
+ * Emits each `Diagnostic` immediately during `push(chunk)` as `\n`-terminated JSON lines arrive.
  */
-export function* rustcJsonDiagnosticStream(
-    chunks: Iterable<string>,
-    context: DiagnosticParseContext,
-): Generator<Diagnostic> {
+export function createRustcJsonExtractor(
+    context: DiagnosticParseContext = {},
+    defaultSource?: string,
+): DiagnosticStreamExtractor {
+    const effectiveCtx: DiagnosticParseContext = defaultSource
+        ? {...context, sourceName: context.sourceName ?? defaultSource}
+        : context;
     let pending = '';
     let lineIndex = 0;
     let emitted = 0;
@@ -178,36 +181,67 @@ export function* rustcJsonDiagnosticStream(
         if (!trimmed.startsWith('{')) return undefined;
         try {
             const parsed: unknown = JSON.parse(trimmed);
-            return parseRustcJsonRecord(parsed, context, idx);
+            return parseRustcJsonRecord(parsed, effectiveCtx, idx);
         } catch {
             return undefined;
         }
     }
 
-    for (const chunk of chunks) {
-        if (!chunk || emitted >= MAX_DIAGNOSTICS_PER_STREAM) continue;
-        let start = 0;
-        for (let i = 0; i < chunk.length; i++) {
-            if (chunk[i] === '\n') {
-                const line = pending + chunk.slice(start, i);
-                pending = '';
-                const diag = parseLine(line);
-                if (diag) {
-                    yield diag;
-                    emitted++;
-                    if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return;
+    return {
+        push(chunk: string): Diagnostic[] {
+            const out: Diagnostic[] = [];
+            if (!chunk || emitted >= MAX_DIAGNOSTICS_PER_STREAM) return out;
+            let start = 0;
+            for (let i = 0; i < chunk.length; i++) {
+                if (chunk[i] === '\n') {
+                    const line = pending + chunk.slice(start, i);
+                    pending = '';
+                    const diag = parseLine(line);
+                    if (diag) {
+                        out.push(diag);
+                        emitted++;
+                        if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return out;
+                    }
+                    start = i + 1;
                 }
-                start = i + 1;
             }
-        }
-        if (start < chunk.length) {
-            pending += chunk.slice(start);
+            if (start < chunk.length) {
+                pending += chunk.slice(start);
+            }
+            return out;
+        },
+
+        flush(): Diagnostic[] {
+            if (!pending || emitted >= MAX_DIAGNOSTICS_PER_STREAM) {
+                pending = '';
+                return [];
+            }
+            const line = pending;
+            pending = '';
+            const diag = parseLine(line);
+            if (!diag) return [];
+            emitted++;
+            return [diag];
+        },
+    };
+}
+
+/**
+ * Streaming diagnostic parser for `rustc --error-format=json` (newline-delimited JSON).
+ * Yields each `Diagnostic` immediately as complete `\n`-terminated JSON lines arrive across chunks.
+ */
+export function* rustcJsonDiagnosticStream(
+    chunks: Iterable<string>,
+    context: DiagnosticParseContext,
+): Generator<Diagnostic> {
+    const extractor = createRustcJsonExtractor(context);
+    for (const chunk of chunks) {
+        for (const diag of extractor.push(chunk)) {
+            yield diag;
         }
     }
-
-    if (pending.length > 0 && emitted < MAX_DIAGNOSTICS_PER_STREAM) {
-        const diag = parseLine(pending);
-        if (diag) yield diag;
+    for (const diag of extractor.flush()) {
+        yield diag;
     }
 }
 

@@ -59,6 +59,7 @@ export type DiagnosticExtractorSpec =
     | {kind: 'json-sarif'; mapper: JsonToSarifFieldMap | JsonToSarifMapper; source?: string}
     | {kind: 'problem-matcher'; matcher: ProblemMatcher | readonly ProblemMatcher[]; source?: string}
     | {kind: 'stream-fn'; parse: DiagnosticStreamFn; source?: string}
+    | {kind: 'async-stream-fn'; parse: AsyncDiagnosticStreamFn; source?: string}
     | {kind: 'custom'; create: (context: DiagnosticParseContext) => DiagnosticStreamExtractor}
     | {kind: 'composite'; extractors: readonly DiagnosticExtractorSpec[]};
 

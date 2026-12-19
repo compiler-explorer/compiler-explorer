@@ -51,6 +51,7 @@ export {createProblemMatcherExtractor, parseProblemLocation} from './problem-mat
 export type {SarifLog} from './sarif.js';
 export {createSarifExtractor, isSarifLog, parseSarifDocument} from './sarif.js';
 export {
+    createRustcJsonExtractor,
     createStreamFnExtractor,
     enrichResultLinesWithDiagnostics,
     rustcJsonDiagnosticStream,

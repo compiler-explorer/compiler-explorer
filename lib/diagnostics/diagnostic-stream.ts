@@ -22,6 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {type Readable, Transform} from 'node:stream';
+import {StringDecoder} from 'node:string_decoder';
+
 import {Diagnostic} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {defineJsonToSarifMapper} from './json-to-sarif.js';
 import {CE_DEFAULT_PROBLEM_MATCHERS} from './matchers.js';
@@ -71,6 +74,10 @@ export function createDiagnosticExtractor(
             return createProblemMatcherExtractor(spec.matcher, context, spec.source);
         case 'stream-fn':
             return createStreamFnExtractor(spec.parse, context, spec.source);
+        case 'async-stream-fn':
+            throw new Error(
+                'Async stream-fn extractors must be consumed via DiagnosticStream.parseAsyncChunks() or fromReadable()',
+            );
         case 'custom':
             return spec.create(context);
         case 'composite': {
@@ -167,8 +174,94 @@ export class DiagnosticStream {
         }
     }
 
+    /** Creates a Node `stream.Transform` (readableObjectMode) that emits `Diagnostic` objects as chunks arrive. */
+    createNodeTransform(): Transform {
+        const extractor = this.createExtractor();
+        const decoder = new StringDecoder('utf8');
+        const context = this.context;
+
+        return new Transform({
+            readableObjectMode: true,
+            transform(chunk: Buffer | string, _encoding, callback) {
+                try {
+                    const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+                    if (text) {
+                        for (const diag of extractor.push(text)) {
+                            this.push(finalizeDiagnostic(diag, context));
+                        }
+                    }
+                    callback();
+                } catch (err) {
+                    callback(err as Error);
+                }
+            },
+            flush(callback) {
+                try {
+                    const tail = decoder.end();
+                    if (tail) {
+                        for (const diag of extractor.push(tail)) {
+                            this.push(finalizeDiagnostic(diag, context));
+                        }
+                    }
+                    for (const diag of extractor.flush()) {
+                        this.push(finalizeDiagnostic(diag, context));
+                    }
+                    callback();
+                } catch (err) {
+                    callback(err as Error);
+                }
+            },
+        });
+    }
+
+    /** Creates a standard Web `TransformStream<string, Diagnostic>` for streaming pipelines. */
+    createWebTransform(): TransformStream<string, Diagnostic> {
+        const extractor = this.createExtractor();
+        const context = this.context;
+
+        return new TransformStream<string, Diagnostic>({
+            transform(chunk, controller) {
+                for (const diag of extractor.push(chunk)) {
+                    controller.enqueue(finalizeDiagnostic(diag, context));
+                }
+            },
+            flush(controller) {
+                for (const diag of extractor.flush()) {
+                    controller.enqueue(finalizeDiagnostic(diag, context));
+                }
+            },
+        });
+    }
+
+    /** Streams diagnostics asynchronously from any Node `Readable` (`child.stderr`, file stream, etc.). */
+    async *fromReadable(readable: Readable): AsyncGenerator<Diagnostic> {
+        const decoder = new StringDecoder('utf8');
+        async function* decodedChunks(): AsyncGenerator<string> {
+            for await (const chunk of readable) {
+                const text = typeof chunk === 'string' ? chunk : decoder.write(chunk as Buffer);
+                if (text) yield text;
+            }
+            const tail = decoder.end();
+            if (tail) yield tail;
+        }
+        yield* this.parseAsyncChunks(decodedChunks());
+    }
+
     /** Asynchronously yields diagnostics as chunks arrive from an `AsyncIterable<string>`. */
     async *parseAsyncChunks(chunks: AsyncIterable<string>): AsyncGenerator<Diagnostic> {
+        if (this.spec.kind === 'async-stream-fn') {
+            const effectiveCtx: DiagnosticParseContext = this.spec.source
+                ? {...this.context, sourceName: this.context.sourceName ?? this.spec.source}
+                : this.context;
+            let emitted = 0;
+            for await (const raw of this.spec.parse(chunks, effectiveCtx)) {
+                if (emitted >= MAX_DIAGNOSTICS_PER_STREAM) return;
+                yield finalizeDiagnostic({...raw, origin: raw.origin ?? 'stream'}, effectiveCtx);
+                emitted++;
+            }
+            return;
+        }
+
         const extractor = this.createExtractor();
         for await (const chunk of chunks) {
             for (const diag of extractor.push(chunk)) {

@@ -363,6 +363,15 @@ export class DiagnosticsOutline {
         }
     }
 
+    /** Creates a Web `WritableStream<Diagnostic>` sink so streaming responses can pipe directly into the outline. */
+    public createWritableStream(): WritableStream<Diagnostic> {
+        return new WritableStream<Diagnostic>({
+            write: diag => {
+                this.appendDiagnostics([diag]);
+            },
+        });
+    }
+
     private matchesFilter(diag: Diagnostic): boolean {
         if (this.activeFilter === 'all') return true;
         return severityMeta(diag.severity).key === this.activeFilter;

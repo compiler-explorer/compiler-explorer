@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Readable} from 'node:stream';
+
 import {describe, expect, it} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {DiagnosticExtractorSpec} from '../lib/diagnostics/index.js';
+import {executeDirect} from '../lib/exec.js';
 import {ToolEnv} from '../lib/tooling/base-tool.interface.js';
 import {BaseTool} from '../lib/tooling/base-tool.js';
 import {DiagnosticSeverity} from '../types/diagnostics/diagnostics.interfaces.js';
@@ -215,6 +218,36 @@ describe('Compiler & Tool diagnostic extraction integration', () => {
             code: {value: 'modernize-use-auto'},
             source: 'clang-tidy',
             location: {file: 'example.cpp', line: 5, column: 3},
+        });
+    });
+
+    it('streams diagnostics live during executeDirect child process execution and via streamDiagnosticsFromReadable', async () => {
+        const chunks: string[] = [];
+        const execRes = await executeDirect(
+            process.execPath,
+            ['-e', 'process.stderr.write("<source>:7:3: error: live streamed failure\\n")'],
+            {
+                onStderrChunk: chunk => chunks.push(chunk),
+            },
+        );
+        expect(execRes.code).toBe(0);
+        expect(chunks.join('')).toContain('live streamed failure');
+
+        const ce = makeCompilationEnvironment({languages}) as unknown as CompilationEnvironment;
+        const compiler = new TestableCompiler(
+            makeFakeCompilerInfo({lang: 'c++', exe: '/usr/bin/g++', name: 'g++ 16', supportsSarif: true}),
+            ce,
+        );
+        const readable = Readable.from(['<source>:7:3: error: ', 'live streamed failure\n']);
+        const streamed: unknown[] = [];
+        for await (const d of compiler.streamDiagnosticsFromReadable(readable, '/app/example.cpp')) {
+            streamed.push(d);
+        }
+        expect(streamed).toHaveLength(1);
+        expect(streamed[0]).toMatchObject({
+            severity: DiagnosticSeverity.Error,
+            message: 'live streamed failure',
+            location: {file: 'example.cpp', line: 7, column: 3},
         });
     });
 });

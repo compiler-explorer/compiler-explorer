@@ -25,6 +25,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type {Readable} from 'node:stream';
 
 import * as PromClient from '@prometheus-io/client';
 import {default as PQueue} from 'p-queue';
@@ -74,6 +75,7 @@ import type {
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import type {CompilerInfo, PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
+import type {Diagnostic} from '../types/diagnostics/diagnostics.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -767,12 +769,61 @@ export class BaseCompiler {
             execOptions.customCwd = path.dirname(inputFilename);
         }
 
-        const result = await this.exec(compiler, options, execOptions);
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) {
+            const result = await this.exec(compiler, options, execOptions);
+            return {
+                ...this.transformToCompilationResult(result, inputFilename),
+                languageId: this.getCompilerResultLanguageId(filters),
+                instructionSet: this.getInstructionSetFromCompilerArgs(options),
+            };
+        }
+
+        const streamContext = {inputFilename, sourceName: this.compiler.name};
+        const stderrExtractor = new DiagnosticStream(spec, streamContext).createExtractor();
+        const stdoutExtractor = new DiagnosticStream(spec, streamContext).createExtractor();
+        const streamedStderr: Diagnostic[] = [];
+        const streamedStdout: Diagnostic[] = [];
+
+        const prevOnStderr = execOptions.onStderrChunk;
+        const prevOnStdout = execOptions.onStdoutChunk;
+        const streamingExecOptions: ExecutionOptionsWithEnv = {
+            ...execOptions,
+            onStderrChunk: chunk => {
+                streamedStderr.push(...stderrExtractor.push(chunk));
+                prevOnStderr?.(chunk);
+            },
+            onStdoutChunk: chunk => {
+                streamedStdout.push(...stdoutExtractor.push(chunk));
+                prevOnStdout?.(chunk);
+            },
+        };
+
+        const result = await this.exec(compiler, options, streamingExecOptions);
+        streamedStderr.push(...stderrExtractor.flush());
+        streamedStdout.push(...stdoutExtractor.flush());
+
+        const streamedDiagnostics = [...streamedStderr, ...streamedStdout];
+        if (streamedDiagnostics.length > 0) {
+            result.streamedDiagnostics = streamedDiagnostics;
+        }
+
         return {
             ...this.transformToCompilationResult(result, inputFilename),
             languageId: this.getCompilerResultLanguageId(filters),
             instructionSet: this.getInstructionSetFromCompilerArgs(options),
         };
+    }
+
+    /** Streams typed diagnostics directly from a Node `Readable` (e.g. pipe or SARIF file stream). */
+    public async *streamDiagnosticsFromReadable(
+        readable: Readable,
+        inputFilename?: string,
+    ): AsyncGenerator<Diagnostic> {
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) return;
+        const stream = new DiagnosticStream(spec, {inputFilename, sourceName: this.compiler.name});
+        yield* stream.fromReadable(readable);
     }
 
     async runCompilerRawOutput(
@@ -2797,6 +2848,12 @@ export class BaseCompiler {
 
     protected processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
         const result = utils.processExecutionResult(input, inputFilename);
+        if (input.streamedDiagnostics && input.streamedDiagnostics.length > 0) {
+            result.stderr = enrichResultLinesWithDiagnostics(result.stderr, input.streamedDiagnostics);
+            result.diagnostics = input.streamedDiagnostics;
+            return result;
+        }
+
         const spec = this.getDiagnosticExtractor();
         if (!spec) return result;
 

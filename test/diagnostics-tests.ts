@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Readable} from 'node:stream';
+
 import {describe, expect, it} from 'vitest';
 
 import {
@@ -666,6 +668,81 @@ describe('Diagnostics streaming & extractors', () => {
             expect(readJsonField({a: 1}, '__proto__.toString')).toBeUndefined();
             expect(readJsonField({a: 1}, 'constructor.name')).toBeUndefined();
             expect(readJsonField({a: 1}, 'prototype')).toBeUndefined();
+        });
+    });
+
+    describe('Node & Web streaming APIs', () => {
+        it('streams diagnostics through Node Transform and fromReadable across split UTF-8 Buffer boundaries', async () => {
+            const line = Buffer.from('<source>:4:2: error: invalid token “λ” [-Winvalid]\n', 'utf8');
+            // Split right inside a multi-byte UTF-8 sequence
+            const splitPoint = line.indexOf(0xce);
+            const chunks = [line.subarray(0, splitPoint + 1), line.subarray(splitPoint + 1)];
+
+            const stream = new DiagnosticStream(DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC);
+
+            // Node Transform (objectMode)
+            const viaTransform: Diagnostic[] = [];
+            const transform = stream.createNodeTransform();
+            Readable.from(chunks).pipe(transform);
+            for await (const diag of transform) {
+                viaTransform.push(diag as Diagnostic);
+            }
+            expect(viaTransform).toHaveLength(1);
+            expect(viaTransform[0].message).toBe('invalid token “λ”');
+            expect(viaTransform[0].code).toEqual({value: '-Winvalid'});
+
+            // fromReadable AsyncGenerator
+            const viaReadable: Diagnostic[] = [];
+            for await (const diag of stream.fromReadable(Readable.from(chunks))) {
+                viaReadable.push(diag);
+            }
+            expect(viaReadable).toEqual(viaTransform);
+        });
+
+        it('streams diagnostics through Web TransformStream and async-stream-fn', async () => {
+            const stream = new DiagnosticStream(DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC);
+            const source = new ReadableStream<string>({
+                start(controller) {
+                    controller.enqueue('<source>:1:1: warning: first ');
+                    controller.enqueue('warning [-Wfirst]\n<source>:2:3: error: second\n');
+                    controller.close();
+                },
+            });
+
+            const received: Diagnostic[] = [];
+            const reader = source.pipeThrough(stream.createWebTransform()).getReader();
+            while (true) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                received.push(value);
+            }
+            expect(received).toHaveLength(2);
+            expect(received[0].severity).toBe(DiagnosticSeverity.Warning);
+            expect(received[1].severity).toBe(DiagnosticSeverity.Error);
+
+            const asyncStream = new DiagnosticStream({
+                kind: 'async-stream-fn',
+                source: 'async-tool',
+                parse: async function* (chunks) {
+                    for await (const chunk of chunks) {
+                        if (chunk.trim()) {
+                            yield {severity: DiagnosticSeverity.Error, message: chunk.trim(), location: {line: 1}};
+                        }
+                    }
+                },
+            });
+            async function* gen() {
+                yield 'first failure\n';
+                yield 'second failure\n';
+            }
+            const asyncOut: Diagnostic[] = [];
+            for await (const d of asyncStream.parseAsyncChunks(gen())) {
+                asyncOut.push(d);
+            }
+            expect(asyncOut.map(d => [d.source, d.message])).toEqual([
+                ['async-tool', 'first failure'],
+                ['async-tool', 'second failure'],
+            ]);
         });
     });
 });

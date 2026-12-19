@@ -29,6 +29,7 @@ import {SemVer} from 'semver';
 import _ from 'underscore';
 
 import {CompilationInfo, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
+import type {Diagnostic} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
@@ -228,8 +229,44 @@ export class BaseTool implements ITool {
         const toolExe = this.getToolExe(compilationInfo);
         const exeDir = path.dirname(toolExe);
 
+        const spec = this.getDiagnosticExtractor();
+        const streamContext = {
+            inputFilename: inputFilepath,
+            pathPrefix: exeDir,
+            sourceName: this.tool.name ?? this.tool.id,
+        };
+        const stderrExtractor = spec ? new DiagnosticStream(spec, streamContext).createExtractor() : undefined;
+        const parseStdout = !this.tool.languageId;
+        const stdoutExtractor =
+            spec && parseStdout ? new DiagnosticStream(spec, streamContext).createExtractor() : undefined;
+        const streamedStderr: Diagnostic[] = [];
+        const streamedStdout: Diagnostic[] = [];
+
+        const prevOnStderr = execOptions.onStderrChunk;
+        const prevOnStdout = execOptions.onStdoutChunk;
+        const streamingExecOptions =
+            stderrExtractor || stdoutExtractor
+                ? {
+                      ...execOptions,
+                      onStderrChunk: (chunk: string) => {
+                          if (stderrExtractor) streamedStderr.push(...stderrExtractor.push(chunk));
+                          prevOnStderr?.(chunk);
+                      },
+                      onStdoutChunk: (chunk: string) => {
+                          if (stdoutExtractor) streamedStdout.push(...stdoutExtractor.push(chunk));
+                          prevOnStdout?.(chunk);
+                      },
+                  }
+                : execOptions;
+
         try {
-            const result = await this.exec(toolExe, args, execOptions);
+            const result = await this.exec(toolExe, args, streamingExecOptions);
+            if (stderrExtractor) streamedStderr.push(...stderrExtractor.flush());
+            if (stdoutExtractor) streamedStdout.push(...stdoutExtractor.flush());
+            const streamedDiagnostics = [...streamedStderr, ...streamedStdout];
+            if (streamedDiagnostics.length > 0) {
+                result.streamedDiagnostics = streamedDiagnostics;
+            }
             return this.convertResult(result, inputFilepath, exeDir, compilationInfo);
         } catch (e) {
             logger.error('Error while running tool: ', e);
@@ -247,27 +284,32 @@ export class BaseTool implements ITool {
         let stderr = this.parseOutput(result.stderr, transformedFilepath, exeDir);
         let stdout = this.parseOutput(result.stdout, transformedFilepath, exeDir);
 
-        const spec = this.getDiagnosticExtractor();
         let diagnostics: ToolResult['diagnostics'];
-        if (spec) {
-            const stream = new DiagnosticStream(spec, {
-                inputFilename: transformedFilepath,
-                pathPrefix: exeDir,
-                sourceName: this.tool.name ?? this.tool.id,
-            });
-            const stderrDiags = stream.parseText(result.stderr);
-            const parseStdout = !this.tool.languageId;
-            const stdoutDiags = parseStdout ? stream.parseText(result.stdout) : [];
+        if (result.streamedDiagnostics && result.streamedDiagnostics.length > 0) {
+            stderr = enrichResultLinesWithDiagnostics(stderr, result.streamedDiagnostics);
+            diagnostics = result.streamedDiagnostics;
+        } else {
+            const spec = this.getDiagnosticExtractor();
+            if (spec) {
+                const stream = new DiagnosticStream(spec, {
+                    inputFilename: transformedFilepath,
+                    pathPrefix: exeDir,
+                    sourceName: this.tool.name ?? this.tool.id,
+                });
+                const stderrDiags = stream.parseText(result.stderr);
+                const parseStdout = !this.tool.languageId;
+                const stdoutDiags = parseStdout ? stream.parseText(result.stdout) : [];
 
-            if (stderrDiags.length > 0) {
-                stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
-            }
-            if (stdoutDiags.length > 0) {
-                stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
-            }
-            const combined = [...stderrDiags, ...stdoutDiags];
-            if (combined.length > 0) {
-                diagnostics = combined;
+                if (stderrDiags.length > 0) {
+                    stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+                }
+                if (stdoutDiags.length > 0) {
+                    stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+                }
+                const combined = [...stderrDiags, ...stdoutDiags];
+                if (combined.length > 0) {
+                    diagnostics = combined;
+                }
             }
         }
 

@@ -148,4 +148,39 @@ describe('DiagnosticsOutline widget', () => {
         outline.dispose();
         root.remove();
     });
+
+    it('accepts piped diagnostics via createWritableStream()', async () => {
+        const {root, panelEl, buttonEl} = createHostDom();
+        const outline = new DiagnosticsOutline({
+            buttonEl,
+            panelEl,
+            onJumpToLocation: () => {},
+        });
+
+        const source = new ReadableStream<Diagnostic>({
+            start(controller) {
+                controller.enqueue({
+                    severity: DiagnosticSeverity.Error,
+                    message: 'streamed error 1',
+                    location: {file: 'example.cpp', line: 1, column: 1},
+                });
+                controller.enqueue({
+                    severity: DiagnosticSeverity.Warning,
+                    message: 'streamed warning 1',
+                    location: {file: 'example.cpp', line: 2, column: 1},
+                });
+                controller.close();
+            },
+        });
+
+        await source.pipeTo(outline.createWritableStream());
+
+        expect(outline.getCounts()).toEqual({errors: 1, warnings: 1, notes: 0, total: 2});
+        expect(buttonEl.querySelector('.diag-err-count')?.textContent).toBe('1');
+        expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('1');
+        expect(panelEl.querySelectorAll('[data-cy="diag-outline-item"]')).toHaveLength(2);
+
+        outline.dispose();
+        root.remove();
+    });
 });
