@@ -2644,9 +2644,14 @@ export class BaseCompiler {
         bypassCache: BypassCache,
         executablePackageHash: string,
     ): Promise<BuildResult> {
-        const dirPath = await this.newTempDir();
+        const packaged = bypassCompilationCache(bypassCache)
+            ? undefined
+            : await this.fetchExecutablePackage(executablePackageHash);
+        const {dirPath, cached} = await this.newBuildDir(packaged, key, executablePackageHash);
+        if (cached) return cached;
+
         try {
-            const buildResult = await this.getOrBuildExecutableIn(key, bypassCache, executablePackageHash, dirPath);
+            const buildResult = await this.buildAndCacheExecutable(key, executablePackageHash, dirPath);
             // However the build went, the directory is the caller's from here: it runs what is in it, and removes it.
             if (!buildResult.dirPath) buildResult.dirPath = dirPath;
             return buildResult;
@@ -2656,17 +2661,11 @@ export class BaseCompiler {
         }
     }
 
-    private async getOrBuildExecutableIn(
+    private async buildAndCacheExecutable(
         key: CacheKey,
-        bypassCache: BypassCache,
         executablePackageHash: string,
         dirPath: string,
     ): Promise<BuildResult> {
-        if (!bypassCompilationCache(bypassCache)) {
-            const buildResult = await this.loadPackageWithExecutable(key, executablePackageHash, dirPath);
-            if (buildResult) return buildResult;
-        }
-
         let buildResult: BuildResult;
         try {
             buildResult = await this.buildExecutableInFolder(key, dirPath);
@@ -2747,10 +2746,22 @@ export class BaseCompiler {
         return false;
     }
 
-    async loadPackageWithExecutable(key: CacheKey, executablePackageHash: string, dirPath: string) {
-        const packaged = await this.fetchExecutablePackage(executablePackageHash);
-        if (!packaged) return false;
-        return await this.unpackExecutablePackage(packaged, key, executablePackageHash, dirPath);
+    private async newBuildDir(
+        packaged: Awaited<ReturnType<BaseCompiler['fetchExecutablePackage']>>,
+        key: CacheKey,
+        executablePackageHash: string,
+    ) {
+        const dirPath = await this.newTempDir();
+        if (!packaged) return {dirPath};
+
+        const cached = await this.unpackExecutablePackage(packaged, key, executablePackageHash, dirPath);
+        if (cached) return {dirPath, cached};
+
+        // The cache had a package, but it could not be used. A failed unpack or read can leave files behind, and an
+        // unpack that timed out may still be writing here. The rebuild needs an empty directory and packages all of
+        // it, so give it a fresh one.
+        await this.removeTempDir(dirPath);
+        return {dirPath: await this.newTempDir()};
     }
 
     async storePackageWithExecutable(
@@ -3660,7 +3671,8 @@ export class BaseCompiler {
 
                     // Removed only once everything is done with it: the executable is run from it, and the tools
                     // and post-processing in finishProjectBuild read from it.
-                    return await this.withTempDir(async dirPath => {
+                    const {dirPath, cached} = await this.newBuildDir(packaged, cacheKey, executablePackageHash);
+                    try {
                         const build = await this.prepareProjectBuild(
                             buildSystem,
                             parsedRequest,
@@ -3673,25 +3685,16 @@ export class BaseCompiler {
                         );
                         const {outputFilename} = build;
 
-                        let fullResult: CompilationResult | undefined;
-                        if (packaged) {
-                            // Falls through to building it if the package turns out not to be usable.
-                            const cached: CompilationResult | false = await this.unpackExecutablePackage(
-                                packaged,
-                                cacheKey,
-                                executablePackageHash,
-                                dirPath,
-                            );
-                            if (cached) {
-                                cached.retreivedFromCache = true;
-
-                                delete cached.inputFilename;
-                                delete cached.dirPath;
-                                cached.executableFilename = outputFilename;
-                                fullResult = cached;
-                            }
+                        let fullResult: CompilationResult;
+                        if (cached) {
+                            cached.retreivedFromCache = true;
+                            delete cached.inputFilename;
+                            delete cached.dirPath;
+                            cached.executableFilename = outputFilename;
+                            fullResult = cached;
+                        } else {
+                            fullResult = await this.runProjectBuild(build, parsedRequest);
                         }
-                        if (!fullResult) fullResult = await this.runProjectBuild(build, parsedRequest);
 
                         // Where the post-processing finds what was built, whichever way it got here: a package
                         // carries the path of the directory it was made in, not the one it was unpacked into.
@@ -3720,7 +3723,9 @@ export class BaseCompiler {
                             await this.storeOversizedResult(fullResult, cacheKey, cached);
                             return fullResult;
                         };
-                    });
+                    } finally {
+                        await this.removeTempDir(dirPath);
+                    }
                 },
                 {abandonIfStale: !packaged},
             ),
