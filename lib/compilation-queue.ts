@@ -22,8 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {executionAsyncId} from 'node:async_hooks';
-
 import PromClient from '@prometheus-io/client';
 
 import {PropertyGetter} from './properties.interfaces.js';
@@ -56,7 +54,8 @@ export type EnqueueOptions = {
 };
 
 export class CompilationQueue {
-    private readonly _running: Set<number> = new Set();
+    // Non-zero only while a job runs synchronously, up to its first await.
+    private _syncJobDepth = 0;
     private readonly _staleAfterMs: number;
     readonly pool: SlotPool;
 
@@ -74,12 +73,11 @@ export class CompilationQueue {
     }
 
     enqueue<Result>(job: Job<Result>, options?: EnqueueOptions): PromiseLike<Result> {
-        const enqueueAsyncId = executionAsyncId();
         const enqueuedAt = Date.now();
 
-        // If we're asked to enqueue a job when we're already in a async queued job context, just run it.
+        // If we're asked to enqueue a job from inside a queued job before its first await, just run it.
         // This prevents a deadlock.
-        if (this._running.has(enqueueAsyncId)) return job();
+        if (this._syncJobDepth > 0) return job();
         queueEnqueued.inc();
         // A job abandoned as stale holds its slot only for the moment it takes to reject it. An enqueue taking the
         // shortcut above runs in its parent's slot and isn't counted again.
@@ -98,23 +96,22 @@ export class CompilationQueue {
                         )}s)`,
                     );
                 }
-                const jobAsyncId = executionAsyncId();
-                if (this._running.has(jobAsyncId)) {
+                if (this._syncJobDepth > 0) {
                     throw new Error('somehow we entered the context twice');
                 }
                 try {
-                    this._running.add(jobAsyncId);
+                    this._syncJobDepth++;
                     const result = job();
                     // Count completion when the job settles (even by rejection), not when it
                     // merely returns its promise. Deliberately not awaited here: a job that
-                    // never settles must not hold _running (and so status().busy) forever.
+                    // never settles must not hold _syncJobDepth (and so status().busy) forever.
                     Promise.resolve(result).then(
                         () => queueCompleted.inc(),
                         () => queueCompleted.inc(),
                     );
                     return result;
                 } finally {
-                    this._running.delete(jobAsyncId);
+                    this._syncJobDepth--;
                 }
             },
             options?.highPriority ? 100 : 0,
@@ -124,7 +121,7 @@ export class CompilationQueue {
     status(): {busy: boolean; pending: number; size: number} {
         const pending = this.pool.pending;
         const size = this.pool.size;
-        const running = this._running.size;
+        const running = this._syncJobDepth;
         return {
             busy: pending > 0 || size > 0 || running > 0,
             pending,
