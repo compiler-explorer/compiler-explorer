@@ -65,6 +65,7 @@ import {CompilerExplorerOptions} from './global.js';
 import * as History from './history.js';
 import {Hub} from './hub.js';
 import {localStorage, sessionThenLocalStorage} from './local.js';
+import {preloadModeForLanguage, preloadModeForSubdomain} from './modes/_all.js';
 import {loadMonacoWorkersWithRetry} from './monaco-workers.js';
 import * as motd from './motd.js';
 import {options} from './options.js';
@@ -607,6 +608,7 @@ function sizeCheckNavHideables() {
 
 async function start() {
     takeUsersOutOfRealDark();
+    preloadModeForSubdomain(window.location.hostname);
 
     initializeResetLayoutLink();
 
@@ -631,6 +633,7 @@ async function start() {
     }
 
     const defaultLangId = getDefaultLangId(subLangId);
+    preloadModeForLanguage(languagesService.getLanguagesOrFail()[defaultLangId]?.monaco);
 
     // Cookie domains are matched as a RE against the window location. This allows a flexible
     // way that works across multiple domains (e.g. godbolt.org and compiler-explorer.com).

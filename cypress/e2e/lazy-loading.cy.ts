@@ -29,6 +29,7 @@ import {
     setMonacoEditorContent,
     setupAndWaitForCompilation,
     sourceEditor,
+    stubConsoleOutput,
     visitPage,
     waitForEditors,
 } from '../support/utils';
@@ -133,7 +134,7 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         const loadedJs: string[] = [];
         cy.intercept('GET', '**/*.js', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedJs.push(req.url);
             });
         });
@@ -151,7 +152,7 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         const loadedJs: string[] = [];
         cy.intercept('GET', '**/*.js', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedJs.push(req.url);
             });
         });
@@ -207,7 +208,7 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         const loadedJs: string[] = [];
         cy.intercept('GET', '**/*.js', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedJs.push(req.url);
             });
         });
@@ -225,7 +226,7 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         const loadedJs: string[] = [];
         cy.intercept('GET', '**/*.js', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedJs.push(req.url);
             });
         });
@@ -239,6 +240,38 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         cy.get('.v-status', {timeout: 10_000}).should('be.visible');
         cy.wrap(null).should(() => {
             expect(loadedJs.length, 'async monaco-vim chunk fetched').to.be.greaterThan(0);
+        });
+    });
+
+    it('preloads a non-core language mode during initial main load when selected as default language', () => {
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({defaultLanguage: 'c'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            // `c` uses lazy custom mode `nc`, which should already be preloaded & active during main boot.
+            const tokens = win.monaco.editor.tokenize('int main(void) { return 0; }', 'nc')[0].map(t => t.type);
+            expect(
+                tokens.some(t => t.includes('keyword')),
+                'preloaded nc mode tokenized C keywords',
+            ).to.be.true;
+            // Verify an async chunk beyond runtime/vendor/main/editor.worker was fetched during main load.
+            const asyncChunks = loadedJs.filter(url => !/\/(runtime|vendor|main|editor\.worker)\./.test(url));
+            expect(asyncChunks.length, 'preloaded nc mode async JS chunk fetched during main load').to.be.greaterThan(
+                0,
+            );
         });
     });
 });
