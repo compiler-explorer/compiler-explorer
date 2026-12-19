@@ -5,12 +5,10 @@
         h5#local-compilers-modal-title.modal-title Local Compilers (Loopback / Docker Bridge)
         button.btn-close(type="button" data-bs-dismiss="modal" aria-label="Close")
       .modal-body
-        p.small.text-muted.mb-3
-          | Connect Compiler Explorer to a local compiler running on
-          code 127.0.0.1
-          |  via Chrome&apos;s Local Network Access API. Discovered compilers are pinned at the top of the compiler dropdown under
-          strong Local
-          | . Configuration stays in your browser&apos;s local storage and is never included in shared links.
+        p.small.opacity-75.mb-3
+          | Connect Compiler Explorer to a local compiler running on #[code 127.0.0.1] via Chrome&apos;s Local Network Access API.
+          | Discovered compilers are pinned at the top of the compiler dropdown under #[strong Local].
+          | Configuration stays in your browser&apos;s local storage and is never included in shared links.
 
         .row.g-2.mb-3
           .col-md-5
@@ -46,11 +44,11 @@
           span#local-compiler-status.small.ms-2(data-cy="local-compiler-status")
 
         #local-compiler-list-section.d-none.mb-3
-          h6.small.text-uppercase.text-muted.mb-2 Connected local compilers
+          h6.small.text-uppercase.opacity-75.mb-2 Connected local compilers
           ul#local-compiler-list.list-group.list-group-flush.small(data-cy="local-compiler-list")
 
         details.small
-          summary.text-muted.mb-2 How to start a local compiler bridge (Docker / macOS)
+          summary.opacity-75.mb-2 How to start a local compiler bridge (Docker / macOS)
           .mb-2
             .fw-semibold.mb-1 Docker (Linux ELF compiler build mounted read-only):
             pre#local-compiler-docker-cmd.p-2.rounded.border.mb-1.user-select-all

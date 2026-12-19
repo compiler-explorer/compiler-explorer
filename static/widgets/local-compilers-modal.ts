@@ -115,7 +115,7 @@ export class LocalCompilersModal {
     private async handleConnect() {
         if (!this.connectBtn) return;
         this.connectBtn.disabled = true;
-        this.setStatus('Connecting to local compiler bridge...', 'text-muted');
+        this.setStatus('Connecting to local compiler bridge...', 'opacity-75');
         try {
             await this.service.connect({
                 origin: this.endpointInput?.value ?? '',
@@ -125,10 +125,12 @@ export class LocalCompilersModal {
         } catch (err) {
             const perm = await queryLoopbackPermission();
             const msg = err instanceof Error ? err.message : String(err);
-            const hint =
-                perm === 'denied'
-                    ? ' (Browser blocked loopback access — allow Local Network Access in site settings.)'
-                    : '';
+            let hint = '';
+            if (perm === 'denied') {
+                hint = ' (Browser blocked loopback access — allow Local Network Access in site settings.)';
+            } else if (/failed to fetch/i.test(msg)) {
+                hint = ' (Is the local compiler bridge running on that port?)';
+            }
             this.setStatus(`Connection failed: ${msg}${hint}`, 'text-danger');
         } finally {
             this.connectBtn.disabled = false;
@@ -165,7 +167,7 @@ export class LocalCompilersModal {
         } else if (snapshot.lastError) {
             this.setStatus(`Disconnected: ${snapshot.lastError}`, 'text-danger');
         } else {
-            this.setStatus('Not connected', 'text-muted');
+            this.setStatus('Not connected', 'opacity-75');
         }
 
         if (this.listSection && this.listEl) {
@@ -183,7 +185,7 @@ export class LocalCompilersModal {
                     left.append(langBadge, document.createTextNode(c.name));
 
                     const right = document.createElement('code');
-                    right.className = 'text-muted';
+                    right.className = 'opacity-75';
                     right.textContent = c.version || c.id;
 
                     li.append(left, right);
