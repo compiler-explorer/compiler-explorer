@@ -314,12 +314,19 @@ export class LocalCompilersService {
                       : remote.name;
 
                 // Never place the pairing token onto CompilerInfo (keep it only in this.routes).
+                // CE's frontend expects `tools` to be a string[] of tool IDs (even though the shared type is Record).
                 const mapped: CompilerInfo = {
                     ...remote,
                     id: localId,
                     name: displayName,
                     group: LOCAL_COMPILER_GROUP,
                     groupName: 'Local',
+                    alias: Array.isArray(remote.alias) ? remote.alias : [],
+                    libsArr: Array.isArray(remote.libsArr) ? remote.libsArr : [],
+                    tools: (Array.isArray(remote.tools) ? remote.tools : []) as unknown as CompilerInfo['tools'],
+                    disabledFilters: Array.isArray(remote.disabledFilters)
+                        ? remote.disabledFilters
+                        : ['binary', 'binaryObject', 'execute'],
                     $order: -1000 + i,
                 };
 

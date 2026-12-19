@@ -112,6 +112,7 @@ describe('LocalCompilersService', () => {
         expect(snap.compilers[0].id).toBe(expectedId);
         expect(snap.compilers[0].name).toBe('My LLVM Branch');
         expect(snap.compilers[0].group).toBe(LOCAL_COMPILER_GROUP);
+        expect(Array.isArray(snap.compilers[0].tools)).toBe(true);
         expect(JSON.stringify(snap.compilers[0])).not.toContain('tok-xyz');
 
         const compiled = await svc.compile(expectedId, {compiler: expectedId, source: 'int f(){return 1;}'});

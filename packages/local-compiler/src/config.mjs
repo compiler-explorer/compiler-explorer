@@ -223,7 +223,7 @@ export function toCompilerInfo(entry) {
         group: '__local__',
         groupName: 'Local',
         options: entry.defaultArgs.join(' '),
-        tools: {},
+        tools: [],
         libsArr: [],
         hidden: false,
         instructionSet: isLlvmIr ? 'llvm' : 'amd64',
