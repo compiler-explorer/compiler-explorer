@@ -274,4 +274,38 @@ describe('Lazy-loaded JS and CSS chunks', () => {
             );
         });
     });
+
+    it('loads chart.js lazily when opening the compilation timing breakdown modal', () => {
+        setupAndWaitForCompilation();
+        const loadedJs: string[] = [];
+        cy.intercept('GET', '**/*.js', req => {
+            req.on('response', res => {
+                expect(res.statusCode).to.be.oneOf([200, 304]);
+                loadedJs.push(req.url);
+            });
+        });
+
+        let shown = false;
+        cy.get('#timing-info').then($modal => {
+            $modal[0].addEventListener(
+                'shown.bs.modal',
+                () => {
+                    shown = true;
+                },
+                {once: true},
+            );
+        });
+        cy.get('.full-timing-info').first().click();
+        cy.wrap(null, {timeout: 10_000}).should(() => {
+            expect(shown, '#timing-info modal finished opening').to.be.true;
+        });
+        cy.get('#timing-info.show').should('be.visible');
+        cy.get('#timing-info #timing-chart').should('exist');
+        cy.get('#timing-info .modal-footer button[data-bs-dismiss="modal"], #timing-info .btn-close').first().click();
+        cy.get('#timing-info.show').should('not.exist');
+
+        cy.wrap(null).should(() => {
+            expect(loadedJs.length, 'async chart.js chunk fetched on demand').to.be.greaterThan(0);
+        });
+    });
 });
