@@ -4,8 +4,14 @@ on:
   schedule:
     - cron: '0 0 1 * *' # Monthly
 
+permissions:
+  contents: read
+
 jobs:
   update:
+    permissions:
+      contents: write  # to push the update branch
+      pull-requests: write  # to open the pull request
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
