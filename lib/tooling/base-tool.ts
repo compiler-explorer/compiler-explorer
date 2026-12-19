@@ -33,6 +33,12 @@ import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolInfo, ToolResult} from '../../types/tool.interfaces.js';
+import {
+    DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
+    type DiagnosticExtractorSpec,
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+} from '../diagnostics/index.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
@@ -123,6 +129,10 @@ export class BaseTool implements ITool {
     // By default calls utils.parseOutput, but lets subclasses override their output processing
     protected parseOutput(lines: string, inputFilename?: string, pathPrefix?: string): ResultLine[] {
         return parseOutput(lines, inputFilename, pathPrefix);
+    }
+
+    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
+        return DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC;
     }
 
     createErrorResponse(message: string): ToolResult {
@@ -234,13 +244,41 @@ export class BaseTool implements ITool {
         compilationInfo?: CompilationInfo,
     ): ToolResult {
         const transformedFilepath = inputFilepath ? result.filenameTransform(inputFilepath) : undefined;
+        let stderr = this.parseOutput(result.stderr, transformedFilepath, exeDir);
+        let stdout = this.parseOutput(result.stdout, transformedFilepath, exeDir);
+
+        const spec = this.getDiagnosticExtractor();
+        let diagnostics: ToolResult['diagnostics'];
+        if (spec) {
+            const stream = new DiagnosticStream(spec, {
+                inputFilename: transformedFilepath,
+                pathPrefix: exeDir,
+                sourceName: this.tool.name ?? this.tool.id,
+            });
+            const stderrDiags = stream.parseText(result.stderr);
+            const parseStdout = !this.tool.languageId;
+            const stdoutDiags = parseStdout ? stream.parseText(result.stdout) : [];
+
+            if (stderrDiags.length > 0) {
+                stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+            }
+            const combined = [...stderrDiags, ...stdoutDiags];
+            if (combined.length > 0) {
+                diagnostics = combined;
+            }
+        }
+
         return {
             id: this.tool.id,
             name: this.tool.name,
             code: result.code,
             languageId: this.tool.languageId,
-            stderr: this.parseOutput(result.stderr, transformedFilepath, exeDir),
-            stdout: this.parseOutput(result.stdout, transformedFilepath, exeDir),
+            stderr,
+            stdout,
+            ...(diagnostics && {diagnostics}),
         };
     }
 }

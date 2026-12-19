@@ -40,6 +40,12 @@ import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+    RUSTC_PROBLEM_MATCHER,
+    rustcJsonDiagnosticStream,
+} from '../diagnostics/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
 import {RustParser} from './argument-parsers.js';
@@ -374,10 +380,34 @@ export class RustCompiler extends BaseCompiler {
     }
 
     override processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
+        let stdout = parseRustOutput(input.stdout, inputFilename);
+        let stderr = parseRustOutput(input.stderr, inputFilename);
+
+        const stream = new DiagnosticStream(
+            {
+                kind: 'composite',
+                extractors: [
+                    {kind: 'stream-fn', parse: rustcJsonDiagnosticStream},
+                    {kind: 'problem-matcher', matcher: RUSTC_PROBLEM_MATCHER},
+                ],
+            },
+            {inputFilename, sourceName: this.compiler.name},
+        );
+        const stderrDiags = stream.parseText(input.stderr);
+        const stdoutDiags = stream.parseText(input.stdout);
+        if (stderrDiags.length > 0) {
+            stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+        }
+        if (stdoutDiags.length > 0) {
+            stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+        }
+        const diagnostics = [...stderrDiags, ...stdoutDiags];
+
         return {
             ...input,
-            stdout: parseRustOutput(input.stdout, inputFilename),
-            stderr: parseRustOutput(input.stderr, inputFilename),
+            stdout,
+            stderr,
+            ...(diagnostics.length > 0 && {diagnostics}),
         };
     }
 

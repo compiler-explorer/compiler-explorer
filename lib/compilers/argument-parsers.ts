@@ -158,6 +158,19 @@ export class GCCParser extends BaseParser {
         }
     }
 
+    async checkAndSetSarifIfSupported() {
+        const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
+            '-fsyntax-only',
+            '-fdiagnostics-format=sarif-stderr',
+            '-x',
+            'c++',
+            '/dev/null',
+        ]);
+        if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
+            this.compiler.compiler.supportsSarif = true;
+        }
+    }
+
     override async setCompilerSettingsFromOptions(options: Record<string, Argument>) {
         const keys = _.keys(options);
         logger.debug(`gcc-like compiler options: ${keys.join(' ')}`);
@@ -171,6 +184,17 @@ export class GCCParser extends BaseParser {
         if (this.hasSupport(options, '-fdiagnostics-color')) {
             if (this.compiler.compiler.options) this.compiler.compiler.options += ' ';
             this.compiler.compiler.options += '-fdiagnostics-color=always';
+        }
+        const diagFormatKey = this.hasSupport(options, '-fdiagnostics-format=');
+        if (
+            this.hasSupportStartsWith(options, '-fdiagnostics-add-output=') ||
+            (diagFormatKey &&
+                (diagFormatKey.toLowerCase().includes('sarif') ||
+                    options[diagFormatKey]?.description?.toLowerCase().includes('sarif')))
+        ) {
+            this.compiler.compiler.supportsSarif = true;
+        } else if (diagFormatKey) {
+            await this.checkAndSetSarifIfSupported();
         }
         if (this.hasSupport(options, '-fverbose-asm')) {
             this.compiler.compiler.supportsVerboseAsm = true;
@@ -259,6 +283,19 @@ export class GCCParser extends BaseParser {
 export class ClangParser extends BaseParser {
     mllvmOptions = new Set<string>();
 
+    async checkAndSetSarifIfSupported() {
+        const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
+            '-fsyntax-only',
+            '-fdiagnostics-format=sarif',
+            '-x',
+            'c++',
+            '/dev/null',
+        ]);
+        if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
+            this.compiler.compiler.supportsSarif = true;
+        }
+    }
+
     override async setCompilerSettingsFromOptions(options: Record<string, Argument>) {
         const keys = _.keys(options);
         logger.debug(`clang-like compiler options: ${keys.join(' ')}`);
@@ -315,6 +352,10 @@ export class ClangParser extends BaseParser {
 
         if (this.hasSupportStartsWith(options, '--target=')) this.compiler.compiler.supportsTargetIs = true;
         if (this.hasSupportStartsWith(options, '--target ')) this.compiler.compiler.supportsTarget = true;
+
+        if (keys.length > 0) {
+            await this.checkAndSetSarifIfSupported();
+        }
     }
 
     getMainHelpOptions(): string[] {

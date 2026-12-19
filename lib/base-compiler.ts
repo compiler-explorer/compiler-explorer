@@ -113,6 +113,13 @@ import {
 } from './compilers/argument-parsers.js';
 import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
+import {
+    CE_DEFAULT_PROBLEM_MATCHERS,
+    DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
+    type DiagnosticExtractorSpec,
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+} from './diagnostics/index.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
 import {frameBytes} from './execution/events-websocket.js';
@@ -377,6 +384,7 @@ export class BaseCompiler {
         if (!this.compiler.optArg) this.compiler.optArg = '';
         if (!this.compiler.supportsOptOutput) this.compiler.supportsOptOutput = false;
         if (!this.compiler.supportsVerboseAsm) this.compiler.supportsVerboseAsm = false;
+        if (!this.compiler.supportsSarif) this.compiler.supportsSarif = false;
 
         if (!compilerInfo.disabledFilters) this.compiler.disabledFilters = [];
         else if (typeof (this.compiler.disabledFilters as any) === 'string') {
@@ -2780,8 +2788,37 @@ export class BaseCompiler {
         }
     }
 
+    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
+        if (this.compiler.supportsSarif) {
+            return DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC;
+        }
+        return {kind: 'problem-matcher', matcher: CE_DEFAULT_PROBLEM_MATCHERS};
+    }
+
     protected processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
-        return utils.processExecutionResult(input, inputFilename);
+        const result = utils.processExecutionResult(input, inputFilename);
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) return result;
+
+        const stream = new DiagnosticStream(spec, {
+            inputFilename,
+            sourceName: this.compiler.name,
+        });
+        const stderrDiags = stream.parseText(input.stderr);
+        const stdoutDiags = stream.parseText(input.stdout);
+
+        if (stderrDiags.length > 0) {
+            result.stderr = enrichResultLinesWithDiagnostics(result.stderr, stderrDiags);
+        }
+        if (stdoutDiags.length > 0) {
+            result.stdout = enrichResultLinesWithDiagnostics(result.stdout, stdoutDiags);
+        }
+
+        const diagnostics = [...stderrDiags, ...stdoutDiags];
+        if (diagnostics.length > 0) {
+            result.diagnostics = diagnostics;
+        }
+        return result;
     }
 
     async runExecutableRemotely(
