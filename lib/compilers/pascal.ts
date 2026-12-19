@@ -295,25 +295,32 @@ export class FPCCompiler extends BaseCompiler {
         return PascalParser;
     }
 
-    getExtraAsmHint(asm: string, currentFileId: number) {
-        // FPC's source-line comments use '# [' on x86 but '// [' on ARM/AArch64.
+    // The file name or line number in an FPC source-line comment, which is '# [...]' on x86 but '// [...]' on
+    // ARM/AArch64.
+    private static sourceRef(asm: string): string | undefined {
         const prefixLen = asm.startsWith('# [') ? 3 : asm.startsWith('// [') ? 4 : 0;
-        if (prefixLen > 0) {
-            const bracketEndPos = asm.indexOf(']', prefixLen);
-            let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
-            const colonPos = valueInBrackets.indexOf(':');
-            if (colonPos !== -1) {
-                valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
-            }
+        if (prefixLen === 0) return undefined;
 
-            if (valueInBrackets.startsWith('/')) {
-                valueInBrackets = valueInBrackets.substring(1);
-            }
+        const bracketEndPos = asm.indexOf(']', prefixLen);
+        let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
+        const colonPos = valueInBrackets.indexOf(':');
+        if (colonPos !== -1) {
+            valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
+        }
 
-            if (Number.isNaN(Number(valueInBrackets))) {
-                return `  .file ${currentFileId} "${valueInBrackets}"`;
+        if (valueInBrackets.startsWith('/')) {
+            valueInBrackets = valueInBrackets.substring(1);
+        }
+        return valueInBrackets;
+    }
+
+    getExtraAsmHint(asm: string, currentFileId: number) {
+        const ref = FPCCompiler.sourceRef(asm);
+        if (ref !== undefined) {
+            if (Number.isNaN(Number(ref))) {
+                return `  .file ${currentFileId} "${ref}"`;
             }
-            return `  .loc ${currentFileId} ${valueInBrackets} 0`;
+            return `  .loc ${currentFileId} ${ref} 0`;
         }
         if (asm.startsWith('.Le')) {
             return '  .cfi_endproc';
@@ -322,33 +329,15 @@ export class FPCCompiler extends BaseCompiler {
     }
 
     tryGetFilenumber(asm: string, files: Record<string, number>) {
-        // FPC's source-line comments use '# [' on x86 but '// [' on ARM/AArch64.
-        const prefixLen = asm.startsWith('# [') ? 3 : asm.startsWith('// [') ? 4 : 0;
-        if (prefixLen > 0) {
-            const bracketEndPos = asm.indexOf(']', prefixLen);
-            let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
-            const colonPos = valueInBrackets.indexOf(':');
-            if (colonPos !== -1) {
-                valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
+        const ref = FPCCompiler.sourceRef(asm);
+        if (ref !== undefined && Number.isNaN(Number(ref)) && !files[ref]) {
+            let maxFileId = _.max(files);
+            if (maxFileId === Number.NEGATIVE_INFINITY) {
+                maxFileId = 0;
             }
-
-            if (valueInBrackets.startsWith('/')) {
-                valueInBrackets = valueInBrackets.substring(1);
-            }
-
-            if (Number.isNaN(Number(valueInBrackets))) {
-                if (!files[valueInBrackets]) {
-                    let maxFileId = _.max(files);
-                    if (maxFileId === Number.NEGATIVE_INFINITY) {
-                        maxFileId = 0;
-                    }
-
-                    files[valueInBrackets] = maxFileId + 1;
-                    return maxFileId + 1;
-                }
-            }
+            files[ref] = maxFileId + 1;
+            return maxFileId + 1;
         }
-
         return false;
     }
 
