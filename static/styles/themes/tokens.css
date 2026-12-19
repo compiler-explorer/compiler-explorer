@@ -4,6 +4,7 @@
  */
 :root,
 html[data-theme="default"] {
+    color-scheme: light;
     --ce-surface: #ffffff;
     --ce-surface-elevated: #f2f2f2;
     --ce-surface-subtle: #f5f5f5;
@@ -60,6 +61,53 @@ html[data-theme="default"] {
     --terminal-bright-magenta: var(--ce-ansi-13);
     --terminal-bright-cyan: var(--ce-ansi-14);
     --terminal-bright-white: var(--ce-ansi-15);
+}
+
+/* Respect OS dark mode before JS sets data-theme, on /noscript, or when data-theme="system". */
+:root:not([data-theme]),
+html[data-theme="system"] {
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]),
+    html[data-theme="system"] {
+        color-scheme: dark;
+        --ce-surface: #333333;
+        --ce-surface-elevated: #222222;
+        --ce-surface-subtle: #1e1e1e;
+        --ce-surface-hover: color-mix(in oklab, var(--ce-surface), white 8%);
+        --ce-text: #f2f2f2;
+        --ce-text-muted: #aaaaaa;
+        --ce-border: #444444;
+        --ce-border-subtle: #202122;
+        --ce-accent: #45bbe0;
+
+        --ce-output-bg: #1e1e1e;
+        --ce-output-compiling-bg: #101010;
+        --ce-output-fg: #f2f2f2;
+
+        --ce-form-check-border: #8c8c8c;
+        --ce-form-check-focus: #6ea8fe;
+        --ce-form-check-bg: #474747;
+
+        --ce-ansi-0: #4f5666;
+        --ce-ansi-1: #f85757;
+        --ce-ansi-2: #50d750;
+        --ce-ansi-3: #f9e131;
+        --ce-ansi-4: #4da6ff;
+        --ce-ansi-5: #de73ff;
+        --ce-ansi-6: #4cdee0;
+        --ce-ansi-7: #d4d4d4;
+        --ce-ansi-8: #7a8291;
+        --ce-ansi-9: #ff7b7b;
+        --ce-ansi-10: #73e673;
+        --ce-ansi-11: #ffeb5c;
+        --ce-ansi-12: #70b8ff;
+        --ce-ansi-13: #e899ff;
+        --ce-ansi-14: #76eaec;
+        --ce-ansi-15: #ffffff;
+    }
 }
 
 .form-check-input {

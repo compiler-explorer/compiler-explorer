@@ -1,5 +1,7 @@
 html body {
     overflow: auto;
+    background-color: var(--ce-surface);
+    color: var(--ce-text);
 }
 
 form {

@@ -1,6 +1,7 @@
 @import "./custom-golden-layout-themes/pink.css";
 
 html[data-theme="pink"] {
+    color-scheme: light;
     --logo-primary: #67c52a;
     --logo-secondary: #3c3c3f;
 

@@ -1,4 +1,5 @@
 html[data-theme="dark"] {
+    color-scheme: dark;
     --ce-surface: #333333;
     --ce-surface-elevated: #222222;
     --ce-surface-subtle: #1e1e1e;

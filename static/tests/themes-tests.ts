@@ -77,6 +77,19 @@ describe('Themer', () => {
         expect(document.documentElement.dataset.theme).toBe(theme.path);
     });
 
+    it.each([
+        [true, themes.dark],
+        [false, themes.default],
+    ])('respects system prefers-color-scheme when no theme setting is stored (dark=%s)', (prefersDark, theme) => {
+        vi.spyOn(window, 'matchMedia').mockReturnValue({matches: prefersDark} as MediaQueryList);
+        const {eventHub, emit} = makeEventHub();
+
+        new Themer(eventHub, {} as SiteSettings);
+
+        expect(emit).toHaveBeenCalledWith('themeChange', theme);
+        expect(document.documentElement.dataset.theme).toBe(theme.path);
+    });
+
     it('updates data-theme live when OS colour scheme changes under system theme', () => {
         let matches = false;
         let changeListener: (() => void) | undefined;

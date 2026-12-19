@@ -1,6 +1,7 @@
 @import "./custom-golden-layout-themes/one-dark.css";
 
 html[data-theme="one-dark"] {
+    color-scheme: dark;
     --logo-primary: #67c52a;
     --logo-secondary: #999999;
 
