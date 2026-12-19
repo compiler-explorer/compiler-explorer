@@ -69,6 +69,8 @@ export class ClientStateCompiler {
     overrides: any[] = [];
     source?: number;
     tree?: number;
+    /** Sessions whose source is this compiler's hand-off: chained compilers, each with a derived editor. */
+    downstream?: ClientStateSession[];
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -115,6 +117,10 @@ export class ClientStateCompiler {
             this.overrides = [];
         } else {
             this.overrides = jsondata.overrides;
+        }
+
+        if (Array.isArray(jsondata.downstream)) {
+            this.downstream = jsondata.downstream.map((session: any) => new ClientStateSession(session));
         }
     }
 }
@@ -185,6 +191,7 @@ export type ClientStateBenchmarkSettings = {
     baseline?: string;
     showNoop?: boolean;
     timeMetric?: string;
+    perfEvent?: string;
     // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
     archived?: string;
     archivedCompiler?: string;
@@ -193,7 +200,7 @@ export type ClientStateBenchmarkSettings = {
 };
 
 export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
-    const {chartMode, normalisation, baseline, showNoop, timeMetric} = state;
+    const {chartMode, normalisation, baseline, showNoop, timeMetric, perfEvent} = state;
     const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
     return {
         chartMode,
@@ -201,6 +208,7 @@ export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings 
         baseline,
         showNoop,
         timeMetric,
+        perfEvent,
         archived,
         archivedCompiler,
         archivedOptions,
@@ -344,6 +352,8 @@ export class ClientStateSession {
     compilers: ClientStateCompiler[] = [];
     executors: ClientStateExecutor[] = [];
     filename = undefined;
+    /** For a layout only: the compiler whose hand-off is this session's source. */
+    upstream?: ClientStateCompiler;
 
     constructor(jsondata?: any) {
         if (jsondata) this.fromJsonData(jsondata);

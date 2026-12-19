@@ -25,6 +25,7 @@
 // These tests cover the places where Compiler Explorer reaches into Monaco (or monaco-vim) internals that are not part
 // of Monaco's documented API. A Monaco upgrade that moves or renames any of them should fail here, not in production.
 
+import {serialiseState} from '../../shared/url-serialization.js';
 import {
     compilerOutput,
     setMonacoEditorContent,
@@ -62,6 +63,22 @@ describe('Monaco language workers', () => {
         cy.window({timeout: 30_000}).should((win: Cypress.AUTWindow) => {
             const markers = win.monaco.editor.getModelMarkers({resource});
             expect(markers.map(marker => marker.message).join('\n')).to.contain('not assignable');
+        });
+    });
+});
+
+describe('Monaco language modes', () => {
+    beforeEach(visitPage);
+
+    it('highlights Lua', () => {
+        waitForEditors();
+        cy.window().then((win: Cypress.AUTWindow) => {
+            expect(win.monaco.languages.getLanguages().map(language => language.id)).to.include('lua');
+            // colorize() resolves once the language's tokenizer has loaded, which tokenize() doesn't wait for
+            return cy.wrap(win.monaco.editor.colorize('local x = 1', 'lua', {})).then(() => {
+                const tokens = win.monaco.editor.tokenize('local x = 1', 'lua')[0].map(token => token.type);
+                expect(tokens).to.include.members(['keyword.local.lua', 'identifier.lua', 'number.lua']);
+            });
         });
     });
 });
@@ -227,5 +244,74 @@ describe('Editor context menu', () => {
         waitForEditors();
         sourceEditor().find('.view-lines').rightclick();
         cy.contains('.monaco-menu .action-label', 'Copy', {includeShadowDom: true}).should('be.visible');
+    });
+});
+
+describe('Editor in a tab that opens hidden', () => {
+    // Monaco measures a line with non-ASCII text in the DOM on every platform, and any line only in Firefox, Safari
+    // and on Linux
+    const line1 = 'int answer = 42; // déjà vu';
+    const hiddenEditor = (win: Cypress.AUTWindow) =>
+        win.monaco.editor.getEditors().find(editor => editor.getModel()?.getLineContent(1) === line1);
+
+    it('puts the cursor where line 1 is clicked', () => {
+        const editorState = (id: number, source: string) => ({
+            type: 'component',
+            componentName: 'codeEditor',
+            componentState: {id, lang: 'c++', source},
+        });
+        const state = {
+            version: 4,
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {
+                            type: 'stack',
+                            activeItemIndex: 0,
+                            content: [editorState(1, '// visible tab\n'), editorState(2, `${line1}\nint other = 7;\n`)],
+                        },
+                    ],
+                },
+            ],
+        };
+        cy.visit(`/#${serialiseState(state)}`, {
+            onBeforeLoad: win => {
+                stubConsoleOutput(win);
+            },
+        });
+        // Monaco measures line widths 200ms after it renders lines, and the hidden editor renders a few times as it
+        // starts up. Once it has rendered nothing for longer than that, its widths were measured while it was hidden.
+        cy.window()
+            .should(
+                (win: Cypress.AUTWindow) => expect(hiddenEditor(win) !== undefined, 'hidden editor exists').to.be.true,
+            )
+            .then(
+                (win: Cypress.AUTWindow) =>
+                    new Cypress.Promise<void>(resolve => {
+                        const settled = () => {
+                            observer.disconnect();
+                            resolve();
+                        };
+                        let timer = setTimeout(settled, 500);
+                        const observer = new win.MutationObserver(() => {
+                            clearTimeout(timer);
+                            timer = setTimeout(settled, 500);
+                        });
+                        observer.observe(hiddenEditor(win)!.getDomNode()!, {childList: true, subtree: true});
+                    }),
+            );
+        cy.window().then((win: Cypress.AUTWindow) => {
+            expect(hiddenEditor(win)!.getWidthOfLine(1), 'width of line 1 while hidden').to.equal(0);
+        });
+        cy.contains('span.lm_title', 'C++ source #2').click();
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = hiddenEditor(win)!;
+            const {left, top, height} = editor.getScrolledVisiblePosition({lineNumber: 1, column: 5})!;
+            cy.wrap(editor.getDomNode()!).click(left + 2, top + height / 2);
+        });
+        cy.window().then((win: Cypress.AUTWindow) => {
+            expect(hiddenEditor(win)!.getPosition()!.toString()).to.equal('(1,5)');
+        });
     });
 });

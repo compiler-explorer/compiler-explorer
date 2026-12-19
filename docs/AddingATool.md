@@ -51,7 +51,9 @@ The `languageId` can be used to highlight the output of the tool according to a 
 
 The `options` field is useful for tools that derive `base-tool` and want to add non-user configurable options to it.
 `clang-tidy-tool` passes them as compiler flags placed before the compiler's own options and the user's, so they are
-only defaults: a `--gcc-toolchain` there applies only to compilers whose configuration doesn't name one
+only defaults: a `--gcc-toolchain` there applies only to compilers whose configuration doesn't name one. It also writes a
+`.clang-tidy` next to the source that enables `clang-analyzer-*`, the default checks of clang-tidy before LLVM 22, unless
+the user's files include one
 
 The `args` field is shown and editable by the user in the UI, and passed automatically to the tool
 

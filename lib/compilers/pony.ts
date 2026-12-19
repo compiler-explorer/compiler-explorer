@@ -24,35 +24,65 @@
 
 import path from 'node:path';
 
-import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import Semver from 'semver';
+
+import type {
+    CompilationResult,
+    ExecutionOptionsWithEnv,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
+import {CompilationEnvironment} from '../compilation-env.js';
+import {asSafeVer} from '../utils.js';
 
 export class PonyCompiler extends BaseCompiler {
     static get key() {
         return 'pony';
     }
 
-    constructor(info: any, env: any) {
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
 
         this.compiler.supportsIrView = true;
         this.compiler.irArg = ['--pass', 'ir'];
     }
 
-    override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: any, userOptions?: any): string[] {
-        let options = ['-b', path.parse(outputFilename).name];
-
-        if (!filters.binary) {
-            options = options.concat(['--pass', 'asm']);
-        }
-
-        return options;
+    // --pass asm was removed in ponyc 0.73.0; nightly is past that.
+    private supportsAsmPass(): boolean {
+        return Semver.lt(asSafeVer(this.compiler.semver), '0.73.0', true);
     }
 
-    override preProcess(source: string, filters: any) {
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
+        if (!this.supportsAsmPass()) {
+            filters.binary = true;
+        }
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
+    }
+
+    override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string): string[] {
+        if (filters.binary) {
+            // Full link: ponyc writes the -b name as-is (no .s suffix), so keep the CE .s path.
+            return ['-b', path.basename(outputFilename)];
+        }
+        // --pass asm adds .s to the basename.
+        return ['-b', path.parse(outputFilename).name, '--pass', 'asm'];
+    }
+
+    // ponyc links through its own driver and rejects -L/-Wl flags; Pony has no CE libraries to point at.
+    override getSharedLibraryPathsAsArguments() {
+        return [];
+    }
+
+    override preProcess(source: string, _filters?: ParseFiltersAndOutputOptions) {
         // I do not think you can make a Pony "library", so you must always have a main.
         // Looking at the stdlib, the main is used as a test harness.
         if (!this.stubRe.test(source)) {
@@ -68,10 +98,13 @@ export class PonyCompiler extends BaseCompiler {
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
     ) {
-        const newOptions = options
-            .filter(option => !['--pass', 'asm', '-b', this.outputFilebase].includes(option))
-            .concat(unwrap(this.compiler.irArg))
-            .concat(['-b', path.parse(inputFilename).name]);
+        const newOptions = options.filter((option, index) => {
+            if (option === '--pass' && options[index + 1] === 'asm') return false;
+            if (option === 'asm' && options[index - 1] === '--pass') return false;
+            if (option === '-b' || options[index - 1] === '-b') return false;
+            return true;
+        });
+        newOptions.push(...unwrap(this.compiler.irArg), '-b', path.parse(inputFilename).name);
 
         const execOptions = this.getDefaultExecOptions();
         // A higher max output is needed for when the user includes headers

@@ -39,6 +39,7 @@ describe('msvc tests', () => {
         remote: true,
         lang: 'c++',
         ldPath: [],
+        envVars: [],
         options: '/EHsc /utf-8',
     };
 

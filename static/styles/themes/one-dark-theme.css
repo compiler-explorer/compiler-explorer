@@ -442,7 +442,7 @@ html[data-theme="one-dark"] {
     }
 
     .lm_maximised .lm_controls .lm_maximise {
-        background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' d='M1.0096 8.0019v-.99809h6.9807v1.9962H1.0096z'/%3E%3C/svg%3E") !important;
+        background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M0 0h4v9H0zM1 2v6h2V2zM5 0h4v9H5zM6 2v6h2V2z'/%3E%3C/svg%3E") !important;
         background-size: 9px !important;
     }
 

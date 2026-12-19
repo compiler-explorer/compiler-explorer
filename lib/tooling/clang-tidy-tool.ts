@@ -94,6 +94,7 @@ export class ClangTidyTool extends BaseTool {
 
         // TODO: do we want compile_flags.txt rather than prefixing everything with -extra-arg=
         await fs.writeFile(path.join(dir, 'compile_flags.txt'), compileFlags.join('\n'));
+        await this.writeDefaultConfig(dir);
         const result = await super.runTool(compilationInfo, sourcefile, args);
         result.sourcechanged = false;
 
@@ -107,5 +108,16 @@ export class ClangTidyTool extends BaseTool {
         }
 
         return result;
+    }
+
+    // From LLVM 22, clang-tidy enables no checks by default and fails when none are given. This file brings back the
+    // checks it used to enable: a user's -checks adds to them and a --config replaces them, as it always did. A
+    // .clang-tidy that came with the user's files is theirs, and is kept.
+    private async writeDefaultConfig(dir: string) {
+        try {
+            await fs.writeFile(path.join(dir, '.clang-tidy'), "Checks: 'clang-analyzer-*'\n", {flag: 'wx'});
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        }
     }
 }

@@ -27,7 +27,13 @@ import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import * as exec from '../../lib/exec.js';
-import {addPerfAnnotation, getPerfSettings, PerfSettings, recordWithPerf} from '../../lib/runtime-tools/perf.js';
+import {
+    addPerfAnnotation,
+    getPerfSettings,
+    PerfSettings,
+    perfSettingsForRun,
+    recordWithPerf,
+} from '../../lib/runtime-tools/perf.js';
 import {CompilationResult, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
@@ -41,6 +47,7 @@ const settings: PerfSettings = {
     countersTimeoutMs: 2000,
     tracefsPath: '',
     sampledEvent: 'cycles',
+    sampledEvents: ['cycles'],
 };
 
 const ran: UnprocessedExecResult = {
@@ -104,6 +111,45 @@ describe('perf runtime tool', () => {
         };
         expect(sampled({})).toEqual('cycles:u');
         expect(sampled({perfSampledEvent: 'cpu-clock'})).toEqual('cpu-clock:u');
+    });
+
+    it("lets a request choose among the host's events, of which its own is always one", () => {
+        const sampledEvents = (values: Record<string, unknown>) =>
+            getPerfSettings(props({perfPath: '/var/lib/ce-perf/perf', ...values}))!.sampledEvents;
+        expect(sampledEvents({})).toEqual(['cycles']);
+        expect(sampledEvents({perfSampledEvents: 'cycles:cpu-clock'})).toEqual(['cycles', 'cpu-clock']);
+        expect(sampledEvents({perfSampledEvent: 'cpu-clock', perfSampledEvents: 'cycles'})).toEqual([
+            'cpu-clock',
+            'cycles',
+        ]);
+        expect(sampledEvents({perfSampledEvents: ':cpu-clock:'})).toEqual(['cycles', 'cpu-clock']);
+    });
+
+    it('samples on the event a request asks for, and on its own when the request names none', () => {
+        const host: PerfSettings = {...settings, sampledEvents: ['cycles', 'cpu-clock']};
+        const event = (value: unknown) => ({name: 'perfEvent', value});
+        expect(perfSettingsForRun(host, [])).toBe(host);
+        // An API client can leave the options out, or send some for another purpose.
+        expect(perfSettingsForRun(host, undefined)).toBe(host);
+        expect(perfSettingsForRun(host, [null, {name: 'other', value: 'instructions'}])).toBe(host);
+        expect(perfSettingsForRun(host, [event('cycles')])).toEqual(host);
+
+        const chosen = perfSettingsForRun(host, [event('cpu-clock')])!;
+        expect(chosen).toEqual({...host, sampledEvent: 'cpu-clock'});
+        const options: ExecutionOptions = {};
+        recordWithPerf(options, chosen, '/tmp/home');
+        expect(options.wrapperArgs).toEqual(expect.arrayContaining(['-e', 'cpu-clock:u']));
+    });
+
+    it("refuses an event the host doesn't offer, rather than sampling another", () => {
+        const host: PerfSettings = {...settings, sampledEvents: ['cycles', 'cpu-clock']};
+        const event = (value: unknown) => ({name: 'perfEvent', value});
+        expect(perfSettingsForRun(host, [event('instructions')])).toBeUndefined();
+        expect(perfSettingsForRun(host, [event('cpu-clock -o /tmp/x')])).toBeUndefined();
+        expect(perfSettingsForRun(host, [event(['cpu-clock'])])).toBeUndefined();
+        expect(perfSettingsForRun(host, [event(undefined)])).toBeUndefined();
+        expect(perfSettingsForRun(host, [event('cycles'), event('cpu-clock')])).toBeUndefined();
+        expect(perfSettingsForRun(settings, [event('cpu-clock')])).toBeUndefined();
     });
 
     it.skipIf(process.platform === 'win32')('puts the wrapper and its arguments before the command', async () => {

@@ -35,6 +35,7 @@ import {
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
     COMPILER_COMPONENT_NAME,
     CONFORMANCE_VIEW_COMPONENT_NAME,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     EDITOR_COMPONENT_NAME,
@@ -69,6 +70,7 @@ import {
 import {EventHub} from './event-hub.js';
 import {EventMap} from './event-map.js';
 import {IdentifierSet} from './identifier-set.js';
+import type {MultifileService} from './multifile-service.js';
 import {Ast as AstView} from './panes/ast-view.js';
 import {Benchmark} from './panes/benchmark.js';
 import {Cfg as CfgView} from './panes/cfg-view.js';
@@ -76,6 +78,7 @@ import {Clangir as ClangirView} from './panes/clangir-view.js';
 import {ClojureMacroExp as ClojureMacroExpView} from './panes/clojuremacroexp-view.js';
 import {Compiler} from './panes/compiler.js';
 import {Conformance as ConformanceView} from './panes/conformance-view.js';
+import {DerivedEditor} from './panes/derived-editor.js';
 import {DeviceAsm as DeviceView} from './panes/device-view.js';
 import {Diff} from './panes/diff.js';
 import {Editor} from './panes/editor.js';
@@ -120,6 +123,8 @@ export class Hub {
     public readonly treeIds: IdentifierSet = new IdentifierSet();
 
     private tree: Tree | undefined;
+    /** The tree last closed, with editors closed since then taken out of it: opening a tree again carries on with it. */
+    private closedTree: {state: TreeState; multifileService: MultifileService} | undefined;
     public editors: any[] = []; // typeof Editor
 
     public readonly compilerService: CompilerService;
@@ -143,6 +148,9 @@ export class Hub {
 
         layout.registerComponentFactoryFunction(EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
             this.codeEditorFactory(c, s),
+        );
+        layout.registerComponentFactoryFunction(DERIVED_EDITOR_COMPONENT_NAME, (c: GLC, s: any) =>
+            this.derivedEditorFactory(c, s),
         );
         layout.registerComponentFactoryFunction(COMPILER_COMPONENT_NAME, (c: GLC, s: any) =>
             this.compilerFactory(c, s),
@@ -242,6 +250,14 @@ export class Hub {
             'editorClose',
             function (this: Hub, id: number) {
                 this.editorIds.remove(id);
+                this.closedTree?.multifileService.closeEditor(id);
+            },
+            this,
+        );
+        layout.eventHub.on(
+            'renamePane',
+            function (this: Hub) {
+                this.closedTree?.multifileService.takeNamesFromEditors();
             },
             this,
         );
@@ -365,11 +381,23 @@ export class Hub {
     }
 
     public removeTree(id: number) {
-        if (this.tree?.id === id) this.tree = undefined;
+        if (this.tree?.id !== id) return;
+        this.closedTree = {state: this.tree.currentState(), multifileService: this.tree.multifileService};
+        this.tree = undefined;
+    }
+
+    public getClosedTreeState(): TreeState | undefined {
+        if (!this.closedTree) return undefined;
+        return {...this.closedTree.state, ...this.closedTree.multifileService.getState()};
     }
 
     public getEditorById(id: number): Editor | undefined {
         return this.editors.find(e => e.id === id);
+    }
+
+    /** The id of the editor that takes the output of the compiler pane, if there is one. */
+    public derivedEditorId(compilerId: number): number | undefined {
+        return this.editors.find(editor => editor.handoffCompiler === compilerId)?.id;
     }
 
     public removeEditor(id: number) {
@@ -473,7 +501,8 @@ export class Hub {
     }
 
     public hasOpenEditorsOrFiles() {
-        return this.editors.length > 1 || this.hasTree();
+        // A derived editor's source comes from another editor, so it doesn't count.
+        return this.editors.filter(editor => !editor.isDerived).length > 1 || this.hasTree();
     }
 
     public updateCloseButtons(container) {
@@ -524,9 +553,18 @@ export class Hub {
         return editor;
     }
 
+    private derivedEditorFactory(container: GoldenLayout.Container, state: InferComponentState<DerivedEditor>): Editor {
+        const editor = this.createPane(DerivedEditor, container, state);
+        this.editors.push(editor);
+        return editor;
+    }
+
     private treeFactory(container: GoldenLayout.Container, state: TreeState): Tree {
         const tree = new Tree(this, container, state);
-        this.tree ??= tree;
+        if (!this.tree) {
+            this.tree = tree;
+            this.closedTree = undefined;
+        }
         return tree;
     }
 

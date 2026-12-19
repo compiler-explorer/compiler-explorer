@@ -37,7 +37,7 @@ import {
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
 import {SimpleOutputFilenameCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -70,7 +70,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         return 'ValidateIrBeforeLowering';
     }
 
-    override async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         // Both outputs have to be inside the compile's working directory, the only one shared into the sandbox. The
         // class files go into a jar, as the bytecode listing reads every .class file under that directory.
         const dirPath = path.dirname(inputFilename);
@@ -102,7 +102,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         return this.readIrDumps(dumpDirectory);
     }
 
-    async readIrDumps(dumpDirectory: string): Promise<ResultLine[]> {
+    async readIrDumps(dumpDirectory: string): Promise<AstResultLine[]> {
         if (!(await utils.dirExists(dumpDirectory))) {
             return [{text: '<No Kotlin IR generated>'}];
         }
@@ -122,7 +122,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
         return results.flatMap((result, index) => (index === 0 ? result : [{text: ''}, ...result]));
     }
 
-    async readIrDumpFile(file: string): Promise<ResultLine[]> {
+    async readIrDumpFile(file: string): Promise<AstResultLine[]> {
         const content = await fs.readFile(file, 'utf8');
         return utils
             .splitLines(content.trimEnd())

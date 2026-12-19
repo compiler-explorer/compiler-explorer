@@ -912,6 +912,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    phorm: {
+        name: 'Phorm',
+        monaco: 'phorm',
+        extensions: ['.phorm'],
+        alias: [],
+        logoFilenameDark: 'phorm.svg',
+        logoFilename: 'phorm.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     pony: {
         name: 'Pony',
         monaco: 'pony',

@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 
 import {S3} from '@aws-sdk/client-s3';
 import {SQS} from '@aws-sdk/client-sqs';
-import {Counter, Histogram} from 'prom-client';
+import {Counter, Histogram} from '@prometheus-io/client';
 
 import {
     CompilationResult,
@@ -625,15 +625,10 @@ export async function doOneCompilation(
                     KnownBuildMethod.Compile,
                 );
 
-                result = await compiler.compile(
-                    parsedRequest.source,
-                    parsedRequest.options,
-                    parsedRequest.backendOptions,
-                    parsedRequest.filters,
-                    parsedRequest.bypassCache,
-                    parsedRequest.tools,
-                    parsedRequest.executeParameters,
-                    parsedRequest.libraries,
+                result = await CompileHandler.compileParsed(
+                    compilationEnvironment,
+                    compiler,
+                    parsedRequest,
                     files,
                     onRemoteWait,
                 );

@@ -33,5 +33,7 @@ export class NullCache extends BaseCache {
     override async getInternal(): Promise<GetResult> {
         return {hit: false};
     }
-    override async putInternal() {}
+    override async putInternal() {
+        return false;
+    }
 }

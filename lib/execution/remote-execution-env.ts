@@ -24,7 +24,7 @@
 
 import crypto from 'node:crypto';
 
-import {Gauge} from 'prom-client';
+import {Gauge} from '@prometheus-io/client';
 
 import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';

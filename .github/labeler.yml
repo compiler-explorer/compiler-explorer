@@ -397,6 +397,17 @@
           - 'lib/compilers/pascal.ts'
           - 'etc/config/pascal.*.properties'
 
+'lang-phorm':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/phorm.ts'
+          - 'etc/config/phorm.*.properties'
+          - 'static/modes/phorm-mode.ts'
+          - 'examples/phorm/**'
+          - 'test/phorm-tests.ts'
+          - 'static/tests/modes/phorm-mode-tests.ts'
+          - 'public/logos/phorm.svg'
+
 'lang-pony':
   - changed-files:
       - any-glob-to-any-file:

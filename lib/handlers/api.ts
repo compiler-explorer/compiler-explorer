@@ -57,6 +57,21 @@ function parseFieldsParam(param: unknown): string[] | undefined {
     return fields.length > 0 ? fields : undefined;
 }
 
+/** The fields `/api/compilers` returns in JSON when no `fields` filter is given. */
+const defaultCompilerFields = [
+    'id',
+    'name',
+    'lang',
+    'compilerType',
+    'semver',
+    'extensions',
+    'monaco',
+    'instructionSet',
+];
+
+/** The fields `/api/languages` returns in JSON when no `fields` filter is given. */
+const defaultLanguageFields = ['id', 'name', 'extensions', 'monaco', 'defaultCompiler'];
+
 /** The full, legacy shape returned by {@link ApiHandler.getLibrariesAsArray} when no `fields` filter is applied. */
 type LibraryArrayEntry = {
     id: string;
@@ -191,7 +206,7 @@ export class ApiHandler {
     }
 
     handleLanguages(req: express.Request, res: express.Response) {
-        this.outputList(this.getAvailableLanguages(), 'Id', req, res);
+        this.outputList(this.getAvailableLanguages(), 'Id', defaultLanguageFields, req, res);
     }
 
     getAvailableLanguages(): Language[] {
@@ -224,7 +239,13 @@ export class ApiHandler {
         });
     }
 
-    outputList(list: CompilerInfo[] | Language[], title: string, req: express.Request, res: express.Response) {
+    outputList(
+        list: CompilerInfo[] | Language[],
+        title: string,
+        defaultFields: string[],
+        req: express.Request,
+        res: express.Response,
+    ) {
         res.vary('Accept');
         // The plain-text table can't honour `fields`, so a request that asks for specific fields is always a JSON client,
         // even when the Accept header was lost or rewritten on the way here.
@@ -233,17 +254,7 @@ export class ApiHandler {
             if (_.isEqual(fields, ['all'])) {
                 res.send(list);
             } else {
-                const defaultfields = [
-                    'id',
-                    'name',
-                    'lang',
-                    'compilerType',
-                    'semver',
-                    'extensions',
-                    'monaco',
-                    'instructionSet',
-                ];
-                res.send(this.filterCompilerProperties(list, fields ?? defaultfields));
+                res.send(this.filterCompilerProperties(list, fields ?? defaultFields));
             }
             return;
         }
@@ -349,40 +360,20 @@ export class ApiHandler {
     }
 
     handleLangLibraries(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            if (req.params.language) {
-                const fields = parseFieldsParam(req.query.fields);
-                res.send(this.getLibrariesAsArray(req.params.language as LanguageKey, fields));
-            } else {
-                next({
-                    statusCode: 404,
-                    message: 'Language is required',
-                });
-            }
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        const fields = parseFieldsParam(req.query.fields);
+        res.send(this.getLibrariesAsArray(req.params.language as LanguageKey, fields));
     }
 
     handleLangTools(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            if (req.params.language) {
-                res.send(this.getToolsAsArray(req.params.language as LanguageKey));
-            } else {
-                next({
-                    statusCode: 404,
-                    message: 'Language is required',
-                });
-            }
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        res.send(this.getToolsAsArray(req.params.language as LanguageKey));
     }
 
     async handleLocalExecution(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -412,14 +403,11 @@ export class ApiHandler {
     }
 
     handleAllLibraries(req: express.Request, res: express.Response, next: express.NextFunction) {
-        if (this.options) {
-            res.send(this.options.options.libs);
-        } else {
-            next({
-                statusCode: 500,
-                message: 'Internal error',
-            });
+        if (!this.options) {
+            next({statusCode: 500, message: 'Internal error'});
+            return;
         }
+        res.send(this.options.options.libs);
     }
 
     handleCompilers(req: express.Request, res: express.Response) {
@@ -442,7 +430,7 @@ export class ApiHandler {
                 : compiler,
         );
 
-        this.outputList(slimmedCompilers, 'Compiler Name', req, res);
+        this.outputList(slimmedCompilers, 'Compiler Name', defaultCompilerFields, req, res);
     }
 
     handleReleaseName(req: express.Request, res: express.Response) {

@@ -29,21 +29,9 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
 import {
-    CompilationRequest,
-    CompilationRequestOptions,
-    CompilationResult,
-} from '../../types/compilation/compilation.interfaces.js';
-import {RuntimeToolType} from '../../types/execution/execution.interfaces.js';
-import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
-import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
-import type {StatusWording} from '../compiler-service.js';
-import {extendConfig} from '../monaco-config.js';
-import {options} from '../options.js';
-import type {SiteSettings} from '../settings.js';
-import type {Theme} from '../themes.js';
-import {
     ArchivedBenchmarks,
     BenchmarkRow,
+    DEFAULT_BENCHMARK_ARGS,
     DEFAULT_BENCHMARK_LIB,
     describeArchive,
     describeRatio,
@@ -59,9 +47,11 @@ import {
     looksOptimised,
     looksOptimisedAway,
     Normalisation,
+    offeredPerfEvent,
     ParsedBenchmarks,
     parseArchivedQuickBench,
     parseBenchmarkJson,
+    perfEventLabel,
     pickTimeUnit,
     resultsNotice,
     sameSource,
@@ -71,7 +61,20 @@ import {
     TimeMetric,
     timeOf,
     useLogArgAxis,
-} from './benchmark-results.js';
+} from '../../shared/benchmark-results.js';
+import {
+    CompilationRequest,
+    CompilationRequestOptions,
+    CompilationResult,
+} from '../../types/compilation/compilation.interfaces.js';
+import {PerfEventOptionName, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
+import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
+import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
+import type {StatusWording} from '../compiler-service.js';
+import {extendConfig} from '../monaco-config.js';
+import {options} from '../options.js';
+import type {SiteSettings} from '../settings.js';
+import type {Theme} from '../themes.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
@@ -86,6 +89,8 @@ export type BenchmarkState = ExecutorState & {
     showNoop?: boolean;
     showCounters?: boolean;
     timeMetric?: TimeMetric;
+    // The event the perf annotation is sampled on, if the user picked one; the host's own event otherwise.
+    perfEvent?: string;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -115,11 +120,6 @@ type TableColumn = {
     cellHint?: (row: BenchmarkRow) => string | undefined;
     unavailable?: (row: BenchmarkRow) => boolean;
 };
-
-// Google Benchmark's defaults run each benchmark once for ~0.5s. Several shorter repetitions give a median and a
-// spread in about the same time. They're ordinary execution arguments, visible and editable in the Arguments panel.
-export const DEFAULT_BENCHMARK_ARGS =
-    '--benchmark_repetitions=5 --benchmark_min_time=0.1 --benchmark_report_aggregates_only=true';
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f'];
 const NOOP_COLOUR = '#888888';
@@ -174,6 +174,7 @@ export class Benchmark extends Executor {
     private showNoop = false;
     private showCounters = true;
     private timeMetric: TimeMetric = 'cpu';
+    private perfEvent?: string;
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
     private chart?: Chart;
@@ -216,6 +217,7 @@ export class Benchmark extends Executor {
         this.showNoop = state.showNoop ?? false;
         this.showCounters = state.showCounters ?? true;
         this.timeMetric = state.timeMetric ?? 'cpu';
+        this.perfEvent = offeredPerfEvent(state.perfEvent, options.benchmarkPerfEvents);
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -298,6 +300,22 @@ export class Benchmark extends Executor {
             this.perfFunction = Number($(e.target).val());
             this.renderPerf();
         });
+        const perfEvents = this.resultsRoot.find('.benchmark-perf-event');
+        // The first is the default, which a request asks for by naming no event; one event alone is no choice.
+        const [defaultEvent, ...otherEvents] = options.benchmarkPerfEvents;
+        if (otherEvents.length > 0) {
+            perfEvents.append($('<option/>').val('').text(perfEventLabel(defaultEvent, true)));
+            for (const event of otherEvents) {
+                perfEvents.append($('<option/>').val(event).text(perfEventLabel(event, false)));
+            }
+            perfEvents.val(this.perfEvent ?? '').removeClass('d-none');
+        }
+        // Unlike the chart's options this changes what runs, so the benchmark runs again.
+        perfEvents.on('change', e => {
+            this.perfEvent = offeredPerfEvent($(e.target).val(), options.benchmarkPerfEvents);
+            this.updateState();
+            this.compile();
+        });
         this.resultsRoot.find('.benchmark-banner .benchmark-note-text').text(options.benchmarkWarning);
         this.redraw();
     }
@@ -342,7 +360,11 @@ export class Benchmark extends Executor {
     protected override adjustCompileOptions(request: CompilationRequestOptions): void {
         request.executeParameters.runtimeTools = [
             ...(request.executeParameters.runtimeTools ?? []),
-            {name: RuntimeToolType.googlebenchmark, options: []},
+            {
+                name: RuntimeToolType.googlebenchmark,
+                // Sent only when chosen, so every other request, and its cached result, is as it was.
+                options: this.perfEvent ? [{name: PerfEventOptionName, value: this.perfEvent}] : [],
+            },
         ];
         // Benchmarks want the library built optimised (#9673); other libraries keep the default.
         for (const lib of request.libraries) {
@@ -401,6 +423,7 @@ export class Benchmark extends Executor {
             showNoop: this.showNoop,
             showCounters: this.showCounters,
             timeMetric: this.timeMetric,
+            perfEvent: this.perfEvent,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -596,9 +619,11 @@ export class Benchmark extends Executor {
         const live = !this.showingArchive();
         const notice = live ? this.notice : undefined;
         const unoptimised = live && this.unoptimised;
+        // A run of an event the host won't sample on has no results, and the picker has to be there to change it.
+        const pickerNeeded = this.perfEvent !== undefined;
         this.resultsRoot.toggleClass(
             'd-none',
-            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive,
+            rows.length === 0 && !notice && !banner && !unoptimised && !this.archive && !pickerNeeded,
         );
         this.resultsRoot.find('.benchmark-banner').toggleClass('d-none', !banner);
         this.resultsRoot.find('.benchmark-unoptimised').toggleClass('d-none', !unoptimised);
@@ -609,7 +634,9 @@ export class Benchmark extends Executor {
         this.archiveApplied = this.archiveApplies();
         this.renderArchiveNotes();
         // The toolbar holds the archive's switch, so it stays while the archive applies even if this run has no results.
-        this.resultsRoot.find('.benchmark-toolbar').toggleClass('d-none', rows.length === 0 && !this.archiveApplies());
+        this.resultsRoot
+            .find('.benchmark-toolbar')
+            .toggleClass('d-none', rows.length === 0 && !this.archiveApplies() && !pickerNeeded);
         const perf = this.showingPerf();
         // Offered whenever either run has an annotation, whichever results are shown, so the toolbar keeps its shape.
         const view = this.resultsRoot

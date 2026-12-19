@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {saveAs} from 'file-saver';
-import {Container} from 'golden-layout';
+import {Container, Header, Tab} from 'golden-layout';
 import $ from 'jquery';
 import TomSelect from 'tom-select';
 import _ from 'underscore';
@@ -41,6 +41,7 @@ import {LineColouring} from '../line-colouring.js';
 import {MultifileFile, MultifileService, MultifileServiceState} from '../multifile-service.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
+import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
@@ -89,6 +90,7 @@ export class Tree {
     private readonly topBar: JQuery;
     private paneName: string;
     private paneRenaming: PaneRenaming;
+    private unguardClosing?: () => void;
 
     constructor(hub: Hub, container: Container, state: TreeState) {
         this.id = state.id || hub.nextTreeId();
@@ -146,6 +148,7 @@ export class Tree {
             onChange: (val: any) => this.onLanguageChange(val),
         });
 
+        highlightBestMatchOnSearch(this.selectize);
         this.selectize.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = this.selectize.getOption(this.multifileService.getLanguageId());
@@ -217,12 +220,7 @@ export class Tree {
     }
 
     private paneRenamedExternally() {
-        this.multifileService.forEachFile((file: MultifileFile) => {
-            const editor = this.hub.getEditorById(file.editorId);
-            if (editor) {
-                file.filename = editor.getPaneName();
-            }
-        });
+        this.multifileService.takeNamesFromEditors();
         this.refresh();
     }
 
@@ -233,6 +231,7 @@ export class Tree {
             this.eventHub.emit('treeOpen', this.id);
         });
         this.container.on('destroy', this.close, this);
+        this.container.on('tab', (tab: Tab) => this.guardClosing(tab.header));
 
         this.eventHub.on('renamePane', this.paneRenamedExternally, this);
 
@@ -353,26 +352,28 @@ export class Tree {
 
     private onEditorOpen(editorId: number) {
         const file = this.multifileService.getFileByEditorId(editorId);
+        // Another compiler's output isn't a file of the project: building the tree would compile it without the files
+        // it needs, and without the upstream's errors. A layout saved before this knew may have it as one.
+        if (this.hub.getEditorById(editorId)?.isDerived) {
+            if (file) {
+                this.multifileService.removeFileByFileId(file.fileId);
+                for (const compilerId in this.ourCompilers) {
+                    const id = Number.parseInt(compilerId, 10);
+                    this.eventHub.emit('treeCompilerEditorExcludeChange', this.id, editorId, id);
+                }
+                if (file.isIncluded) this.sendCompileRequests();
+                this.refresh();
+                this.updateState();
+            }
+            return;
+        }
         if (!file) this.multifileService.addFileForEditorId(editorId);
         this.refresh();
         this.sendChangesToAllEditors();
     }
 
     private onEditorClose(editorId: number) {
-        const file = this.multifileService.getFileByEditorId(editorId);
-
-        if (file) {
-            if (!file.isIncluded) {
-                this.multifileService.removeFileByFileId(file.fileId);
-            } else {
-                file.isOpen = false;
-                const editor = this.hub.getEditorById(editorId);
-                file.langId = editor?.currentLanguage?.id ?? 'c++';
-                file.content = editor?.getSource() ?? '';
-                file.editorId = -1;
-            }
-        }
-
+        this.multifileService.closeEditor(editorId);
         this.refresh();
     }
 
@@ -797,7 +798,59 @@ export class Tree {
         this.container.setTitle(name);
     }
 
+    /**
+     * GoldenLayout can't cancel a close, so the header's close controls are caught on their way down, before they act:
+     * the tab's close button, a middle click on the tab, and the close button of the stack holding it.
+     */
+    private guardClosing(header: Header) {
+        this.unguardClosing?.();
+        const element = header.element[0];
+        const listener = (event: Event) => this.onHeaderPress(event);
+        const types = ['click', 'touchstart', 'mousedown'];
+        for (const type of types) element.addEventListener(type, listener, true);
+        this.unguardClosing = () => {
+            for (const type of types) element.removeEventListener(type, listener, true);
+        };
+    }
+
+    private onHeaderPress(event: Event) {
+        const closing = this.closingBy(event);
+        if (!closing || !this.multifileService.wouldLeaveFilesUnopened(closing.editorIds)) return;
+
+        event.stopPropagation();
+        event.preventDefault();
+        this.alertSystem.ask(
+            'Close tree',
+            "Closing this leaves some of the tree's files without an editor. Opening a tree again brings them back, " +
+                'but until then shared links leave them out, and reloading the page loses them.',
+            {yes: closing.close, yesClass: 'btn-danger', yesHtml: 'Close', noClass: 'btn-primary', noHtml: 'Cancel'},
+        );
+    }
+
+    /** What the press would close if it closes the tree, and the editors that would close with it. */
+    private closingBy(event: Event): {close: () => void; editorIds: number[]} | undefined {
+        const tab = this.container.tab;
+        const target = event.target;
+        if (!(target instanceof Node)) return undefined;
+
+        const closeTree = {close: () => this.container.close(), editorIds: []};
+        if (event.type === 'mousedown') {
+            const middleClick = event instanceof MouseEvent && event.button === 1;
+            return middleClick && tab.element[0].contains(target) ? closeTree : undefined;
+        }
+        if (tab.closeElement[0]?.contains(target)) return closeTree;
+        if (tab.header.controlsContainer.find('.lm_close')[0]?.contains(target)) {
+            const stack = tab.header.parent;
+            const editorIds = this.hub.editors
+                .filter(editor => stack.contentItems.includes(editor.container.parent))
+                .map(editor => editor.id);
+            return {close: () => stack.remove(), editorIds};
+        }
+        return undefined;
+    }
+
     private close() {
+        this.unguardClosing?.();
         this.eventHub.unsubscribe();
         this.eventHub.emit('treeClose', this.id);
         this.hub.removeTree(this.id);

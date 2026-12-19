@@ -86,6 +86,28 @@ describe('SPIRVAsmParser', () => {
             expect(labels[2].name).toBe('%case2');
         });
 
+        it('should point the label range at the label, not at a longer id it prefixes', () => {
+            const line = '               OpBranchConditional %105 %10 %11';
+            const labels = parser.getUsedLabelsInLine(line);
+
+            const startCol = line.indexOf('%10 ') + 1;
+            expect(labels.map(l => l.name)).toEqual(['%10', '%11']);
+            expect(labels[0].range).toEqual({startCol, endCol: startCol + 3});
+            const nextCol = line.indexOf('%11') + 1;
+            expect(labels[1].range).toEqual({startCol: nextCol, endCol: nextCol + 3});
+        });
+
+        it('should give each occurrence of a repeated label its own range', () => {
+            const line = '               OpSwitch %sel %default 1 %case 2 %case';
+            const labels = parser.getUsedLabelsInLine(line);
+
+            const first = line.indexOf('%case') + 1;
+            const second = line.lastIndexOf('%case') + 1;
+            expect(labels.map(l => l.name)).toEqual(['%default', '%case', '%case']);
+            expect(labels[1].range).toEqual({startCol: first, endCol: first + 5});
+            expect(labels[2].range).toEqual({startCol: second, endCol: second + 5});
+        });
+
         it('should be called during assembly processing', () => {
             const spy = vi.spyOn(parser, 'getUsedLabelsInLine');
 
@@ -218,6 +240,28 @@ describe('SPIRVAsmParser', () => {
             const sourceLine = (text: string) => result.asm.find(line => line.text?.includes(text))?.source?.line;
             expect(sourceLine('%6 = OpIAdd')).toBe(4);
             expect(sourceLine('%8 = OpIAdd')).toBeUndefined();
+        });
+
+        it('should not cut a glslang mangled name at its semicolon when stripping comments', () => {
+            const spirvCode = [
+                '               OpName %main "main"',
+                '               OpName %foo_i1_ "foo(i1;"',
+                '               OpName %x "x" ; trailing comment',
+                '               OpName %y "y" ; says "hi"',
+            ].join('\n');
+
+            const result = parser.processAsm(spirvCode, {
+                directives: false,
+                labels: false,
+                commentOnly: true,
+            });
+
+            expect(result.asm.map(line => line.text)).toEqual([
+                '               OpName %main "main"',
+                '               OpName %foo_i1_ "foo(i1;"',
+                '               OpName %x "x" ',
+                '               OpName %y "y" ',
+            ]);
         });
     });
 });

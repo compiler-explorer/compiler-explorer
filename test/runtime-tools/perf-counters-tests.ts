@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import * as exec from '../../lib/exec.js';
 import {PerfSettings, recordWithPerf} from '../../lib/runtime-tools/perf.js';
@@ -40,7 +40,9 @@ import {
     getPerfCounters,
     MAX_FLUSHES,
     PerfCounter,
+    Progress,
     parsePerfScript,
+    progressOf,
     runNamesOf,
     sliceSamples,
 } from '../../lib/runtime-tools/perf-counters.js';
@@ -66,6 +68,7 @@ const settings: PerfSettings = {
     countersTimeoutMs: 1500,
     tracefsPath: '',
     sampledEvent: 'cycles',
+    sampledEvents: ['cycles'],
 };
 
 const ran: UnprocessedExecResult = {
@@ -136,6 +139,10 @@ function script(...threads: {timeNs: bigint; lines: string[]}[][]): string {
 // When the program flushed its results file, in the gap after the given millisecond.
 const flushAfter = (ms: number): bigint => START_NS + BigInt(ms) * MS + MS / 2n;
 
+// Progress noted at each of the times, one more benchmark finished at each, starting from `first`.
+const progressAt = (times: bigint[], first = 0): Progress[] =>
+    times.map((timeNs, i) => ({timeNs, finished: first + i}));
+
 function samplesOf(...slices: Slice[][]): CounterSample[] {
     return parsePerfScript(script(...slices.map((s, i) => scriptLines(i + 1, 0, s))), counters)!;
 }
@@ -174,6 +181,52 @@ describe('perf script parsing', () => {
             '1 5.000000001: 3 l1d.replacement:u:',
         ].join('\n');
         expect(parsePerfScript(text, counters)![0].deltas.get('instructions')).toEqual(12);
+    });
+
+    it('reads events that are named through their PMU with period=0, as perf prints them', () => {
+        // Two samples of a c8i host's counting group, as perf script printed them.
+        const text = [
+            '   3297   364.863037:    1006609                    task-clock/period=1000000/u: ',
+            '   3297   364.863037:    1338915                                 instructions:u: ',
+            '   3297   364.863037:       2252        cpu/mem_load_retired.l1_miss,period=0/u: ',
+            '   3297   364.863037:        403        cpu/mem_load_retired.l2_miss,period=0/u: ',
+            '   3297   364.863037:        275 cpu/dtlb_load_misses.walk_completed,period=0/u: ',
+            '   3297   364.863037:        579      cpu/itlb_misses.walk_completed,period=0/u: ',
+            '   3297   364.864036:     999564                    task-clock/period=1000000/u: ',
+            '   3297   364.864036:          5               syscalls:sys_enter_clock_gettime: ',
+            '   3297   364.864036:    5595185                                 instructions:u: ',
+            '   3297   364.864036:        118        cpu/mem_load_retired.l1_miss,period=0/u: ',
+            '   3297   364.864036:          2        cpu/mem_load_retired.l2_miss,period=0/u: ',
+            '   3297   364.864036:          1 cpu/dtlb_load_misses.walk_completed,period=0/u: ',
+            '   3297   364.864036:         22      cpu/itlb_misses.walk_completed,period=0/u: ',
+            '',
+        ].join('\n');
+        const event = (id: string, name: string): PerfCounter => ({id, event: name, name: id, description: ''});
+        const samples = parsePerfScript(text, [
+            event('instructions', 'instructions'),
+            event('l1d', 'cpu/mem_load_retired.l1_miss,period=0/'),
+            event('l2', 'cpu/mem_load_retired.l2_miss,period=0/'),
+            event('dtlb', 'cpu/dtlb_load_misses.walk_completed,period=0/'),
+            event('itlb', 'cpu/itlb_misses.walk_completed,period=0/'),
+        ])!;
+        expect(samples.map(sample => Object.fromEntries(sample.deltas))).toEqual([
+            {timer: 1006609, clock: 0, instructions: 1338915, l1d: 2252, l2: 403, dtlb: 275, itlb: 579},
+            {timer: 999564, clock: 5, instructions: 5595185, l1d: 118, l2: 2, dtlb: 1, itlb: 22},
+        ]);
+    });
+
+    it('keeps events apart whose names through the PMU start alike', () => {
+        const text = [
+            '1 5.000000001: 1000000 task-clock/period=1000000/u:',
+            '1 5.000000001: 7 cpu/l2_rqsts.miss,period=0/u:',
+            '1 5.000000001: 9 cpu/l2_rqsts.miss_rate,period=0/u:',
+        ].join('\n');
+        const event = (id: string, name: string): PerfCounter => ({id, event: name, name: id, description: ''});
+        const both = [event('rate', 'cpu/l2_rqsts.miss_rate,period=0/'), event('miss', 'cpu/l2_rqsts.miss,period=0/')];
+        const deltas = parsePerfScript(text, both)![0].deltas;
+        expect([deltas.get('miss'), deltas.get('rate')]).toEqual([7, 9]);
+        // An event of the group only: one that merely starts like it is refused.
+        expect(parsePerfScript(text, [both[1]])).toBeUndefined();
     });
 
     it('reads nothing as no samples', () => {
@@ -263,7 +316,13 @@ describe('perf counter attribution', () => {
         // Google Benchmark flushes its results file's header before the first benchmark. Tests that don't say when
         // get it before anything else.
         const withHeader = flushes.length > 0 && flushes[0] <= flushAfter(0) ? flushes : [START_NS, ...flushes];
-        return attributeSlices(sliceSamples(samplesOf(...slices)), withHeader, runNames, counters, finalCpuNs);
+        return attributeSlices(
+            sliceSamples(samplesOf(...slices)),
+            progressAt(withHeader),
+            runNames,
+            counters,
+            finalCpuNs,
+        );
     }
 
     const info = counters.map(({id, name, description}) => ({id, name, description}));
@@ -324,7 +383,7 @@ describe('perf counter attribution', () => {
         const slices = [...startUp, ...benchmark(30)];
         const block = attributeSlices(
             sliceSamples(samplesOf(slices)),
-            [flushAfter(startUp.length), flushAfter(slices.length)],
+            progressAt([flushAfter(startUp.length), flushAfter(slices.length)]),
             {all: ['BM'], failed: new Set()},
             counters,
             new Map(),
@@ -334,12 +393,12 @@ describe('perf counter attribution', () => {
         expect(attribute([alone], [flushAfter(alone.length)], ['BM'])).toEqual(block);
     });
 
-    it('still gives the first benchmark its window if the header flush was missed', () => {
+    it('gives the first benchmark its window if its flush came in one event with the header', () => {
         const first = benchmark(30);
         const second = benchmark(40);
         const block = attributeSlices(
             sliceSamples(samplesOf([...first, ...second])),
-            [flushAfter(first.length), flushAfter(first.length + second.length)],
+            progressAt([flushAfter(first.length), flushAfter(first.length + second.length)], 1),
             {all: ['A', 'B'], failed: new Set()},
             counters,
             new Map(),
@@ -357,13 +416,15 @@ describe('perf counter attribution', () => {
         expect(noFlush.benchmarks!.A).toMatchObject({cpuNs: 30000000});
     });
 
-    it('ignores several writes of one flush, and the idle time after the last one', () => {
+    it('ignores events in which no benchmark finished, and the idle time after the last one', () => {
         const first = benchmark(30);
         const slices = [...first, {}, {}, {}];
-        const block = attribute(
-            [slices],
-            [flushAfter(first.length), flushAfter(first.length) + 1000n, flushAfter(first.length) + 2000n],
-            ['BM'],
+        const block = attributeSlices(
+            sliceSamples(samplesOf(slices)),
+            [0, 1, 1, 1].map((finished, i) => ({timeNs: flushAfter(i === 0 ? 0 : first.length + i), finished})),
+            {all: ['BM'], failed: new Set()},
+            counters,
+            new Map(),
         );
         expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
     });
@@ -386,12 +447,67 @@ describe('perf counter attribution', () => {
         expect(block.benchmarks!.BM).toMatchObject({cpuNs: 30000000});
     });
 
-    it('reports nothing for any benchmark if the windows are not the benchmarks in number', () => {
-        const slices = [...benchmark(30), ...benchmark(30)];
-        const flushes = [flushAfter(34), flushAfter(68)];
-        expect(attribute([slices], flushes, ['A'])).toEqual({counters: info, unavailable: 'unmatched'});
-        expect(attribute([slices], flushes, ['A', 'B', 'C'])).toEqual({counters: info, unavailable: 'unmatched'});
-        expect(attribute([slices], [], ['A', 'B'])).toEqual({counters: info, unavailable: 'unmatched'});
+    it('is unmatched if timed code came before the header, as when its event came late', () => {
+        const slices = benchmark(30);
+        const block = attributeSlices(
+            sliceSamples(samplesOf(slices)),
+            progressAt([flushAfter(10), flushAfter(slices.length)]),
+            {all: ['BM'], failed: new Set()},
+            counters,
+            new Map(),
+        );
+        expect(block).toEqual({counters: info, unavailable: 'unmatched'});
+    });
+
+    describe('with a benchmark too quick to have a sample, or an event, of its own', () => {
+        // A loop the compiler emptied: Google Benchmark's own figure for the final runs is next to nothing.
+        const quick = new Map([['Noop', 2e5]]);
+        const first = benchmark(30);
+        const second = benchmark(40);
+
+        it('gives it no counts, and the next benchmark its own, when its window has no slice', () => {
+            const block = attribute(
+                [[...first, ...second]],
+                [flushAfter(0) + 1000n, flushAfter(first.length), flushAfter(first.length + second.length)],
+                ['Noop', 'A', 'B'],
+                quick,
+            );
+            expect(block.benchmarks!.Noop).toEqual({unavailable: 'too-short'});
+            expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
+            expect(block.benchmarks!.B).toMatchObject({cpuNs: 40000000});
+        });
+
+        it('gives a window to the one benchmark that took time, when the quick one finished in it too', () => {
+            const block = attributeSlices(
+                sliceSamples(samplesOf([...first, ...second])),
+                [
+                    {timeNs: flushAfter(0), finished: 0},
+                    {timeNs: flushAfter(first.length), finished: 2},
+                    {timeNs: flushAfter(first.length + second.length), finished: 3},
+                ],
+                {all: ['A', 'Noop', 'B'], failed: new Set()},
+                counters,
+                quick,
+            );
+            expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
+            expect(block.benchmarks!.Noop).toEqual({unavailable: 'too-short'});
+            expect(block.benchmarks!.B).toMatchObject({cpuNs: 40000000});
+        });
+
+        it('says the timing is unclear for benchmarks that took time and finished in one window', () => {
+            const block = attributeSlices(
+                sliceSamples(samplesOf([...first, ...second])),
+                [{timeNs: flushAfter(0), finished: 0}],
+                {all: ['A', 'Noop', 'B'], failed: new Set()},
+                counters,
+                quick,
+            );
+            expect(block.benchmarks).toEqual({
+                A: {unavailable: 'timing-unclear'},
+                Noop: {unavailable: 'too-short'},
+                B: {unavailable: 'timing-unclear'},
+            });
+        });
     });
 
     describe('with benchmarks that errored or were skipped', () => {
@@ -417,23 +533,29 @@ describe('perf counter attribution', () => {
             expect(block.benchmarks!.C).toMatchObject({cpuNs: 40000000});
         });
 
-        it('skips the failed benchmark in the names if it had no window, as when it was skipped before its loop', () => {
-            const block = attribute([[...first, ...third]], flushesOf(first, third), ['A', 'Skipped', 'C'], new Map(), [
-                'Skipped',
-            ]);
+        it('gives the window to the benchmark before one that failed before its loop, if both finished in it', () => {
+            const [header, afterFirst, afterThird] = flushesOf(first, third);
+            const block = attributeSlices(
+                sliceSamples(samplesOf([...first, ...third])),
+                [
+                    {timeNs: header, finished: 0},
+                    {timeNs: afterFirst, finished: 2},
+                    {timeNs: afterThird, finished: 3},
+                ],
+                {all: ['A', 'Skipped', 'C'], failed: new Set(['Skipped'])},
+                counters,
+                new Map([['Skipped', 0]]),
+            );
             expect(Object.keys(block.benchmarks!)).toEqual(['A', 'C']);
             expect(block.benchmarks!.A).toMatchObject({cpuNs: 30000000});
             expect(block.benchmarks!.C).toMatchObject({cpuNs: 40000000});
         });
-
-        it('is unmatched when the windows are neither all the benchmarks nor the good ones', () => {
-            const block = attribute([first], flushesOf(first), ['A', 'Bad', 'C'], new Map(), ['Bad']);
-            expect(block).toEqual({counters: info, unavailable: 'unmatched'});
-        });
     });
 
     it('reports that nothing was counted when the group never produced a sample', () => {
-        expect(attributeSlices([], [flushAfter(10)], {all: ['A'], failed: new Set()}, counters, new Map())).toEqual({
+        expect(
+            attributeSlices([], progressAt([flushAfter(10)]), {all: ['A'], failed: new Set()}, counters, new Map()),
+        ).toEqual({
             counters: info,
             unavailable: 'not-counted',
         });
@@ -524,7 +646,7 @@ describe('perf counter attribution', () => {
         // A thread whose only sample is inside the timing loop.
         const only = attributeSlices(
             [{timeNs: START_NS, startNs: START_NS, kind: 'timed', cpuNs: 30e6, wallNs: undefined, deltas: new Map()}],
-            [START_NS - MS],
+            [{timeNs: START_NS - MS, finished: 0}],
             {all: ['BM'], failed: new Set()},
             counters,
             new Map(),
@@ -585,6 +707,15 @@ describe('perf counters in the run', () => {
         expect(args.slice(-3)).toEqual(['-o', path.join('/tmp/home', 'perf.data'), '--']);
     });
 
+    it('puts the modifier of an event that is named through its PMU after the slash', () => {
+        const l1d = {...counters[1], event: 'cpu/mem_load_retired.l1_miss,period=0/'};
+        const args = countersWrapperArgs({...settings, counters: [counters[0], l1d]}, '/tmp/home');
+        expect(args[args.indexOf('-e') + 1]).toEqual(
+            '{task-clock/period=1000000/u,syscalls:sys_enter_clock_gettime:u,instructions:u,' +
+                'cpu/mem_load_retired.l1_miss,period=0/u}:S',
+        );
+    });
+
     it('points the counting perf, and only that one, at a copy of tracefs where one is set', () => {
         const options: ExecutionOptions = {timeoutMs: 30000};
         recordWithPerf(options, {...settings, tracefsPath: '/var/lib/ce-perf/tracefs'}, '/tmp/home');
@@ -620,10 +751,20 @@ describe('perf counters in the run', () => {
         };
         const slices = [...benchmark(30), ...benchmark(40)];
         const output = script(scriptLines(7, 0, slices));
+        // The results file as Google Benchmark writes it, which the flushes' sizes are taken from.
+        const header = '{\n  "context": {"num_cpus": 2},\n  "benchmarks": [\n';
+        const entries = names.map(name => `    {"name": "${name}", "run_name": "${name}"}`);
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-perf-counters-test-'));
+        fs.writeFileSync(path.join(home, 'benchmark.json'), header + entries.join(',\n') + '\n  ]\n}\n');
+        afterAll(() => fs.rmSync(home, {recursive: true, force: true}));
         const flushes = (): FlushWatcher => {
             const watcher = new FlushWatcher(os.tmpdir());
             watcher.close();
-            watcher.flushes.push(flushAfter(0), flushAfter(33), flushAfter(slices.length));
+            watcher.flushes.push(
+                {timeNs: flushAfter(0), size: header.length},
+                {timeNs: flushAfter(33), size: header.length + entries[0].length},
+                {timeNs: flushAfter(slices.length), size: header.length + entries.join(',\n').length},
+            );
             return watcher;
         };
         const newResult = () =>
@@ -644,19 +785,19 @@ describe('perf counters in the run', () => {
         it('reads the recording jailed, in parallel limits, and puts the counts in the results', async () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
 
             const [command, args, options] = execute.mock.calls[0];
             expect(command).toEqual('/usr/bin/perf');
             expect(args).toEqual([
                 'script',
                 '-i',
-                path.join('/tmp/home', 'perf-counters.data'),
+                path.join(home, 'perf-counters.data'),
                 '--ns',
                 '-F',
                 'tid,time,period,event',
             ]);
-            expect(options).toMatchObject({customCwd: '/tmp/home', appHome: '/tmp/home', timeoutMs: 1200});
+            expect(options).toMatchObject({customCwd: home, appHome: home, timeoutMs: 1200});
             expect(options?.env).toMatchObject({PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'});
             const out = blockOf(result);
             expect(out.context).toEqual({num_cpus: 2});
@@ -668,14 +809,14 @@ describe('perf counters in the run', () => {
 
         it('never takes more time than the annotation is given, or than perfCountersTimeoutMs', async () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
-            await addPerfCounters(newResult(), '/tmp/home', settings, 5000, flushes(), []);
+            await addPerfCounters(newResult(), home, settings, 5000, flushes(), []);
             expect(execute.mock.calls[0][2]?.timeoutMs).toEqual(1500);
         });
 
         it('has no counts to add if the program wrote no results', async () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = {okToCache: true} as CompilationResult;
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(execute).not.toHaveBeenCalled();
             expect(result.artifacts).toBeUndefined();
         });
@@ -687,7 +828,7 @@ describe('perf counters in the run', () => {
         ])('says it failed, and keeps the run out of the cache, when perf script %s', async (_what, outcome) => {
             vi.spyOn(exec, 'execute').mockResolvedValue(outcome);
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
             expect(blockOf(result).ce_perf_counters.benchmarks).toBeUndefined();
             expect(result.okToCache).toBe(false);
@@ -697,7 +838,7 @@ describe('perf counters in the run', () => {
             // A rerun would print as much again.
             vi.spyOn(exec, 'execute').mockResolvedValue({...ran, truncated: true, stdout: output});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
             expect(result.okToCache).toBe(true);
         });
@@ -705,7 +846,7 @@ describe('perf counters in the run', () => {
         it("says it failed, without an unhandled rejection, when perf script can't start", async () => {
             vi.spyOn(exec, 'execute').mockRejectedValue(new Error('spawn ENOENT'));
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
             expect(result.okToCache).toBe(false);
         });
@@ -715,7 +856,7 @@ describe('perf counters in the run', () => {
             const watcher = flushes();
             watcher.failed = true;
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher, []);
+            await addPerfCounters(result, home, settings, 1200, watcher, []);
             expect(execute).not.toHaveBeenCalled();
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('failed');
             expect(result.okToCache).toBe(false);
@@ -724,17 +865,17 @@ describe('perf counters in the run', () => {
         it('says nothing was counted when perf script printed no samples, and keeps the run out of the cache', async () => {
             vi.spyOn(exec, 'execute').mockResolvedValue(ran);
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('not-counted');
             expect(result.okToCache).toBe(false);
         });
 
-        it('says the benchmarks could not be matched, and lets the run be cached', async () => {
+        it('says the benchmarks could not be matched, and lets the run be cached, if the file was rewritten', async () => {
             vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const watcher = flushes();
-            watcher.flushes.length = 0;
+            watcher.flushes.push({timeNs: flushAfter(slices.length + 1), size: 1e6});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher, []);
+            await addPerfCounters(result, home, settings, 1200, watcher, []);
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('unmatched');
             expect(result.okToCache).toBe(true);
         });
@@ -744,7 +885,7 @@ describe('perf counters in the run', () => {
             const watcher = flushes();
             watcher.overflowed = true;
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, watcher, []);
+            await addPerfCounters(result, home, settings, 1200, watcher, []);
             expect(execute).not.toHaveBeenCalled();
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('unmatched');
             expect(result.okToCache).toBe(true);
@@ -759,7 +900,7 @@ describe('perf counters in the run', () => {
         ])('says the counts can not be split when the program is run with %j, without reading anything', async args => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), args);
+            await addPerfCounters(result, home, settings, 1200, flushes(), args);
             expect(execute).not.toHaveBeenCalled();
             expect(blockOf(result).ce_perf_counters.unavailable).toEqual('interleaved');
             expect(blockOf(result).ce_perf_counters.benchmarks).toBeUndefined();
@@ -777,7 +918,7 @@ describe('perf counters in the run', () => {
         ])('counts as usual when the program is run with %j', async args => {
             vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), args);
+            await addPerfCounters(result, home, settings, 1200, flushes(), args);
             expect(blockOf(result).ce_perf_counters.unavailable).toBeUndefined();
         });
 
@@ -785,7 +926,7 @@ describe('perf counters in the run', () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = newResult();
             result.artifacts![0].content = Buffer.from('not json').toString('base64');
-            await addPerfCounters(result, '/tmp/home', settings, 1200, flushes(), []);
+            await addPerfCounters(result, home, settings, 1200, flushes(), []);
             expect(execute).not.toHaveBeenCalled();
             expect(result.okToCache).toBe(false);
         });
@@ -850,12 +991,15 @@ describe('the CPU time of the final runs', () => {
                 {run_name: 'Skipped', iterations: 10, cpu_time: 7, skipped: true},
                 {run_name: 'BM', run_type: 'aggregate', aggregate_name: 'BigO', iterations: 10, cpu_time: 7},
                 {run_name: 'Old', big_o: 'N', iterations: 10, cpu_time: 7},
+                // Failed before its loop, which is no time at all.
+                {run_name: 'Early', iterations: 0, error_occurred: true},
             ],
         });
         expect([...times]).toEqual([
             ['A', 4e6],
             ['B', 3e7],
             ['C', 70],
+            ['Early', 0],
         ]);
     });
 
@@ -870,6 +1014,54 @@ describe('the CPU time of the final runs', () => {
         });
         expect([...times.keys()]).toEqual(['Fine']);
         expect(finalCpuNsOf({})).toEqual(new Map());
+    });
+});
+
+describe('progress from the results file', () => {
+    // As Google Benchmark writes it: the header, then each benchmark's entries once it has finished.
+    const header = '{\n  "context": {"num_cpus": 2},\n  "benchmarks": [\n';
+    const entry = (name: string) => `    {"name": "${name}", "run_name": "${name}", "cv": NaN}`;
+    const text = header + [entry('Noop'), entry('A'), entry('A'), entry('B')].join(',\n') + '\n  ]\n}\n';
+    const end = (needle: string, nth = 1) => {
+        let at = -1;
+        for (let i = 0; i < nth; i++) at = text.indexOf(needle, at + 1);
+        return at + needle.length;
+    };
+    const names = ['Noop', 'A', 'B'];
+    const progress = (...sizes: number[]) =>
+        progressOf(
+            Buffer.from(text),
+            sizes.map((size, i) => ({timeNs: BigInt(i), size})),
+            names,
+        );
+
+    it('counts the benchmarks finished at each flush, however many one event covers', () => {
+        // The closing brackets at the end are no flush.
+        expect(progress(header.length, end('NaN}', 3), end('NaN}', 4), text.length)).toEqual([
+            {timeNs: 0n, finished: 0},
+            {timeNs: 1n, finished: 2},
+            {timeNs: 2n, finished: 3},
+        ]);
+    });
+
+    it('notes no progress for a write part way through a report', () => {
+        const afterA = end('NaN}', 2);
+        expect(progress(header.length, afterA + 2, end('NaN}', 4))).toEqual([
+            {timeNs: 0n, finished: 0},
+            {timeNs: 2n, finished: 3},
+        ]);
+    });
+
+    it('refuses a benchmark named again in a later write, as a second run under the same name would be', () => {
+        expect(progress(header.length, end('NaN}', 2), end('NaN}', 3))).toBeUndefined();
+    });
+
+    it('refuses a file that Google Benchmark did not write as it went', () => {
+        expect(progress(end('NaN}', 3), end('NaN}', 1))).toBeUndefined();
+        expect(progress(text.length + 1)).toBeUndefined();
+        expect(
+            progressOf(Buffer.from(text.replaceAll('"Noop"', '"Nope"')), [{timeNs: 0n, size: end('NaN}')}], names),
+        ).toBeUndefined();
     });
 });
 
@@ -898,7 +1090,8 @@ describe('flush watcher', () => {
             fs.writeFileSync(path.join(dir, 'benchmark.json'), '{}');
             await waitFor(() => watcher.flushes.length > 0);
             expect(watcher.flushes.length).toBeGreaterThan(0);
-            expect(watcher.flushes[0]).toBeGreaterThanOrEqual(before);
+            expect(watcher.flushes[0].timeNs).toBeGreaterThanOrEqual(before);
+            expect(watcher.flushes[0].size).toEqual(2);
             expect(watcher.failed).toBe(false);
         } finally {
             watcher.close();
@@ -907,18 +1100,29 @@ describe('flush watcher', () => {
         watcher.close();
     });
 
-    it('counts the events of one flush as one', () => {
+    it('counts the events of one write as one', () => {
         const watcher = new FlushWatcher(dir);
         watcher.close();
-        for (const ms of [0n, 0n, 1n, 5n, 5n, 20n]) watcher.note(100n * MS + ms * MS);
-        // The event 1 ms after the first is part of its flush, and those after the 5 ms one are too.
-        expect(watcher.flushes).toEqual([100n * MS, 105n * MS, 120n * MS]);
+        for (const [ms, size] of [
+            [0n, 10],
+            [0n, 10],
+            [1n, 20],
+            [5n, 20],
+            [6n, 30],
+        ] as const)
+            watcher.note(ms, size);
+        expect(watcher.flushes).toEqual([
+            {timeNs: 0n, size: 10},
+            {timeNs: 1n, size: 20},
+            {timeNs: 6n, size: 30},
+        ]);
         expect(watcher.overflowed).toBe(false);
     });
 
-    it('stops recording, and says so, once the program has flushed more often than a benchmark run could', () => {
+    it('stops recording, and says so, once the program has written more often than a benchmark run could', () => {
         const watcher = new FlushWatcher(dir, 3);
-        for (let i = 0n; i < 10n; i++) watcher.note(100n * MS + i * 10n * MS);
+        // Writes that leave the size alone count too.
+        for (let i = 0; i < 10; i++) watcher.note(BigInt(i), Math.min(i, 2));
         expect(watcher.flushes).toHaveLength(3);
         expect(watcher.overflowed).toBe(true);
         expect(MAX_FLUSHES).toBeGreaterThan(1000);
@@ -949,12 +1153,14 @@ describe('a real capture from a c8i host', () => {
         .filter(line => line.startsWith('FLUSH '))
         .map(line => BigInt(line.split(' ')[1]));
 
+    // fx.json was reformatted after the capture, so the file sizes no longer fit it. The first flush is the header's.
     function perIteration(withFlushes: bigint[]) {
+        const progress = progressAt(withFlushes);
         const samples = parsePerfScript(fs.readFileSync(path.join(dir, 'fx.txt'), 'utf8'), captureCounters)!;
         expect(samples).toBeDefined();
         const block = attributeSlices(
             sliceSamples(samples),
-            withFlushes,
+            progress,
             runNamesOf(benchmarkJson),
             captureCounters,
             finalCpuNsOf(benchmarkJson),

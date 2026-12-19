@@ -535,6 +535,7 @@ describe('Caching a compilation whose libraries did not resolve', () => {
     let compiler: BaseCompiler;
 
     const info: Partial<CompilerInfo> = {
+        envVars: [],
         exe: '/dev/null',
         lang: 'c++',
         ldPath: [],

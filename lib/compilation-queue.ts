@@ -24,7 +24,7 @@
 
 import {executionAsyncId} from 'node:async_hooks';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 
 import {PropertyGetter} from './properties.interfaces.js';
 import {SlotPool} from './slot-pool.js';
