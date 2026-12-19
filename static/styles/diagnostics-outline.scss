@@ -1,0 +1,236 @@
+/* Bottom-bar diagnostics counter button & collapsible diagnostics outline drawer.
+ * Uses --ce-* tokens when available and falls back to Bootstrap / --terminal-* vars on main.
+ */
+.diagnostics-outline-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.diagnostics-outline-btn .diag-count-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+}
+
+.diagnostics-outline-btn.has-errors .diag-count-errors {
+    color: var(--ce-ansi-1, var(--terminal-red));
+    font-weight: 600;
+}
+
+.diagnostics-outline-btn.has-warnings .diag-count-warnings {
+    color: var(--ce-ansi-3, var(--terminal-yellow));
+    font-weight: 600;
+}
+
+.diagnostics-outline-btn.has-notes .diag-count-notes {
+    color: var(--ce-ansi-6, var(--terminal-cyan));
+}
+
+.diagnostics-outline-btn .diag-count-sep {
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    opacity: 0.7;
+}
+
+.diagnostics-outline {
+    display: flex;
+    flex-direction: column;
+    max-height: 200px;
+    min-height: 88px;
+    background-color: var(--ce-output-bg, var(--bs-body-bg, #ffffff));
+    color: var(--ce-output-fg, var(--bs-body-color, #212529));
+    border-top: 1px solid var(--ce-border, var(--bs-border-color, #dee2e6));
+    font-size: 0.8125rem;
+}
+
+.diagnostics-outline-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.2rem 0.5rem;
+    background-color: var(--ce-surface-elevated, var(--bs-tertiary-bg, #f8f9fa));
+    border-bottom: 1px solid var(--ce-border-subtle, var(--bs-border-color-translucent, rgba(0, 0, 0, 0.12)));
+    flex-shrink: 0;
+}
+
+.diagnostics-outline-title {
+    font-weight: 600;
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    white-space: nowrap;
+}
+
+.diagnostics-outline-filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+
+.diagnostics-filter-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    padding: 0.05rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.diagnostics-filter-btn:hover {
+    background-color: var(--ce-surface-hover, var(--bs-secondary-bg, rgba(127, 127, 127, 0.14)));
+    color: var(--ce-text, var(--bs-body-color, #212529));
+}
+
+.diagnostics-filter-btn.active {
+    background-color: var(--ce-surface, var(--bs-body-bg, #ffffff));
+    border-color: var(--ce-border, var(--bs-border-color, #dee2e6));
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    font-weight: 600;
+}
+
+.diagnostics-sarif-badge {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    border: 1px solid var(--ce-accent, var(--terminal-bright-blue));
+    color: var(--ce-accent, var(--terminal-bright-blue));
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.diagnostics-outline-close {
+    margin-left: auto;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    padding: 0.1rem 0.35rem;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.diagnostics-outline-close:hover {
+    background-color: var(--ce-surface-hover, var(--bs-secondary-bg, rgba(127, 127, 127, 0.14)));
+    color: var(--ce-text, var(--bs-body-color, #212529));
+}
+
+.diagnostics-outline-list {
+    overflow-y: auto;
+    contain: layout style;
+    flex: 1 1 auto;
+    padding: 0.15rem 0;
+}
+
+.diagnostics-outline-empty {
+    padding: 0.5rem 0.75rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    font-style: italic;
+}
+
+.diag-outline-row,
+.diag-related-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0.2rem 0.6rem;
+    cursor: pointer;
+    font-family: var(--user-selected-font-stack, monospace);
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+
+.diag-outline-row-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+}
+
+.diag-outline-row.diag-no-location,
+.diag-outline-row-btn.diag-no-location {
+    cursor: default;
+}
+
+.diag-outline-row:hover,
+.diag-related-row:hover {
+    background-color: var(--ce-surface-hover, var(--bs-secondary-bg, rgba(127, 127, 127, 0.14)));
+}
+
+.diag-related-row {
+    padding-left: 1.75rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    font-size: 0.74rem;
+}
+
+.diag-item-error .diag-severity-icon {
+    color: var(--ce-ansi-1, var(--terminal-red));
+}
+
+.diag-item-warning .diag-severity-icon {
+    color: var(--ce-ansi-3, var(--terminal-yellow));
+}
+
+.diag-item-note .diag-severity-icon {
+    color: var(--ce-ansi-6, var(--terminal-cyan));
+}
+
+.diag-severity-icon {
+    flex-shrink: 0;
+    width: 0.9rem;
+    text-align: center;
+}
+
+.diag-location {
+    flex-shrink: 0;
+    color: var(--ce-accent, var(--terminal-bright-blue));
+    white-space: nowrap;
+}
+
+.diag-message {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.diag-code-badge,
+.diag-fix-badge,
+.diag-source-badge {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    padding: 0 0.35rem;
+    border-radius: 3px;
+    border: 1px solid var(--ce-border, var(--bs-border-color, #dee2e6));
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    white-space: nowrap;
+}
+
+.diag-code-link {
+    color: var(--ce-accent, var(--terminal-bright-blue));
+    text-decoration: none;
+}
+
+.diag-code-link:hover {
+    text-decoration: underline;
+}
+
+.diag-fix-badge {
+    border-color: var(--ce-ansi-2, var(--terminal-green));
+    color: var(--ce-ansi-2, var(--terminal-green));
+}
