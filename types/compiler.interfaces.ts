@@ -132,6 +132,8 @@ export type CompilerInfo = {
     // Whether the compiler colours its output differently when asked for colours that suit a dark background. Only
     // these compilers cache a compilation separately for light and dark themes.
     supportsDarkBackgroundColours?: boolean;
+    // Whether the compiler natively supports emitting SARIF 2.1.0 diagnostics (e.g. GCC/Clang -fdiagnostics-format=sarif*).
+    supportsSarif?: boolean;
     supportsMarch?: boolean;
     supportsTarget?: boolean;
     supportsTargetIs?: boolean;

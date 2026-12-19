@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import * as Sentry from '@sentry/node';
@@ -158,6 +159,23 @@ export class GCCParser extends BaseParser {
         }
     }
 
+    protected getSarifProbeLanguage(): string {
+        return 'c++';
+    }
+
+    async checkAndSetSarifIfSupported() {
+        const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
+            '-fsyntax-only',
+            '-fdiagnostics-format=sarif-stderr',
+            '-x',
+            this.getSarifProbeLanguage(),
+            os.devNull,
+        ]);
+        if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
+            this.compiler.compiler.supportsSarif = true;
+        }
+    }
+
     override async setCompilerSettingsFromOptions(options: Record<string, Argument>) {
         const keys = _.keys(options);
         logger.debug(`gcc-like compiler options: ${keys.join(' ')}`);
@@ -171,6 +189,17 @@ export class GCCParser extends BaseParser {
         if (this.hasSupport(options, '-fdiagnostics-color')) {
             if (this.compiler.compiler.options) this.compiler.compiler.options += ' ';
             this.compiler.compiler.options += '-fdiagnostics-color=always';
+        }
+        const diagFormatKey = this.hasSupport(options, '-fdiagnostics-format=');
+        if (
+            this.hasSupportStartsWith(options, '-fdiagnostics-add-output=') ||
+            (diagFormatKey &&
+                (diagFormatKey.toLowerCase().includes('sarif') ||
+                    options[diagFormatKey]?.description?.toLowerCase().includes('sarif')))
+        ) {
+            this.compiler.compiler.supportsSarif = true;
+        } else if (diagFormatKey) {
+            await this.checkAndSetSarifIfSupported();
         }
         if (this.hasSupport(options, '-fverbose-asm')) {
             this.compiler.compiler.supportsVerboseAsm = true;
@@ -259,6 +288,23 @@ export class GCCParser extends BaseParser {
 export class ClangParser extends BaseParser {
     mllvmOptions = new Set<string>();
 
+    protected getSarifProbeLanguage(): string {
+        return 'c++';
+    }
+
+    async checkAndSetSarifIfSupported() {
+        const res = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
+            '-fsyntax-only',
+            '-fdiagnostics-format=sarif',
+            '-x',
+            this.getSarifProbeLanguage(),
+            os.devNull,
+        ]);
+        if (res.code === 0 && (res.stderr.includes('"2.1.0"') || res.stdout.includes('"2.1.0"'))) {
+            this.compiler.compiler.supportsSarif = true;
+        }
+    }
+
     override async setCompilerSettingsFromOptions(options: Record<string, Argument>) {
         const keys = _.keys(options);
         logger.debug(`clang-like compiler options: ${keys.join(' ')}`);
@@ -315,6 +361,10 @@ export class ClangParser extends BaseParser {
 
         if (this.hasSupportStartsWith(options, '--target=')) this.compiler.compiler.supportsTargetIs = true;
         if (this.hasSupportStartsWith(options, '--target ')) this.compiler.compiler.supportsTarget = true;
+
+        if (this.hasSupport(options, '-fsyntax-only') && this.hasSupport(options, '-fcolor-diagnostics')) {
+            await this.checkAndSetSarifIfSupported();
+        }
     }
 
     getMainHelpOptions(): string[] {
@@ -480,15 +530,26 @@ export class GCCCParser extends GCCParser {
     override getLanguageSpecificHelpFlags(): string[] {
         return ['-fsyntax-only', '--help=c'];
     }
+
+    protected override getSarifProbeLanguage(): string {
+        return 'c';
+    }
 }
 
 export class ClangCParser extends ClangParser {
     override getStdVersHelpOptions(): string[] {
         return ['-std=c9999999', '-x', 'c', '/dev/null', '-c'];
     }
+
+    protected override getSarifProbeLanguage(): string {
+        return 'c';
+    }
 }
 
 export class ClangCLParser extends ClangCParser {
+    // clang-cl uses MSVC driver syntax and does not accept `-fsyntax-only -fdiagnostics-format=sarif` directly
+    override async checkAndSetSarifIfSupported() {}
+
     // clang-cl ignores --help with a warning, then fails for lack of input files
     override getMainHelpOptions(): string[] {
         return ['-help'];
