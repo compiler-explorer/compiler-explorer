@@ -63,8 +63,10 @@ import {isString} from '../../shared/common-utils.js';
 import {CompilationRequest, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {Diagnostic} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {DiagnosticSeverity, MessageWithLocation, ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {collectCompilationDiagnostics, sanitizeDiagnosticUrl} from '../diagnostics.js';
 import {Decoration, Motd} from '../motd.interfaces.js';
 import {Compiler} from './compiler.js';
 import {EditorState} from './editor.interfaces.js';
@@ -1648,6 +1650,149 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         };
     }
 
+    collectDiagnosticWidgets(
+        diagnostics: readonly Diagnostic[],
+        defaultSourcePane: string,
+    ): {
+        fixes: monaco.languages.CodeAction[];
+        widgets: editor.IMarkerData[];
+    } {
+        let fixes: monaco.languages.CodeAction[] = [];
+        const editorModel = this.editor.getModel();
+        const tree = this.hub.getTree();
+
+        const widgets = _.compact(
+            diagnostics.map(diag => {
+                const loc = diag.location;
+                if (!loc) return undefined;
+
+                if (tree) {
+                    if (loc.file) {
+                        if (this.id !== tree.multifileService.getEditorIdByFilename(loc.file)) {
+                            return undefined;
+                        }
+                    } else if (this.id !== tree.multifileService.getMainSourceEditorId()) {
+                        return undefined;
+                    }
+                } else if (loc.file?.startsWith('../')) {
+                    return undefined;
+                }
+
+                let colBegin = 0;
+                let colEnd = Number.POSITIVE_INFINITY;
+                const lineBegin = loc.line;
+                let lineEnd = loc.endLine ?? loc.line;
+                if (loc.column) {
+                    if (loc.endColumn) {
+                        colBegin = loc.column;
+                        colEnd = loc.endColumn;
+                        lineEnd = loc.endLine ?? loc.line;
+                    } else {
+                        const span = this.getTokenSpan(loc.line, loc.column);
+                        colBegin = loc.column;
+                        if (span.colEnd === loc.column) colEnd = -1;
+                        else if (span.colBegin === loc.column) colEnd = span.colEnd;
+                        else colEnd = loc.column;
+                    }
+                }
+
+                let code: monaco.editor.IMarkerData['code'];
+                if (diag.code?.value) {
+                    const safeUrl = sanitizeDiagnosticUrl(diag.code.url);
+                    code = safeUrl
+                        ? {value: diag.code.value, target: safeUrl as unknown as monaco.Uri}
+                        : diag.code.value;
+                }
+
+                const resolveResourceForFile = (file: string | undefined): monaco.Uri | undefined => {
+                    if (!editorModel) return undefined;
+                    if (!file) return editorModel.uri;
+                    if (tree) {
+                        const targetId = tree.multifileService.getEditorIdByFilename(file);
+                        if (!targetId) return undefined;
+                        if (targetId === this.id) return editorModel.uri;
+                        return this.hub.getEditorById?.(targetId)?.editor.getModel()?.uri;
+                    }
+                    if (file.startsWith('../')) return undefined;
+                    return editorModel.uri;
+                };
+
+                const relatedInformation: monaco.editor.IRelatedInformation[] | undefined =
+                    editorModel && diag.related && diag.related.length > 0
+                        ? _.compact(
+                              diag.related.map(rel => {
+                                  const resource = resolveResourceForFile(rel.file);
+                                  if (!resource) return undefined;
+                                  return {
+                                      resource,
+                                      message: rel.file ? `${rel.file}: ${rel.message}` : rel.message,
+                                      startLineNumber: rel.line,
+                                      startColumn: rel.column ?? 1,
+                                      endLineNumber: rel.endLine ?? rel.line,
+                                      endColumn: rel.endColumn ?? (rel.column ?? 1) + 1,
+                                  };
+                              }),
+                          )
+                        : undefined;
+
+                const marker: monaco.editor.IMarkerData = {
+                    severity: markerSeverity(diag.severity),
+                    message: diag.message,
+                    source: diag.source ? `${diag.source} (${defaultSourcePane})` : defaultSourcePane,
+                    startLineNumber: lineBegin,
+                    startColumn: colBegin,
+                    endLineNumber: lineEnd,
+                    endColumn: colEnd,
+                    ...(code !== undefined && {code}),
+                    ...(relatedInformation && relatedInformation.length > 0 && {relatedInformation}),
+                };
+
+                if (diag.fixes && editorModel) {
+                    const applicableFixes = diag.fixes.filter(fix =>
+                        fix.edits.every(edit => {
+                            if (!edit.file) return true;
+                            if (tree) {
+                                return tree.multifileService.getEditorIdByFilename(edit.file) === this.id;
+                            }
+                            return !edit.file.startsWith('../') && (!loc.file || edit.file === loc.file);
+                        }),
+                    );
+                    fixes = fixes.concat(
+                        applicableFixes.map(
+                            (fix, ind): monaco.languages.CodeAction => ({
+                                title: fix.title,
+                                diagnostics: [marker],
+                                kind: 'quickfix',
+                                edit: {
+                                    edits: fix.edits.map(
+                                        (edit): monaco.languages.IWorkspaceTextEdit => ({
+                                            resource: editorModel.uri,
+                                            textEdit: {
+                                                range: new monaco.Range(
+                                                    edit.line,
+                                                    edit.column ?? 1,
+                                                    edit.endLine ?? edit.line,
+                                                    edit.endColumn ?? edit.column ?? 1,
+                                                ),
+                                                text: edit.replacement,
+                                            },
+                                            versionId: undefined,
+                                        }),
+                                    ),
+                                },
+                                isPreferred: ind === 0,
+                            }),
+                        ),
+                    );
+                }
+
+                return marker;
+            }),
+        );
+
+        return {fixes, widgets};
+    }
+
     setDecorationTags(widgets: editor.IMarkerData[], ownerId: string): void {
         const editorModel = this.editor.getModel();
         if (editorModel) monaco.editor.setModelMarkers(editorModel, ownerId, widgets);
@@ -1683,9 +1828,17 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         this.busyCompilers[compilerId] = false;
 
-        const collectedOutput = this.collectOutputWidgets(
-            this.getAllOutputAndErrors(result, compiler.name, compilerId),
+        const hasStructuredDiagnostics = Boolean(
+            (result.diagnostics && result.diagnostics.length > 0) ||
+                result.buildsteps?.some(s => s.diagnostics && s.diagnostics.length > 0) ||
+                result.tools?.some(t => t.diagnostics && t.diagnostics.length > 0),
         );
+        const collectedOutput = hasStructuredDiagnostics
+            ? this.collectDiagnosticWidgets(
+                  collectCompilationDiagnostics(result, compiler.name),
+                  `${compiler.name} #${compilerId}`,
+              )
+            : this.collectOutputWidgets(this.getAllOutputAndErrors(result, compiler.name, compilerId));
 
         this.setDecorationTags(collectedOutput.widgets, String(compilerId));
         this.setQuickFixes(collectedOutput.fixes);

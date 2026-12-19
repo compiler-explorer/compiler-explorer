@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Diagnostic} from './diagnostics/diagnostics.interfaces.js';
 import {LanguageKey} from './languages.interfaces.js';
 import {ResultLine} from './resultline/resultline.interfaces.js';
 
@@ -79,6 +80,7 @@ export type ToolResult = {
     languageId?: LanguageKey | 'stderr';
     stderr: ResultLine[];
     stdout: ResultLine[];
+    diagnostics?: Diagnostic[];
     artifact?: Artifact;
     sourcechanged?: boolean;
     newsource?: string;

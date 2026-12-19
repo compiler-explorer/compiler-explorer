@@ -40,6 +40,14 @@ import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {
+    createRustcJsonExtractor,
+    type DiagnosticExtractorSpec,
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+    RUSTC_PROBLEM_MATCHER,
+    remapDiagnosticFiles,
+} from '../diagnostics/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
 import {RustParser} from './argument-parsers.js';
@@ -373,11 +381,58 @@ export class RustCompiler extends BaseCompiler {
         return true;
     }
 
+    protected override getDiagnosticExtractor(): DiagnosticExtractorSpec {
+        return {
+            kind: 'composite',
+            extractors: [
+                {kind: 'custom', create: ctx => createRustcJsonExtractor(ctx)},
+                {kind: 'problem-matcher', matcher: RUSTC_PROBLEM_MATCHER},
+            ],
+        };
+    }
+
     override processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
+        let stdout = parseRustOutput(input.stdout, inputFilename);
+        let stderr = parseRustOutput(input.stderr, inputFilename);
+
+        const context = {
+            inputFilename,
+            sourceName: this.compiler.name,
+        };
+        if (input.streamedDiagnostics) {
+            const stderrDiags = remapDiagnosticFiles(input.streamedDiagnostics.stderr, context);
+            const stdoutDiags = remapDiagnosticFiles(input.streamedDiagnostics.stdout, context);
+            if (stderrDiags.length > 0) {
+                stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+            }
+            const diagnostics = [...stderrDiags, ...stdoutDiags];
+            return {
+                ...input,
+                stdout,
+                stderr,
+                ...(diagnostics.length > 0 && {diagnostics}),
+            };
+        }
+
+        const stream = new DiagnosticStream(this.getDiagnosticExtractor(), context);
+        const stderrDiags = stream.parseText(input.stderr);
+        const stdoutDiags = stream.parseText(input.stdout);
+        if (stderrDiags.length > 0) {
+            stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+        }
+        if (stdoutDiags.length > 0) {
+            stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+        }
+        const diagnostics = [...stderrDiags, ...stdoutDiags];
+
         return {
             ...input,
-            stdout: parseRustOutput(input.stdout, inputFilename),
-            stderr: parseRustOutput(input.stderr, inputFilename),
+            stdout,
+            stderr,
+            ...(diagnostics.length > 0 && {diagnostics}),
         };
     }
 
