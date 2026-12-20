@@ -642,6 +642,11 @@ describe('Compiler tests', () => {
             expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
         });
 
+        it.each([{usedOptions: null}, {usedOptions: null, presplit: true}])('treats %j as no options', async body => {
+            const res = await request(app).post('/fake-for-test/popularArguments').send(body).expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
         describe.each(['popularArguments', 'optimizationArguments'])('%s', endpoint => {
             it.each([
                 [{usedOptions: ['-O2']}, 'usedOptions must be a string'],
