@@ -64,7 +64,7 @@ export type GoldenLayoutRootStruct = {
 export class ClientStateNormalizer {
     normalized = new ClientState();
     // Each derived editor's id, and the id of the compiler whose hand-off it shows, or null if it can't be chained.
-    private derivedEditors = new Map<number, number | null>();
+    private readonly derivedEditors = new Map<number, number | null>();
     rootContent: Array<BasicGoldenLayoutStruct> | undefined;
 
     fromGoldenLayoutContent(content: BasicGoldenLayoutStruct[]) {

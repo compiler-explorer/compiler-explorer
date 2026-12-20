@@ -116,7 +116,7 @@ export async function storeInTempCache(
 }
 
 export class PersistentEventsSender extends EventsWsBase {
-    private messageQueue: Array<{
+    private readonly messageQueue: Array<{
         guid: string;
         result: CompilationResult;
         resolve: () => void;
@@ -126,18 +126,18 @@ export class PersistentEventsSender extends EventsWsBase {
     private isConnected = false;
     private isConnecting = false;
     private reconnectAttempts = 0;
-    private maxReconnectAttempts = 5;
+    private readonly maxReconnectAttempts = 5;
     private reconnectDelay = 1000; // Start with 1 second
     private hasPermanentlyFailed = false;
     private heartbeatInterval: NodeJS.Timeout | undefined;
-    private heartbeatIntervalMs = 30000; // 30 seconds
+    private readonly heartbeatIntervalMs = 30000; // 30 seconds
     private pongTimer: NodeJS.Timeout | undefined;
     /** A connection shorter than this did not really work, so it earns no backoff reset. */
-    private stableConnectionMs = 30000;
+    private readonly stableConnectionMs = 30000;
     private lastOpenedAt = 0;
-    private pongTimeoutMs = 10000;
+    private readonly pongTimeoutMs = 10000;
     private lastActivityTime = 0;
-    private pendingAcks = new Map<
+    private readonly pendingAcks = new Map<
         string,
         {
             timeout: NodeJS.Timeout;
@@ -148,9 +148,9 @@ export class PersistentEventsSender extends EventsWsBase {
             expiresAtMs?: number;
         }
     >();
-    private maxRetries = 3;
-    private ackTimeoutMs = 3000;
-    private requireAcknowledgments = true;
+    private readonly maxRetries = 3;
+    private readonly ackTimeoutMs = 3000;
+    private readonly requireAcknowledgments: boolean;
 
     constructor(props: PropertyGetter, requireAcknowledgments = true) {
         super(props);
@@ -646,12 +646,12 @@ export class RemoteExecutionTimeoutError extends Error {
 }
 
 export class EventsWsWaiter extends EventsWsBase {
-    private timeout: number;
+    private readonly timeout: number;
     private result: Promise<BasicExecutionResult> | undefined;
     private settled = false;
     private rejectOnTimeout: ((error: Error) => void) | undefined;
     private waitTimer: NodeJS.Timeout | undefined;
-    private subscribeTimeoutMs: number;
+    private readonly subscribeTimeoutMs: number;
     /** Called with each status the worker reports before its result. */
     onStatus: ((status: RequestStatus) => void) | undefined;
 

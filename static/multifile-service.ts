@@ -68,10 +68,10 @@ export class MultifileService {
     private files: Array<MultifileFile>;
     private compilerLanguageId: LanguageKey;
     private buildSystem: TreeBuildSystem;
-    private hub: Hub;
+    private readonly hub: Hub;
     private newFileId: number;
-    private alertSystem: any;
-    private validExtraFilenameExtensions: string[];
+    private readonly alertSystem: any;
+    private readonly validExtraFilenameExtensions: string[];
     private readonly defaultLangIdUnknownExt: LanguageKey;
     private readonly cmakeLangId: LanguageKey;
     private readonly cmakeMainSourceFilename: string;

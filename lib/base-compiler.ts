@@ -332,7 +332,7 @@ export class BaseCompiler {
     protected supportedLibraries?: Record<string, OptionsHandlerLibrary>;
     protected packager: Packager;
     protected defaultRpathFlag = '-Wl,-rpath,';
-    private static objdumpAndParseCounter = new PromClient.Counter({
+    private static readonly objdumpAndParseCounter = new PromClient.Counter({
         name: 'ce_objdumpandparsetime_total',
         help: 'Time spent on objdump and parsing of objdumps',
         labelNames: [],

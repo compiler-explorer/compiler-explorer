@@ -31,7 +31,7 @@ import {resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class TileLangCompiler extends BaseCompiler {
-    private compilerWrapperPath: string;
+    private readonly compilerWrapperPath: string;
 
     static get key() {
         return 'tilelang';

@@ -61,35 +61,35 @@ export interface TreeState extends MultifileServiceState {
 
 export class Tree {
     public readonly id: number;
-    private container: Container;
-    private domRoot: JQuery;
+    private readonly container: Container;
+    private readonly domRoot: JQuery;
     private readonly hub: Hub;
-    private eventHub: EventHub;
+    private readonly eventHub: EventHub;
     private readonly settings: SiteSettings;
     private readonly alertSystem: Alert;
-    private root: JQuery;
-    private rowTemplate: JQuery;
-    private namedItems: JQuery;
-    private unnamedItems: JQuery;
-    private langKeys: string[];
-    private cmakeArgsInput: JQuery;
-    private customOutputFilenameInput: JQuery;
+    private readonly root: JQuery;
+    private readonly rowTemplate: JQuery;
+    private readonly namedItems: JQuery;
+    private readonly unnamedItems: JQuery;
+    private readonly langKeys: string[];
+    private readonly cmakeArgsInput: JQuery;
+    private readonly customOutputFilenameInput: JQuery;
     /** See {@link TreeState.buildSystemArgs}. Holds the build systems not currently selected; the box holds that one. */
     private buildSystemArgs: Partial<Record<BuildSystemId, string>>;
     public multifileService: MultifileService;
-    private lineColouring: LineColouring;
+    private readonly lineColouring: LineColouring;
     private readonly ourCompilers: Record<number, boolean>;
     private readonly busyCompilers: Record<number, boolean>;
     private readonly asmByCompiler: Record<number, ResultLine[]>;
-    private selectize: TomSelect;
+    private readonly selectize: TomSelect;
     private languageBtn: JQuery;
     private buildSystemBtn: JQuery;
     private buildSystemMenu: JQuery;
     private debouncedEmitChange: () => void = () => {};
-    private hideable: JQuery;
+    private readonly hideable: JQuery;
     private readonly topBar: JQuery;
-    private paneName: string;
-    private paneRenaming: PaneRenaming;
+    private readonly paneName: string;
+    private readonly paneRenaming: PaneRenaming;
     private unguardClosing?: () => void;
 
     constructor(hub: Hub, container: Container, state: TreeState) {
