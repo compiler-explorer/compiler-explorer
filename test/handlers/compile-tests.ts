@@ -27,7 +27,7 @@ import path from 'node:path';
 
 import express, {Express} from 'express';
 import request from 'supertest';
-import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {unwrap} from '../../lib/assert.js';
 import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
@@ -70,6 +70,8 @@ describe('Compiler tests', () => {
         app.post('/:compiler/compile', textParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/cmake', compileHandler.handleCmake.bind(compileHandler));
         app.post('/:compiler/build/:buildSystem', compileHandler.handleBuildProject.bind(compileHandler));
+        app.post('/:compiler/popularArguments', compileHandler.handlePopularArguments.bind(compileHandler));
+        app.post('/:compiler/optimizationArguments', compileHandler.handleOptimizationArguments.bind(compileHandler));
     });
 
     it('throws for unknown compilers', async () => {
@@ -606,6 +608,55 @@ describe('Compiler tests', () => {
                 .expect(200);
             expect(res.body.input.options).toEqual([]);
             expect(res.body.input.filters).toEqual({a: true, g: true});
+        });
+    });
+
+    describe('Popular and optimization arguments', () => {
+        beforeEach(async () => {
+            await setFakeResult();
+            compileHandler.findCompiler('fake-lang', 'fake-for-test').possibleArguments.populateOptions({
+                '-O2': {description: 'optimization level 2', timesused: 0},
+                '-O3': {description: 'optimization level 3', timesused: 0},
+                '-Wall': {description: 'enable warnings', timesused: 0},
+            });
+        });
+
+        it('leaves out the options in a usedOptions string', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/popularArguments')
+                .send({usedOptions: '-O2 -Wall', presplit: false})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves out the options in a presplit usedOptions array', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/optimizationArguments')
+                .send({usedOptions: ['-O2'], presplit: true})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves nothing out without a body', async () => {
+            const res = await request(app).post('/fake-for-test/popularArguments').expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        it.each([{usedOptions: null}, {usedOptions: null, presplit: true}])('treats %j as no options', async body => {
+            const res = await request(app).post('/fake-for-test/popularArguments').send(body).expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        describe.each(['popularArguments', 'optimizationArguments'])('%s', endpoint => {
+            it.each([
+                [{usedOptions: ['-O2']}, 'usedOptions must be a string'],
+                [{usedOptions: 2}, 'usedOptions must be a string'],
+                [{usedOptions: '-O2', presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+                [{usedOptions: [2], presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+            ])('rejects %j as a bad request', async (body, message) => {
+                const res = await request(app).post(`/fake-for-test/${endpoint}`).send(body).expect(400);
+                expect(res.body).toEqual({error: true, message});
+            });
         });
     });
 
