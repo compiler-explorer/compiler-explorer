@@ -103,27 +103,6 @@ async function maybeUnbuffer(command: string, args: string[]): Promise<{command:
     return {command, args};
 }
 
-// Without a callback, tree-kill throws any failure to signal a pid other than ESRCH out of an event
-// handler, which takes the whole server down. With one, it stops at that pid, so the rest of the tree
-// is reached through the child's process group: on Linux it was spawned detached, so it leads one.
-// Elsewhere it leads no group, so only the child itself can still be killed.
-function killTree(child: child_process.ChildProcess, command: string) {
-    const pid = unwrap(child.pid);
-    treeKill(pid, 'SIGTERM', err => {
-        if (!err) return;
-        logger.warn(`Could not kill the process tree of ${command} (pid ${pid}): ${err.message}`);
-        if (process.platform !== 'linux') {
-            child.kill('SIGKILL');
-            return;
-        }
-        try {
-            process.kill(-pid, 'SIGTERM');
-        } catch (groupErr) {
-            logger.warn(`Could not kill the process group of ${command} (pid ${pid}): ${groupErr}`);
-        }
-    });
-}
-
 export async function executeDirect(
     command: string,
     args: string[],
@@ -166,7 +145,7 @@ export async function executeDirect(
             if (running && child?.pid) {
                 // Close the stdin pipe on our end, otherwise we'll get an EPIPE
                 child.stdin.destroy();
-                killTree(child, command);
+                treeKill(child.pid);
             }
         });
 
