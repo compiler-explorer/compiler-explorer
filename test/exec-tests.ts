@@ -36,6 +36,15 @@ vi.mock('tree-kill', async importOriginal => {
     return {default: vi.fn(actual.default)};
 });
 
+function failTreeKillOnce() {
+    vi.mocked(treeKill).mockImplementationOnce((_pid, signal, callback) => {
+        const cb = typeof signal === 'function' ? signal : callback;
+        const err = Object.assign(new Error('kill EPERM'), {code: 'EPERM'});
+        if (!cb) throw err;
+        cb(err);
+    });
+}
+
 async function testExecOutput(execPromise: Promise<Partial<UnprocessedExecResult>>) {
     const x = await execPromise;
     expect(x.filenameTransform).toBeInstanceOf(Function);
@@ -158,18 +167,25 @@ describe('Execution tests', async () => {
             it.skipIf(process.platform !== 'linux')(
                 'kills the process group when tree-kill cannot signal every process',
                 async () => {
-                    vi.mocked(treeKill).mockImplementationOnce((_pid, signal, callback) => {
-                        const cb = typeof signal === 'function' ? signal : callback;
-                        const err = Object.assign(new Error('kill EPERM'), {code: 'EPERM'});
-                        if (!cb) throw err;
-                        cb(err);
-                    });
+                    failTreeKillOnce();
                     const result = await exec.execute('sh', ['-c', 'sleep 5; echo survived'], {timeoutMs: 10});
                     expect(result.timedOut).toBe(true);
                     expect(result.stdout).toEqual('');
                     expect(result.execTime).toBeLessThan(4000);
                 },
             );
+            it('kills the child itself when tree-kill fails and the child leads no process group', async () => {
+                const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+                Object.defineProperty(process, 'platform', {...platform, value: 'darwin'});
+                try {
+                    failTreeKillOnce();
+                    const result = await exec.execute('sleep', ['5'], {timeoutMs: 10});
+                    expect(result.timedOut).toBe(true);
+                    expect(result.execTime).toBeLessThan(4000);
+                } finally {
+                    Object.defineProperty(process, 'platform', platform);
+                }
+            });
             it('handles input', async () => {
                 await expect(testExecOutput(exec.execute('cat', [], {input: 'this is stdin'}))).resolves.toEqual({
                     code: 0,
