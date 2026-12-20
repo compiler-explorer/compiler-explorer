@@ -88,7 +88,7 @@ export class Tree {
     private debouncedEmitChange: () => void = () => {};
     private readonly hideable: JQuery;
     private readonly topBar: JQuery;
-    private readonly paneName: string;
+    paneName: string | undefined;
     private readonly paneRenaming: PaneRenaming;
     private unguardClosing?: () => void;
 
