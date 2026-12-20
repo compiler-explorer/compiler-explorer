@@ -24,11 +24,17 @@
 
 import path from 'node:path';
 
+import treeKill from 'tree-kill';
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 
 import * as exec from '../lib/exec.js';
 import * as props from '../lib/properties.js';
 import {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
+
+vi.mock('tree-kill', async importOriginal => {
+    const actual = await importOriginal<{default: typeof treeKill}>();
+    return {default: vi.fn(actual.default)};
+});
 
 async function testExecOutput(execPromise: Promise<Partial<UnprocessedExecResult>>) {
     const x = await execPromise;
@@ -149,6 +155,21 @@ describe('Execution tests', async () => {
             it('handles missing executables', async () => {
                 await expect(exec.execute('__not_a_command__', [], {})).rejects.toThrow('ENOENT');
             });
+            it.skipIf(process.platform !== 'linux')(
+                'kills the process group when tree-kill cannot signal every process',
+                async () => {
+                    vi.mocked(treeKill).mockImplementationOnce((_pid, signal, callback) => {
+                        const cb = typeof signal === 'function' ? signal : callback;
+                        const err = Object.assign(new Error('kill EPERM'), {code: 'EPERM'});
+                        if (!cb) throw err;
+                        cb(err);
+                    });
+                    const result = await exec.execute('sh', ['-c', 'sleep 5; echo survived'], {timeoutMs: 10});
+                    expect(result.timedOut).toBe(true);
+                    expect(result.stdout).toEqual('');
+                    expect(result.execTime).toBeLessThan(4000);
+                },
+            );
             it('handles input', async () => {
                 await expect(testExecOutput(exec.execute('cat', [], {input: 'this is stdin'}))).resolves.toEqual({
                     code: 0,
