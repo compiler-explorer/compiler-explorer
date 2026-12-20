@@ -365,15 +365,6 @@ export function getToolViewWith(
     };
 }
 
-/** Get an empty tool input view component. */
-export function getToolInputView(): ComponentConfig<typeof TOOL_INPUT_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: TOOL_INPUT_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a tool input view component with the given configuration. */
 export function getToolInputViewWith(
     compilerId: number,
@@ -396,31 +387,6 @@ export function getDiffView(): ComponentConfig<typeof DIFF_VIEW_COMPONENT_NAME> 
     return {
         type: 'component',
         componentName: DIFF_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
-/**
- * Get a diff component with the given configuration.
- *
- * TODO: possibly unused?
- */
-export function getDiffViewWith(lhs: unknown, rhs: unknown): ComponentConfig<typeof DIFF_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: DIFF_VIEW_COMPONENT_NAME,
-        componentState: {
-            lhs,
-            rhs,
-        },
-    };
-}
-
-/** Get an empty opt view component. */
-export function getOptView(): ComponentConfig<typeof OPT_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: OPT_VIEW_COMPONENT_NAME,
         componentState: {},
     };
 }
@@ -448,13 +414,6 @@ export function getOptViewWith(
     };
 }
 
-export function getStackUsageView(): ComponentConfig<typeof STACK_USAGE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: STACK_USAGE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
 export function getStackUsageViewWith(
     id: number,
     source: string,
@@ -477,15 +436,6 @@ export function getStackUsageViewWith(
     };
 }
 
-/** Get an empty flags view component. */
-export function getFlagsView(): ComponentConfig<typeof FLAGS_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: FLAGS_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a flags view with the given configuration. */
 export function getFlagsViewWith(
     id: number,
@@ -500,15 +450,6 @@ export function getFlagsViewWith(
             compilerName,
             compilerFlags,
         },
-    };
-}
-
-/** Get an empty preprocessor view component. */
-export function getPpView(): ComponentConfig<typeof PP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: PP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -535,15 +476,6 @@ export function getPpViewWith(
     };
 }
 
-/** Get an empty ast view component. */
-export function getAstView(): ComponentConfig<typeof AST_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: AST_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get an ast view with the given configuration. */
 export function getAstViewWith(
     id: number,
@@ -564,15 +496,6 @@ export function getAstViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty gcc dump view component. */
-export function getGccDumpView(): ComponentConfig<typeof GCC_DUMP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: GCC_DUMP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -597,15 +520,6 @@ export function getGccDumpViewWith(
             // & GccDumpFiltersState
             ...gccDumpOutput,
         },
-    };
-}
-
-/** Get an empty cfg view component. */
-export function getCfgView(): ComponentConfig<typeof CFG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CFG_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -651,15 +565,6 @@ export function getConformanceView(
     };
 }
 
-/** Get an empty ir view component. */
-export function getIrView(): ComponentConfig<typeof IR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: IR_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a ir view with the given configuration. */
 export function getIrViewWith(
     id: number,
@@ -683,14 +588,6 @@ export function getIrViewWith(
     };
 }
 
-export function getClangirView(): ComponentConfig<typeof CLANGIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CLANGIR_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 export function getClangirViewWith(
     id: number,
     source: string,
@@ -710,15 +607,6 @@ export function getClangirViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty opt pipeline view component. */
-export function getOptPipelineView(): ComponentConfig<typeof OPT_PIPELINE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: OPT_PIPELINE_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -750,15 +638,6 @@ export function getOptPipelineViewWith(
     };
 }
 
-/** Get an empty rust mir view component. */
-export function getRustMirView(): ComponentConfig<typeof RUST_MIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_MIR_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a rust mir view with the given configuration. */
 export function getRustMirViewWith(
     id: number,
@@ -779,15 +658,6 @@ export function getRustMirViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty haskell core view component. */
-export function getHaskellCoreView(): ComponentConfig<typeof HASKELL_CORE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_CORE_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -814,15 +684,6 @@ export function getHaskellCoreViewWith(
     };
 }
 
-/** Get an empty haskell stg view component. */
-export function getHaskellStgView(): ComponentConfig<typeof HASKELL_STG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_STG_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a haskell stg view with the given configuration. */
 export function getHaskellStgViewWith(
     id: number,
@@ -846,15 +707,6 @@ export function getHaskellStgViewWith(
     };
 }
 
-/** Get an empty haskell cmm view component. */
-export function getHaskellCmmView(): ComponentConfig<typeof HASKELL_CMM_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_CMM_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 export function getHaskellCmmViewWith(
     id: number,
     source: string,
@@ -874,15 +726,6 @@ export function getHaskellCmmViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty Yul view component. */
-export function getYulView(): ComponentConfig<typeof YUL_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: YUL_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -931,15 +774,6 @@ export function getJvmBytecodeViewWith(
     };
 }
 
-/** Get an empty Lean C view component. */
-export function getLeanCView(): ComponentConfig<typeof LEAN_C_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: LEAN_C_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a Lean C view with the given configuration. */
 export function getLeanCViewWith(
     id: number,
@@ -960,15 +794,6 @@ export function getLeanCViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty Mach IR view component. */
-export function getMachIrView(): ComponentConfig<typeof MACH_IR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: MACH_IR_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -995,15 +820,6 @@ export function getMachIrViewWith(
     };
 }
 
-/** Get an empty gnat debug tree view component. */
-export function getGnatDebugTreeView(): ComponentConfig<typeof GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a gnat debug tree view with the given configuration. */
 export function getGnatDebugTreeViewWith(
     id: number,
@@ -1024,15 +840,6 @@ export function getGnatDebugTreeViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty gnat debug info view component. */
-export function getGnatDebugView(): ComponentConfig<typeof GNAT_DEBUG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: GNAT_DEBUG_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -1059,15 +866,6 @@ export function getGnatDebugViewWith(
     };
 }
 
-/** Get an empty rust macro exp view component. */
-export function getRustMacroExpView(): ComponentConfig<typeof RUST_MACRO_EXP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_MACRO_EXP_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a rust macro exp view with the given configuration. */
 export function getRustMacroExpViewWith(
     id: number,
@@ -1088,15 +886,6 @@ export function getRustMacroExpViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty rust hir view component. */
-export function getRustHirView(): ComponentConfig<typeof RUST_HIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_HIR_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -1123,15 +912,6 @@ export function getRustHirViewWith(
     };
 }
 
-/** Get an empty Clojure macro exp view component. */
-export function getClojureMacroExpView(): ComponentConfig<typeof CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a Clojure macro exp view with the given configuration. */
 export function getClojureMacroExpViewWith(
     id: number,
@@ -1152,15 +932,6 @@ export function getClojureMacroExpViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty device view component. */
-export function getDeviceView(): ComponentConfig<typeof DEVICE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: DEVICE_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -1185,11 +956,6 @@ export function getDeviceViewWith(
             treeid: treeid,
         },
     };
-}
-
-/** Get an empty explain view component. */
-export function getExplainView(): ComponentConfig<typeof EXPLAIN_VIEW_COMPONENT_NAME> {
-    return createComponentConfig(EXPLAIN_VIEW_COMPONENT_NAME, {});
 }
 
 /** Get an explain view with the given configuration. */
