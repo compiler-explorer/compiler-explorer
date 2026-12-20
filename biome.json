@@ -17,7 +17,8 @@
       "!test/**/*.json",
       "!**/*.svg",
       "!**/*.scss",
-      "!**/*.md"
+      "!**/*.md",
+      "!!**/.claude/worktrees"
     ]
   },
   "overrides": [
