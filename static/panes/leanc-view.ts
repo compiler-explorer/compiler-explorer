@@ -132,13 +132,7 @@ export class LeanC extends MonacoPane<monaco.editor.IStandaloneCodeEditor, LeanC
             .getModel()
             ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Lean C output generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override close(): void {
