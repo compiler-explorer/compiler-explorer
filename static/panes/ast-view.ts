@@ -166,13 +166,7 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         this.astCode = typeof results === 'string' ? results.split('\n').map(text => ({text})) : results;
         this.editor.setValue(this.astCode.map(line => line.text).join('\n'));
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override onCompiler(id: number, compiler: CompilerInfo | null, options: string, editorid: number, treeid: number) {
