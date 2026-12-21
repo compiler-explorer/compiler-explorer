@@ -237,6 +237,14 @@
           - 'lib/compilers/golang.ts'
           - 'etc/config/go.*.properties'
 
+'lang-h0':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/h0.ts'
+          - 'etc/config/h0.*.properties'
+          - 'examples/h0/**'
+          - 'test/h0-tests.ts'
+
 'lang-haskell':
   - changed-files:
       - any-glob-to-any-file:
@@ -545,6 +553,13 @@
           - 'lib/compilers/vala.ts'
           - 'etc/config/vala.*.properties'
           - 'static/modes/vala-mode.ts'
+
+'lang-wang':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/wang.ts'
+          - 'etc/config/wang.*.properties'
+          - 'examples/wang/**'
 
 'lang-wasm':
   - changed-files:
