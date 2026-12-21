@@ -56,7 +56,7 @@ async function compile(output: object | undefined, options: string[] = []) {
     });
     const result = await compiler.runCompiler(
         'oksolc',
-        ['standard-json', '--no-cache', '-o', 'output.json', ...options, inputFilename],
+        compiler.orderArguments(compiler.optionsForFilter(), inputFilename, [], [], [], [], options, []),
         inputFilename,
         {} as ExecutionOptionsWithEnv,
     );
@@ -100,6 +100,7 @@ describe('OksolcCompiler', () => {
                 'example.sol:C': {asm: {'.code': []}, 'generated-sources': [], 'generated-sources-runtime': []},
             },
             sources: {'example.sol': {id: 0, AST: {nodeType: 'SourceUnit'}}},
+            sourceList: ['example.sol'],
         });
     });
 
