@@ -365,6 +365,20 @@ export class DerivedEditor extends Editor {
         }
     }
 
+    // Diagnostics of our own lines, from a derived editor further down the chain: mark them, and pass on those of lines
+    // that came from our upstream's source.
+    override onDiagnosticsForEditor(editorId: number, owner: string, output: ResultLineWithSourcePane[]): void {
+        super.onDiagnosticsForEditor(editorId, owner, output);
+        if (editorId !== this.id) return;
+        const lines = this.lineSources?.lines ?? [];
+        const ofSource = output.flatMap(obj => {
+            const line = lines[(obj.tag?.line ?? 0) - 1];
+            return line ? [wholeLine(obj, line)] : [];
+        });
+        if (ofSource.length > 0) this.passOn(owner, ofSource);
+        else this.takeBackDiagnostics(owner);
+    }
+
     override onExecuteResponse(executorId: number, compiler: CompilerInfo, result: CompilationResult): void {
         super.onExecuteResponse(executorId, compiler, result);
         if (this.ourExecutors[executorId]) {

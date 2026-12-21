@@ -274,4 +274,18 @@ describe('Derived editor', () => {
         editor.onCompilerClose(3);
         expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '2 compiler 3', []);
     });
+
+    it("passes on diagnostics from further down the chain of lines that came from the upstream's source", () => {
+        const {editor, emit} = makeEditor();
+        Object.assign(editor, {upstreamEditorId: 5});
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        vi.spyOn(Editor.prototype, 'onDiagnosticsForEditor').mockImplementation(() => {});
+        const diagnostic = {text: 'x', sourcePane: 'g++', tag: {line: 3, text: 'bad'} as any};
+        editor.onDiagnosticsForEditor(2, '7 compiler 8', [diagnostic]);
+        expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '7 compiler 8', [
+            expect.objectContaining({tag: expect.objectContaining({line: 4})}),
+        ]);
+        editor.onDiagnosticsForEditor(2, '7 compiler 8', []);
+        expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '7 compiler 8', []);
+    });
 });
