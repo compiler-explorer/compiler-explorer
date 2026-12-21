@@ -69,6 +69,18 @@ export class ClangCompiler extends BaseCompiler {
         return 'clang';
     }
 
+    override getHandoffLanguage(options: string[]) {
+        if (!this.compiler.handoffFromOptions) return super.getHandoffLanguage(options);
+        if (options.includes('-E')) return this.lang.id;
+        if (options.includes('-emit-llvm')) return 'llvm';
+        return {error: 'Only preprocessed output (-E) or LLVM IR (-emit-llvm) can be handed on'};
+    }
+
+    // Preprocessed output's line markers say which lines came from the source.
+    protected override getHandoffLineSources(text: string) {
+        return this.compiler.handoffFromOptions ? this.lineSourcesFromDirectives(text) : undefined;
+    }
+
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         // Prefer the demangler bundled with this clang version.
         // Still allows overriding from config (for bpf)
@@ -82,6 +94,10 @@ export class ClangCompiler extends BaseCompiler {
         super(info, env);
 
         this.compiler.supportsDeviceAsmView = true;
+        // Its preprocessed output (-E) and LLVM IR (-emit-llvm) are what other compilers can take.
+        if (!this.compiler.handoffLanguage && ['c', 'c++'].includes(this.lang.id)) {
+            this.compiler.handoffFromOptions = true;
+        }
 
         const asanSymbolizerPath = path.join(path.dirname(this.compiler.exe), 'llvm-symbolizer');
         if (fs.existsSync(asanSymbolizerPath)) {

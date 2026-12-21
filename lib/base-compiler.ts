@@ -73,7 +73,7 @@ import type {
     OptPipelineResults,
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
-import type {CompilerInfo, PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
+import {type CompilerInfo, canHandOn, type PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -4070,7 +4070,7 @@ export class BaseCompiler {
         } else {
             delete backendOptions.darkBackgroundColours;
         }
-        if (!this.compiler.handoffLanguage) delete backendOptions.produceHandoff;
+        if (!canHandOn(this.compiler)) delete backendOptions.produceHandoff;
     }
 
     async compile(
@@ -4512,6 +4512,8 @@ export class BaseCompiler {
         asUpstream?: UpstreamCompile,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
+        const lang = this.getHandoffLanguage(result.compilationOptions ?? []);
+        if (typeof lang !== 'string') return lang;
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
@@ -4527,7 +4529,7 @@ export class BaseCompiler {
             files.push({filename: path.basename(file), contents: text});
         }
         const handoff: Handoff = {
-            lang: unwrap(this.compiler.handoffLanguage),
+            lang,
             files,
             mainFile: files[0].filename,
             lineSources: this.getHandoffLineSources(files[0].contents),
@@ -4543,6 +4545,11 @@ export class BaseCompiler {
             if (asUpstream) asUpstream.extraUnits = units;
         }
         return handoff;
+    }
+
+    /** The CE language id of what a compilation with these options hands on, or why it hands on nothing. */
+    getHandoffLanguage(options: string[]): string | {error: string} {
+        return this.compiler.handoffLanguage ?? {error: "This compiler can't hand on its output"};
     }
 
     /**

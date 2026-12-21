@@ -32,7 +32,8 @@ import {IAsmParser} from './asm-parser.interfaces.js';
 type InlineLabel = {name: string; range: {startCol: number; endCol: number}};
 type Source = {file: string | null; line: number};
 
-const lineRe = /^\s*#line\s+(?<line>\d+)\s+"(?<file>[^"]+)"/;
+// A #line directive, or a preprocessor's line marker (`# 12 "file" 2`).
+const lineRe = /^\s*#(?:line)?\s+(?<line>\d+)\s+"(?<file>[^"]+)"/;
 
 export class AsmParserCpp implements IAsmParser {
     /** Lines from #line directives naming `mainSourceFile` are marked as the user's source. */

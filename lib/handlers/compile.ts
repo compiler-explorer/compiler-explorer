@@ -48,7 +48,7 @@ import {
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
 import type {ICompilerArguments, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
@@ -776,7 +776,7 @@ export class CompileHandler implements ICompileHandler {
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
         const name = compiler.getInfo().name;
-        if (!compiler.getInfo().handoffLanguage) return failedResult(`<${name} can't hand on its output>`);
+        if (!canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
         let parsed: ParsedRequest;
         try {
             parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
@@ -797,7 +797,7 @@ export class CompileHandler implements ICompileHandler {
                 made,
             );
             const handoff = result.handoff;
-            // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means
+            // A compiler that can hand on gives one whenever it gets as far as compiling, so having none means
             // this link or one above it failed first: pass its errors on.
             if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);

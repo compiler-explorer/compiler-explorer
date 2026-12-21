@@ -97,7 +97,8 @@ Use this rather than `execute` with a hand-rolled timer. Only languages with Goo
 Benchmark (C++) have it. `executeArgs` passes arguments to any executed program, not only
 benchmarks; without `execute` or `benchmark` it is an error.
 
-A compiler with a `handoffLanguage` in `list_compilers` (cppfront's C++, Nim's C, ...) can
+A compiler with a `handoffLanguage` in `list_compilers` (cppfront's C++, Nim's C, ...), or with
+`handoffFromOptions` and options that pick the language (gcc's and clang's `-E`, clang's `-emit-llvm`), can
 have its output compiled by a second compiler: give that one as `downstream`
 (`{compiler, options, libraries}`, all optional; the options and libraries default to the
 ones the hand-off needs). `execute`, `benchmark`, `stdin`, `executeArgs`, `filters` and the
