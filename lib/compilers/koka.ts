@@ -78,11 +78,10 @@ export class KokaCompiler extends BaseCompiler {
         if ('error' in outputs) return outputs;
         const dirPath = path.dirname(outputFilename);
         const module = path.parse(this.compileFilename).name;
-        const mainName = `${module}.c`;
         const ownHeader = `${module}.h`;
         const support = (await fs.readdir(dirPath)).sort().filter(file => file.endsWith('.h') && file !== ownHeader);
         return {
-            main: path.join(dirPath, mainName),
+            main: path.join(dirPath, `${module}.c`),
             headers: [path.join(dirPath, ownHeader)],
             extraUnits: [],
             support: support.map(file => path.join(dirPath, file)),
