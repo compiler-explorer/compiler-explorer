@@ -89,12 +89,11 @@ export class OksolcCompiler extends SolidityCompiler {
             },
         };
         await fs.writeFile(requestFilename, JSON.stringify(request));
+        // oksolc gets the request in place of the source file.
+        const sourceIndex = this.sourceFileIndex(options, inputFilename);
         const args = options
-            .filter(option => !remappings.includes(option))
-            .map(option =>
-                // SolidityCompiler passes the source by its bare name, as oksolc runs in its directory
-                option === sourceName || option === inputFilename ? path.basename(requestFilename) : option,
-            );
+            .map((option, index) => (index === sourceIndex ? requestFilename : option))
+            .filter(option => !remappings.includes(option));
 
         execOptions.customCwd ??= dirPath;
         const result = await this.exec(compiler, args, execOptions);
@@ -130,10 +129,12 @@ export class OksolcCompiler extends SolidityCompiler {
             }
         }
         const sources = {};
+        const sourceList: string[] = [];
         for (const [source, {id, ast}] of Object.entries<any>(output.sources ?? {})) {
             sources[source] = {id, AST: ast};
+            sourceList[id] = source;
         }
         await fs.mkdir(path.dirname(outputFilename), {recursive: true});
-        await fs.writeFile(outputFilename, JSON.stringify({contracts, sources}));
+        await fs.writeFile(outputFilename, JSON.stringify({contracts, sources, sourceList}));
     }
 }

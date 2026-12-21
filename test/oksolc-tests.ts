@@ -56,7 +56,7 @@ async function compile(output: object | undefined, options: string[] = []) {
     });
     const result = await compiler.runCompiler(
         'oksolc',
-        ['standard-json', '--no-cache', '-o', 'output.json', ...options, path.basename(inputFilename)],
+        compiler.orderArguments(compiler.optionsForFilter(), inputFilename, [], [], [], [], options, []),
         inputFilename,
         {} as ExecutionOptionsWithEnv,
     );
@@ -65,7 +65,7 @@ async function compile(output: object | undefined, options: string[] = []) {
 
 describe('OksolcCompiler', () => {
     it('sends the source as a Standard JSON request, with remappings in its settings', async () => {
-        const {dir, exec} = await compile({}, ['--solc-version', '0.8.36', '@lib/=/opt/lib/']);
+        const {dir, exec} = await compile({}, ['--allow-paths', 'example.sol', '@lib/=/opt/lib/']);
 
         const requestFilename = path.join(dir, 'request.json');
         expect(exec.mock.calls[0][1]).toEqual([
@@ -73,9 +73,9 @@ describe('OksolcCompiler', () => {
             '--no-cache',
             '-o',
             'output.json',
-            '--solc-version',
-            '0.8.36',
-            'request.json',
+            '--allow-paths',
+            'example.sol',
+            requestFilename,
         ]);
         const request = JSON.parse(await fs.readFile(requestFilename, 'utf8'));
         expect(request.sources).toEqual({'example.sol': {content: 'contract C {}'}});
@@ -88,7 +88,11 @@ describe('OksolcCompiler', () => {
             contracts: {
                 'example.sol': {C: {evm: {legacyAssembly: {'.code': []}, bytecode: {}, deployedBytecode: {}}}},
             },
-            sources: {'example.sol': {id: 0, ast: {nodeType: 'SourceUnit'}}},
+            // oksolc numbers sources by sorted name, so an imported library can come before the edited file.
+            sources: {
+                'example.sol': {id: 1, ast: {nodeType: 'SourceUnit'}},
+                '/opt/lib/L.sol': {id: 0, ast: {nodeType: 'SourceUnit'}},
+            },
         };
         const {compiler, dir, result} = await compile(output);
 
@@ -99,7 +103,11 @@ describe('OksolcCompiler', () => {
             contracts: {
                 'example.sol:C': {asm: {'.code': []}, 'generated-sources': [], 'generated-sources-runtime': []},
             },
-            sources: {'example.sol': {id: 0, AST: {nodeType: 'SourceUnit'}}},
+            sources: {
+                'example.sol': {id: 1, AST: {nodeType: 'SourceUnit'}},
+                '/opt/lib/L.sol': {id: 0, AST: {nodeType: 'SourceUnit'}},
+            },
+            sourceList: ['/opt/lib/L.sol', 'example.sol'],
         });
     });
 
