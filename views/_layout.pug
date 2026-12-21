@@ -49,7 +49,8 @@ html(lang="en")
       |     document.documentElement.setAttribute('data-theme', theme);
       |
       |   } catch (e) {
-      |     document.documentElement.setAttribute('data-theme', 'default');
+      |     var fallback = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
+      |     document.documentElement.setAttribute('data-theme', fallback);
       |   }
       | })();
 
