@@ -519,9 +519,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     initPanerButtons(): void {
         const outputConfig = Components.getOutput(this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
 
+        // Once this compiler's output pane is open, the button shows that pane rather than opening another, so a
+        // drag mustn't open one either. Bound before the drag source, this handler runs first and stops its handler.
+        this.outputBtn.on('mousedown touchstart', e => {
+            if (this.isOutputOpened) e.stopImmediatePropagation();
+        });
         createDragSource(this.container.layoutManager, this.outputBtn, () => outputConfig);
         this.outputBtn.on('click', () => {
-            this.hub.addToParentRowOrColumn(this.container, outputConfig);
+            if (this.isOutputOpened) this.eventHub.emit('revealOutput', this.id);
+            else this.hub.addToParentRowOrColumn(this.container, outputConfig);
         });
 
         const DEFAULT_EDITOR_ID = 1;
@@ -2047,7 +2053,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     onOutputOpened(compilerId: number): void {
         if (this.id === compilerId) {
             this.isOutputOpened = true;
-            this.outputBtn.prop('disabled', true);
             this.resendResult();
         }
     }
@@ -2055,7 +2060,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     onOutputClosed(compilerId: number): void {
         if (this.id === compilerId) {
             this.isOutputOpened = false;
-            this.outputBtn.prop('disabled', false);
         }
     }
 
