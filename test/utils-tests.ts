@@ -960,6 +960,32 @@ describe('output files', async () => {
     });
 });
 
+describe('readOutputFile', () => {
+    it('reads a file up to the limit', async () => {
+        const filepath = path.join(newTempDir(), 'small.txt');
+        await fs.writeFile(filepath, 'hello');
+        expect(await utils.readOutputFile(filepath, 5, 'utf8')).toEqual('hello');
+        expect(await utils.readOutputFile(filepath, 5)).toEqual(Buffer.from('hello'));
+    });
+    it('reads an empty file', async () => {
+        const filepath = path.join(newTempDir(), 'empty.txt');
+        await fs.writeFile(filepath, '');
+        expect(await utils.readOutputFile(filepath, 0, 'utf8')).toEqual('');
+    });
+    it('refuses a file over the limit', async () => {
+        const filepath = path.join(newTempDir(), 'big.txt');
+        await fs.writeFile(filepath, 'hello!');
+        const error = await utils.readOutputFile(filepath, 5).catch(e => e);
+        expect(error).toBeInstanceOf(utils.OutputFileTooLargeError);
+        expect(error).toMatchObject({size: 6, maxBytes: 5});
+    });
+    it('passes other errors through', async () => {
+        await expect(utils.readOutputFile(path.join(newTempDir(), 'missing'), 5)).rejects.toMatchObject({
+            code: 'ENOENT',
+        });
+    });
+});
+
 describe('maskRootdirKeepingAppPrefix', () => {
     it('keeps the /app/ prefix, which is the path the compiler is given', () => {
         expect(utils.maskRootdirKeepingAppPrefix('/tmp/compiler-explorer-compiler123-4-abc/example.cpp')).toEqual(
@@ -971,6 +997,23 @@ describe('maskRootdirKeepingAppPrefix', () => {
         expect(utils.maskRootdirKeepingAppPrefix('-I/tmp/compiler-explorer-compiler123-4-abc/include')).toEqual(
             '-I/app/include',
         );
+    });
+
+    it.each([
+        ['-o:/tmp/compiler-explorer-compiler123-4-abc/output.s', '-o:/app/output.s'],
+        ['--nimcache:/tmp/compiler-explorer-compiler123-4-abc/output.s.cache', '--nimcache:/app/output.s.cache'],
+    ])('keeps the letter before a colon-separated option value in %s', (input, expected) => {
+        expect(utils.maskRootdirKeepingAppPrefix(input)).toEqual(expected);
+    });
+
+    it.each([
+        ['C:/Users/ce/AppData/Local/Temp/compiler-explorer-compilerXYZ/example.cpp', '/app/example.cpp'],
+        ['-o:C:/Temp/compiler-explorer-compilerXYZ/output.s', '-o:/app/output.s'],
+        ['--out=C:/Temp/compiler-explorer-compilerXYZ/output.s', '--out=/app/output.s'],
+        ['In file included from C:/Temp/compiler-explorer-compilerXYZ/a.h', 'In file included from /app/a.h'],
+        ['-IC:/Temp/compiler-explorer-compilerXYZ/include', '-IC:/app/include'],
+    ])('drops a Windows drive letter only where it starts a token: %s', (input, expected) => {
+        expect(utils.maskRootdirKeepingAppPrefix(input)).toEqual(expected);
     });
 
     it('leaves non-temp paths untouched', () => {
@@ -1140,5 +1183,26 @@ describe('checkCustomOutputFilename', () => {
         for (const filename of [0, 5, false, true, {}, ['out.s']]) {
             expect(utils.checkCustomOutputFilename(filename)).toBe('Invalid filename');
         }
+    });
+});
+
+describe('allSettledOrThrow', () => {
+    it('resolves to the values in order', async () => {
+        expect(await utils.allSettledOrThrow([Promise.resolve(1), 'two', Promise.resolve(3)])).toEqual([1, 'two', 3]);
+    });
+
+    it('waits for every promise to settle before rejecting with the first rejection', async () => {
+        let slowFinished = false;
+        const slow = new Promise<void>(resolve =>
+            setTimeout(() => {
+                slowFinished = true;
+                resolve();
+            }, 20),
+        );
+
+        await expect(
+            utils.allSettledOrThrow([Promise.reject(new Error('first')), slow, Promise.reject(new Error('second'))]),
+        ).rejects.toThrow('first');
+        expect(slowFinished).toBe(true);
     });
 });

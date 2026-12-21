@@ -39,7 +39,8 @@ type DefKeys =
     | 'monacoDisassembly'
     | 'tooltip'
     | 'digitSeparator'
-    | 'noAsmHint';
+    | 'noAsmHint'
+    | 'supportsBenchmark';
 type LanguageDefinition = Pick<Language, DefKeys>;
 
 const definitions: Record<LanguageKey, LanguageDefinition> = {
@@ -65,6 +66,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
         digitSeparator: "'",
+        supportsBenchmark: true,
         noAsmHint:
             '# Tip: Inline or template functions may not generate code.\n' +
             '# Use __attribute__((noinline)) or instantiate templates explicitly.',
@@ -330,6 +332,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         formatter: null,
         previewFilter: null,
         monacoDisassembly: null,
+    },
+    mielia: {
+        name: 'Mielia',
+        monaco: 'mielia',
+        extensions: ['.mie'],
+        alias: [],
+        logoFilename: 'mielia.svg',
+        logoFilenameDark: 'mielia-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
     },
     mlir: {
         name: 'MLIR',
@@ -650,6 +663,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    koka: {
+        name: 'Koka',
+        monaco: 'koka',
+        extensions: ['.kk'],
+        alias: [],
+        logoFilename: 'koka.png',
+        logoFilenameDark: 'koka-dark.png',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     kotlin: {
         name: 'Kotlin',
         monaco: 'kotlin',
@@ -661,6 +686,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
+    },
+    lapila: {
+        name: 'Lapila',
+        monaco: 'lapila',
+        extensions: ['.lpa'],
+        alias: [],
+        logoFilename: 'lapila.svg',
+        logoFilenameDark: 'lapila-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
     },
     lean: {
         name: 'Lean',
@@ -714,7 +750,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         alias: [],
         logoFilename: 'mach-tile.svg',
         logoFilenameDark: null,
-        formatter: null,
+        formatter: 'machfmt',
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
@@ -876,6 +912,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    phorm: {
+        name: 'Phorm',
+        monaco: 'phorm',
+        extensions: ['.phorm'],
+        alias: [],
+        logoFilenameDark: 'phorm.svg',
+        logoFilename: 'phorm.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     pony: {
         name: 'Pony',
         monaco: 'pony',
@@ -932,13 +979,13 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
-    razorforge: {
-        name: 'RazorForge',
-        monaco: 'razorforge',
-        extensions: ['.rf'],
+    revare: {
+        name: 'Revare',
+        monaco: 'revare',
+        extensions: ['.rvr'],
         alias: [],
-        logoFilename: 'razorforge.svg',
-        logoFilenameDark: null,
+        logoFilename: 'revare.svg',
+        logoFilenameDark: 'revare-dark.svg',
         formatter: null,
         previewFilter: null,
         monacoDisassembly: 'llvm-ir',
@@ -1242,17 +1289,6 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         logoFilenameDark: null,
         formatter: null,
         previewFilter: /^\s*#include/,
-        monacoDisassembly: null,
-    },
-    ylc: {
-        name: 'Ygen',
-        monaco: 'llvm-ir',
-        extensions: ['.yl'],
-        alias: [],
-        logoFilename: null, // ygen does not yet have a logo ping me if it requires one (@Cr0a3)
-        logoFilenameDark: null,
-        formatter: null,
-        previewFilter: null,
         monacoDisassembly: null,
     },
     sway: {

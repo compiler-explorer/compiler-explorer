@@ -1,0 +1,1893 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.T.At(SB), NOSPLIT|ABIInternal, $8-32",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main.t+16(FP)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.T.At.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.T.At.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        CMPQ    DI, BX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        JCC     main_T_At_pc20",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        MOVQ    (AX)(DI*8), AX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "main_T_At_pc20:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $4023",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "main_Pair_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Pair(SB), ABIInternal, $16-40",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JLS     main_Pair_pc139",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        SUBQ    $8, SP",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Pair.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Pair.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    DI, main.i+48(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    SI, main.j+56(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    BX, main.xs+32(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main.xs+24(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $2",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVQ    main.i+48(SP), AX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVQ    main.j+56(SP), AX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVQ    main.xs+32(SP), AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    main.i+48(SP), CX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CMPQ    AX, CX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        JLS     main_Pair_pc133",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    main.xs+24(SP), DX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    (DX)(CX*8), CX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    main.j+56(SP), BX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CMPQ    AX, BX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        JLS     main_Pair_pc127",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    (DX)(BX*8), AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        IMULQ   CX, AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        ADDQ    $8, SP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "main_Pair_pc127:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $279",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "main_Pair_pc133:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $4, $135",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "main_Pair_pc139:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    AX, 8(SP)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    BX, 16(SP)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    CX, 24(SP)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    DI, 32(SP)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    SI, 40(SP)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    8(SP), AX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    16(SP), BX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    24(SP), CX",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    32(SP), DI",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        MOVQ    40(SP), SI",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JMP     main_Pair_pc0",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_Must_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Must(SB), ABIInternal, $24-8",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        JLS     main_Must_pc44",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        SUBQ    $16, SP",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Must.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Must.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        TESTB   AL, AL",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        JEQ     main_Must_pc24",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        ADDQ    $16, SP",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 18
+      }
+    },
+    {
+      "text": "main_Must_pc24:",
+      "source": null
+    },
+    {
+      "text": "        LEAQ    type:string(SB), AX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        LEAQ    main..stmp_0(SB), BX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        CALL    runtime.gopanic(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "main_Must_pc44:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        MOVB    AL, 8(SP)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        MOVBLZX 8(SP), AX",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "        JMP     main_Must_pc0",
+      "source": {
+        "file": null,
+        "line": 14
+      }
+    },
+    {
+      "text": "main_main_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.main(SB), ABIInternal, $48-0",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        JLS     main_main_pc151",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        SUBQ    $40, SP",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        MOVQ    $3, main..autotmp_16+24(SP)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        MOVQ    $4, main..autotmp_16+32(SP)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        XORL    AX, AX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVL    $1, AX",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 10
+      }
+    },
+    {
+      "text": "        MOVQ    main..autotmp_16+24(SP), AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main..autotmp_23+16(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    main..autotmp_16+32(SP), AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main..autotmp_24+8(SP)",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CALL    runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        MOVL    $2, AX",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        CALL    runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        MOVQ    main..autotmp_23+16(SP), AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        MOVQ    main..autotmp_24+8(SP), CX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        IMULQ   CX, AX",
+      "source": {
+        "file": null,
+        "line": 11
+      }
+    },
+    {
+      "text": "        CALL    runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        CALL    runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        CALL    runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        ADDQ    $40, SP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "main_main_pc151:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        JMP     main_main_pc0",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "TEXT    main.(*T).At(SB), DUPOK|NOSPLIT|WRAPPER|ABIInternal, $8-16",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.(*T).At.arginfo1(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.(*T).At.argliveinfo(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        TESTQ   AX, AX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        JEQ     main_T_At_pc37_1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    8(AX), CX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        CMPQ    BX, CX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        JCC     main_T_At_pc27_1",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        MOVQ    (AX), CX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    (CX)(BX*8), AX",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "main_T_At_pc27_1:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $1431",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        CALL    runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "main_T_At_pc37_1:",
+      "source": null
+    },
+    {
+      "text": "        CALL    runtime.panicwrap(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        XCHGL   AX, AX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "main_Getter_At_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Getter.At(SB), DUPOK|WRAPPER|ABIInternal, $24-24",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        CMPQ    SP, 16(R14)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        JLS     main_Getter_At_pc42",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PUSHQ   BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    SP, BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        SUBQ    $16, SP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    AX, main.~p0+32(FP)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    BX, main.~p0+40(FP)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·Ih7UaEzxol4qYE7mnpMg6w==(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Getter.At.arginfo1(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Getter.At.argliveinfo(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    24(AX), DX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    BX, AX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    CX, BX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        CALL    DX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        ADDQ    $16, SP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        POPQ    BP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        RET",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "main_Getter_At_pc42:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    AX, 8(SP)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    BX, 16(SP)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    CX, 24(SP)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        CALL    runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    8(SP), AX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    16(SP), BX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        MOVQ    24(SP), CX",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    },
+    {
+      "text": "        JMP     main_Getter_At_pc0",
+      "source": {
+        "file": "<autogenerated>",
+        "line": 1
+      }
+    }
+  ],
+  "cfg": {
+    "main.T.At": {
+      "nodes": [
+        {
+          "id": "main.T.At:",
+          "label": "main.T.At:\nTEXT    main.T.At(SB), NOSPLIT|ABIInternal, $8-32\n        PUSHQ   BP\n        MOVQ    SP, BP\n        MOVQ    AX, main.t+16(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.T.At.arginfo1(SB)\n        FUNCDATA        $6, main.T.At.argliveinfo(SB)\n        PCDATA  $3, $1\n        CMPQ    DI, BX\n        JCC     main_T_At_pc20"
+        },
+        {
+          "id": "main.T.At:@12",
+          "label": "main.T.At:@12\n        MOVQ    (AX)(DI*8), AX\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_T_At_pc20:",
+          "label": "main_T_At_pc20:\n        PCDATA  $1, $1\n        PCDATA  $4, $4023\n        CALL    runtime.panicBounds(SB)\n        XCHGL   AX, AX"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.T.At:",
+          "to": "main_T_At_pc20:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.T.At:",
+          "to": "main.T.At:@12",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Pair": {
+      "nodes": [
+        {
+          "id": "main.Pair:",
+          "label": "main.Pair:\nTEXT    main.Pair(SB), ABIInternal, $16-40\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_Pair_pc139"
+        },
+        {
+          "id": "main.Pair:@25",
+          "label": "main.Pair:@25\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $8, SP\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Pair.arginfo1(SB)\n        FUNCDATA        $6, main.Pair.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVQ    DI, main.i+48(SP)\n        MOVQ    SI, main.j+56(SP)\n        MOVQ    BX, main.xs+32(SP)\n        MOVQ    AX, main.xs+24(SP)\n        PCDATA  $3, $2\n        PCDATA  $1, $0\n        CALL    runtime.printlock(SB)\n        MOVQ    main.i+48(SP), AX\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVQ    main.j+56(SP), AX\n        NOP\n        CALL    runtime.printint(SB)\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        MOVQ    main.xs+32(SP), AX\n        MOVQ    main.i+48(SP), CX\n        CMPQ    AX, CX\n        JLS     main_Pair_pc133"
+        },
+        {
+          "id": "main.Pair:@53",
+          "label": "main.Pair:@53\n        MOVQ    main.xs+24(SP), DX\n        MOVQ    (DX)(CX*8), CX\n        MOVQ    main.j+56(SP), BX\n        CMPQ    AX, BX\n        JLS     main_Pair_pc127"
+        },
+        {
+          "id": "main.Pair:@58",
+          "label": "main.Pair:@58\n        MOVQ    (DX)(BX*8), AX\n        IMULQ   CX, AX\n        ADDQ    $8, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_Pair_pc127:",
+          "label": "main_Pair_pc127:\n        PCDATA  $1, $1\n        PCDATA  $4, $279\n        NOP\n        CALL    runtime.panicBounds(SB)"
+        },
+        {
+          "id": "main_Pair_pc133:",
+          "label": "main_Pair_pc133:\n        PCDATA  $4, $135\n        CALL    runtime.panicBounds(SB)\n        XCHGL   AX, AX"
+        },
+        {
+          "id": "main_Pair_pc139:",
+          "label": "main_Pair_pc139:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVQ    AX, 8(SP)\n        MOVQ    BX, 16(SP)\n        MOVQ    CX, 24(SP)\n        MOVQ    DI, 32(SP)\n        MOVQ    SI, 40(SP)\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVQ    8(SP), AX\n        MOVQ    16(SP), BX\n        MOVQ    24(SP), CX\n        MOVQ    32(SP), DI\n        MOVQ    40(SP), SI\n        JMP     main_Pair_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Pair:",
+          "to": "main_Pair_pc139:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:",
+          "to": "main.Pair:@25",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Pair:@25",
+          "to": "main_Pair_pc133:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:@25",
+          "to": "main.Pair:@53",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Pair:@53",
+          "to": "main_Pair_pc127:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:@53",
+          "to": "main.Pair:@58",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Pair_pc139:",
+          "to": "main.Pair:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Must": {
+      "nodes": [
+        {
+          "id": "main.Must:",
+          "label": "main.Must:\nTEXT    main.Must(SB), ABIInternal, $24-8\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_Must_pc44"
+        },
+        {
+          "id": "main.Must:@94",
+          "label": "main.Must:@94\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $16, SP\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Must.arginfo1(SB)\n        FUNCDATA        $6, main.Must.argliveinfo(SB)\n        PCDATA  $3, $1\n        TESTB   AL, AL\n        JEQ     main_Must_pc24"
+        },
+        {
+          "id": "main.Must:@105",
+          "label": "main.Must:@105\n        ADDQ    $16, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_Must_pc24:",
+          "label": "main_Must_pc24:\n        LEAQ    type:string(SB), AX\n        LEAQ    main..stmp_0(SB), BX\n        PCDATA  $1, $0\n        CALL    runtime.gopanic(SB)\n        XCHGL   AX, AX"
+        },
+        {
+          "id": "main_Must_pc44:",
+          "label": "main_Must_pc44:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVB    AL, 8(SP)\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVBLZX 8(SP), AX\n        JMP     main_Must_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Must:",
+          "to": "main_Must_pc44:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Must:",
+          "to": "main.Must:@94",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Must:@94",
+          "to": "main_Must_pc24:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Must:@94",
+          "to": "main.Must:@105",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Must_pc44:",
+          "to": "main.Must:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), ABIInternal, $48-0\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_main_pc151"
+        },
+        {
+          "id": "main.main:@128",
+          "label": "main.main:@128\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $40, SP\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        MOVQ    $3, main..autotmp_16+24(SP)\n        MOVQ    $4, main..autotmp_16+32(SP)\n        NOP\n        PCDATA  $1, $0\n        CALL    runtime.printlock(SB)\n        XORL    AX, AX\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVL    $1, AX\n        CALL    runtime.printint(SB)\n        NOP\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        MOVQ    main..autotmp_16+24(SP), AX\n        MOVQ    AX, main..autotmp_23+16(SP)\n        MOVQ    main..autotmp_16+32(SP), AX\n        MOVQ    AX, main..autotmp_24+8(SP)\n        NOP\n        CALL    runtime.printlock(SB)\n        MOVL    $2, AX\n        CALL    runtime.printint(SB)\n        CALL    runtime.printsp(SB)\n        MOVQ    main..autotmp_23+16(SP), AX\n        MOVQ    main..autotmp_24+8(SP), CX\n        IMULQ   CX, AX\n        CALL    runtime.printint(SB)\n        CALL    runtime.printnl(SB)\n        CALL    runtime.printunlock(SB)\n        ADDQ    $40, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_main_pc151:",
+          "label": "main_main_pc151:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        NOP\n        JMP     main_main_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.main:",
+          "to": "main_main_pc151:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.main:",
+          "to": "main.main:@128",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc151:",
+          "to": "main.main:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.(*T).At": {
+      "nodes": [
+        {
+          "id": "main.(*T).At:",
+          "label": "main.(*T).At:\nTEXT    main.(*T).At(SB), DUPOK|NOSPLIT|WRAPPER|ABIInternal, $8-16\n        PUSHQ   BP\n        MOVQ    SP, BP\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.(*T).At.arginfo1(SB)\n        FUNCDATA        $6, main.(*T).At.argliveinfo(SB)\n        PCDATA  $3, $1\n        TESTQ   AX, AX\n        JEQ     main_T_At_pc37_1"
+        },
+        {
+          "id": "main.(*T).At:@184",
+          "label": "main.(*T).At:@184\n        MOVQ    8(AX), CX\n        NOP\n        CMPQ    BX, CX\n        JCC     main_T_At_pc27_1"
+        },
+        {
+          "id": "main.(*T).At:@188",
+          "label": "main.(*T).At:@188\n        MOVQ    (AX), CX\n        MOVQ    (CX)(BX*8), AX\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_T_At_pc27_1:",
+          "label": "main_T_At_pc27_1:\n        PCDATA  $1, $1\n        PCDATA  $4, $1431\n        NOP\n        CALL    runtime.panicBounds(SB)"
+        },
+        {
+          "id": "main_T_At_pc37_1:",
+          "label": "main_T_At_pc37_1:\n        CALL    runtime.panicwrap(SB)\n        XCHGL   AX, AX"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.(*T).At:",
+          "to": "main_T_At_pc37_1:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.(*T).At:",
+          "to": "main.(*T).At:@184",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.(*T).At:@184",
+          "to": "main_T_At_pc27_1:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.(*T).At:@184",
+          "to": "main.(*T).At:@188",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Getter.At": {
+      "nodes": [
+        {
+          "id": "main.Getter.At:",
+          "label": "main.Getter.At:\nTEXT    main.Getter.At(SB), DUPOK|WRAPPER|ABIInternal, $24-24\n        CMPQ    SP, 16(R14)\n        PCDATA  $0, $-2\n        JLS     main_Getter_At_pc42"
+        },
+        {
+          "id": "main.Getter.At:@205",
+          "label": "main.Getter.At:@205\n        PCDATA  $0, $-1\n        PUSHQ   BP\n        MOVQ    SP, BP\n        SUBQ    $16, SP\n        MOVQ    AX, main.~p0+32(FP)\n        MOVQ    BX, main.~p0+40(FP)\n        FUNCDATA        $0, gclocals·Ih7UaEzxol4qYE7mnpMg6w==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Getter.At.arginfo1(SB)\n        FUNCDATA        $6, main.Getter.At.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVQ    24(AX), DX\n        MOVQ    BX, AX\n        MOVQ    CX, BX\n        PCDATA  $1, $1\n        CALL    DX\n        ADDQ    $16, SP\n        POPQ    BP\n        RET"
+        },
+        {
+          "id": "main_Getter_At_pc42:",
+          "label": "main_Getter_At_pc42:\n        NOP\n        PCDATA  $1, $-1\n        PCDATA  $0, $-2\n        MOVQ    AX, 8(SP)\n        MOVQ    BX, 16(SP)\n        MOVQ    CX, 24(SP)\n        CALL    runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVQ    8(SP), AX\n        MOVQ    16(SP), BX\n        MOVQ    24(SP), CX\n        JMP     main_Getter_At_pc0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Getter.At:",
+          "to": "main_Getter_At_pc42:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Getter.At:",
+          "to": "main.Getter.At:@205",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Getter_At_pc42:",
+          "to": "main.Getter.At:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    }
+  }
+}

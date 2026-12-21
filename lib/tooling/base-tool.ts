@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {SemVer} from 'semver';
 import _ from 'underscore';
 
@@ -105,6 +105,11 @@ export class BaseTool implements ITool {
 
     exec(toolExe: string, args: string[], options: ExecutionOptions) {
         return exec.execute(toolExe, args, options);
+    }
+
+    /** The most of any one output file a tool run reads back. */
+    protected maxOutputSize(): number {
+        return this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
     }
 
     getDefaultExecOptions(): ExecutionOptions {

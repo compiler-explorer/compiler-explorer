@@ -90,6 +90,7 @@ export class CompilersService {
         'supportsRustHirView',
         'supportsClangirView',
         'supportsHaskellCoreView',
+        'supportsMachIrView',
         'supportsHaskellStgView',
         'supportsHaskellCmmView',
         'supportsLeanCView',
@@ -105,6 +106,9 @@ export class CompilersService {
         'supportsVerboseDemangling',
         'supportsFiltersInBinary',
         'supportsDarkBackgroundColours',
+        'handoffLanguage',
+        'handoffLibraries',
+        'handoffOptions',
     ];
 
     private async fetchCompilersForLang(langId: string): Promise<Record<string, CompilerInfo>> {

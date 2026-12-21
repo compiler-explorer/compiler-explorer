@@ -48,6 +48,10 @@ type Target = 'cuda' | 'opencl' | 'metal' | 'hip';
  * runs first, then `tc emit --all` over the class files; no GPU is involved.
  */
 export class TornadoVmTcCompiler extends JavaCompiler {
+    protected override librariesOnClasspath(): boolean {
+        return false;
+    }
+
     static override get key() {
         return 'tornadovm-tc';
     }
@@ -125,19 +129,14 @@ export class TornadoVmTcCompiler extends JavaCompiler {
         // bin/tc runs `$JAVA_HOME/bin/java`, else whatever `java` is on the PATH: point it at the configured JDK.
         execOptions.env = {...execOptions.env, TORNADOVM_HOME: this.tornadovmHome, JAVA_HOME: this.javaHome()};
 
-        const sourceIndex = options.findIndex(option => option.endsWith('.java'));
+        const sourceIndex = this.sourceFileIndex(options, inputFilename);
         const {tc: tcOptions, javac: userOptions} = this.splitOptions(options.slice(0, sourceIndex));
+        // TornadoVM keeps the base argument order, so the selected libraries' jars follow the source file. javac takes
+        // only source files as positional arguments: the jars go on the javac and tc classpaths instead.
+        const libraryJars = options.slice(sourceIndex + 1);
         const preview = (await this.needsPreview()) ? ['--release', '21', '--enable-preview'] : [];
-        const classpath = (await this.tornadoApiJars()).join(':');
-        const javacOptions = [
-            ...preview,
-            '-cp',
-            classpath,
-            '-d',
-            dirPath,
-            ...userOptions,
-            ...options.slice(sourceIndex),
-        ];
+        const classpath = [...(await this.tornadoApiJars()), ...libraryJars].join(':');
+        const javacOptions = [...preview, '-cp', classpath, '-d', dirPath, ...userOptions, options[sourceIndex]];
         const javac = await this.exec(compiler, javacOptions, execOptions);
         if (javac.code !== 0) {
             return {
@@ -147,7 +146,8 @@ export class TornadoVmTcCompiler extends JavaCompiler {
         }
 
         const tcExe = path.join(this.tornadovmHome, 'bin', 'tc');
-        const tcArgs = ['emit', '--target', this.target, ...tcOptions, '--cp', dirPath, '--all'];
+        const tcClasspath = [dirPath, ...libraryJars].join(':');
+        const tcArgs = ['emit', '--target', this.target, ...tcOptions, '--cp', tcClasspath, '--all'];
         const tc = await this.exec(tcExe, tcArgs, execOptions);
         await fs.writeFile(this.getOutputFilename(dirPath), tc.stdout);
         // One refused kernel must not hide the others: their refusals stay in stderr, marking the editor.

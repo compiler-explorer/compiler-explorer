@@ -30,6 +30,36 @@ describe('amd64 asm docs', () => {
     const provider = new Amd64DocumentationProvider();
     const urlFor = (opcode: string) => provider.getInstructionInformation(opcode)?.url;
 
+    describe('AT&T extension mnemonics', () => {
+        it.each([
+            ['movzbl', 'MOVZX.html'],
+            ['movzbw', 'MOVZX.html'],
+            ['movzbq', 'MOVZX.html'],
+            ['movzwl', 'MOVZX.html'],
+            ['movzwq', 'MOVZX.html'],
+            ['movsbl', 'MOVSX%3AMOVSXD.html'],
+            ['movsbw', 'MOVSX%3AMOVSXD.html'],
+            ['movsbq', 'MOVSX%3AMOVSXD.html'],
+            ['movswl', 'MOVSX%3AMOVSXD.html'],
+            ['movswq', 'MOVSX%3AMOVSXD.html'],
+            ['movslq', 'MOVSX%3AMOVSXD.html'],
+            ['cbtw', 'CBW%3ACWDE%3ACDQE.html'],
+            ['cwtl', 'CBW%3ACWDE%3ACDQE.html'],
+            ['cltq', 'CBW%3ACWDE%3ACDQE.html'],
+            ['cwtd', 'CWD%3ACDQ%3ACQO.html'],
+            ['cltd', 'CWD%3ACDQ%3ACQO.html'],
+            ['cqto', 'CWD%3ACDQ%3ACQO.html'],
+        ])('should document %s', (opcode, page) => {
+            expect(urlFor(opcode)).toBe(`https://www.felixcloutier.com/x86/${page}`);
+        });
+    });
+
+    it('should still document the string move instructions', () => {
+        for (const opcode of ['movsb', 'movsw', 'movsl', 'movsq']) {
+            expect(urlFor(opcode)).toContain('MOVS%3AMOVSB');
+        }
+    });
+
     describe('compare and carry-less multiply pseudo-ops', () => {
         it.each([
             ['cmpeqps', 'cmpps'],

@@ -22,7 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {TornadoVmTcCompiler} from '../lib/compilers/index.js';
@@ -112,5 +116,73 @@ describe('TornadoVM TC', () => {
         const compiler = new TornadoVmTcCompiler(info, env);
         compiler.javaRuntime = '/opt/compiler-explorer/jdk-25.0.2/bin/java';
         expect(compiler.javaHome()).toEqual('/opt/compiler-explorer/jdk-25.0.2');
+    });
+
+    describe('runCompiler', () => {
+        async function run(options: (inputFilename: string) => string[]) {
+            const compiler = new TornadoVmTcCompiler(info, env);
+            compiler.tornadovmHome = '/opt/tornadovm';
+            compiler.javaRuntime = '/opt/compiler-explorer/jdk-25.0.2/bin/java';
+            compiler.tornadoApiJars = async () => ['/opt/tornadovm/share/java/tornado/tornado-api.jar'];
+            compiler.needsPreview = async () => false;
+            const calls: {exe: string; args: string[]}[] = [];
+            (compiler as any).exec = async (exe: string, args: string[]) => {
+                calls.push({exe, args});
+                return {
+                    code: 0,
+                    stdout: '',
+                    stderr: '',
+                    okToCache: true,
+                    timedOut: false,
+                    truncated: false,
+                    filenameTransform: (f: string) => f,
+                };
+            };
+            const dirPath = await fs.mkdtemp(path.join(os.tmpdir(), 'tornadovm-tc-tests-'));
+            try {
+                const inputFilename = path.join(dirPath, 'example.java');
+                await compiler.runCompiler('javac', options(inputFilename), inputFilename, {} as any);
+                return {dirPath, inputFilename, javac: calls[0].args, tc: calls[1].args};
+            } finally {
+                await fs.rm(dirPath, {recursive: true, force: true});
+            }
+        }
+
+        it('puts library jars on the classpath rather than passing them to javac as files', async () => {
+            const jar = '/opt/compiler-explorer/libs/java/foo/foo.jar';
+            const {dirPath, inputFilename, javac, tc} = await run(input => [
+                '-g',
+                '--cc',
+                '90',
+                '-Xlint:all',
+                input,
+                jar,
+            ]);
+            expect(javac).toEqual([
+                '-cp',
+                `/opt/tornadovm/share/java/tornado/tornado-api.jar:${jar}`,
+                '-d',
+                dirPath,
+                '-g',
+                '-Xlint:all',
+                inputFilename,
+            ]);
+            expect(tc).toEqual(['emit', '--target', 'cuda', '--cc', '90', '--cp', `${dirPath}:${jar}`, '--all']);
+        });
+    });
+
+    it('finds the source file itself, so a user option ending in .java keeps the options after it', async () => {
+        const compiler = new TornadoVmTcCompiler(info, env);
+        compiler.javaRuntime = '/opt/jdk/bin/java';
+        vi.spyOn(compiler, 'needsPreview').mockResolvedValue(false);
+        vi.spyOn(compiler, 'tornadoApiJars').mockResolvedValue([]);
+        const calls: string[][] = [];
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            calls.push(args);
+            return {code: 1, stdout: '', stderr: '', filenameTransform: (f: string) => f} as any;
+        });
+        const input = '/tmp/ce-tornado-test/Example.java';
+        await compiler.runCompiler('javac', ['-Afile=Notes.java', '--cc', '90', input], input, {env: {}} as any);
+        expect(calls[0]).toEqual(['-cp', '', '-d', '/tmp/ce-tornado-test', '-Afile=Notes.java', input]);
     });
 });

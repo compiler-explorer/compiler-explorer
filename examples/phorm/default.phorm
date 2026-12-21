@@ -1,0 +1,4 @@
+// Compare -O0 and -O2. Exported functions need no main.
+export function square(int x) -> int {
+    return x * x;
+}

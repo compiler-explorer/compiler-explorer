@@ -159,6 +159,22 @@ describe('Compiler-finder', () => {
         const libsArr = compilers[0].libsArr;
         expect(libsArr).toEqual(['fmt', 'catch2.2101']);
     });
+
+    it('leaves the ClangIR view off unless a compiler opts in', async () => {
+        const finder = new CompilerFinder({} as any, noOptionsAtAllProps, {} as any, optionsHandler);
+        const compilers = await finder.getCompilers();
+        expect(compilers[0].supportsClangirView).toBe(false);
+    });
+
+    it('reads supportsClangirView from the properties', async () => {
+        const clangirProps = new properties.CompilerProps(
+            languages,
+            properties.fakeProps({compilers: 'goodCompiler', 'compiler.goodCompiler.supportsClangirView': true}),
+        );
+        const finder = new CompilerFinder({} as any, clangirProps, {} as any, optionsHandler);
+        const compilers = await finder.getCompilers();
+        expect(compilers[0].supportsClangirView).toBe(true);
+    });
 });
 
 describe('Compiler-finder remote compilers', () => {

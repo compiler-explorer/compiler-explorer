@@ -22,14 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {LeanCOptions, LeanCState} from './leanc-view.interfaces.js';
@@ -39,8 +37,8 @@ import {MonacoPane} from './pane.js';
 export class LeanC extends MonacoPane<monaco.editor.IStandaloneCodeEditor, LeanCState> {
     private options: Toggles;
 
-    constructor(hub: Hub, container: Container, state: LeanCState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: LeanCState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.leanCOutput) {
             this.showLeanCResults(state.leanCOutput);
         }
@@ -134,13 +132,7 @@ export class LeanC extends MonacoPane<monaco.editor.IStandaloneCodeEditor, LeanC
             .getModel()
             ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Lean C output generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override close(): void {

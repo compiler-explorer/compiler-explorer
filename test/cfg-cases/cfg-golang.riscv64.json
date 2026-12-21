@@ -1,0 +1,1719 @@
+{
+  "asm": [
+    {
+      "text": "TEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $0-24",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOV     X10, main.xs+8(FP)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Sum.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Sum.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        MOV     $0, X5",
+      "source": {
+        "file": null,
+        "line": 3
+      }
+    },
+    {
+      "text": "        JAL     X0, main_Sum_pc14",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc8:",
+      "source": null
+    },
+    {
+      "text": "        ADDI    $8, X6, X10",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        ADDI    $-1, X11, X11",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_Sum_pc14:",
+      "source": null
+    },
+    {
+      "text": "        BLEZ    X11, main_Sum_pc44",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     X10, X6",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     (X10), X7",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     $10, X8",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        BGE     X8, X7, main_Sum_pc36",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        ADD     X5, X7, X5",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JAL     X0, main_Sum_pc8",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_Sum_pc36:",
+      "source": null
+    },
+    {
+      "text": "        SUB     X7, X5, X5",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JAL     X0, main_Sum_pc8",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_Sum_pc44:",
+      "source": null
+    },
+    {
+      "text": "        MOV     X5, X10",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "        JALR    X0, X1",
+      "source": {
+        "file": null,
+        "line": 12
+      }
+    },
+    {
+      "text": "main_Pair_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Pair(SB), ABIInternal, $8-40",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     16(g), X6",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        BLTU    X6, SP, main_Pair_pc36",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X10, 8(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X11, 16(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X12, 24(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X13, 32(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X14, 40(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        JAL     X5, runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     8(SP), X10",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     16(SP), X11",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     24(SP), X12",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     32(SP), X13",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     40(SP), X14",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        JAL     X0, main_Pair_pc0",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "main_Pair_pc36:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X1, -16(SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        ADDI    $-16, SP, SP",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X1, (SP)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Pair.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Pair.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 15
+      }
+    },
+    {
+      "text": "        MOV     X13, main.i+48(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     X14, main.j+56(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     X11, main.xs+32(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     X10, main.xs+24(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $2",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     main.i+48(SP), X10",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     main.j+56(SP), X10",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     main.i+48(SP), X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     main.xs+32(SP), X6",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        BGEU    X5, X6, main_Pair_pc130",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        SLLI    $3, X5, X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     main.xs+24(SP), X7",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADD     X7, X5, X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     main.j+56(SP), X8",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        BGEU    X8, X6, main_Pair_pc126",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     (X5), X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        SLLI    $3, X8, X6",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADD     X6, X7, X6",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     (X6), X6",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MUL     X6, X5, X10",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     (SP), X1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADDI    $16, SP, SP",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JALR    X0, X1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Pair_pc126:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $1, $1",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        PCDATA  $4, $1431",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Pair_pc130:",
+      "source": null
+    },
+    {
+      "text": "        PCDATA  $4, $1215",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.panicBounds(SB)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        ADDI    $0, X0, X0",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "main_Must_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.Must(SB), ABIInternal, $16-8",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOV     16(g), X6",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        BLTU    X6, SP, main_Must_pc24",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVB    X10, 8(SP)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        JAL     X5, runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVBU   8(SP), X10",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        JAL     X0, main_Must_pc0",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "main_Must_pc24:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOV     X1, -24(SP)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        ADDI    $-24, SP, SP",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOV     X1, (SP)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $5, main.Must.arginfo1(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        FUNCDATA        $6, main.Must.argliveinfo(SB)",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        PCDATA  $3, $1",
+      "source": {
+        "file": null,
+        "line": 20
+      }
+    },
+    {
+      "text": "        MOVBU   X10, X5",
+      "source": {
+        "file": null,
+        "line": 21
+      }
+    },
+    {
+      "text": "        BEQZ    X5, main_Must_pc48",
+      "source": {
+        "file": null,
+        "line": 21
+      }
+    },
+    {
+      "text": "        MOV     (SP), X1",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        ADDI    $24, SP, SP",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "        JALR    X0, X1",
+      "source": {
+        "file": null,
+        "line": 24
+      }
+    },
+    {
+      "text": "main_Must_pc48:",
+      "source": null
+    },
+    {
+      "text": "        MOV     $type:string(SB), X10",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        MOV     $main..stmp_0(SB), X11",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.gopanic(SB)",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "        ADDI    $0, X0, X0",
+      "source": {
+        "file": null,
+        "line": 22
+      }
+    },
+    {
+      "text": "main_main_pc0:",
+      "source": null
+    },
+    {
+      "text": "TEXT    main.main(SB), ABIInternal, $64-0",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOV     16(g), X6",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        BLTU    X6, SP, main_main_pc16",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        JAL     X5, runtime.morestack_noctxt(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        JAL     X0, main_main_pc0",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "main_main_pc16:",
+      "source": null
+    },
+    {
+      "text": "        NOP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-2",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOV     X1, -72(SP)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        ADDI    $-72, SP, SP",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        PCDATA  $0, $-1",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOV     X1, (SP)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)",
+      "source": {
+        "file": null,
+        "line": 26
+      }
+    },
+    {
+      "text": "        MOV     $1, X5",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_11+56(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     $20, X5",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_11+64(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        NOP     X0",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     $main..autotmp_11+56(SP), X5",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     $0, X6",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     $0, X7",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        JAL     X0, main_main_pc54",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_main_pc46:",
+      "source": null
+    },
+    {
+      "text": "        ADDI    $8, X9, X9",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        ADDI    $1, X7, X7",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     X5, X6",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     X9, X5",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "main_main_pc54:",
+      "source": null
+    },
+    {
+      "text": "        MOV     $2, X8",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        BGE     X7, X8, main_main_pc86",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     X5, X9",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     (X5), X5",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     $10, X10",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        BGE     X10, X5, main_main_pc78",
+      "source": {
+        "file": null,
+        "line": 6
+      }
+    },
+    {
+      "text": "        ADD     X5, X6, X5",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "        JAL     X0, main_main_pc46",
+      "source": {
+        "file": null,
+        "line": 7
+      }
+    },
+    {
+      "text": "main_main_pc78:",
+      "source": null
+    },
+    {
+      "text": "        SUB     X5, X6, X5",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "        JAL     X0, main_main_pc46",
+      "source": {
+        "file": null,
+        "line": 9
+      }
+    },
+    {
+      "text": "main_main_pc86:",
+      "source": null
+    },
+    {
+      "text": "        MOV     X6, main.s+16(SP)",
+      "source": {
+        "file": null,
+        "line": 5
+      }
+    },
+    {
+      "text": "        MOV     $3, X5",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_17+40(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     $4, X5",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_17+48(SP)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        NOP     X0",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        PCDATA  $1, $0",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     $0, X10",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     $1, X10",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 16
+      }
+    },
+    {
+      "text": "        MOV     main..autotmp_17+40(SP), X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_24+32(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     main..autotmp_17+48(SP), X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     X5, main..autotmp_25+24(SP)",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printlock(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     main.s+16(SP), X10",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printsp(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     main..autotmp_24+32(SP), X5",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MOV     main..autotmp_25+24(SP), X6",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        MUL     X6, X5, X10",
+      "source": {
+        "file": null,
+        "line": 17
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printint(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printnl(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        JAL     X1, runtime.printunlock(SB)",
+      "source": {
+        "file": null,
+        "line": 27
+      }
+    },
+    {
+      "text": "        MOV     (SP), X1",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        ADDI    $72, SP, SP",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    },
+    {
+      "text": "        JALR    X0, X1",
+      "source": {
+        "file": null,
+        "line": 29
+      }
+    }
+  ],
+  "cfg": {
+    "main.Sum": {
+      "nodes": [
+        {
+          "id": "main.Sum:",
+          "label": "main.Sum:\nTEXT    main.Sum(SB), LEAF|NOFRAME|ABIInternal, $0-24\n        MOV     X10, main.xs+8(FP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Sum.arginfo1(SB)\n        FUNCDATA        $6, main.Sum.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOV     $0, X5\n        JAL     X0, main_Sum_pc14"
+        },
+        {
+          "id": "main_Sum_pc8:",
+          "label": "main_Sum_pc8:\n        ADDI    $8, X6, X10\n        ADDI    $-1, X11, X11"
+        },
+        {
+          "id": "main_Sum_pc14:",
+          "label": "main_Sum_pc14:\n        BLEZ    X11, main_Sum_pc44"
+        },
+        {
+          "id": "main_Sum_pc14:@15",
+          "label": "main_Sum_pc14:@15\n        MOV     X10, X6\n        MOV     (X10), X7\n        MOV     $10, X8\n        BGE     X8, X7, main_Sum_pc36"
+        },
+        {
+          "id": "main_Sum_pc14:@19",
+          "label": "main_Sum_pc14:@19\n        ADD     X5, X7, X5\n        JAL     X0, main_Sum_pc8"
+        },
+        {
+          "id": "main_Sum_pc36:",
+          "label": "main_Sum_pc36:\n        SUB     X7, X5, X5\n        JAL     X0, main_Sum_pc8"
+        },
+        {
+          "id": "main_Sum_pc44:",
+          "label": "main_Sum_pc44:\n        MOV     X5, X10\n        JALR    X0, X1"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Sum:",
+          "to": "main_Sum_pc14:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc8:",
+          "to": "main_Sum_pc14:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_Sum_pc14:",
+          "to": "main_Sum_pc44:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc14:",
+          "to": "main_Sum_pc14:@15",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc14:@15",
+          "to": "main_Sum_pc36:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Sum_pc14:@15",
+          "to": "main_Sum_pc14:@19",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Sum_pc14:@19",
+          "to": "main_Sum_pc8:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Sum_pc36:",
+          "to": "main_Sum_pc8:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    },
+    "main.Pair": {
+      "nodes": [
+        {
+          "id": "main.Pair:",
+          "label": "main.Pair:\nTEXT    main.Pair(SB), ABIInternal, $8-40\n        MOV     16(g), X6\n        PCDATA  $0, $-2\n        BLTU    X6, SP, main_Pair_pc36"
+        },
+        {
+          "id": "main.Pair:@32",
+          "label": "main.Pair:@32\n        PCDATA  $1, $-1\n        MOV     X10, 8(SP)\n        MOV     X11, 16(SP)\n        MOV     X12, 24(SP)\n        MOV     X13, 32(SP)\n        MOV     X14, 40(SP)\n        JAL     X5, runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOV     8(SP), X10\n        MOV     16(SP), X11\n        MOV     24(SP), X12\n        MOV     32(SP), X13\n        MOV     40(SP), X14\n        JAL     X0, main_Pair_pc0"
+        },
+        {
+          "id": "main_Pair_pc36:",
+          "label": "main_Pair_pc36:\n        NOP\n        PCDATA  $0, $-2\n        MOV     X1, -16(SP)\n        ADDI    $-16, SP, SP\n        PCDATA  $0, $-1\n        MOV     X1, (SP)\n        FUNCDATA        $0, gclocals·wvjpxkknJ4nY1JtrArJJaw==(SB)\n        FUNCDATA        $1, gclocals·J26BEvPExEQhJvjp9E8Whg==(SB)\n        FUNCDATA        $5, main.Pair.arginfo1(SB)\n        FUNCDATA        $6, main.Pair.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOV     X13, main.i+48(SP)\n        MOV     X14, main.j+56(SP)\n        MOV     X11, main.xs+32(SP)\n        MOV     X10, main.xs+24(SP)\n        PCDATA  $3, $2\n        PCDATA  $1, $0\n        JAL     X1, runtime.printlock(SB)\n        MOV     main.i+48(SP), X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printsp(SB)\n        MOV     main.j+56(SP), X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printnl(SB)\n        JAL     X1, runtime.printunlock(SB)\n        MOV     main.i+48(SP), X5\n        MOV     main.xs+32(SP), X6\n        BGEU    X5, X6, main_Pair_pc130"
+        },
+        {
+          "id": "main_Pair_pc36:@75",
+          "label": "main_Pair_pc36:@75\n        SLLI    $3, X5, X5\n        MOV     main.xs+24(SP), X7\n        ADD     X7, X5, X5\n        MOV     main.j+56(SP), X8\n        BGEU    X8, X6, main_Pair_pc126"
+        },
+        {
+          "id": "main_Pair_pc36:@80",
+          "label": "main_Pair_pc36:@80\n        MOV     (X5), X5\n        SLLI    $3, X8, X6\n        ADD     X6, X7, X6\n        MOV     (X6), X6\n        MUL     X6, X5, X10\n        MOV     (SP), X1\n        ADDI    $16, SP, SP\n        JALR    X0, X1"
+        },
+        {
+          "id": "main_Pair_pc126:",
+          "label": "main_Pair_pc126:\n        PCDATA  $1, $1\n        PCDATA  $4, $1431\n        JAL     X1, runtime.panicBounds(SB)"
+        },
+        {
+          "id": "main_Pair_pc130:",
+          "label": "main_Pair_pc130:\n        PCDATA  $4, $1215\n        JAL     X1, runtime.panicBounds(SB)\n        ADDI    $0, X0, X0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Pair:",
+          "to": "main_Pair_pc36:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Pair:",
+          "to": "main.Pair:@32",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Pair:@32",
+          "to": "main.Pair:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Pair_pc36:",
+          "to": "main_Pair_pc130:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Pair_pc36:",
+          "to": "main_Pair_pc36:@75",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_Pair_pc36:@75",
+          "to": "main_Pair_pc126:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Pair_pc36:@75",
+          "to": "main_Pair_pc36:@80",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.Must": {
+      "nodes": [
+        {
+          "id": "main.Must:",
+          "label": "main.Must:\nTEXT    main.Must(SB), ABIInternal, $16-8\n        MOV     16(g), X6\n        PCDATA  $0, $-2\n        BLTU    X6, SP, main_Must_pc24"
+        },
+        {
+          "id": "main.Must:@101",
+          "label": "main.Must:@101\n        PCDATA  $1, $-1\n        MOVB    X10, 8(SP)\n        JAL     X5, runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        MOVBU   8(SP), X10\n        JAL     X0, main_Must_pc0"
+        },
+        {
+          "id": "main_Must_pc24:",
+          "label": "main_Must_pc24:\n        NOP\n        PCDATA  $0, $-2\n        MOV     X1, -24(SP)\n        ADDI    $-24, SP, SP\n        PCDATA  $0, $-1\n        MOV     X1, (SP)\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $5, main.Must.arginfo1(SB)\n        FUNCDATA        $6, main.Must.argliveinfo(SB)\n        PCDATA  $3, $1\n        MOVBU   X10, X5\n        BEQZ    X5, main_Must_pc48"
+        },
+        {
+          "id": "main_Must_pc24:@121",
+          "label": "main_Must_pc24:@121\n        MOV     (SP), X1\n        ADDI    $24, SP, SP\n        JALR    X0, X1"
+        },
+        {
+          "id": "main_Must_pc48:",
+          "label": "main_Must_pc48:\n        MOV     $type:string(SB), X10\n        MOV     $main..stmp_0(SB), X11\n        PCDATA  $1, $0\n        JAL     X1, runtime.gopanic(SB)\n        ADDI    $0, X0, X0"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.Must:",
+          "to": "main_Must_pc24:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.Must:",
+          "to": "main.Must:@101",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.Must:@101",
+          "to": "main.Must:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_Must_pc24:",
+          "to": "main_Must_pc48:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_Must_pc24:",
+          "to": "main_Must_pc24:@121",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    },
+    "main.main": {
+      "nodes": [
+        {
+          "id": "main.main:",
+          "label": "main.main:\nTEXT    main.main(SB), ABIInternal, $64-0\n        MOV     16(g), X6\n        PCDATA  $0, $-2\n        BLTU    X6, SP, main_main_pc16"
+        },
+        {
+          "id": "main.main:@135",
+          "label": "main.main:@135\n        PCDATA  $1, $-1\n        JAL     X5, runtime.morestack_noctxt(SB)\n        PCDATA  $0, $-1\n        JAL     X0, main_main_pc0"
+        },
+        {
+          "id": "main_main_pc16:",
+          "label": "main_main_pc16:\n        NOP\n        PCDATA  $0, $-2\n        MOV     X1, -72(SP)\n        ADDI    $-72, SP, SP\n        PCDATA  $0, $-1\n        MOV     X1, (SP)\n        FUNCDATA        $0, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        FUNCDATA        $1, gclocals·g5+hNtRBP6YXNjfog7aZjQ==(SB)\n        MOV     $1, X5\n        MOV     X5, main..autotmp_11+56(SP)\n        MOV     $20, X5\n        MOV     X5, main..autotmp_11+64(SP)\n        NOP     X0\n        MOV     $main..autotmp_11+56(SP), X5\n        MOV     $0, X6\n        MOV     $0, X7\n        JAL     X0, main_main_pc54"
+        },
+        {
+          "id": "main_main_pc46:",
+          "label": "main_main_pc46:\n        ADDI    $8, X9, X9\n        ADDI    $1, X7, X7\n        MOV     X5, X6\n        MOV     X9, X5"
+        },
+        {
+          "id": "main_main_pc54:",
+          "label": "main_main_pc54:\n        MOV     $2, X8\n        BGE     X7, X8, main_main_pc86"
+        },
+        {
+          "id": "main_main_pc54:@165",
+          "label": "main_main_pc54:@165\n        MOV     X5, X9\n        MOV     (X5), X5\n        MOV     $10, X10\n        BGE     X10, X5, main_main_pc78"
+        },
+        {
+          "id": "main_main_pc54:@169",
+          "label": "main_main_pc54:@169\n        ADD     X5, X6, X5\n        JAL     X0, main_main_pc46"
+        },
+        {
+          "id": "main_main_pc78:",
+          "label": "main_main_pc78:\n        SUB     X5, X6, X5\n        JAL     X0, main_main_pc46"
+        },
+        {
+          "id": "main_main_pc86:",
+          "label": "main_main_pc86:\n        MOV     X6, main.s+16(SP)\n        MOV     $3, X5\n        MOV     X5, main..autotmp_17+40(SP)\n        MOV     $4, X5\n        MOV     X5, main..autotmp_17+48(SP)\n        NOP     X0\n        PCDATA  $1, $0\n        JAL     X1, runtime.printlock(SB)\n        MOV     $0, X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printsp(SB)\n        MOV     $1, X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printnl(SB)\n        JAL     X1, runtime.printunlock(SB)\n        MOV     main..autotmp_17+40(SP), X5\n        MOV     X5, main..autotmp_24+32(SP)\n        MOV     main..autotmp_17+48(SP), X5\n        MOV     X5, main..autotmp_25+24(SP)\n        JAL     X1, runtime.printlock(SB)\n        MOV     main.s+16(SP), X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printsp(SB)\n        MOV     main..autotmp_24+32(SP), X5\n        MOV     main..autotmp_25+24(SP), X6\n        MUL     X6, X5, X10\n        JAL     X1, runtime.printint(SB)\n        JAL     X1, runtime.printnl(SB)\n        JAL     X1, runtime.printunlock(SB)\n        MOV     (SP), X1\n        ADDI    $72, SP, SP\n        JALR    X0, X1"
+        }
+      ],
+      "edges": [
+        {
+          "from": "main.main:",
+          "to": "main_main_pc16:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main.main:",
+          "to": "main.main:@135",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main.main:@135",
+          "to": "main.main:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc16:",
+          "to": "main_main_pc54:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc46:",
+          "to": "main_main_pc54:",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "main_main_pc54:",
+          "to": "main_main_pc86:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc54:",
+          "to": "main_main_pc54:@165",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc54:@165",
+          "to": "main_main_pc78:",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "main_main_pc54:@165",
+          "to": "main_main_pc54:@169",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "main_main_pc54:@169",
+          "to": "main_main_pc46:",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "main_main_pc78:",
+          "to": "main_main_pc46:",
+          "arrows": "to",
+          "color": "blue"
+        }
+      ]
+    }
+  }
+}

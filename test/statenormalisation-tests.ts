@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
 import {ClientState, ClientStateCompilerOptions} from '../lib/clientstate.js';
-import {ClientStateGoldenifier, ClientStateNormalizer} from '../lib/clientstate-normalizer.js';
+import {ClientStateGoldenifier, ClientStateNormalizer, GoldenLayoutRootStruct} from '../lib/clientstate-normalizer.js';
 
 describe('Normalizing clientstate', () => {
     it('Should translate 2 compilers GL layout to clientstate', () => {
@@ -158,6 +158,98 @@ describe('Normalizing clientstate', () => {
         expect(compilers.length).toEqual(1);
         expect(compilers[0].filters).toEqual(new ClientStateCompilerOptions());
     });
+
+    const component = (componentName: string, componentState: object) => ({
+        type: 'component',
+        componentName,
+        componentState,
+    });
+    const chainLayout = (...more: object[]) =>
+        ({
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        component('codeEditor', {id: 1, lang: 'cpp2_cppfront', source: 'main: () = {}'}),
+                        component('compiler', {id: 1, compiler: 'cppfront_trunk', source: 1, lang: 'cpp2_cppfront'}),
+                        component('derivedEditor', {id: 2, lang: 'c++', upstream: {compiler: 1, output: 'handoff'}}),
+                        component('compiler', {id: 2, compiler: 'g142', source: 2, lang: 'c++'}),
+                        ...more,
+                    ],
+                },
+            ],
+        }) as unknown as GoldenLayoutRootStruct;
+
+    it('Should nest derived editors under their upstream compiler', () => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(chainLayout());
+
+        const sessions = normalizer.normalized.sessions;
+        expect(sessions.map(session => session.id)).toEqual([1]);
+        const downstream = sessions[0].compilers[0].downstream!;
+        expect(downstream.map(session => session.language)).toEqual(['c++']);
+        expect(downstream[0].compilers.map(compiler => compiler.id)).toEqual(['g142']);
+    });
+
+    it('Should leave out derived editors whose upstream is missing, a cycle or not a hand-off', () => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(
+            chainLayout(
+                component('derivedEditor', {id: 3, lang: 'c', upstream: {compiler: 9}}),
+                component('derivedEditor', {id: 4, lang: 'c', upstream: {compiler: 5}}),
+                component('compiler', {id: 5, compiler: 'cg142', source: 4, lang: 'c'}),
+                component('derivedEditor', {id: 6, lang: 'c++', upstream: {compiler: 1, output: 'other'}}),
+                component('compiler', {id: 6, compiler: 'g142', source: 6, lang: 'c++'}),
+                component('derivedEditor', {id: 7, lang: 'c++'}),
+            ),
+        );
+
+        expect(normalizer.normalized.sessions.map(session => session.id)).toEqual([1]);
+        expect(normalizer.normalized.sessions[0].compilers[0].downstream!.length).toEqual(1);
+    });
+
+    it('Should round-trip a chain through a layout', () => {
+        const state = new ClientState({
+            sessions: [
+                {
+                    language: 'cpp2_cppfront',
+                    source: 'main: () = {}',
+                    compilers: [
+                        {
+                            id: 'cppfront_trunk',
+                            downstream: [
+                                {language: 'c++', compilers: [{id: 'g142', options: '-O2', specialoutputs: ['opt']}]},
+                            ],
+                        },
+                    ],
+                },
+            ],
+        });
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(state);
+
+        const components = (item: any): any[] =>
+            item.componentState ? [item] : (item.content ?? []).flatMap(components);
+        const all = components(gl.golden);
+        const states = Object.fromEntries(
+            all.map(c => [c.componentName + (c.componentState.compiler ?? ''), c.componentState]),
+        );
+        expect(states.codeEditor.id).not.toEqual(states.derivedEditor.id);
+        expect(states.derivedEditor.upstream.compiler).toEqual(states.compilercppfront_trunk.id);
+        expect(states.compilerg142.source).toEqual(states.derivedEditor.id);
+        expect(states.opt.id).toEqual(states.compilerg142.id);
+
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(gl.golden);
+        const compiler = normalizer.normalized.sessions[0].compilers[0];
+        expect(compiler.id).toEqual('cppfront_trunk');
+        expect(compiler.downstream![0].compilers.map(c => [c.id, c.options, c.specialoutputs])).toEqual([
+            ['g142', '-O2', ['opt']],
+        ]);
+        // The state given to the goldenifier is left as it was.
+        expect(state.sessions.length).toEqual(1);
+        expect(state.sessions[0].id).toBeNull();
+    });
 });
 
 describe('ClientState parsing', () => {
@@ -209,7 +301,124 @@ describe('ClientState parsing', () => {
     });
 });
 
+describe('Special output panes', () => {
+    it('Should open the pane each special output names', () => {
+        const gl = new ClientStateGoldenifier();
+        const session = new ClientState({sessions: [{id: 1, language: 'c++', source: ''}]}).sessions[0];
+        for (const viewtype of ['ast', 'opt', 'stackusage', 'cfg', 'gccdump']) {
+            expect(gl.createSpecialOutputComponent(viewtype, session, 1).componentName).toEqual(viewtype);
+            expect(gl.createSpecialOutputComponentForTreeCompiler(viewtype, 1).componentName).toEqual(viewtype);
+        }
+        expect(gl.createSpecialOutputComponent('cfg', session, 1).componentState.narrowtreelayout).toBe(true);
+    });
+});
+
+describe('Benchmark panes', () => {
+    it('survive a round trip through ClientState', () => {
+        const layout: GoldenLayoutRootStruct = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {
+                            type: 'component',
+                            isClosable: true,
+                            reorderEnabled: true,
+                            componentName: 'codeEditor',
+                            componentState: {id: 1, source: 'int main() {}', lang: 'c++'},
+                        },
+                        {
+                            type: 'component',
+                            isClosable: true,
+                            reorderEnabled: true,
+                            componentName: 'benchmark',
+                            componentState: {
+                                source: 1,
+                                lang: 'c++',
+                                compiler: 'g141',
+                                options: '-O2',
+                                libs: [{name: 'benchmark', ver: '162'}],
+                                normalisation: 'baseline',
+                                baseline: 'BM_A',
+                                timeMetric: 'real',
+                                perfEvent: 'cpu-clock',
+                                archived: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
+                                archivedCompiler: 'clang1701',
+                                archivedOptions: '-std=c++20 -O0',
+                                archivedCode: '0123abcd',
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(layout);
+        const state = new ClientState(JSON.parse(JSON.stringify(normalizer.normalized)));
+        expect(state.sessions[0].executors[0].benchmark).toEqual({
+            normalisation: 'baseline',
+            baseline: 'BM_A',
+            timeMetric: 'real',
+            perfEvent: 'cpu-clock',
+            archived: 'AAAKL644HkKE7g6iVEUfd5QvHvc',
+            archivedCompiler: 'clang1701',
+            archivedOptions: '-std=c++20 -O0',
+            archivedCode: '0123abcd',
+        });
+
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(state);
+        const golden = JSON.stringify(gl.golden);
+        expect(golden).toContain('"componentName":"benchmark"');
+        expect(golden).toContain('"normalisation":"baseline"');
+        expect(golden).toContain('"timeMetric":"real"');
+        expect(golden).toContain('"perfEvent":"cpu-clock"');
+        expect(golden).toContain('"archivedCode":"0123abcd"');
+        expect(golden).not.toContain('"componentName":"executor"');
+    });
+});
+
 describe('Trees', () => {
+    it('Should give compilers beside a tree ids apart from its own', () => {
+        const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
+        data.sessions = [{id: 9, language: 'c++', source: '', compilers: [{id: 'g142', _internalid: 1}]}];
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(new ClientState(data));
+
+        const components = (item: any): any[] =>
+            item.componentState ? [item] : (item.content ?? []).flatMap(components);
+        const ids = components(gl.golden)
+            .filter(c => c.componentName === 'compiler')
+            .map(c => c.componentState.id);
+        expect(new Set(ids).size).toEqual(ids.length);
+    });
+
+    it('Should give a chain under a tree ids of its own', () => {
+        const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
+        const chained = (id: string) => ({id, downstream: [{language: 'c', compilers: [{id: 'cg142'}]}]});
+        data.trees[0].compilers = [{...data.trees[0].compilers[0], ...chained('g103')}];
+        data.trees[0].compilers[0].downstream[0].compilers[0] = chained('cg142');
+        data.trees[0].compilers[0].downstream[0].executors = [{compiler: {id: 'cg142'}}];
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(new ClientState(data));
+
+        const components = (item: any): any[] =>
+            item.componentState ? [item] : (item.content ?? []).flatMap(components);
+        const all = components(gl.golden);
+        const ids = (name: string) => all.filter(c => c.componentName === name).map(c => c.componentState.id);
+        const compilerIds = ids('compiler');
+        expect(compilerIds.length).toEqual(3);
+        expect(new Set(compilerIds).size).toEqual(3);
+        const editorIds = [...ids('codeEditor'), ...ids('derivedEditor')];
+        expect(new Set(editorIds).size).toEqual(editorIds.length);
+        const upstreams = all
+            .filter(c => c.componentName === 'derivedEditor')
+            .map(c => c.componentState.upstream.compiler);
+        expect(upstreams).toEqual(compilerIds.slice(0, 2));
+        const executor = all.find(c => c.componentName === 'executor');
+        expect(executor.componentState.source).toEqual(ids('derivedEditor')[0]);
+    });
+
     it('ClientState to GL', () => {
         const jsonStr = fs.readFileSync('test/state/tree.json', {encoding: 'utf8'});
         const state = new ClientState(JSON.parse(jsonStr));

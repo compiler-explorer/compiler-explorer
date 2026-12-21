@@ -22,10 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Popover, Tooltip} from 'bootstrap';
+import {Dropdown, Popover, Tooltip} from 'bootstrap';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {flashTooltip, getPopoverInstance, setHtmlPopoverContent} from '../bootstrap-utils.js';
+import {
+    flashTooltip,
+    getDropdownToggleForMenu,
+    getPopoverInstance,
+    hideDropdown,
+    hideDropdownContaining,
+    setHtmlPopoverContent,
+} from '../bootstrap-utils.js';
 
 describe('setHtmlPopoverContent', () => {
     let trigger: HTMLElement;
@@ -69,6 +76,123 @@ describe('setHtmlPopoverContent', () => {
         vi.advanceTimersByTime(1000);
         setHtmlPopoverContent(trigger, {title: 'new title', body: 'new'});
         expect(tip()?.querySelector('.popover-header')?.textContent).toBe('new title');
+        expect(tip()?.querySelector('.popover-body')?.textContent).toBe('new');
+    });
+
+    it('applies a changed class after the popover has been shown', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        popover?.hide();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y', className: 'b'});
+        popover?.show();
+        expect(tip()?.classList.contains('b')).toBe(true);
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
+    it('applies a changed class to a popover that is already open', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y', className: 'b'});
+        expect(tip()?.classList.contains('b')).toBe(true);
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
+    it('can drop the class again', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'x', className: 'a'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        popover?.hide();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: 'y'});
+        popover?.show();
+        expect(tip()?.classList.contains('a')).toBe(false);
+    });
+
+    it('keeps the same popover element on screen when updating an open popover', () => {
+        const popover = setHtmlPopoverContent(trigger, {title: 'old title', body: 'old', className: 'before'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        const shownTip = tip();
+        const hideSpy = vi.spyOn(popover as Popover, 'hide');
+
+        setHtmlPopoverContent(trigger, {title: 'new title', body: '<i>new</i>', className: 'after'});
+
+        // Same element (no remove and re-show, which is what flickers), still visible, with the new content
+        expect(tip()).toBe(shownTip);
+        expect(document.querySelectorAll('.popover')).toHaveLength(1);
+        expect(shownTip?.classList.contains('show')).toBe(true);
+        expect(hideSpy).not.toHaveBeenCalled();
+        expect(shownTip?.querySelector('.popover-header')?.textContent).toBe('new title');
+        expect(shownTip?.querySelector('.popover-body')?.innerHTML).toBe('<i>new</i>');
+        expect(shownTip?.classList.contains('before')).toBe(false);
+        expect(shownTip?.classList.contains('after')).toBe(true);
+    });
+
+    it('updates in place when the header comes from the element title attribute', () => {
+        trigger.setAttribute('title', 'All options');
+        const popover = setHtmlPopoverContent(trigger, {body: 'old'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        const shownTip = tip();
+        expect(shownTip?.querySelector('.popover-header')?.textContent).toBe('All options');
+
+        setHtmlPopoverContent(trigger, {body: 'new'});
+
+        expect(tip()).toBe(shownTip);
+        expect(shownTip?.querySelector('.popover-header')?.textContent).toBe('All options');
+        expect(shownTip?.querySelector('.popover-body')?.textContent).toBe('new');
+    });
+
+    it('renders HTML written into an open popover exactly as Bootstrap renders a new popover', () => {
+        const html = '<b onclick="alert(1)">ok</b><script>alert(2)</script><a href="javascript:alert(3)">x</a><i>y</i>';
+        const other = document.createElement('button');
+        document.body.append(other);
+
+        const fresh = setHtmlPopoverContent(other, {body: html});
+        fresh?.show();
+        vi.advanceTimersByTime(1000);
+        const expected = document
+            .getElementById(other.getAttribute('aria-describedby') ?? '')
+            ?.querySelector('.popover-body')?.innerHTML;
+        getPopoverInstance(other)?.dispose();
+        other.remove();
+
+        const popover = setHtmlPopoverContent(trigger, {body: 'old'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {body: html});
+
+        expect(expected).toContain('<i>y</i>');
+        expect(expected).not.toContain('<script');
+        expect(tip()?.querySelector('.popover-body')?.innerHTML).toBe(expected);
+    });
+
+    it('leaves nothing behind from rendering an update', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'old'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        const before = document.body.children.length;
+        const events: string[] = [];
+        trigger.addEventListener('show.bs.popover', () => events.push('show'));
+        trigger.addEventListener('hide.bs.popover', () => events.push('hide'));
+
+        setHtmlPopoverContent(trigger, {body: 'new'});
+        vi.advanceTimersByTime(1000);
+
+        expect(document.body.children.length).toBe(before);
+        expect(document.querySelectorAll('.popover')).toHaveLength(1);
+        expect(events).toEqual([]);
+    });
+
+    it('falls back to setContent when the title appears while the popover is open', () => {
+        const popover = setHtmlPopoverContent(trigger, {body: 'old'});
+        popover?.show();
+        vi.advanceTimersByTime(1000);
+        setHtmlPopoverContent(trigger, {title: 'now with title', body: 'new'});
+        expect(tip()?.querySelector('.popover-header')?.textContent).toBe('now with title');
         expect(tip()?.querySelector('.popover-body')?.textContent).toBe('new');
     });
 
@@ -145,5 +269,80 @@ describe('flashTooltip', () => {
 
     it('does nothing when the element does not exist', () => {
         expect(() => flashTooltip('#does-not-exist', 'x')).not.toThrow();
+    });
+});
+
+describe('dropdown helpers', () => {
+    let root: HTMLElement;
+
+    beforeEach(() => {
+        root = document.createElement('div');
+        root.innerHTML = `
+            <div class="btn-group first">
+                <button class="toggle" data-bs-toggle="dropdown">Add new...</button>
+                <div class="dropdown-menu"><button class="dropdown-item item">Stack Usage</button></div>
+            </div>
+            <div class="btn-group second">
+                <div class="dropdown-menu"><button class="dropdown-item item">Tool</button></div>
+                <button class="toggle" data-bs-toggle="dropdown">Add tool...</button>
+            </div>
+            <button class="not-in-a-menu">Output</button>`;
+        document.body.append(root);
+    });
+
+    afterEach(() => {
+        for (const toggle of root.querySelectorAll<HTMLElement>('.toggle')) Dropdown.getInstance(toggle)?.dispose();
+        root.remove();
+    });
+
+    function find(selector: string): HTMLElement {
+        const element = root.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`No ${selector}`);
+        return element;
+    }
+
+    function open(group: string): HTMLElement {
+        const toggle = find(`.${group} .toggle`);
+        Dropdown.getOrCreateInstance(toggle).show();
+        expect(find(`.${group} .dropdown-menu`).classList.contains('show')).toBe(true);
+        return toggle;
+    }
+
+    it('finds the toggle for a menu that follows it', () => {
+        expect(getDropdownToggleForMenu(find('.first .dropdown-menu'))).toBe(find('.first .toggle'));
+    });
+
+    it('finds the toggle for a menu that precedes it', () => {
+        expect(getDropdownToggleForMenu(find('.second .dropdown-menu'))).toBe(find('.second .toggle'));
+    });
+
+    it('hides a dropdown given its toggle', () => {
+        const toggle = open('first');
+        hideDropdown(toggle);
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides a dropdown given its menu', () => {
+        open('first');
+        hideDropdown(find('.first .dropdown-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('hides only the dropdown whose menu holds the element', () => {
+        open('second');
+        hideDropdownContaining(find('.first .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(true);
+        hideDropdownContaining(find('.second .item'));
+        expect(find('.second .dropdown-menu').classList.contains('show')).toBe(false);
+    });
+
+    it('ignores an element that is not in a menu', () => {
+        open('first');
+        hideDropdownContaining(find('.not-in-a-menu'));
+        expect(find('.first .dropdown-menu').classList.contains('show')).toBe(true);
+    });
+
+    it('ignores a menu that was never opened', () => {
+        expect(() => hideDropdownContaining(find('.first .item'))).not.toThrow();
     });
 });

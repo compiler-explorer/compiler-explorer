@@ -115,9 +115,10 @@ export class TypeScriptNativeCompiler extends BaseCompiler {
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
         filters: ParseFiltersAndOutputOptions,
+        options?: string[],
     ) {
         if (this.tscNewOutput) {
-            return await super.processIrOutput(output, irOptions, filters);
+            return await super.processIrOutput(output, irOptions, filters, options);
         }
 
         return this.llvmIr.process(output.stderr.map(l => l.text).join('\n'), irOptions);

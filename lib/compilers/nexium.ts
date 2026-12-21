@@ -95,6 +95,8 @@ export class NexiumCompiler extends BaseCompiler {
         // nx keeps its caches and generated C beside the program
         execOptions.env['NX_NO_UPDATE_CHECK'] = '1';
         execOptions.env['NX_OFFLINE'] = '1';
+        // emit-c prints the C, whose inlined runtime alone is about 100 KB: it may be as big as any output file.
+        if (!filters?.binary) execOptions.maxOutput = this.maxOutputSize();
 
         // `nx <command> [options] file` : the base class appends the file last,
         // but nx wants it right after the command
@@ -103,7 +105,11 @@ export class NexiumCompiler extends BaseCompiler {
         const reordered = [command, file, ...options.slice(1, -1)];
 
         const result = await this.exec(compiler, reordered, execOptions);
-        if (!filters?.binary && result.code === 0) {
+        if (!filters?.binary && result.truncated) {
+            result.code = 1;
+            result.stdout = '';
+            result.stderr = `<No output: nx printed over ${execOptions.maxOutput} bytes>`;
+        } else if (!filters?.binary && result.code === 0) {
             // emit-c prints the C: it becomes the output file the base class reads
             const outputFilename = this.getOutputFilename(dir, this.outputFilebase);
             await fs.writeFile(outputFilename, result.stdout);

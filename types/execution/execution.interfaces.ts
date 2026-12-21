@@ -62,7 +62,11 @@ export enum RuntimeToolType {
     env = 'env',
     heaptrack = 'heaptrack',
     libsegfault = 'libsegfault',
+    googlebenchmark = 'googlebenchmark',
 }
+
+// The googlebenchmark tool's option that names the event perf samples on, where the host offers a choice.
+export const PerfEventOptionName = 'perfEvent';
 
 export type RuntimeToolOption = {
     name: string;

@@ -58,8 +58,13 @@ export type Options = {
     cookieDomainRe: string;
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
+    // The events a benchmark's perf annotation can be sampled on, for the pane to offer, the default first.
+    benchmarkPerfEvents: string[];
     mobileViewer: boolean;
     readOnly: boolean;
+    // The theme an embedding page asked for with the `theme` URL parameter, which overrides the viewer's setting.
+    theme?: string;
     policies: {
         cookies: {
             enabled: boolean;

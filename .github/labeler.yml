@@ -270,11 +270,23 @@
           - 'lib/compilers/julia.ts'
           - 'etc/config/julia.*.properties'
 
+'lang-koka':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/koka.ts'
+          - 'etc/config/koka.*.properties'
+
 'lang-kotlin':
   - changed-files:
       - any-glob-to-any-file:
           - 'lib/compilers/kotlin.ts'
           - 'etc/config/kotlin.*.properties'
+
+'lang-lapila':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/lapila.ts'
+          - 'etc/config/lapila.*.properties'
 
 'lang-lean':
   - changed-files:
@@ -309,6 +321,12 @@
           - 'lib/compilers/gm2.ts'
           - 'etc/config/modula2.*.properties'
           - 'static/modes/modula2-mode.ts'
+
+'lang-mielia':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/mielia.ts'
+          - 'etc/config/mielia.*.properties'
 
 'lang-mojo':
   - changed-files:
@@ -379,6 +397,17 @@
           - 'lib/compilers/pascal.ts'
           - 'etc/config/pascal.*.properties'
 
+'lang-phorm':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/phorm.ts'
+          - 'etc/config/phorm.*.properties'
+          - 'static/modes/phorm-mode.ts'
+          - 'examples/phorm/**'
+          - 'test/phorm-tests.ts'
+          - 'static/tests/modes/phorm-mode-tests.ts'
+          - 'public/logos/phorm.svg'
+
 'lang-pony':
   - changed-files:
       - any-glob-to-any-file:
@@ -398,11 +427,11 @@
           - 'lib/compilers/racket.ts'
           - 'etc/config/racket.*.properties'
 
-'lang-razorforge':
+'lang-revare':
   - changed-files:
       - any-glob-to-any-file:
-          - 'lib/compilers/razorforge.ts'
-          - 'etc/config/razorforge.*.properties'
+          - 'lib/compilers/revare.ts'
+          - 'etc/config/revare.*.properties'
 
 'lang-ruby':
   - changed-files:

@@ -22,14 +22,27 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFile} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {promisify} from 'node:util';
 
 import {logger} from './logger.js';
 import * as utils from './utils.js';
 
 const pendingRemoval: string[] = [];
+
+/** Directories that cleanup has failed to remove, with how many times; they are retried up to `maxRemovalAttempts`. */
+const failedRemovals = new Map<string, number>();
+const maxRemovalAttempts = 3;
+const forcedRemovalTimeoutMs = 60 * 1000;
+
+/**
+ * Every directory this module made that has not yet been removed, by absolute path. Unlike `pendingRemoval`, a
+ * directory stays here while cleanup is removing it, so it is known to be one of ours for as long as it exists.
+ */
+const created = new Set<string>();
 
 /** Directories exempt from cleanup while something is using them, each with the time its exemption lapses. */
 const heldUntil = new Map<string, number>();
@@ -111,6 +124,11 @@ function isHeld(dir: string, now: number): boolean {
     return false;
 }
 
+/** Whether `dir` is one this module made and has not yet removed. */
+export function isTracked(dir: string): boolean {
+    return created.has(path.resolve(dir));
+}
+
 /**
  * The directory under which this module creates temporary directories (unless callers pass
  * an absolute prefix). The --tmp-dir command line option is not read directly: at startup
@@ -131,6 +149,7 @@ export async function mkdir(prefix: string, options?: {hold?: boolean}) {
     const result = await fs.promises.mkdtemp(baseDir);
     ++stats.numCreated;
     pendingRemoval.push(result);
+    created.add(path.resolve(result));
     // Held here and not by the caller: returning from this is an await boundary, and a cleanup running in it would
     // take the directory before the caller's next statement could hold it.
     if (options?.hold) hold(result);
@@ -147,6 +166,7 @@ export function mkdirSync(prefix: string) {
     const result = fs.mkdtempSync(baseDir);
     ++stats.numCreated;
     pendingRemoval.push(result);
+    created.add(path.resolve(result));
     return result;
 }
 
@@ -174,19 +194,49 @@ export async function cleanup() {
             continue;
         }
         if (!(await utils.dirExists(dir))) {
+            created.delete(path.resolve(dir));
+            failedRemovals.delete(dir);
             ++stats.numAlreadyGone;
             ++numAlreadyGone;
             continue;
         }
         try {
-            await fs.promises.rm(dir, {recursive: true, force: true});
+            await removeTree(dir);
+            created.delete(path.resolve(dir));
+            failedRemovals.delete(dir);
             ++numRemoved;
             ++stats.numRemoved;
         } catch (e) {
-            logger.error(`Failed to remove ${dir}: ${e}`);
+            // Left in `created`: whatever is left of it is still ours, and still to be swept if anything runs there.
+            const attempts = (failedRemovals.get(dir) ?? 0) + 1;
+            if (attempts < maxRemovalAttempts) {
+                failedRemovals.set(dir, attempts);
+                pendingRemoval.push(dir);
+                logger.error(`Failed to remove ${dir} (attempt ${attempts}, will retry): ${e}`);
+            } else {
+                failedRemovals.delete(dir);
+                logger.error(`Giving up removing ${dir} after ${attempts} attempts; it is leaked: ${e}`);
+            }
         }
     }
     logger.debug(`Removed ${numRemoved} (${numAlreadyGone} already gone) of ${toRemove.length} temporary directories`);
+}
+
+// A tree that something run in it made can defeat fs.rm: a directory with no search permission can't be emptied, and
+// one nested deeper than PATH_MAX can't be named. GNU chmod and rm walk relative to each directory they open, so
+// neither stops them; chmod -R doesn't follow the symlinks it meets.
+async function removeTree(dir: string) {
+    try {
+        await fs.promises.rm(dir, {recursive: true, force: true});
+        return;
+    } catch (e) {
+        if (process.platform === 'win32') throw e;
+        logger.warn(`Removing ${dir} needs the slow path: ${e}`);
+    }
+    const run = promisify(execFile);
+    const options = {timeout: forcedRemovalTimeoutMs};
+    await run('chmod', ['-R', 'u+rwx', '--', dir], options).catch(() => {});
+    await run('rm', ['-rf', '--', dir], options);
 }
 
 /**

@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,6 +153,35 @@ describe('Creates and tracks temporary directories', () => {
         } finally {
             await fs.rm(customBase, {recursive: true, force: true});
         }
+    });
+});
+
+describe.skipIf(process.platform === 'win32')('Removes trees that something run in them left hard to remove', () => {
+    afterEach(async () => {
+        await temp.cleanup();
+        temp.resetStats();
+    });
+
+    it('removes a tree with a directory that has no permissions', async () => {
+        const dir = await temp.mkdir('prefix');
+        await fs.mkdir(path.join(dir, 'locked', 'inner'), {recursive: true});
+        await fs.writeFile(path.join(dir, 'locked', 'inner', 'file'), 'x');
+        await fs.chmod(path.join(dir, 'locked'), 0o000);
+        await temp.cleanup();
+        expect(await utils.dirExists(dir)).toBe(false);
+        expect(temp.getStats().numRemoved).toEqual(1);
+    });
+
+    it('removes a tree nested deeper than a path can name', async () => {
+        const dir = await temp.mkdir('prefix');
+        // Made relative to each level in turn, as a program in the jail would; the full path is far past PATH_MAX.
+        const level = 'd'.repeat(200);
+        const script = `process.chdir(process.argv[1]);
+for (let i = 0; i < 40; ++i) { require('fs').mkdirSync('${level}'); process.chdir('${level}'); }`;
+        execFileSync(process.execPath, ['-e', script, dir]);
+        await temp.cleanup();
+        expect(await utils.dirExists(dir)).toBe(false);
+        expect(temp.getStats().numRemoved).toEqual(1);
     });
 });
 

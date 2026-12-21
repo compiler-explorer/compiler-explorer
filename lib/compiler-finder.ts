@@ -31,7 +31,7 @@ import {promisify} from 'node:util';
 import _ from 'underscore';
 import urljoin from 'url-join';
 
-import {basic_comparator, remove} from '../shared/common-utils.js';
+import {basic_comparator, parseLibraryVersions, remove} from '../shared/common-utils.js';
 import type {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../types/compiler.interfaces.js';
 import {InstructionSet, InstructionSetsList} from '../types/instructionsets.js';
 import type {Language, LanguageKey} from '../types/languages.interfaces.js';
@@ -302,6 +302,10 @@ export class CompilerFinder {
             llvmObjdumper: props('llvmObjdumper', ''),
             intelAsm: props('intelAsm', ''),
             supportsAsmDocs: props('supportsAsmDocs', true),
+            supportsClangirView: !!props('supportsClangirView', false),
+            handoffLanguage: props<string>('handoffLanguage'),
+            handoffLibraries: parseLibraryVersions(props<string>('handoffLibraries')),
+            handoffOptions: props<string>('handoffOptions'),
             instructionSet: instructionSet === '' ? null : instructionSet,
             needsMulti: !!props('needsMulti', true),
             adarts: props('adarts', ''),

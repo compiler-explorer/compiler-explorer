@@ -5,85 +5,131 @@
       "source": null
     },
     {
-      "opcodes": ["85", "ff"],
+      "opcodes": [
+        "85",
+        "ff"
+      ],
       "address": 4195280,
       "text": " test edi,edi",
       "source": 3
     },
     {
-      "opcodes": ["78", "16"],
+      "opcodes": [
+        "78",
+        "16"
+      ],
       "address": 4195282,
       "text": " js 4003ea <main+0x1a>",
       "source": 3
     },
     {
-      "opcodes": ["83", "c7", "01"],
+      "opcodes": [
+        "83",
+        "c7",
+        "01"
+      ],
       "address": 4195284,
       "text": " add edi,0x1",
       "source": 3
     },
     {
-      "opcodes": ["31", "c0"],
+      "opcodes": [
+        "31",
+        "c0"
+      ],
       "address": 4195287,
       "text": " xor eax,eax",
       "source": 2
     },
     {
-      "opcodes": ["31", "d2"],
+      "opcodes": [
+        "31",
+        "d2"
+      ],
       "address": 4195289,
       "text": " xor edx,edx",
       "source": 3
     },
     {
-      "opcodes": ["0f", "1f", "44", "00", "00"],
+      "opcodes": [
+        "0f",
+        "1f",
+        "44",
+        "00",
+        "00"
+      ],
       "address": 4195291,
       "text": " nop DWORD PTR [rax+rax*1+0x0]",
       "source": 3
     },
     {
-      "opcodes": ["01", "d0"],
+      "opcodes": [
+        "01",
+        "d0"
+      ],
       "address": 4195296,
       "text": " add eax,edx",
       "source": 4
     },
     {
-      "opcodes": ["83", "c2", "01"],
+      "opcodes": [
+        "83",
+        "c2",
+        "01"
+      ],
       "address": 4195298,
       "text": " add edx,0x1",
       "source": 3
     },
     {
-      "opcodes": ["39", "fa"],
+      "opcodes": [
+        "39",
+        "fa"
+      ],
       "address": 4195301,
       "text": " cmp edx,edi",
       "source": 3
     },
     {
-      "opcodes": ["75", "f7"],
+      "opcodes": [
+        "75",
+        "f7"
+      ],
       "address": 4195303,
       "text": " jne 4003e0 <main+0x10>",
       "source": 3
     },
     {
-      "opcodes": ["c3"],
+      "opcodes": [
+        "c3"
+      ],
       "address": 4195305,
       "text": " ret ",
       "source": 3
     },
     {
-      "opcodes": ["31", "c0"],
+      "opcodes": [
+        "31",
+        "c0"
+      ],
       "address": 4195306,
       "text": " xor eax,eax",
       "source": 2
     },
     {
-      "opcodes": ["c3"],
+      "opcodes": [
+        "c3"
+      ],
       "address": 4195308,
       "text": " ret ",
       "source": 9
     },
     {
-      "opcodes": ["0f", "1f", "00"],
+      "opcodes": [
+        "0f",
+        "1f",
+        "00"
+      ],
       "address": 4195309,
       "text": " nop DWORD PTR [rax]",
       "source": 9
@@ -91,41 +137,59 @@
   ],
   "cfg": {
     "main:": {
-      "edges": [
+      "nodes": [
         {
-          "arrows": "to",
-          "color": "green",
-          "from": "main:",
-          "to": "null:"
+          "id": "main:",
+          "label": "main:\n test edi,edi\n js 4003ea <main+0x1a>"
         },
         {
-          "arrows": "to",
-          "color": "red",
-          "from": "main:",
-          "to": "main:@3"
+          "id": "4003d4",
+          "label": "4003d4:\n add edi,0x1\n xor eax,eax\n xor edx,edx\n nop DWORD PTR [rax+rax*1+0x0]"
         },
         {
-          "arrows": "to",
-          "color": "green",
-          "from": "main:@3",
-          "to": "null:"
+          "id": "4003e0",
+          "label": "4003e0:\n add eax,edx\n add edx,0x1\n cmp edx,edi\n jne 4003e0 <main+0x10>"
         },
         {
-          "arrows": "to",
-          "color": "red",
-          "from": "main:@3",
-          "to": "main:@11"
+          "id": "4003e9",
+          "label": "4003e9:\n ret "
+        },
+        {
+          "id": "4003ea",
+          "label": "4003ea:\n xor eax,eax\n ret "
         }
       ],
-      "nodes": [
-        {"id": "main:", "label": "main:\n test edi,edi\n js 4003ea <main+0x1a>"},
+      "edges": [
         {
-          "id": "main:@3",
-          "label": "main:@3\n add edi,0x1\n xor eax,eax\n xor edx,edx\n nop DWORD PTR [rax+rax*1+0x0]\n add eax,edx\n add edx,0x1\n cmp edx,edi\n jne 4003e0 <main+0x10>"
+          "from": "main:",
+          "to": "4003ea",
+          "arrows": "to",
+          "color": "green"
         },
-        {"id": "main:@11", "label": "main:@11\n ret "},
-        {"id": " xor eax,eax", "label": " xor eax,eax:\n ret "},
-        {"id": " nop DWORD PTR [rax]", "label": " nop DWORD PTR [rax]:\n"}
+        {
+          "from": "main:",
+          "to": "4003d4",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "4003d4",
+          "to": "4003e0",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "4003e0",
+          "to": "4003e0",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "4003e0",
+          "to": "4003e9",
+          "arrows": "to",
+          "color": "red"
+        }
       ]
     }
   }

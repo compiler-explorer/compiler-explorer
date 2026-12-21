@@ -42,6 +42,7 @@ const compileHandler = {
     handle: noop,
     handleCmake: noop,
     handleBuildProject: noop,
+    handleJob: noop,
     handlePopularArguments: noop,
     handleOptimizationArguments: noop,
 } as unknown as CompileHandler;

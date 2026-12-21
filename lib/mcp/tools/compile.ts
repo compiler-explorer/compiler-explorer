@@ -23,20 +23,94 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import type {RequestHandlerExtra} from '@modelcontextprotocol/sdk/shared/protocol.js';
+import type {ServerNotification, ServerRequest} from '@modelcontextprotocol/sdk/types.js';
 import {z} from 'zod';
 
-import {BypassCache, type CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
+import {
+    DEFAULT_BENCHMARK_ARGS,
+    DEFAULT_BENCHMARK_LIB,
+    findNoop,
+    hardwareNote,
+    linkedDebugLibrary,
+    looksOptimised,
+    looksOptimisedAway,
+    parseBenchmarkJson,
+    resultsNotice,
+} from '../../../shared/benchmark-results.js';
+import type {
+    CompilationResult,
+    RequestStatus,
+    UpstreamRequest,
+} from '../../../types/compilation/compilation.interfaces.js';
 import type {Remote} from '../../../types/compiler.interfaces.js';
+import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js';
+import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
+import {ArtifactType} from '../../../types/tool.interfaces.js';
+import type {BaseCompiler, OnWaiting} from '../../base-compiler.js';
+import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
-import {CompileHandler} from '../../handlers/compile.js';
+import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
-import {truncateLines} from '../utils.js';
+import {formatDisassemblyLine, truncateLines} from '../utils.js';
 
 const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
 const DEFAULT_MAX_STDERR_LINES = 100;
+
+// Often enough that a client which resets its request timeout on progress waits for a long run, such as a benchmark,
+// even with the TypeScript SDK's default timeout of a minute.
+const PROGRESS_INTERVAL_MS = 10_000;
+
+function describeStatus(status: RequestStatus): string {
+    const queued = status.queueDepth ? `, ${status.queueDepth} queued` : '';
+    switch (status.state) {
+        case 'queued':
+            return `Waiting for a compiler${queued}`;
+        case 'compiling':
+            return 'Compiling';
+        case 'waiting-for-host':
+            return `Waiting for a host to run on${queued}`;
+        case 'running':
+            return 'Running';
+    }
+}
+
+/**
+ * Run `work`, telling a client that asked for progress (by sending a progress token) how it is getting on every
+ * PROGRESS_INTERVAL_MS. The progress is the seconds so far, and the message what the request is waiting for, which
+ * `work` learns of by handing the `OnWaiting` it is given to the compile.
+ */
+export async function withProgress<T>(
+    extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
+    work: (onWaiting?: OnWaiting) => Promise<T>,
+): Promise<T> {
+    const progressToken = extra._meta?.progressToken;
+    if (progressToken === undefined) return work();
+    const start = Date.now();
+    let status: RequestStatus = {state: 'compiling'};
+    const timer = setInterval(() => {
+        const progress = Math.round((Date.now() - start) / 1000);
+        extra
+            .sendNotification({
+                method: 'notifications/progress',
+                params: {progressToken, progress, message: describeStatus(status)},
+            })
+            // Only fails once the server has disconnected, and then nobody is listening.
+            .catch(() => clearInterval(timer));
+    }, PROGRESS_INTERVAL_MS);
+    try {
+        return await work(watch =>
+            watch?.(newStatus => {
+                status = newStatus;
+            }),
+        );
+    } finally {
+        clearInterval(timer);
+    }
+}
 
 /**
  * Compile on the sub-server that actually hosts this compiler.
@@ -59,10 +133,155 @@ async function compileOnRemote(remote: Remote, body: unknown): Promise<Compilati
     return (await response.json()) as CompilationResult;
 }
 
+type BinaryFilter = 'binary' | 'binaryObject';
+
+/**
+ * Work out which binary filters will really be applied, by running the compiler's own filter fixup on
+ * a copy of the request's filters. The pipeline quietly drops a binary filter the compiler can't
+ * honour and returns ordinary assembly, which an agent can't tell apart from what it asked for; and
+ * the config flags aren't the whole story, as some compiler classes (llvm-mos) turn binary off
+ * regardless, while others (TinyGo) always produce a binary. A filter the compiler keeps without the user's arguments
+ * but not with them (`-E`, say) is dropped by the arguments, not the compiler.
+ */
+export function effectiveBinaryFilters(
+    compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
+    filters: Partial<Record<BinaryFilter, boolean>> | undefined,
+    options: string[],
+    backendOptions: Record<string, any>,
+): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined; droppedByOptions: boolean} {
+    const applyTo = (args: string[]) => {
+        const probe: ParseFiltersAndOutputOptions = {...filters};
+        compiler.fixFiltersForCompiler(probe, args, [], backendOptions);
+        return {binary: !!probe.binary, binaryObject: !!probe.binaryObject};
+    };
+    const applied = applyTo(options);
+    const dropped = (['binary', 'binaryObject'] as const).find(f => filters?.[f] && !applied[f]);
+    const droppedByOptions = dropped !== undefined && options.length > 0 && applyTo([])[dropped];
+    return {applied, dropped, droppedByOptions};
+}
+
+export function noBenchmarkSupport(language: string): string {
+    return `Language "${language}" has no benchmark mode: it needs Google Benchmark, which only some languages (such as C++) have.`;
+}
+
+// Four significant figures is plenty for a timing, and keeps the JSON short.
+function sig(value: number): number {
+    return Number(value.toPrecision(4));
+}
+
+/**
+ * What a benchmark run found, in the shape the tool returns: Google Benchmark's results (decoded from the artifact the
+ * benchmark pane reads) and the warnings the pane would show beside them. Times are nanoseconds per iteration; with
+ * repetitions they are medians, and the stddevs are over the repetitions.
+ */
+export function summariseBenchmark(
+    result: CompilationResult,
+    userArguments: string,
+): {benchmark?: Record<string, unknown>; warnings: string[]} {
+    // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither is
+    // there if the build failed, and then buildResult says why.
+    const exec = result.execResult ?? (result.didExecute ? result : undefined);
+    if (!exec) return {warnings: []};
+    const artifact = exec.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
+    // A sub-server's JSON is only as well formed as it chooses to be.
+    const parsed =
+        typeof artifact?.content === 'string'
+            ? parseBenchmarkJson(Buffer.from(artifact.content, 'base64').toString('utf8'))
+            : undefined;
+    const rows = parsed?.rows ?? [];
+
+    const warnings: string[] = [];
+    const notice = resultsNotice(exec, !!artifact, rows.length);
+    if (notice) warnings.push(notice);
+    if (!looksOptimised(userArguments)) {
+        warnings.push('The options have no optimisation flag such as -O2, so this times an unoptimised build.');
+    }
+    if (parsed && rows.length > 0 && linkedDebugLibrary(parsed.context)) {
+        warnings.push(
+            'This ran with a Debug build of Google Benchmark, usually because the compiler has no Release one. ' +
+                'Most timings are unaffected, but calls into the library, such as PauseTiming, are slower.',
+        );
+    }
+    const noop = findNoop(rows);
+    const optimisedAway = rows.filter(row => looksOptimisedAway(row, noop)).map(row => row.name);
+    if (optimisedAway.length > 0) {
+        warnings.push(
+            `Within 1.5x of the Noop benchmark, so probably optimised away: ${optimisedAway.join(', ')}. ` +
+                'benchmark::DoNotOptimize on the result would keep it.',
+        );
+    }
+    const hardware = hardwareNote(parsed?.hardware);
+    if (hardware) warnings.push(hardware);
+    if (!parsed) return {warnings};
+
+    const results = rows.map(row => {
+        const hw = row.hardware;
+        let hardwarePerIteration: Record<string, number> | undefined;
+        if (hw?.kind === 'counts') {
+            hardwarePerIteration = {};
+            for (const [id, count] of hw.counts) hardwarePerIteration[id] = sig((count / hw.cpuNs) * row.cpuTime);
+        }
+        return {
+            name: row.name,
+            cpuTimeNs: sig(row.cpuTime),
+            realTimeNs: sig(row.realTime),
+            ...(row.cpuStddev !== undefined && {cpuStddevNs: sig(row.cpuStddev)}),
+            ...(row.realStddev !== undefined && {realStddevNs: sig(row.realStddev)}),
+            ...(row.iterations !== undefined && {iterations: row.iterations}),
+            ...(Object.keys(row.counters).length > 0 && {counters: {...row.counters}}),
+            ...(hardwarePerIteration && {hardwarePerIteration}),
+            ...(hw?.kind === 'counts' && hw.approximate && {hardwareApproximate: true}),
+            ...(hw?.kind === 'unavailable' && {hardwareUnavailable: hw.reason}),
+        };
+    });
+    const {cpuModel, numCpus, libraryBuildType} = parsed.context;
+    return {benchmark: {cpuModel, numCpus, libraryBuildType, results}, warnings};
+}
+
+const librariesSchema = z.array(
+    z.object({
+        id: z.string().describe('Library ID from list_libraries (e.g. "boost").'),
+        version: z.string().describe('Version id ("188") OR human form ("1.88.0") — both accepted.'),
+        buildType: z
+            .enum(libraryBuildTypes)
+            .optional()
+            .describe(
+                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and the library is reported as unavailable if it has no Release package for the compiler (MSVC uses Debug instead).',
+            ),
+    }),
+);
+
+function toolError(text: string) {
+    return {content: [{type: 'text' as const, text}], isError: true};
+}
+
+/** The libraries, with their versions as ids, or an error saying which one isn't known. */
+function libraryRequests(apiHandler: ApiHandler, language: string, libraries: LibraryRequest[] | undefined) {
+    if (!libraries || libraries.length === 0) return {ok: true as const, libraries: []};
+    let knownLibraries: ReturnType<ApiHandler['getLibrariesAsArray']>;
+    try {
+        knownLibraries = apiHandler.getLibrariesAsArray(language as LanguageKey);
+    } catch {
+        knownLibraries = [];
+    }
+    return normaliseRequestLibraries(knownLibraries, language, libraries);
+}
+
+/** Like the benchmark pane, link Google Benchmark optimised (#9673), keeping a version the caller chose. */
+function withBenchmarkLibrary(requested: LibraryRequest[]): LibraryRequest[] {
+    const own = requested.find(lib => lib.id === DEFAULT_BENCHMARK_LIB.name);
+    return own
+        ? requested.map(lib => (lib === own ? {...lib, buildType: 'Release' as const} : lib))
+        : [...requested, {id: DEFAULT_BENCHMARK_LIB.name, version: DEFAULT_BENCHMARK_LIB.ver, buildType: 'Release'}];
+}
+
 export function registerCompileTool(server: McpServer, compileHandler: CompileHandler, apiHandler: ApiHandler): void {
     server.tool(
         'compile',
-        'Compile source code and return assembly output, stdout, and stderr',
+        'Compile source code and return assembly output, stdout, and stderr. Set filters.binary or ' +
+            'filters.binaryObject to get the disassembled binary (with addresses and opcode bytes) instead ' +
+            "of the compiler's assembly output. To time code, set benchmark rather than execute: it runs a " +
+            'Google Benchmark program on dedicated benchmark hosts and returns its parsed results.',
         {
             source: z.string().describe('Source code to compile'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust", "python")'),
@@ -82,6 +301,24 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         'top-level `stdout`/`stderr`; compile diagnostics move to `buildResult.stdout`/`stderr`.',
                 ),
             stdin: z.string().optional().describe('Standard input for execution (requires execute=true)'),
+            executeArgs: z
+                .string()
+                .optional()
+                .describe(
+                    'Command-line arguments for the program when it runs (e.g. "--benchmark_filter=BM_sort"). With ' +
+                        `benchmark, these replace the default "${DEFAULT_BENCHMARK_ARGS}".`,
+                ),
+            benchmark: z
+                .boolean()
+                .optional()
+                .describe(
+                    'Run the program under Google Benchmark on the dedicated benchmark hosts, as the Benchmark pane ' +
+                        'does; implies execute. The source must be a Google Benchmark program (BENCHMARK(...) and ' +
+                        'BENCHMARK_MAIN(); the library is linked for you, as a Release build). Results come back in ' +
+                        '`benchmark` (times in ns per iteration, medians over repetitions) with any `warnings`, such ' +
+                        'as a missing -O flag or a benchmark that was optimised away. A run can take a few minutes with ' +
+                        'queueing; send a progress token to hear how it is getting on.',
+                ),
             filters: z
                 .object({
                     intel: z.boolean().optional().describe('Use Intel assembly syntax (default: true)'),
@@ -91,24 +328,45 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     labels: z.boolean().optional().describe('Filter unused labels (default: true)'),
                     libraryCode: z.boolean().optional().describe('Filter library code (default: false)'),
                     trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
+                    binary: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Link to an executable and disassemble it; asm lines become `address: opcode bytes  ' +
+                                'instruction` (default: false). Needs `supportsBinary` from list_compilers.',
+                        ),
+                    binaryObject: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            'Compile to an object file (no link) and disassemble it; same line format as `binary` ' +
+                                '(default: false). Needs `supportsBinaryObject` from list_compilers.',
+                        ),
                 })
                 .optional()
                 .describe('Output filters'),
-            libraries: z
-                .array(
-                    z.object({
-                        id: z.string().describe('Library ID from list_libraries (e.g. "boost").'),
-                        version: z.string().describe('Version id ("188") OR human form ("1.88.0") — both accepted.'),
-                        buildType: z
-                            .enum(libraryBuildTypes)
-                            .optional()
-                            .describe(
-                                'Prebuilt package to link (default Debug). Release is optimised, keeps -g, and falls back to Debug if not built.',
-                            ),
-                    }),
-                )
+            libraries: librariesSchema.optional().describe('Libraries to link.'),
+            downstream: z
+                .object({
+                    compiler: z
+                        .string()
+                        .optional()
+                        .describe("Compiler ID (default: the hand-off language's `defaultCompiler`)."),
+                    options: z
+                        .string()
+                        .optional()
+                        .describe("Compiler flags (default: the first compiler's `handoffOptions`)."),
+                    libraries: librariesSchema
+                        .optional()
+                        .describe("Libraries to link (default: the first compiler's `handoffLibraries`)."),
+                })
                 .optional()
-                .describe('Libraries to link.'),
+                .describe(
+                    "Compile the output of the first compiler (e.g. cppfront's C++) with a second one, in the " +
+                        "first compiler's `handoffLanguage` from list_compilers. execute, benchmark, stdin, " +
+                        'executeArgs, filters and the caps then apply to the second compile, and its result is ' +
+                        'returned; if the first compile fails, its errors are returned instead.',
+                ),
             maxAsmLines: z
                 .number()
                 .int()
@@ -141,36 +399,45 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             destructiveHint: false,
             openWorldHint: false,
         },
-        async ({
-            source,
-            language,
-            compiler: compilerId,
-            options,
-            execute,
-            stdin,
-            filters,
-            libraries,
-            maxAsmLines,
-            maxStdoutLines,
-            maxStderrLines,
-        }) => {
+        async (
+            {
+                source,
+                language,
+                compiler: compilerId,
+                options,
+                execute,
+                stdin,
+                executeArgs,
+                benchmark,
+                filters,
+                libraries,
+                downstream,
+                maxAsmLines,
+                maxStdoutLines,
+                maxStderrLines,
+            },
+            extra,
+        ) => {
             // Normalise library versions: accept either the version id ("188") or the
             // human form ("1.88.0"). Surface unknown-library / unknown-version errors
             // here, rather than letting the compile pipeline fail opaquely.
-            let normalisedLibraries: LibraryRequest[] = libraries ?? [];
-            if (libraries && libraries.length > 0) {
-                let knownLibraries: ReturnType<ApiHandler['getLibrariesAsArray']>;
-                try {
-                    knownLibraries = apiHandler.getLibrariesAsArray(language as LanguageKey);
-                } catch {
-                    knownLibraries = [];
-                }
-                const result = normaliseRequestLibraries(knownLibraries, language, libraries);
-                if (!result.ok) {
-                    return {content: [{type: 'text', text: result.errorText}], isError: true};
-                }
-                normalisedLibraries = result.libraries;
+            if (executeArgs !== undefined && !execute && !benchmark) {
+                return {
+                    content: [
+                        {type: 'text', text: 'executeArgs needs execute or benchmark: nothing runs without them.'},
+                    ],
+                    isError: true,
+                };
             }
+            // With a downstream, benchmarking is the second compile's business.
+            if (benchmark && !downstream) {
+                if (!apiHandler.languages[language as LanguageKey]?.supportsBenchmark) {
+                    return toolError(noBenchmarkSupport(language));
+                }
+                libraries = withBenchmarkLibrary(libraries ?? []);
+            }
+            const normalisedLibraries = libraryRequests(apiHandler, language, libraries);
+            if (!normalisedLibraries.ok) return toolError(normalisedLibraries.errorText);
 
             // Resolve language default if no compiler specified.
             const resolvedCompilerId = compilerId ?? apiHandler.getDefaultCompilerFor(language as LanguageKey);
@@ -198,50 +465,141 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 };
             }
 
-            try {
-                const body = {
-                    source,
-                    options: {
-                        userArguments: options || '',
-                        compilerOptions: {executorRequest: !!execute},
-                        filters: filters || {},
-                        tools: [],
-                        libraries: normalisedLibraries,
-                        executeParameters: {
-                            args: [],
-                            stdin: stdin || '',
-                            runtimeTools: [],
+            // What gets compiled: the source with the first compiler, or with a downstream, its hand-off with the second.
+            let target: {
+                compiler: BaseCompiler;
+                id: string;
+                options: string;
+                libraries: LibraryRequest[];
+                upstream?: UpstreamRequest;
+            } = {
+                compiler: baseCompiler,
+                id: resolvedCompilerId,
+                options: options || '',
+                libraries: normalisedLibraries.libraries,
+            };
+            if (downstream) {
+                const info = baseCompiler.getInfo();
+                const lang = info.handoffLanguage;
+                if (!lang)
+                    return toolError(
+                        `Compiler "${resolvedCompilerId}" doesn't hand on its output. \`handoffLanguage\` in list_compilers shows which compilers do.`,
+                    );
+                if (baseCompiler.getRemote())
+                    return toolError(
+                        `Compiler "${resolvedCompilerId}" runs on another server, so its output can't be handed on.`,
+                    );
+                const nextId = downstream.compiler ?? apiHandler.getDefaultCompilerFor(lang as LanguageKey);
+                // findCompiler falls back to other languages, which the hand-off can't be.
+                const found = nextId ? compileHandler.findCompiler(lang as LanguageKey, nextId) : undefined;
+                const next = found?.lang.id === lang ? found : undefined;
+                if (!nextId || !next)
+                    return toolError(
+                        `${nextId ? `Compiler "${nextId}" not found` : 'No downstream compiler given and no default'} for language "${lang}", which "${resolvedCompilerId}" hands on. Call list_compilers with this language to find a valid id.`,
+                    );
+                if (next.getRemote())
+                    return toolError(
+                        `Compiler "${nextId}" runs on another server, which can't compile another compiler's output. Pick another "${lang}" compiler.`,
+                    );
+                if (benchmark && !apiHandler.languages[lang as LanguageKey]?.supportsBenchmark)
+                    return toolError(noBenchmarkSupport(lang));
+                const requested = downstream.libraries ?? info.handoffLibraries ?? [];
+                const nextLibraries = libraryRequests(
+                    apiHandler,
+                    lang,
+                    benchmark ? withBenchmarkLibrary(requested) : requested,
+                );
+                if (!nextLibraries.ok) return toolError(nextLibraries.errorText);
+                target = {
+                    compiler: next,
+                    id: nextId,
+                    options: downstream.options ?? info.handoffOptions ?? '',
+                    libraries: nextLibraries.libraries,
+                    upstream: {
+                        compiler: resolvedCompilerId,
+                        lang: language,
+                        source,
+                        options: {
+                            userArguments: options || '',
+                            compilerOptions: {},
+                            filters: {},
+                            tools: [],
+                            libraries: normalisedLibraries.libraries,
+                            executeParameters: {args: [], stdin: '', runtimeTools: []},
                         },
                     },
                 };
+            }
 
-                const remote = baseCompiler.getRemote();
+            const body = {
+                source: target.upstream ? '' : source,
+                options: {
+                    userArguments: target.options,
+                    compilerOptions: {
+                        executorRequest: !!(execute || benchmark),
+                        ...(target.upstream && {upstream: target.upstream}),
+                    },
+                    filters: filters || {},
+                    tools: [],
+                    libraries: target.libraries,
+                    executeParameters: {
+                        args: executeArgs ?? (benchmark ? DEFAULT_BENCHMARK_ARGS : ''),
+                        stdin: stdin || '',
+                        runtimeTools: benchmark ? [{name: RuntimeToolType.googlebenchmark, options: []}] : [],
+                    },
+                },
+            };
+
+            const binaryFilters = effectiveBinaryFilters(
+                target.compiler,
+                filters,
+                parseUserArguments(body.options.userArguments),
+                parseCompilerOptions(body.options.compilerOptions),
+            );
+            if (binaryFilters.droppedByOptions) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `The options turn filters.${binaryFilters.dropped} off for compiler "${target.id}", as -E does, so the compile would not produce that output. Remove the option or the filter.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
+            if (binaryFilters.dropped) {
+                const flag = binaryFilters.dropped === 'binary' ? 'supportsBinary' : 'supportsBinaryObject';
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `Compiler "${target.id}" cannot produce filters.${binaryFilters.dropped} output. Pick another compiler; \`${flag}\` in list_compilers shows which ones should.`,
+                        },
+                    ],
+                    isError: true,
+                };
+            }
+
+            try {
+                const remote = target.compiler.getRemote();
                 // `CompilationResult` describes the wire shape, which is wider than what a local
                 // compile() hands back (`asm` may be a string there); the JSON a sub-server returns is
                 // the narrow one, so line up with the local branch rather than widening everything below.
-                let result: Awaited<ReturnType<typeof baseCompiler.compile>>;
-                if (remote) {
-                    result = (await compileOnRemote(remote, body)) as typeof result;
-                } else {
-                    const parsed = CompileHandler.parseRequestReusable(true, {}, body, baseCompiler);
-                    result = await baseCompiler.compile(
-                        parsed.source,
-                        parsed.options,
-                        parsed.backendOptions,
-                        parsed.filters,
-                        BypassCache.None,
-                        parsed.tools,
-                        parsed.executeParameters,
-                        parsed.libraries,
-                        [],
-                    );
-                }
+                const result: Awaited<ReturnType<typeof baseCompiler.compile>> = await withProgress(
+                    extra,
+                    async onWaiting => {
+                        if (remote) return (await compileOnRemote(remote, body)) as typeof result;
+                        const parsed = CompileHandler.parseRequestReusable(true, {}, body, target.compiler);
+                        return compileHandler.compileHere(target.compiler, parsed, onWaiting);
+                    },
+                );
 
                 const asmCap = maxAsmLines ?? DEFAULT_MAX_ASM_LINES;
                 const stdoutCap = maxStdoutLines ?? DEFAULT_MAX_STDOUT_LINES;
                 const stderrCap = maxStderrLines ?? DEFAULT_MAX_STDERR_LINES;
 
-                const asm = truncateLines(result.asm, asmCap);
+                const disassembled = binaryFilters.applied.binary || binaryFilters.applied.binaryObject;
+                const asm = truncateLines(result.asm, asmCap, disassembled ? formatDisassemblyLine : undefined);
                 const stdout = truncateLines(result.stdout, stdoutCap);
                 const stderr = truncateLines(result.stderr, stderrCap);
 
@@ -298,6 +656,12 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                             stderrTotalLines: execStderr.totalLines,
                         }),
                     };
+                }
+
+                if (benchmark) {
+                    const summary = summariseBenchmark(result, body.options.userArguments);
+                    if (summary.benchmark) output.benchmark = summary.benchmark;
+                    if (summary.warnings.length > 0) output.warnings = summary.warnings;
                 }
 
                 if (asm.truncated || stdout.truncated || stderr.truncated || execTruncated || buildTruncated) {

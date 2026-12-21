@@ -26,7 +26,7 @@ import {AllCompilerOverrideOptions} from './compilation/compiler-overrides.inter
 import {PossibleRuntimeTools} from './execution/execution.interfaces.js';
 import {InstructionSet} from './instructionsets.js';
 import {LanguageKey} from './languages.interfaces.js';
-import {Library} from './libraries/libraries.interfaces.js';
+import {Library, SelectedLibraryVersion} from './libraries/libraries.interfaces.js';
 import {Tool, ToolInfo} from './tool.interfaces.js';
 
 export type Remote = {
@@ -90,6 +90,12 @@ export type CompilerInfo = {
     needsMulti: boolean;
     adarts: string;
     supportsDeviceAsmView?: boolean;
+    /** The CE language id of the intermediate this compiler can hand on to another compiler, if any. */
+    handoffLanguage?: string;
+    /** Libraries a compiler of the handed-on output needs, e.g. cppfront's for its cpp2util.h. */
+    handoffLibraries?: SelectedLibraryVersion[];
+    /** Options a compiler of the handed-on output starts with, e.g. the C++ standard it needs. */
+    handoffOptions?: string;
     supportsDemangle?: boolean;
     supportsVerboseDemangling?: boolean;
     supportsBinary?: boolean;
@@ -115,6 +121,7 @@ export type CompilerInfo = {
     supportsHaskellCoreView?: boolean;
     supportsHaskellStgView?: boolean;
     supportsHaskellCmmView?: boolean;
+    supportsMachIrView?: boolean;
     supportsLeanCView?: boolean;
     supportsJvmBytecodeView?: boolean;
     supportsClojureMacroExpView?: boolean;
@@ -206,10 +213,15 @@ type OptPipelineOptions = {
 /** One platform tuple a Mach compiler supports, keyed by the name a user passes to `--target`. */
 export type MachTarget = {
     name: string;
-    isa: string;
-    os: string;
+    platform: string;
+    sys: string;
+    arch: string;
     abi: string;
-    object: string;
+    defaultAbi?: boolean;
+    isa?: string;
+    kind?: 'module';
+    /** Whether the compiler writes an assembly listing for the target. The asm view of one without is its objects. */
+    listing: boolean;
 };
 
 // Compiler information collected by the compiler-finder

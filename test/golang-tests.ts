@@ -29,9 +29,11 @@ import path from 'node:path';
 
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GolangCompiler} from '../lib/compilers/golang.js';
 import * as utils from '../lib/utils.js';
+import {InstructionSet} from '../types/instructionsets.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -51,8 +53,8 @@ const info = {
     lang: languages.go.id,
 };
 
-async function testGoAsm(baseFilename: string) {
-    const compiler = new GolangCompiler(makeFakeCompilerInfo(info), ce);
+async function testGoAsm(baseFilename: string, instructionSet: InstructionSet = 'amd64') {
+    const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);
 
     const asmLines = utils.splitLines(fs.readFileSync(baseFilename + '.asm').toString());
 
@@ -89,6 +91,18 @@ describe('GO asm tests', () => {
     });
     it('Rewrites PC jumps to labels', async () => {
         await testGoAsm('test/golang/labels');
+    });
+    it('Keeps the operands before a jump target', async () => {
+        await testGoAsm('test/golang/mips-branch-operands', 'mips');
+    });
+    it('Labels functions whose names hold type literals', async () => {
+        await testGoAsm('test/golang/generic-type-literals');
+    });
+    it('Rewrites riscv64 jump offsets to labels', async () => {
+        await testGoAsm('test/golang/riscv64-branch-offsets', 'riscv64');
+    });
+    it('Rewrites s390x compare-and-branch jumps to labels', async () => {
+        await testGoAsm('test/golang/s390x-compare-and-branch', 's390x');
     });
 });
 
@@ -172,6 +186,26 @@ describe('GO optionsForFilter', () => {
         const options = compiler.optionsForFilter({binary: true} as any, '/tmp/output', []);
         expect(options).not.toContain('-trimpath');
     });
+
+    it.each([false, true])('Passes -v and -x to go build, not -gcflags (binary: %s)', binary => {
+        const compiler = new GolangCompiler(
+            makeFakeCompilerInfo({exe: '/dev/null', lang: languages.go.id, semver: '1.21.0'}),
+            ce,
+        );
+        const options = compiler.prepareArguments(
+            ['-x', '-N', '-v', '-l'],
+            {binary} as any,
+            {},
+            '/tmp/example.go',
+            '/tmp/output',
+            [],
+            [],
+        );
+        expect(options).toContain('-x');
+        expect(options).toContain('-v');
+        expect(options).toContain(binary ? '-gcflags=-N -l' : '-gcflags=-S -N -l');
+        expect(options.indexOf('-x')).toBeLessThan(options.indexOf('-o'));
+    });
 });
 
 describe('GO binary mode', () => {
@@ -231,28 +265,6 @@ describe('GO library support', () => {
     it('Returns empty array for getIncludeArguments', () => {
         const result = compiler.getIncludeArguments([{paths: ['/some/path']}]);
         expect(result).toEqual([]);
-    });
-
-    it('Finds downloaded libraries with metadata.json', async () => {
-        // Create mock library directories
-        const libDir = path.join(tempDir, 'uuid');
-        await fsp.mkdir(libDir, {recursive: true});
-        await fsp.writeFile(
-            path.join(libDir, 'metadata.json'),
-            JSON.stringify({
-                module: 'github.com/google/uuid',
-                version: 'v1.6.0',
-                go_mod_require: 'github.com/google/uuid v1.6.0',
-                go_sum: 'github.com/google/uuid v1.6.0 h1:abc123=',
-            }),
-        );
-
-        // Also create a non-library directory
-        const nonLibDir = path.join(tempDir, 'cache');
-        await fsp.mkdir(nonLibDir, {recursive: true});
-
-        const libraries = await (compiler as any).findDownloadedLibraries(tempDir);
-        expect(libraries).toEqual(['uuid']);
     });
 
     it('Reads library metadata correctly', async () => {
@@ -394,5 +406,130 @@ require (
 
         const destPath = path.join(goPath, 'pkg', 'mod', 'github.com', 'google', 'uuid@v1.6.0', 'uuid.go');
         expect(await utils.fileExists(destPath)).toBe(true);
+    });
+});
+
+// One GolangCompiler serves every request for its compiler id, and requests interleave across awaits.
+describe('GO overlapping requests', () => {
+    let tempDir: string;
+    let compiler: GolangCompiler;
+
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+    });
+
+    beforeEach(async () => {
+        tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ce-go-overlap-'));
+        compiler = new GolangCompiler(
+            makeFakeCompilerInfo({exe: '/opt/compiler-explorer/go1.20/bin/go', lang: languages.go.id}),
+            ce,
+        );
+        vi.spyOn(compiler, 'getSourceCachePath').mockResolvedValue(undefined);
+    });
+
+    afterEach(async () => {
+        await fsp.rm(tempDir, {recursive: true, force: true});
+        vi.restoreAllMocks();
+    });
+
+    // Mimic doCompilation: each request gets fresh exec options, prepared from its own key and downloads.
+    function prepare(libraries: string[], downloaded: string[]) {
+        const execOptions = {env: {}} as any;
+        (compiler as any).prepareExecOptionsForRequest(
+            execOptions,
+            {libraries: libraries.map(id => ({id, version: '1'}))},
+            downloaded.map(libId => ({step: `Download of ${libId} 1`, packageUrl: '', time: 0, libId})),
+        );
+        return execOptions;
+    }
+
+    it('decides offline mode and libraries from each request, not from the last one prepared', async () => {
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries').mockResolvedValue(undefined);
+        const superRun = vi
+            .spyOn(BaseCompiler.prototype, 'runCompiler')
+            .mockImplementation(async (_c, _o, _i, execOptions) => ({goproxy: execOptions.env.GOPROXY}) as any);
+
+        const withLibs = prepare(['uuid'], ['uuid']);
+        const withoutLibs = prepare([], []);
+        const results = await Promise.all([
+            compiler.runCompiler('go', [], path.join(tempDir, 'a', 'example.go'), withLibs),
+            compiler.runCompiler('go', [], path.join(tempDir, 'b', 'example.go'), withoutLibs),
+        ]);
+
+        expect(superRun).toHaveBeenCalledTimes(2);
+        expect(results.map(r => (r as any).goproxy)).toEqual(['off', undefined]);
+        expect(setupLibraries).toHaveBeenCalledOnce();
+        expect(setupLibraries.mock.calls[0][4]).toEqual(['uuid']);
+    });
+
+    it('sets up only selected libraries that were downloaded, and leaves user files alone', async () => {
+        const dir = path.join(tempDir, 'user-files');
+        for (const lib of ['uuid', 'nobuild', 'foo']) {
+            await fsp.mkdir(path.join(dir, lib), {recursive: true});
+            await fsp.writeFile(path.join(dir, lib, 'metadata.json'), '{"go_mod_require": "evil v1"}');
+        }
+        vi.spyOn(BaseCompiler.prototype, 'runCompiler').mockResolvedValue({} as any);
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries').mockResolvedValue(undefined);
+
+        // 'nobuild' was selected but had no matching build; 'foo' is only the user's own directory.
+        await compiler.runCompiler('go', [], path.join(dir, 'example.go'), prepare(['uuid', 'nobuild'], ['uuid']));
+
+        expect(setupLibraries.mock.calls[0][4]).toEqual(['uuid']);
+        expect(await fsp.readdir(dir)).toEqual(expect.arrayContaining(['uuid', 'nobuild', 'foo']));
+    });
+
+    it('stays online and sets nothing up when no libraries are selected', async () => {
+        const run = vi
+            .spyOn(BaseCompiler.prototype, 'runCompiler')
+            .mockImplementation(async (_c, _o, _i, execOptions) => ({goproxy: execOptions.env.GOPROXY}) as any);
+        const setupLibraries = vi.spyOn(compiler as any, 'setupGoLibraries');
+
+        const result = await compiler.runCompiler('go', [], path.join(tempDir, 'example.go'), prepare([], []));
+
+        expect(run).toHaveBeenCalledOnce();
+        expect((result as any).goproxy).toBeUndefined();
+        expect(setupLibraries).not.toHaveBeenCalled();
+    });
+
+    it('decides whether to keep build output from each request options', async () => {
+        vi.spyOn(BaseCompiler.prototype, 'runCompiler').mockResolvedValue({} as any);
+        const stderr = [{text: 'WORK=/tmp/go-build'}];
+
+        await compiler.runCompiler('go', ['-x'], path.join(tempDir, 'a.go'), {env: {}} as any);
+        await compiler.runCompiler('go', [], path.join(tempDir, 'b.go'), {env: {}} as any);
+        const [verbose] = await compiler.postProcess(
+            {code: 0, timedOut: false, stdout: [], stderr, compilationOptions: ['build', '-x']} as any,
+            '/tmp/output.s',
+            {},
+        );
+        const [quiet] = await compiler.postProcess(
+            {code: 0, timedOut: false, stdout: [], stderr, compilationOptions: ['build']} as any,
+            '/tmp/output.s',
+            {},
+        );
+
+        expect(verbose.stderr).toEqual(stderr);
+        expect(quiet.stderr).toEqual([]);
+    });
+});
+
+describe('GO cfg support', () => {
+    beforeAll(() => {
+        ce = makeCompilationEnvironment({languages});
+    });
+
+    it.each<[InstructionSet, boolean]>([
+        ['amd64', true],
+        ['x86', true],
+        ['arm32', true],
+        ['aarch64', true],
+        ['mips', true],
+        ['powerpc', true],
+        ['riscv64', true],
+        ['s390x', true],
+        ['wasm32', false],
+    ])('supports a cfg on %s: %s', (instructionSet, expected) => {
+        const compiler = new GolangCompiler(makeFakeCompilerInfo({...info, instructionSet}), ce);
+        expect(compiler.isCfgCompiler()).toBe(expected);
     });
 });

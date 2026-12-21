@@ -61,6 +61,8 @@ export enum ArtifactType {
     c64prg = 'c64prg',
     heaptracktxt = 'heaptracktxt',
     gbrom = 'gbrom',
+    googlebenchmarkjson = 'googlebenchmarkjson',
+    perfannotation = 'perfannotation',
 }
 
 export type Artifact = {

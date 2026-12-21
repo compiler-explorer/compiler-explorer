@@ -154,6 +154,7 @@ major UI changes, framework updates, or when implementing significant new featur
 - Check tree structure and file display
 - Test right-click menus and dropdowns
 - Verify file manipulation controls
+- Close the tree (tab close button, middle click, stack close button) with a file not open in an editor: it asks first, and reopening it from "Add..." brings its files back
 
 ### Visualization Components
 

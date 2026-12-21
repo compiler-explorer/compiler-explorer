@@ -86,6 +86,29 @@ compile diagnostics move to `buildResult`. Output is line-capped (defaults: 500 
 caps to retrieve more. Read-only from the connector's point of view; sandbox effects
 do not escape the call.
 
+With `benchmark: true` the program runs under Google Benchmark on the dedicated benchmark
+hosts, as the Benchmark pane does: Google Benchmark is linked as a Release build, the pane's
+default arguments are used unless `executeArgs` replaces them, and the parsed results come
+back in `benchmark` (CPU model, then per benchmark the CPU and real time in nanoseconds per
+iteration, the spread over repetitions, user counters and any hardware counts). `warnings`
+carries what the pane would warn about: an unoptimised build, a Debug library, a run that
+timed out with partial results, no results at all, or a benchmark that was optimised away.
+Use this rather than `execute` with a hand-rolled timer. Only languages with Google
+Benchmark (C++) have it. `executeArgs` passes arguments to any executed program, not only
+benchmarks; without `execute` or `benchmark` it is an error.
+
+A compiler with a `handoffLanguage` in `list_compilers` (cppfront's C++, Nim's C, ...) can
+have its output compiled by a second compiler: give that one as `downstream`
+(`{compiler, options, libraries}`, all optional; the options and libraries default to the
+ones the hand-off needs). `execute`, `benchmark`, `stdin`, `executeArgs`, `filters` and the
+caps then apply to the second compile, whose result is returned. If the first compile
+fails, its errors are returned instead.
+
+A compile can take longer than a minute, a benchmark for instance. The response is an
+event stream that the server keeps alive while it works, and a client that sends a
+`progressToken` gets a progress notification every ten seconds saying what the request
+is waiting for, so that a client which resets its timeout on progress waits it out.
+
 ### `lookup_asm_instruction`
 
 Retrieve documentation for an assembly mnemonic in a given instruction set
@@ -97,14 +120,19 @@ Persist a Compiler Explorer short URL that captures source, language, compiler, 
 and libraries, and return its `https://godbolt.org/z/...` form. Additive only — repeat
 calls with the same payload return the same URL (the storage layer dedupes by config
 hash). Marked as a write tool with `idempotentHint: true`.
+With `benchmark: true` the link opens a Benchmark pane instead of a compiler, with
+`executeArgs` as its arguments.
 
 ### `get_shortlink_info`
 
 Resolve an `https://godbolt.org/z/<id>` URL (or just the id) back into source plus
 compiler config. The returned compiler entries use the same shape `compile` accepts
 (`{compiler, options, libraries:[{id, version}]}`), so a shortlink can be re-compiled
-without translation. Multi-pane shortlinks (executors, conformance views, CMake trees)
-are flattened to the basic compile inputs. Read-only.
+without translation. A compiler whose output other compilers compile lists them as its
+`downstream`, in the shape `compile`'s `downstream` takes. Multi-pane shortlinks (executors,
+conformance views, CMake trees) are flattened to the basic compile inputs, except that
+Benchmark panes come back in `benchmarks`, each with its `executeArgs`, ready for `compile`
+with `benchmark: true`. Read-only.
 
 ## Notes for tool authors
 

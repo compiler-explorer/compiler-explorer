@@ -23,7 +23,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -32,9 +31,8 @@ import _ from 'underscore';
 import {assert, unwrap} from '../../shared/assert.js';
 import {CompilationResult, GccDumpOutput} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass, GccDumpViewState} from './gccdump-view.interfaces.js';
 import {MonacoPaneState, PaneState} from './pane.interfaces.js';
@@ -87,8 +85,8 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
     // recompile. Empty for libgccjit compilers, which fall back to recompiling per selection.
     passDumps: Record<string, string> = {};
 
-    constructor(hub: Hub, container: Container, state: GccDumpViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: GccDumpViewState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.selectedPass && typeof state.selectedPass === 'string') {
             // To keep URL format stable wrt GccDump, only a string of the form 'r.expand' is stored.
@@ -182,6 +180,7 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
             plugins: ['input_autogrow'],
             maxOptions: 1000,
         });
+        highlightBestMatchOnSearch(this.selectize);
 
         this.filters = new Toggles(this.domRoot.find('.dump-filters'), state as any as Record<string, boolean>);
 
@@ -447,13 +446,7 @@ but nothing was dumped. Possible causes are:
     showGccDumpResults(results: string) {
         this.editor.setValue(results);
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override onCompiler(

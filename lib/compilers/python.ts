@@ -30,11 +30,11 @@ import type {AsmResultSource, ParsedAsmResultLine} from '../../types/asmresult/a
 import type {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import type {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {PythonAstParser} from '../python-ast.js';
-import {resolvePathFromAppRoot} from '../utils.js';
+import {allSettledOrThrow, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class PythonCompiler extends BaseCompiler {
@@ -68,7 +68,7 @@ export class PythonCompiler extends BaseCompiler {
     protected override async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
         const writeSummary = await super.writeAllFiles(dirPath, source, files);
         if (this.stageHelperScripts) {
-            await Promise.all([
+            await allSettledOrThrow([
                 fs.copyFile(this.disasmScriptPath, path.join(dirPath, PythonCompiler.stagedDisasmScript)),
                 fs.copyFile(this.astScriptPath, path.join(dirPath, PythonCompiler.stagedAstScript)),
             ]);
@@ -147,7 +147,7 @@ export class PythonCompiler extends BaseCompiler {
         return major > 3 || (major === 3 && minor >= 9);
     }
 
-    override async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         const astOptions = [
             ...this.getIsolationOptions(),
             this.getAstScriptPath(inputFilename),

@@ -76,6 +76,8 @@ export function setupBaseServerConfig(
         const status = err.status || err.statusCode || err.status_code || err.output?.statusCode || 500;
         const message = err.message || 'Internal Server Error';
         res.status(status);
+        // A route may already have marked its response cacheable before failing; a server error must not be cached.
+        if (status >= 500) res.set('Cache-Control', 'no-store');
         res.render('error', renderConfig({error: {code: status, message: message}}));
         if (status >= 500) {
             logger.error('Internal server error:', err);

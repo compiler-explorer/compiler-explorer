@@ -129,6 +129,8 @@ export type ClientOptionsType = {
     };
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
+    benchmarkPerfEvents: string[];
     explainApiEndpoint: string;
 };
 
@@ -237,6 +239,10 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             motdUrl: ceProps('motdUrl', ''),
             explainApiEndpoint: ceProps('explainApiEndpoint', ''),
             pageloadUrl: ceProps('pageloadUrl', ''),
+            benchmarkWarning: ceProps('benchmarkWarning', ''),
+            benchmarkPerfEvents: ceProps<string>('benchmarkPerfEvents', '')
+                .split(':')
+                .filter(event => event !== ''),
         };
         // Replaced with real values by the first setCompilers() call, which
         // always happens before the server starts listening.
