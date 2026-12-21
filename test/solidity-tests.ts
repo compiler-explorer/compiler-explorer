@@ -162,4 +162,29 @@ describe('Solidity', () => {
             expect(await asmFor('0.5.17', false)).toEqual(expected);
         });
     });
+
+    it('handles a contract whose source is a Windows absolute path', async () => {
+        const inputFilename = path.join(newTempDir(), 'example.sol');
+        await fs.writeFile(inputFilename, 'contract Square {}\n');
+        const libFile = 'C:\\libs\\Lib.sol';
+        const compiler = new SolidityCompiler(
+            makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+            env,
+        );
+        const result = await compiler.processAsm({
+            inputFilename,
+            asm: JSON.stringify({
+                sourceList: [libFile, 'example.sol'],
+                sources: {[libFile]: {AST: {nodes: [{nodeType: 'ContractDefinition', name: 'Lib', nodes: []}]}}},
+                contracts: {
+                    [`${libFile}:Lib`]: {
+                        asm: {'.code': [{name: 'STOP', begin: 0, end: 1, source: 1}], '.data': {}},
+                        'generated-sources': [],
+                        'generated-sources-runtime': [],
+                    },
+                },
+            }),
+        });
+        expect(result.asm[0]).toEqual({text: '// Lib'});
+    });
 });

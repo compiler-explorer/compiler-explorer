@@ -65,6 +65,7 @@ export type LanguageKey =
     | 'gleam'
     | 'glsl'
     | 'go'
+    | 'h0'
     | 'haskell'
     | 'hlsl'
     | 'helion'
@@ -130,6 +131,7 @@ export type LanguageKey =
     | 'vala'
     | 'vb'
     | 'vyper'
+    | 'wang'
     | 'wasm'
     | 'yul'
     | 'zig';
