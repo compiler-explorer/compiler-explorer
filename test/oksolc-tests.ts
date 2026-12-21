@@ -88,7 +88,11 @@ describe('OksolcCompiler', () => {
             contracts: {
                 'example.sol': {C: {evm: {legacyAssembly: {'.code': []}, bytecode: {}, deployedBytecode: {}}}},
             },
-            sources: {'example.sol': {id: 0, ast: {nodeType: 'SourceUnit'}}},
+            // oksolc numbers sources by sorted name, so an imported library can come before the edited file.
+            sources: {
+                'example.sol': {id: 1, ast: {nodeType: 'SourceUnit'}},
+                '/opt/lib/L.sol': {id: 0, ast: {nodeType: 'SourceUnit'}},
+            },
         };
         const {compiler, dir, result} = await compile(output);
 
@@ -99,8 +103,11 @@ describe('OksolcCompiler', () => {
             contracts: {
                 'example.sol:C': {asm: {'.code': []}, 'generated-sources': [], 'generated-sources-runtime': []},
             },
-            sources: {'example.sol': {id: 0, AST: {nodeType: 'SourceUnit'}}},
-            sourceList: ['example.sol'],
+            sources: {
+                'example.sol': {id: 1, AST: {nodeType: 'SourceUnit'}},
+                '/opt/lib/L.sol': {id: 0, AST: {nodeType: 'SourceUnit'}},
+            },
+            sourceList: ['/opt/lib/L.sol', 'example.sol'],
         });
     });
 
