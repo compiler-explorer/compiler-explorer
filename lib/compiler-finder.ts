@@ -102,6 +102,22 @@ export class CompilerFinder {
         };
     }
 
+    /**
+     * Sends a remote compiler to another instance on the same host. `remotePathOverride.<path>=<other path>` moves the
+     * remote compilers found under `/<path>` to `/<other path>`, so staging can compile on winstaging rather than
+     * winprod. The compilers lists can't do that themselves: staging starts from the discovery that prod is later
+     * deployed with, so its remote compilers come from that discovery rather than staging's own properties.
+     */
+    redirectRemote(remote: Remote, compilerId: string): Remote {
+        const override = this.ceProps<string>(`remotePathOverride.${remote.basePath.replace(/^\//, '')}`, '');
+        if (!override) return remote;
+        const target = new URL(remote.target);
+        const uriSchema = target.protocol.replace(/:$/, '');
+        const port = target.port ? Number.parseInt(target.port, 10) : uriSchema === 'https' ? 443 : 80;
+        const sameOrigin = remote.browserUrl === remote.basePath;
+        return CompilerFinder.getRemoteInfo(uriSchema, target.hostname, port, override, compilerId, sameOrigin);
+    }
+
     isSameOriginRemoteHost(host: string): boolean {
         return this.ceProps('sameOriginRemoteHosts', '')
             .split(':')
@@ -167,13 +183,16 @@ export class CompilerFinder {
                                     try {
                                         const compilers = (JSON.parse(str) as CompilerInfo[]).map(compiler => {
                                             compiler.exe = '/dev/null';
-                                            compiler.remote = CompilerFinder.getRemoteInfo(
-                                                uriSchema,
-                                                host,
-                                                port,
-                                                uriBase,
+                                            compiler.remote = this.redirectRemote(
+                                                CompilerFinder.getRemoteInfo(
+                                                    uriSchema,
+                                                    host,
+                                                    port,
+                                                    uriBase,
+                                                    compiler.id,
+                                                    sameOrigin,
+                                                ),
                                                 compiler.id,
-                                                sameOrigin,
                                             );
                                             // Older CE remotes won't have releaseTrack. Backfill to keep the
                                             // type contract intact for downstream consumers.
@@ -637,6 +656,8 @@ export class CompilerFinder {
             // value that doesn't match ReleaseTrack would otherwise slip through and
             // break consumers that trust the type contract.
             backfillReleaseTrack(compiler);
+
+            if (compiler.remote) compiler.remote = this.redirectRemote(compiler.remote, compiler.id);
 
             if (compiler.buildenvsetup) {
                 compiler.buildenvsetup.props = (propName, def) => {

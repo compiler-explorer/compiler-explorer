@@ -217,6 +217,41 @@ describe('Compiler-finder remote compilers', () => {
         expect(remote.browserUrl).toEqual('/gpu');
     });
 
+    it('sends remote compilers to the overriding path', async () => {
+        const remote = await fetchWith({
+            sameOriginRemoteHosts: '127.0.0.1',
+            'remotePathOverride.gpu': 'gpustaging',
+        });
+        expect(remote).toEqual(CompilerFinder.getRemoteInfo('http', '127.0.0.1', port, 'gpustaging', 'remote1', true));
+        expect(remote.path).toEqual('/gpustaging/api/compiler/remote1/compile');
+        expect(remote.browserUrl).toEqual('/gpustaging');
+    });
+
+    it('sends prediscovered remote compilers to the overriding path', async () => {
+        const compilerProps = new properties.CompilerProps(
+            languages,
+            properties.fakeProps({'remotePathOverride.winprod': 'winstaging'}),
+        );
+        const finder = new CompilerFinder(
+            {setCompilers: async (compilers: any) => compilers} as any,
+            compilerProps,
+            {} as any,
+            {get: () => ({})} as any,
+        );
+        const winprod = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'winprod', 'vcpp', true);
+        const gpu = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'gpu', 'nvcc', false);
+        const compilers = [
+            {id: 'vcpp', lang: 'a-lang', semver: '19.0', remote: winprod},
+            {id: 'nvcc', lang: 'a-lang', semver: '13.0', remote: gpu},
+        ] as any[];
+        await finder.loadPrediscovered(compilers);
+        expect(compilers[0].remote).toEqual(
+            CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'winstaging', 'vcpp', true),
+        );
+        expect(compilers[0].remote.target).toEqual('https://alb.godbolt.org:443');
+        expect(compilers[1].remote).toEqual(gpu);
+    });
+
     it('matches same-origin hosts exactly and case-insensitively', () => {
         const compilerProps = new properties.CompilerProps(
             languages,
