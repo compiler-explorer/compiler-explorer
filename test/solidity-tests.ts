@@ -154,8 +154,28 @@ describe('Solidity', () => {
             ).toEqual(['-o', 'contracts', 'example.sol']);
         });
 
+        it('adds extra units after the bare-named edited file', async () => {
+            const compiler = new SolidityCompiler(
+                makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+                env,
+            );
+            const args = (compiler as any).withExtraUnits(
+                ['example.sol'],
+                '/tmp/dir/example.sol',
+                {extraUnits: ['b.sol']},
+                {
+                    binary: true,
+                },
+            );
+            expect(args).toEqual(['example.sol', '/tmp/dir/b.sol']);
+        });
+
         it('maps only the edited file', async () => {
             expect(await asmFor('0.8.30', true)).toEqual(expected);
+        });
+
+        it('maps only the edited file with the old AST layout', async () => {
+            expect(await asmFor('0.6.12', true)).toEqual(expected);
         });
 
         it('maps only the edited file when solc gives no source indices', async () => {

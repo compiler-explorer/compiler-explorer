@@ -86,6 +86,10 @@ export class SolidityCompiler extends BaseCompiler {
         );
     }
 
+    protected override sourceFileIndex(options: string[], inputFilename: string) {
+        return super.sourceFileIndex(options, path.basename(inputFilename));
+    }
+
     override isCfgCompiler() {
         return false;
     }
