@@ -560,6 +560,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    h0: {
+        name: 'H0',
+        monaco: 'plaintext',
+        extensions: ['.h0'],
+        alias: [],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     haskell: {
         name: 'Haskell',
         monaco: 'haskell',
