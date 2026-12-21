@@ -62,6 +62,30 @@ export class SolidityCompiler extends BaseCompiler {
         ];
     }
 
+    // solc runs in the input file's directory. Passing the file by its bare name makes solc name it the same
+    // way in its output in every version, whereas an absolute path would be the sandbox's path, not ours.
+    override orderArguments(
+        options: string[],
+        inputFilename: string,
+        libIncludes: string[],
+        libOptions: string[],
+        libPaths: string[],
+        libLinks: string[],
+        userOptions: string[],
+        staticLibLinks: string[],
+    ) {
+        return super.orderArguments(
+            options,
+            path.basename(inputFilename),
+            libIncludes,
+            libOptions,
+            libPaths,
+            libLinks,
+            userOptions,
+            staticLibLinks,
+        );
+    }
+
     override isCfgCompiler() {
         return false;
     }
@@ -176,11 +200,9 @@ export class SolidityCompiler extends BaseCompiler {
         }
 
         // solc numbers its sources in the order of sourceList, which is sorted by name, so imported files
-        // can come before the file being edited. solc runs in the input file's directory, and names that
-        // file either by its absolute path or relative to that directory, depending on the version.
-        const editorSourceName = asm.sourceList.find(
-            (name: string) => path.resolve(path.dirname(result.inputFilename), name) === result.inputFilename,
-        );
+        // can come before the file being edited. orderArguments passes that file by its bare name, so that
+        // is how solc names it.
+        const editorSourceName = path.basename(result.inputFilename);
 
         return {
             asm: (Object.entries(asm.contracts) as [string, any][])

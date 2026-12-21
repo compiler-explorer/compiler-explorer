@@ -95,10 +95,10 @@ describe('Solidity', () => {
             {name: 'STOP', begin: 20, end: 21, source},
         ];
 
-        async function asmFor(semver: string, editorName: (inputFilename: string) => string, sources: boolean) {
+        async function asmFor(semver: string, sources: boolean) {
             const inputFilename = path.join(newTempDir(), 'example.sol');
             await fs.writeFile(inputFilename, 'contract Square {\n    function sq() public {}\n}\n');
-            const editor = editorName(inputFilename);
+            const editor = 'example.sol';
             const sq = {src: '0:40', parameters: {parameters: []}, children: [{children: []}]};
             const ast = (contractName: string) =>
                 semver < '0.8.0'
@@ -144,12 +144,22 @@ describe('Solidity', () => {
 
         const expected = ['tag sq_0 undefined', 'STOP undefined', 'tag sq_0 2', 'STOP 2'];
 
-        it('maps only the edited file when solc names it relative to its directory', async () => {
-            expect(await asmFor('0.8.30', fn => path.basename(fn), true)).toEqual(expected);
+        it('passes solc the edited file by its bare name', () => {
+            const compiler = new SolidityCompiler(
+                makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+                env,
+            );
+            expect(
+                compiler.orderArguments(['-o', 'contracts'], '/tmp/dir/example.sol', [], [], [], [], [], []),
+            ).toEqual(['-o', 'contracts', 'example.sol']);
+        });
+
+        it('maps only the edited file', async () => {
+            expect(await asmFor('0.8.30', true)).toEqual(expected);
         });
 
         it('maps only the edited file when solc gives no source indices', async () => {
-            expect(await asmFor('0.5.17', fn => fn, false)).toEqual(expected);
+            expect(await asmFor('0.5.17', false)).toEqual(expected);
         });
     });
 });
