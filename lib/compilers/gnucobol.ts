@@ -22,12 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
+import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {GnuCobolParser} from './argument-parsers.js';
@@ -56,9 +58,6 @@ export class GnuCobolCompiler extends BaseCompiler {
         if (this.compiler.intelAsm && filters.intel && !filters.binary && !filters.binaryObject) {
             options = options.concat(this.compiler.intelAsm.split(' '));
         }
-        // Keeps the C that cobc writes, which it otherwise deletes, in the compilation's directory for a hand-off. (Older
-        // cobc can't move its temporary files into the directory they're already in, given as --save-temps=<dir>.)
-        if (this.compiler.handoffLanguage) options.push('--save-temps');
         if (!filters.binary && !filters.binaryObject) options = options.concat('-S');
         else if (filters.binaryObject) options = options.concat('-c');
         else options = options.concat('-x');
@@ -81,7 +80,9 @@ export class GnuCobolCompiler extends BaseCompiler {
         return result;
     }
 
-    // cobc's C includes two headers of its own, beside it.
+    // cobc deletes the C it compiles, and keeping it (--save-temps) would name it after the source, which the asm
+    // parser then takes for the user's source. So cobc writes it again, apart, with the same options (-C for -S), and
+    // a fixed date so the same source hands on the same text. It includes two headers of its own, beside it.
     protected override async getHandoffOutputs(
         result: CompilationResult,
         outputFilename: string,
@@ -89,7 +90,18 @@ export class GnuCobolCompiler extends BaseCompiler {
     ) {
         const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
-        const main = path.join(path.dirname(outputFilename), `${path.parse(this.compileFilename).name}.c`);
+        const dirPath = path.join(path.dirname(outputFilename), 'handoff');
+        await fs.mkdir(dirPath, {recursive: true});
+        const main = path.join(dirPath, `${path.parse(this.compileFilename).name}.c`);
+        const output = this.filename(outputFilename);
+        const options = unwrap(result.compilationOptions).map(option =>
+            option === '-S' ? '-C' : option === output ? this.filename(main) : option,
+        );
+        const execOptions = this.getDefaultExecOptions();
+        execOptions.customCwd = path.dirname(outputFilename);
+        execOptions.env.SOURCE_DATE_EPOCH = '0';
+        const written = await this.exec(this.compiler.exe, options, execOptions);
+        if (written.code !== 0) return {error: "cobc couldn't write its C"};
         return {main, headers: [`${main}.h`, `${main}.l.h`], extraUnits: []};
     }
 

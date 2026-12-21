@@ -111,7 +111,7 @@ describe('Koka compiler', () => {
         });
     });
 
-    it("hands on the module's C and header, with the other modules' C as extra units and their headers unseen", async () => {
+    it("hands on the module's C and header, with the other modules' headers unseen", async () => {
         const ce = makeCompilationEnvironment({languages: {koka: {id: 'koka', extensions: ['.kk']}}});
         const info = {exe: '/dev/null', lang: 'koka' as LanguageKey, handoffLanguage: 'c'};
         const upstream = new KokaCompiler(makeFakeCompilerInfo(info), ce);
@@ -132,9 +132,8 @@ describe('Koka compiler', () => {
                 {filename: 'example.c', contents: 'example.c'},
                 {filename: 'example.h', contents: 'example.h'},
             ],
-            extraUnits: ['std_core.c'],
             extraUnitsDigest: expect.any(String),
         });
-        expect(asUpstream.extraUnits?.map(unit => unit.filename)).toEqual(['std_core.c', 'std_core.h']);
+        expect(asUpstream.extraUnits?.map(unit => unit.filename)).toEqual(['std_core.h']);
     });
 });

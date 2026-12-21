@@ -67,8 +67,8 @@ export class KokaCompiler extends BaseCompiler {
     }
 
     // Koka writes a C file and a header for each module, the standard library's included, into the output directory.
-    // The user's module's C goes with its own header; the other modules' C as units compiled and linked with it, and
-    // their headers unseen beside it.
+    // The user's module's C goes with its own header, and the other modules' headers unseen beside it. Their C isn't
+    // handed on: a library has no main, so its C compiles but doesn't link.
     protected override async getHandoffOutputs(
         result: CompilationResult,
         outputFilename: string,
@@ -80,13 +80,12 @@ export class KokaCompiler extends BaseCompiler {
         const module = path.parse(this.compileFilename).name;
         const mainName = `${module}.c`;
         const ownHeader = `${module}.h`;
-        const others = (await fs.readdir(dirPath)).sort().filter(file => file !== mainName && file !== ownHeader);
-        const inDir = (file: string) => path.join(dirPath, file);
+        const support = (await fs.readdir(dirPath)).sort().filter(file => file.endsWith('.h') && file !== ownHeader);
         return {
-            main: inDir(mainName),
-            headers: [inDir(ownHeader)],
-            extraUnits: others.filter(file => file.endsWith('.c')).map(inDir),
-            support: others.filter(file => file.endsWith('.h')).map(inDir),
+            main: path.join(dirPath, mainName),
+            headers: [path.join(dirPath, ownHeader)],
+            extraUnits: [],
+            support: support.map(file => path.join(dirPath, file)),
         };
     }
 

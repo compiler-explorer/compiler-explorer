@@ -25,7 +25,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GnuCobolCompiler} from '../lib/compilers/gnucobol.js';
@@ -89,15 +89,24 @@ describe('GnuCOBOL control flow graph function order', () => {
 });
 
 describe('GnuCOBOL hand-off', () => {
-    it('keeps the C it writes, and hands it on with its two headers', async () => {
+    it('has cobc write its C again, apart, and hands it on with its two headers', async () => {
         const info = {exe: '/opt/gnucobol/bin/cobc', lang: 'cobol' as const, handoffLanguage: 'c'};
         const compiler = new GnuCobolCompiler(makeFakeCompilerInfo(info), makeCompilationEnvironment({languages}));
         const dir = newTempDir();
         const outputFilename = path.join(dir, 'output.s');
-        expect(compiler.optionsForFilter({}, outputFilename)).toContain('--save-temps');
-        for (const file of ['example.c', 'example.c.h', 'example.c.l.h'])
-            await fs.writeFile(path.join(dir, file), file);
-        const handoff = await (compiler as any).getHandoff({code: 0, dirPath: dir}, outputFilename, {});
+        const exec = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            const main = args[args.indexOf('-o') + 1];
+            for (const file of [main, `${main}.h`, `${main}.l.h`]) await fs.writeFile(file, path.basename(file));
+            return {code: 0} as any;
+        });
+        const compilationOptions = ['-o', outputFilename, '-S', '-free', 'example.cob'];
+        const handoff = await (compiler as any).getHandoff(
+            {code: 0, dirPath: dir, compilationOptions},
+            outputFilename,
+            {},
+        );
+        const main = path.join(dir, 'handoff', 'example.c');
+        expect(exec.mock.calls[0][1]).toEqual(['-o', main, '-C', '-free', 'example.cob']);
         expect(handoff.files.map((file: {filename: string}) => file.filename)).toEqual([
             'example.c',
             'example.c.h',

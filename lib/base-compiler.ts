@@ -4533,11 +4533,11 @@ export class BaseCompiler {
             lineSources: this.getHandoffLineSources(files[0].contents),
         };
         if (files.length > 1 + headers.length) {
-            // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
-            // compile naming this one as its upstream needs them.
+            // Cached apart from the result, which goes to the browser: the units and support files can be hundreds of KB,
+            // and only a compile naming this one as its upstream needs them.
             const units = files.slice(1 + headers.length);
             handoff.files = files.slice(0, 1 + headers.length);
-            handoff.extraUnits = outputs.extraUnits.map(file => path.basename(file));
+            if (outputs.extraUnits.length > 0) handoff.extraUnits = outputs.extraUnits.map(file => path.basename(file));
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
             if (asUpstream) asUpstream.extraUnits = units;
