@@ -155,16 +155,20 @@ describe('Chained compilers', () => {
         monacoEditorTextShouldContain(findPane('Editor #3').find('.monaco-editor'), 'cube:', 20000);
     });
 
-    it("marks the downstream compiler's errors of the upstream's source in its editor", () => {
+    it("marks the downstream compiler's errors of the upstream's source in its editor, until it closes", () => {
         // Valid C++ but not C, whose lines come from example.cpp2 as cppfront's would.
         lineSources = {file: 'example.cpp2', lines: [null, 1]};
         setupAndWaitForCompilation();
         setMonacoEditorContent('#line 1 "example.cpp2"\nnamespace n { int f(); }');
         openPaneFromCompiler('compile-output');
-        cy.wait('@downstreamCompile');
-        cy.window().should(win => {
-            const markers = win.monaco.editor.getModelMarkers({}).filter(m => m.owner.includes('compiler'));
-            expect(markers.map(m => m.startLineNumber)).to.include(1);
+        monacoEditorTextShouldContain(derivedEditor(), 'namespace', 20000);
+        // Only the markers passed on to the upstream's editor are owned by "<editor> compiler <id>".
+        const passedOn = (win: Cypress.AUTWindow) =>
+            win.monaco.editor.getModelMarkers({}).filter(m => m.owner.includes('compiler'));
+        cy.window({timeout: 20000}).should(win => {
+            expect([...new Set(passedOn(win).map(m => m.startLineNumber))]).to.deep.equal([1]);
         });
+        cy.contains('span.lm_title', 'Editor #2').closest('.lm_tab').find('.lm_close_tab').click({force: true});
+        cy.window().should(win => expect(passedOn(win)).to.be.empty);
     });
 });

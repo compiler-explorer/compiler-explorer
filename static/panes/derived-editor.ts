@@ -91,8 +91,8 @@ export class DerivedEditor extends Editor {
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
-    // The owners of the diagnostics passed on to the upstream's source editor, to take them back.
-    private passedOn = new Set<string>();
+    // The diagnostics passed on to the upstream's source editor, by owner, to move or take them back.
+    private passedOn = new Map<string, ResultLineWithSourcePane[]>();
 
     override get isDerived(): boolean {
         return true;
@@ -216,8 +216,12 @@ export class DerivedEditor extends Editor {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
         this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
-        if (editorId !== this.upstreamEditorId) this.takeBackDiagnostics();
-        this.upstreamEditorId = editorId;
+        if (editorId !== this.upstreamEditorId) {
+            const passedOn = [...this.passedOn];
+            this.takeBackDiagnostics();
+            this.upstreamEditorId = editorId;
+            for (const [owner, output] of passedOn) this.passOn(owner, output);
+        }
         this.updateTitle();
         if (!compiler) {
             this.showError(`Compiler #${this.upstream} has no compiler selected`);
@@ -339,19 +343,21 @@ export class DerivedEditor extends Editor {
     private passOnDiagnostics(owner: string, output: ResultLineWithSourcePane[]): void {
         const file = this.lineSources?.file;
         const ofSource = file ? output.filter(obj => obj.tag?.file === file && obj.tag.line) : [];
-        if (ofSource.length === 0 && !this.passedOn.has(owner)) return;
-        this.eventHub.emit(
-            'diagnosticsForEditor',
-            this.upstreamEditorId,
-            owner,
-            ofSource.map(obj => wholeLine(obj, unwrap(obj.tag?.line))),
-        );
-        if (ofSource.length > 0) this.passedOn.add(owner);
-        else this.passedOn.delete(owner);
+        if (ofSource.length > 0)
+            this.passOn(
+                owner,
+                ofSource.map(obj => wholeLine(obj, unwrap(obj.tag?.line))),
+            );
+        else this.takeBackDiagnostics(owner);
+    }
+
+    private passOn(owner: string, output: ResultLineWithSourcePane[]): void {
+        this.passedOn.set(owner, output);
+        this.eventHub.emit('diagnosticsForEditor', this.upstreamEditorId, owner, output);
     }
 
     private takeBackDiagnostics(owner?: string): void {
-        for (const passed of owner ? [owner] : [...this.passedOn]) {
+        for (const passed of owner ? [owner] : [...this.passedOn.keys()]) {
             if (this.passedOn.delete(passed))
                 this.eventHub.emit('diagnosticsForEditor', this.upstreamEditorId, passed, []);
         }
