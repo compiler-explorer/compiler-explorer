@@ -240,14 +240,8 @@ describe('Compiler-finder remote compilers', () => {
         );
         const winprod = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'winprod', 'vcpp', true);
         const gpu = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'gpu', 'nvcc', false);
-        const {buildPath, ...oldWinprod} = CompilerFinder.getRemoteInfo(
-            'https',
-            'alb.godbolt.org',
-            443,
-            'winprod',
-            'oldvcpp',
-            true,
-        );
+        const oldWinprod = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'winprod', 'oldvcpp', true);
+        delete oldWinprod.buildPath;
         const compilers = [
             {id: 'vcpp', lang: 'a-lang', semver: '19.0', remote: winprod},
             {id: 'nvcc', lang: 'a-lang', semver: '13.0', remote: gpu},
