@@ -370,6 +370,21 @@ describe('Pascal', () => {
             expect(asmLines).toContain('.Le0:');
             expect(asmLines).toContain('  .cfi_endproc');
         });
+
+        it('Should preserve full line numbers for [line:column] comments', () => {
+            const asmLines = ['# [output.pas]', '# [14:1]', '# [123:5]', '// [7:2]'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [14:1]',
+                '  .loc 1 14 0',
+                '# [123:5]',
+                '  .loc 1 123 0',
+                '// [7:2]',
+                '  .loc 1 7 0',
+            ]);
+        });
     });
 
     // describe('Pascal objdump filtering', function () {
