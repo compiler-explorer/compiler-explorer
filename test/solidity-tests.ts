@@ -167,7 +167,7 @@ describe('Solidity', () => {
                     binary: true,
                 },
             );
-            expect(args).toEqual(['example.sol', '/tmp/dir/b.sol']);
+            expect(args).toEqual(['example.sol', path.join('/tmp/dir', 'b.sol')]);
         });
 
         it('maps only the edited file', async () => {
