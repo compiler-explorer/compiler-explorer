@@ -134,7 +134,8 @@ export type LanguageKey =
     | 'wang'
     | 'wasm'
     | 'yul'
-    | 'zig';
+    | 'zig'
+    | 'wlang';
 
 export interface Language {
     /** Id of language. Added programmatically based on CELanguages key */
