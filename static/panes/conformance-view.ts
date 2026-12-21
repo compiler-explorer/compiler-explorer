@@ -201,6 +201,9 @@ export class Conformance extends Pane<ConformanceViewState> {
         this.container.on('open', () => {
             if (this.compilerInfo.editorId) this.eventHub.emit('conformanceViewOpen', this.compilerInfo.editorId);
         });
+        if (this.container.layoutManager.isInitialised && this.compilerInfo.editorId) {
+            this.eventHub.emit('conformanceViewOpen', this.compilerInfo.editorId);
+        }
 
         this.container.on('resize', this.resize, this);
         this.container.on('shown', this.resize, this);

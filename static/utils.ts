@@ -22,8 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import bigInt from 'big-integer';
-
 import {addDigitSeparator} from '../shared/common-utils.js';
 
 // Mirrors monaco-editor's own platform detection (vs/base/common/platform.js).
@@ -92,21 +90,41 @@ const decimalLike = /^(#?)(-?[0-9]+)$/;
 const ptxFloat32 = /^0[fF]([0-9a-fA-F]{8})$/;
 const ptxFloat64 = /^0[dD]([0-9a-fA-F]{16})$/;
 
-function parseNumericValue(value: string): bigInt.BigInteger | null {
+function parseNumericValue(value: string): bigint | null {
     const hexMatch = hexLike.exec(value) || hexLike2.exec(value);
-    if (hexMatch) return bigInt(hexMatch[2], 16);
+    if (hexMatch) return BigInt('0x' + hexMatch[2]);
 
     const hexMatchPTX = ptxFloat32.exec(value) ?? ptxFloat64.exec(value);
-    if (hexMatchPTX) return bigInt(hexMatchPTX[1], 16);
+    if (hexMatchPTX) return BigInt('0x' + hexMatchPTX[1]);
 
     const decMatch = decimalLike.exec(value);
-    if (decMatch) return bigInt(decMatch[2]);
+    if (decMatch) return BigInt(decMatch[2]);
 
     return null;
 }
 
+function bigIntBitLength(value: bigint): number {
+    const magnitude = value < 0n ? ~value : value;
+    return magnitude === 0n ? 0 : magnitude.toString(2).length;
+}
+
+function bigIntToLittleEndianBytes(value: bigint): Uint8Array {
+    const negative = value < 0n;
+    let magnitude = negative ? ~value : value;
+    if (magnitude === 0n) {
+        return Uint8Array.of(negative ? 0xff : 0x00);
+    }
+    const bytes: number[] = [];
+    while (magnitude > 0n) {
+        const byte = Number(magnitude & 0xffn);
+        bytes.push(negative ? byte ^ 0xff : byte);
+        magnitude >>= 8n;
+    }
+    return Uint8Array.from(bytes);
+}
+
 export function getNumericToolTip(value: string, digitSeparator?: string): string | null {
-    const formatNumber = (num: bigInt.BigInteger, base: number, chunkSize: number) => {
+    const formatNumber = (num: bigint, base: number, chunkSize: number) => {
         const numberString = num.toString(base).toUpperCase();
         if (digitSeparator !== undefined) {
             return addDigitSeparator(numberString, digitSeparator, chunkSize);
@@ -118,7 +136,7 @@ export function getNumericToolTip(value: string, digitSeparator?: string): strin
 
     // PTX floats
     const view = new DataView(new ArrayBuffer(8));
-    view.setBigUint64(0, BigInt(numericValue.toString()), true);
+    view.setBigUint64(0, BigInt.asUintN(64, numericValue), true);
     if (ptxFloat32.test(value)) return view.getFloat32(0, true).toPrecision(9) + 'f';
     if (ptxFloat64.test(value)) return view.getFloat64(0, true).toPrecision(17);
 
@@ -126,32 +144,21 @@ export function getNumericToolTip(value: string, digitSeparator?: string): strin
     let result = formatNumber(numericValue, 10, 3);
 
     // Hexadecimal representation.
-    if (numericValue.isNegative()) {
-        const masked = bigInt('ffffffffffffffff', 16).and(numericValue);
-        result += ' = 0x' + formatNumber(masked, 16, 4);
+    if (numericValue < 0n) {
+        result += ' = 0x' + formatNumber(BigInt.asUintN(64, numericValue), 16, 4);
     } else {
         result += ' = 0x' + formatNumber(numericValue, 16, 4);
     }
 
     // Float32/64 representation.
-    view.setBigUint64(0, BigInt(numericValue.toString()), true);
-    if (numericValue.bitLength().lesserOrEquals(32)) result += ' = ' + view.getFloat32(0, true).toPrecision(9) + 'f';
+    if (bigIntBitLength(numericValue) <= 32) result += ' = ' + view.getFloat32(0, true).toPrecision(9) + 'f';
     // only subnormal doubles and zero may have upper 32 bits all 0, assume unlikely to be double
     else result += ' = ' + view.getFloat64(0, true).toPrecision(17);
 
-    // Printable UTF-8 characters.
-    const bytes = numericValue.isNegative()
-        ? // bytes of negative number without sign extension
-          numericValue
-              .add(1)
-              .toArray(256)
-              .value.map(byte => byte ^ 0xff)
-        : numericValue.toArray(256).value;
-    // This assumes that `numericValue` is encoded as little-endian.
-    bytes.reverse();
+    // Printable UTF-8 characters (little-endian, minimal width without sign extension).
     const decoder = new TextDecoder('utf-8', {fatal: true});
     try {
-        result += ' = ' + JSON.stringify(decoder.decode(Uint8Array.from(bytes)));
+        result += ' = ' + JSON.stringify(decoder.decode(bigIntToLittleEndianBytes(numericValue)));
     } catch {
         // ignore `TypeError` when the number is not valid UTF-8
     }

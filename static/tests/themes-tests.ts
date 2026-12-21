@@ -46,6 +46,22 @@ describe('Themer', () => {
         new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
 
         expect(emit).toHaveBeenCalledWith('themeChange', themes.onedark);
+        expect(document.documentElement.dataset.theme).toBe('one-dark');
+    });
+
+    it.each([
+        ['default', 'default'],
+        ['dark', 'dark'],
+        ['darkplus', 'dark'],
+        ['real-dark', 'dark'],
+        ['onedark', 'one-dark'],
+        ['pink', 'pink'],
+    ] as const)('synchronises document.documentElement.dataset.theme for %s', (themeId, expectedPath) => {
+        const {eventHub} = makeEventHub();
+
+        new Themer(eventHub, {theme: themeId} as SiteSettings);
+
+        expect(document.documentElement.dataset.theme).toBe(expectedPath);
     });
 
     it.each([
@@ -58,6 +74,53 @@ describe('Themer', () => {
         new Themer(eventHub, {theme: 'system'} as SiteSettings);
 
         expect(emit).toHaveBeenCalledWith('themeChange', theme);
+        expect(document.documentElement.dataset.theme).toBe(theme.path);
+    });
+
+    it.each([
+        [true, themes.dark],
+        [false, themes.default],
+    ])('respects system prefers-color-scheme when no theme setting is stored (dark=%s)', (prefersDark, theme) => {
+        vi.spyOn(window, 'matchMedia').mockReturnValue({matches: prefersDark} as MediaQueryList);
+        const {eventHub, emit} = makeEventHub();
+
+        new Themer(eventHub, {} as SiteSettings);
+
+        expect(emit).toHaveBeenCalledWith('themeChange', theme);
+        expect(document.documentElement.dataset.theme).toBe(theme.path);
+    });
+
+    it('updates data-theme live when OS colour scheme changes under system theme and cleans up on dispose', () => {
+        let matches = false;
+        let changeListener: (() => void) | undefined;
+        const removeEventListener = vi.fn(() => {
+            changeListener = undefined;
+        });
+        vi.spyOn(window, 'matchMedia').mockImplementation(
+            () =>
+                ({
+                    get matches() {
+                        return matches;
+                    },
+                    addEventListener: (_event: string, listener: () => void) => {
+                        changeListener = listener;
+                    },
+                    removeEventListener,
+                }) as unknown as MediaQueryList,
+        );
+        const {eventHub, emit} = makeEventHub();
+
+        const themer = new Themer(eventHub, {theme: 'system'} as SiteSettings);
+        expect(document.documentElement.dataset.theme).toBe('default');
+
+        matches = true;
+        changeListener?.();
+
+        expect(document.documentElement.dataset.theme).toBe('dark');
+        expect(emit).toHaveBeenLastCalledWith('themeChange', themes.dark);
+
+        themer.dispose();
+        expect(removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
     });
 });
 
