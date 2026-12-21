@@ -59,6 +59,7 @@ describe('clang hand-off', () => {
     it('hands on LLVM IR, and preprocessed C or C++ as -x says, and nothing else', () => {
         expect(compiler.getHandoffLanguage(['-emit-llvm', '-S'])).toEqual('llvm');
         expect(compiler.getHandoffLanguage(['-x', 'c', '-E'])).toEqual('c');
+        expect(compiler.getHandoffLanguage(['-xc++-header', '-E'])).toEqual('c++');
         expect(compiler.getHandoffLanguage(['-xcuda', '-E'])).toHaveProperty('error');
         expect(compiler.getHandoffLanguage(['-S'])).toHaveProperty('error');
     });

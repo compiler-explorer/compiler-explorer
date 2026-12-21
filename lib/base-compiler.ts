@@ -4601,7 +4601,8 @@ export class BaseCompiler {
         let lang: string = this.lang.id;
         for (const [index, option] of options.entries()) {
             const named = option === '-x' ? options[index + 1] : option.startsWith('-x') ? option.slice(2) : undefined;
-            if (named !== undefined) lang = named === 'none' ? this.lang.id : named;
+            // A header (-x c++-header) preprocesses to its language.
+            if (named !== undefined) lang = named === 'none' ? this.lang.id : named.replace(/-header$/, '');
         }
         return ['c', 'c++'].includes(lang) ? lang : {error: `Only preprocessed C or C++ can be handed on, not ${lang}`};
     }
