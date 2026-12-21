@@ -546,6 +546,13 @@
           - 'etc/config/vala.*.properties'
           - 'static/modes/vala-mode.ts'
 
+'lang-wang':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/wang.ts'
+          - 'etc/config/wang.*.properties'
+          - 'examples/wang/**'
+
 'lang-wasm':
   - changed-files:
       - any-glob-to-any-file:

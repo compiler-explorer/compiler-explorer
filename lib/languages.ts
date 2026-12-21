@@ -1234,6 +1234,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    wang: {
+        name: 'Wang',
+        monaco: 'swiftp',
+        extensions: ['.wang'],
+        alias: [],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'cppp',
+    },
     wasm: {
         name: 'WASM',
         monaco: 'wat',

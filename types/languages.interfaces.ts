@@ -130,6 +130,7 @@ export type LanguageKey =
     | 'vala'
     | 'vb'
     | 'vyper'
+    | 'wang'
     | 'wasm'
     | 'yul'
     | 'zig';
