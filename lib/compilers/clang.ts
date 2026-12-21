@@ -76,9 +76,9 @@ export class ClangCompiler extends BaseCompiler {
         return {error: 'Only preprocessed output (-E) or LLVM IR (-emit-llvm) can be handed on'};
     }
 
-    // Preprocessed output's line markers say which lines came from the source.
-    protected override getHandoffLineSources(text: string) {
-        return this.compiler.handoffFromOptions ? this.lineSourcesFromDirectives(text) : undefined;
+    // Preprocessed output's line markers say which lines came from the source; LLVM IR has none.
+    protected override getHandoffLineSources(text: string, lang: string) {
+        return this.compiler.handoffFromOptions && lang !== 'llvm' ? this.lineSourcesFromDirectives(text) : undefined;
     }
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {

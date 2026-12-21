@@ -4532,7 +4532,7 @@ export class BaseCompiler {
             lang,
             files,
             mainFile: files[0].filename,
-            lineSources: this.getHandoffLineSources(files[0].contents),
+            lineSources: this.getHandoffLineSources(files[0].contents, lang),
         };
         if (this.compiler.handoffFromOptions && handoff.lineSources) this.nameSourceApart(handoff, handoff.lineSources);
         if (outputs.extraUnits.length > 0) {
@@ -4621,7 +4621,7 @@ export class BaseCompiler {
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
-    protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
+    protected getHandoffLineSources(text: string, lang: string): {file: string; lines: (number | null)[]} | undefined {
         return undefined;
     }
 
