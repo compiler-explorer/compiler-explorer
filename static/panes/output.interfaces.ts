@@ -24,4 +24,5 @@
 
 export interface OutputState {
     wrap: boolean;
+    ansiColours?: boolean;
 }
