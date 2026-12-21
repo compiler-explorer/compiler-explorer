@@ -175,6 +175,13 @@ export class SolidityCompiler extends BaseCompiler {
             return {asm: [{text: result.asm}]};
         }
 
+        // solc numbers its sources in the order of sourceList, which is sorted by name, so imported files
+        // can come before the file being edited. solc runs in the input file's directory, and names that
+        // file either by its absolute path or relative to that directory, depending on the version.
+        const editorSourceName = asm.sourceList.find(
+            (name: string) => path.resolve(path.dirname(result.inputFilename), name) === result.inputFilename,
+        );
+
         return {
             asm: (Object.entries(asm.contracts) as [string, any][])
                 // Imported source files can contribute abstract/interfaces or
@@ -190,6 +197,7 @@ export class SolidityCompiler extends BaseCompiler {
                     // name is in the format of file:contract
                     // e.g. MyFile.sol:MyContract
                     const [sourceName, contractName] = name.split(':');
+                    const contractSourceIndex = asm.sourceList.indexOf(sourceName);
 
                     // to make the asm more readable, we rename the
                     // tags (jumpdests) to show what function they're
@@ -256,16 +264,17 @@ export class SolidityCompiler extends BaseCompiler {
                         };
 
                         for (const opcode of opcodes) {
-                            // source 0 is the .sol file the user is
-                            // editing, everything else is generated
-                            // sources (from version 0.8.x onwards).
-                            // if source is undefined, then this is
-                            // a compiler version which doesn't
-                            // provide one (< 0.6.x), but we can
-                            // infer 0 in this case.
-                            if (opcode.source === 0 || opcode.source === undefined) {
-                                opcode.line = charToLine[opcode.begin];
-
+                            // An opcode can come from the contract's own file, an imported file (for
+                            // example an inherited base contract) or, from 0.8.0 onwards, a generated
+                            // source. Compilers before 0.6.0 give no source, so there we assume every
+                            // opcode comes from the contract's own file, even inherited ones.
+                            const fromContractFile =
+                                opcode.source === undefined || opcode.source === contractSourceIndex;
+                            if (fromContractFile) {
+                                // Only the file being edited has lines to link to.
+                                if (sourceName === editorSourceName) {
+                                    opcode.line = charToLine[opcode.begin];
+                                }
                                 processPossibleTagOpcode(opcode, contractFunctions);
                             } else {
                                 processPossibleTagOpcode(opcode, generatedSources[opcode.source] || []);
