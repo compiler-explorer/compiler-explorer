@@ -486,7 +486,11 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     return toolError(
                         `Compiler "${resolvedCompilerId}" doesn't hand on its output. \`handoffLanguage\` and \`handoffFromOptions\` in list_compilers show which compilers do.`,
                     );
-                const lang = baseCompiler.getHandoffLanguage(splitArguments(options || ''));
+                // The compiler's configured options come first, as in the compilation.
+                const lang = baseCompiler.getHandoffLanguage([
+                    ...splitArguments(info.options),
+                    ...splitArguments(options || ''),
+                ]);
                 if (typeof lang !== 'string') return toolError(`Compiler "${resolvedCompilerId}": ${lang.error}.`);
                 if (baseCompiler.getRemote())
                     return toolError(
