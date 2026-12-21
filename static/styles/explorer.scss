@@ -1038,16 +1038,50 @@ div.populararguments div.dropdown-menu {
     font-size: smaller;
 }
 
-#library-selection .libs-selected-col {
+// Selected and Favorites share a sidebar so Favorites can never wrap below the (very long) Results list.
+#library-selection .libs-sidebar-col {
+    flex: 0 0 250px;
+    width: 250px;
     padding: 0 15px 0 0;
-    min-width: 250px;
-    max-width: 250px;
+    // Keep Selected and Favorites in view while scrolling through Results.
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+}
+
+// Capped so that selecting many libraries can't push Favorites out from under the pointer.
+#library-selection .libs-selected-items {
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+#library-selection .libs-favorites-col {
+    margin-top: 1rem;
+}
+
+#library-selection .lib-favorites {
+    max-height: 40vh;
+    overflow-y: auto;
 }
 
 #library-selection .libs-results-col {
-    padding: 0 0 0 0;
-    min-width: 450px;
-    max-width: 450px;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 250px;
+    padding: 0;
+}
+
+@media (max-width: 620px) {
+    #library-selection .libs-sidebar-col {
+        flex-basis: 100%;
+        width: 100%;
+        padding: 0;
+        position: static;
+    }
+
+    #library-selection .libs-results-col {
+        margin-top: 1rem;
+    }
 }
 
 #library-selection .lib-results-items .card {
@@ -1056,11 +1090,6 @@ div.populararguments div.dropdown-menu {
 
 #library-selection.mobile .lib-results-items .card-body {
     display: none;
-}
-
-#library-selection.mobile .libs-results-col {
-    min-width: 250px;
-    max-width: 450px;
 }
 
 #library-selection .libs-results-col span.lib-version {
@@ -1073,12 +1102,6 @@ div.populararguments div.dropdown-menu {
 
 #library-selection .libs-results-col span.lib-fav {
     float: right;
-}
-
-#library-selection .libs-favorites-col {
-    padding: 0 0 0 15px;
-    min-width: 200px;
-    max-width: 200px;
 }
 
 #library-selection.mobile .libs-favorites-col {

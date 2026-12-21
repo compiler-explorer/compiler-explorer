@@ -49,6 +49,7 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import type {ICompilerArguments, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -855,34 +856,50 @@ export class CompileHandler implements ICompileHandler {
         return CompileHandler.parseRequestReusable(isJson, query, body, compiler, buildSystem);
     }
 
-    handlePopularArguments(req: express.Request, res: express.Response) {
+    handlePopularArguments(req: express.Request, res: express.Response, next: express.NextFunction) {
+        this.sendPossibleArguments(req, res, next, (args, usedOptions) => args.getPopularArguments(usedOptions));
+    }
+
+    handleOptimizationArguments(req: express.Request, res: express.Response, next: express.NextFunction) {
+        this.sendPossibleArguments(req, res, next, (args, usedOptions) => args.getOptimizationArguments(usedOptions));
+    }
+
+    private sendPossibleArguments(
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction,
+        getArguments: (args: ICompilerArguments, usedOptions: string[]) => PossibleArguments,
+    ) {
         const compiler = this.compilerFor(req);
         if (!compiler) {
             res.sendStatus(404);
             return;
         }
-        res.send(compiler.possibleArguments.getPopularArguments(this.getUsedOptions(req)));
-    }
-
-    handleOptimizationArguments(req: express.Request, res: express.Response) {
-        const compiler = this.compilerFor(req);
-        if (!compiler) {
-            res.sendStatus(404);
+        let usedOptions: string[];
+        try {
+            usedOptions = this.getUsedOptions(req);
+        } catch (error) {
+            this.handleApiError(error, res, next);
             return;
         }
-        res.send(compiler.possibleArguments.getOptimizationArguments(this.getUsedOptions(req)));
+        res.send(getArguments(compiler.possibleArguments, usedOptions));
     }
 
-    getUsedOptions(req: express.Request) {
-        if (req.body) {
-            const data = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-
-            if (data.presplit) {
-                return data.usedOptions;
+    getUsedOptions(req: express.Request): string[] {
+        if (!req.body) return [];
+        const data = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        if (data.presplit) {
+            const usedOptions = data.usedOptions ?? [];
+            if (!Array.isArray(usedOptions) || !usedOptions.every(option => typeof option === 'string')) {
+                throw new Error('usedOptions must be an array of strings when presplit is set');
             }
-            return splitArguments(data.usedOptions);
+            return usedOptions;
         }
-        return false;
+        const usedOptions = data.usedOptions ?? '';
+        if (typeof usedOptions !== 'string') {
+            throw new Error('usedOptions must be a string');
+        }
+        return splitArguments(usedOptions);
     }
 
     handleApiError(error: any, res: express.Response, next: express.NextFunction) {

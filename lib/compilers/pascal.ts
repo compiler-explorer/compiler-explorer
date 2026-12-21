@@ -305,7 +305,7 @@ export class FPCCompiler extends BaseCompiler {
         let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
         const colonPos = valueInBrackets.indexOf(':');
         if (colonPos !== -1) {
-            valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
+            valueInBrackets = valueInBrackets.substring(0, colonPos);
         }
 
         if (valueInBrackets.startsWith('/')) {

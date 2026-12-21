@@ -147,13 +147,7 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
         this.listing = result;
         this.editor.getModel()?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Mach IR generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
         this.applyMachIrColours();
     }
 

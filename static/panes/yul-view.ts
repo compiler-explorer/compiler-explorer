@@ -157,13 +157,7 @@ export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulStat
         const newValue = result.length ? _.pluck(result, 'text').join('\n') : '<No Yul generated>';
         this.editor.getModel()?.setValue(newValue);
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override close(): void {
