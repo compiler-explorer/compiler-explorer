@@ -28,6 +28,7 @@ import path from 'node:path';
 import Semver from 'semver';
 
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {asSafeVer} from '../utils.js';
@@ -38,6 +39,11 @@ export class SolidityCompiler extends BaseCompiler {
         return 'solidity';
     }
 
+    /** The Solidity language version this compiler implements, which decides the layout of its output. */
+    protected solidityVersion() {
+        return this.compiler.semver;
+    }
+
     override getSharedLibraryPathsAsArguments() {
         return [];
     }
@@ -46,7 +52,7 @@ export class SolidityCompiler extends BaseCompiler {
         return ClangParser;
     }
 
-    override getIncludeArguments() {
+    override getIncludeArguments(_libraries: SelectedLibraryVersion[]): string[] {
         return [];
     }
 
@@ -54,7 +60,7 @@ export class SolidityCompiler extends BaseCompiler {
         return [
             // We use --combined-json instead of `--asm-json` to have compacted json
             '--combined-json',
-            Semver.lt(asSafeVer(this.compiler.semver), '0.8.0', true)
+            Semver.lt(asSafeVer(this.solidityVersion()), '0.8.0', true)
                 ? 'asm,ast'
                 : 'asm,ast,generated-sources,generated-sources-runtime',
             '-o',
@@ -167,8 +173,8 @@ export class SolidityCompiler extends BaseCompiler {
             }
             return line;
         });
-        const hasOldJSONLayout = Semver.lt(asSafeVer(this.compiler.semver), '0.8.0', true);
-        const hasGeneratedSources = Semver.gte(asSafeVer(this.compiler.semver), '0.8.0', true);
+        const hasOldJSONLayout = Semver.lt(asSafeVer(this.solidityVersion()), '0.8.0', true);
+        const hasGeneratedSources = Semver.gte(asSafeVer(this.solidityVersion()), '0.8.0', true);
 
         const asm = JSON.parse(result.asm);
         if (!asm.contracts) {
