@@ -49,8 +49,7 @@ export class H0Compiler extends BaseCompiler {
 
     // The disassembler and the executor both expect the Linux x64 executable, so other targets would show garbage.
     override checkOptions(options: string[]) {
-        const target = options.indexOf('--target');
-        if (target >= 0 && options[target + 1] !== 'linux') {
+        if (options.some((option, i) => option === '--target' && options[i + 1] !== 'linux')) {
             return 'Only --target linux is supported here';
         }
         return super.checkOptions(options);
@@ -74,7 +73,7 @@ export class H0Compiler extends BaseCompiler {
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
-        return path.join(dirPath, outputFilebase);
+        return path.join(dirPath, (this.isCacheKey(key) && key.backendOptions.customOutputFilename) || outputFilebase);
     }
 
     override getSharedLibraryPathsAsArguments(): string[] {

@@ -52,6 +52,7 @@ describe('H0', () => {
     it('only accepts the Linux target', () => {
         const compiler = makeCompiler();
         for (const opts of [[], ['--target', 'linux']]) expect(compiler.checkOptions(opts)).toBeNull();
-        for (const opts of [['--target', 'win'], ['--target']]) expect(compiler.checkOptions(opts)).toBeTruthy();
+        for (const opts of [['--target', 'win'], ['--target'], ['--target', 'linux', '--target', 'win']])
+            expect(compiler.checkOptions(opts)).toBeTruthy();
     });
 });
