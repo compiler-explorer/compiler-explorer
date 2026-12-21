@@ -205,7 +205,7 @@ export type Handoff =
            * their contents: the server adds them to a compile that names this one as its upstream.
            */
           extraUnits?: string[];
-          /** Changes when the extra units do. */
+          /** Changes when the extra units, or the support files kept with them (e.g. a runtime's headers), do. */
           extraUnitsDigest?: string;
           /**
            * Where the main file's lines came from: for each line, the line of the compiled source `file` (as the

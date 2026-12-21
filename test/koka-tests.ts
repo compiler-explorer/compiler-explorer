@@ -22,14 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {beforeAll, describe, expect, it} from 'vitest';
 
+import {UpstreamCompile} from '../lib/base-compiler.js';
 import {KokaCompiler} from '../lib/compilers/koka.js';
 import {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo, makeFakeParseFiltersAndOutputOptions} from './utils.js';
+import {
+    makeCompilationEnvironment,
+    makeFakeCompilerInfo,
+    makeFakeParseFiltersAndOutputOptions,
+    newTempDir,
+} from './utils.js';
 
 describe('Koka compiler', () => {
     let koka: KokaCompiler;
@@ -102,5 +109,32 @@ describe('Koka compiler', () => {
             expect(line.text).toEqual('println(1, 2)');
             expect(line.tag).toBeUndefined();
         });
+    });
+
+    it("hands on the module's C and header, with the other modules' C as extra units and their headers unseen", async () => {
+        const ce = makeCompilationEnvironment({languages: {koka: {id: 'koka', extensions: ['.kk']}}});
+        const info = {exe: '/dev/null', lang: 'koka' as LanguageKey, handoffLanguage: 'c'};
+        const upstream = new KokaCompiler(makeFakeCompilerInfo(info), ce);
+        const dir = newTempDir();
+        for (const file of ['example.c', 'example.h', 'example.s', 'std_core.c', 'std_core.h'])
+            await fs.writeFile(path.join(dir, file), file);
+        const asUpstream: UpstreamCompile = {};
+        const handoff = await (upstream as any).getHandoff(
+            {code: 0, dirPath: dir},
+            path.join(dir, 'example.s'),
+            {},
+            asUpstream,
+        );
+        expect(handoff).toEqual({
+            lang: 'c',
+            mainFile: 'example.c',
+            files: [
+                {filename: 'example.c', contents: 'example.c'},
+                {filename: 'example.h', contents: 'example.h'},
+            ],
+            extraUnits: ['std_core.c'],
+            extraUnitsDigest: expect.any(String),
+        });
+        expect(asUpstream.extraUnits?.map(unit => unit.filename)).toEqual(['std_core.c', 'std_core.h']);
     });
 });

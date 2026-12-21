@@ -22,9 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import type {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -63,6 +64,30 @@ export class KokaCompiler extends BaseCompiler {
     override getOutputFilename(dirPath: string): string {
         // Koka names its output after the module, which is the input file's name.
         return path.join(dirPath, `${path.parse(this.compileFilename).name}.s`);
+    }
+
+    // Koka writes a C file and a header for each module, the standard library's included, into the output directory.
+    // The user's module's C goes with its own header; the other modules' C as units compiled and linked with it, and
+    // their headers unseen beside it.
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const dirPath = path.dirname(outputFilename);
+        const module = path.parse(this.compileFilename).name;
+        const mainName = `${module}.c`;
+        const ownHeader = `${module}.h`;
+        const others = (await fs.readdir(dirPath)).sort().filter(file => file !== mainName && file !== ownHeader);
+        const inDir = (file: string) => path.join(dirPath, file);
+        return {
+            main: inDir(mainName),
+            headers: [inDir(ownHeader)],
+            extraUnits: others.filter(file => file.endsWith('.c')).map(inDir),
+            support: others.filter(file => file.endsWith('.h')).map(inDir),
+        };
     }
 
     override getExecutableFilename(dirPath: string, outputFilebase: string) {

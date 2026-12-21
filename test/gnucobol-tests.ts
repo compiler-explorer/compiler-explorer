@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GnuCobolCompiler} from '../lib/compilers/gnucobol.js';
 import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
     cobol: {id: 'cobol'},
@@ -82,5 +85,23 @@ describe('GnuCOBOL control flow graph function order', () => {
     it('should accept a result without a control flow graph', () => {
         const result = {code: 0} as unknown as CompilationResult;
         expect(compiler.postCompilationPreCacheHook(result)).toBe(result);
+    });
+});
+
+describe('GnuCOBOL hand-off', () => {
+    it('keeps the C it writes, and hands it on with its two headers', async () => {
+        const info = {exe: '/opt/gnucobol/bin/cobc', lang: 'cobol' as const, handoffLanguage: 'c'};
+        const compiler = new GnuCobolCompiler(makeFakeCompilerInfo(info), makeCompilationEnvironment({languages}));
+        const dir = newTempDir();
+        const outputFilename = path.join(dir, 'output.s');
+        expect(compiler.optionsForFilter({}, outputFilename)).toContain('--save-temps');
+        for (const file of ['example.c', 'example.c.h', 'example.c.l.h'])
+            await fs.writeFile(path.join(dir, file), file);
+        const handoff = await (compiler as any).getHandoff({code: 0, dirPath: dir}, outputFilename, {});
+        expect(handoff.files.map((file: {filename: string}) => file.filename)).toEqual([
+            'example.c',
+            'example.c.h',
+            'example.c.l.h',
+        ]);
     });
 });

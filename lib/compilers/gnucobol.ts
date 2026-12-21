@@ -56,6 +56,9 @@ export class GnuCobolCompiler extends BaseCompiler {
         if (this.compiler.intelAsm && filters.intel && !filters.binary && !filters.binaryObject) {
             options = options.concat(this.compiler.intelAsm.split(' '));
         }
+        // Keeps the C that cobc writes, which it otherwise deletes, in the compilation's directory for a hand-off. (Older
+        // cobc can't move its temporary files into the directory they're already in, given as --save-temps=<dir>.)
+        if (this.compiler.handoffLanguage) options.push('--save-temps');
         if (!filters.binary && !filters.binaryObject) options = options.concat('-S');
         else if (filters.binaryObject) options = options.concat('-c');
         else options = options.concat('-x');
@@ -76,6 +79,18 @@ export class GnuCobolCompiler extends BaseCompiler {
         const ordered = [...names.filter(isProgramBody), ...names.filter(name => !isProgramBody(name))];
         result.cfg = Object.fromEntries(ordered.map(name => [name, cfg[name]]));
         return result;
+    }
+
+    // cobc's C includes two headers of its own, beside it.
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const main = path.join(path.dirname(outputFilename), `${path.parse(this.compileFilename).name}.c`);
+        return {main, headers: [`${main}.h`, `${main}.l.h`], extraUnits: []};
     }
 
     override getDefaultExecOptions(): ExecutionOptionsWithEnv {
