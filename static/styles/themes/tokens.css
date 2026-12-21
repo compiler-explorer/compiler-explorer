@@ -1,0 +1,121 @@
+/* Semantic surface, text, border, form-check and 16-colour ANSI palette tokens.
+ * Defined on :root as defaults (Light theme) so every var(--ce-*) and var(--terminal-*)
+ * resolves on document.documentElement before and across theme switches.
+ */
+:root,
+html[data-theme="default"] {
+    color-scheme: light;
+    --ce-surface: #ffffff;
+    --ce-surface-elevated: #f2f2f2;
+    --ce-surface-subtle: #f5f5f5;
+    --ce-surface-hover: color-mix(in oklab, var(--ce-surface-subtle), black 6%);
+    --ce-text: #212529;
+    --ce-text-muted: #6c757d;
+    --ce-border: #d2d3d4;
+    --ce-border-subtle: #e3e3e3;
+    --ce-accent: #007bfd;
+
+    --ce-output-bg: #f5f5f5;
+    --ce-output-compiling-bg: color-mix(in oklab, var(--ce-output-bg), black 3%);
+    --ce-output-fg: #1f2328;
+
+    /* Bootstrap draws .form-check-input from these variables; defaults barely show on our backgrounds.
+     * WCAG asks for 3:1 contrast between a control's boundary and what's around it.
+     */
+    --ce-form-check-border: #8c8c8c;
+    --ce-form-check-focus: #0d6efd;
+    --ce-form-check-bg: #ffffff;
+
+    /* 16-colour ANSI palette tuned for legible contrast on the light output surface (#f5f5f5) */
+    --ce-ansi-0: #1f2328;
+    --ce-ansi-1: #b91c1c;
+    --ce-ansi-2: #15803d;
+    --ce-ansi-3: #92400e;
+    --ce-ansi-4: #1d4ed8;
+    --ce-ansi-5: #9333ea;
+    --ce-ansi-6: #0e7490;
+    --ce-ansi-7: #57606a;
+    --ce-ansi-8: #57606a;
+    --ce-ansi-9: #dc2626;
+    --ce-ansi-10: #16a34a;
+    --ce-ansi-11: #a16207;
+    --ce-ansi-12: #2563eb;
+    --ce-ansi-13: #a855f7;
+    --ce-ansi-14: #0891b2;
+    --ce-ansi-15: #1f2328;
+
+    /* Legacy aliases kept in sync with the active theme's --ce-ansi-* tokens */
+    --terminal-black: var(--ce-ansi-0);
+    --terminal-red: var(--ce-ansi-1);
+    --terminal-green: var(--ce-ansi-2);
+    --terminal-yellow: var(--ce-ansi-3);
+    --terminal-blue: var(--ce-ansi-4);
+    --terminal-magenta: var(--ce-ansi-5);
+    --terminal-cyan: var(--ce-ansi-6);
+    --terminal-white: var(--ce-ansi-7);
+    --terminal-bright-black: var(--ce-ansi-8);
+    --terminal-bright-red: var(--ce-ansi-9);
+    --terminal-bright-green: var(--ce-ansi-10);
+    --terminal-bright-yellow: var(--ce-ansi-11);
+    --terminal-bright-blue: var(--ce-ansi-12);
+    --terminal-bright-magenta: var(--ce-ansi-13);
+    --terminal-bright-cyan: var(--ce-ansi-14);
+    --terminal-bright-white: var(--ce-ansi-15);
+}
+
+/* Respect OS dark mode before JS sets data-theme, on /noscript, or when data-theme="system". */
+:root:not([data-theme]),
+html[data-theme="system"] {
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]),
+    html[data-theme="system"] {
+        color-scheme: dark;
+        --ce-surface: #333333;
+        --ce-surface-elevated: #222222;
+        --ce-surface-subtle: #1e1e1e;
+        --ce-surface-hover: color-mix(in oklab, var(--ce-surface), white 8%);
+        --ce-text: #f2f2f2;
+        --ce-text-muted: #aaaaaa;
+        --ce-border: #444444;
+        --ce-border-subtle: #202122;
+        --ce-accent: #45bbe0;
+
+        --ce-output-bg: #1e1e1e;
+        --ce-output-compiling-bg: #101010;
+        --ce-output-fg: #f2f2f2;
+
+        --ce-form-check-border: #8c8c8c;
+        --ce-form-check-focus: #6ea8fe;
+        --ce-form-check-bg: #474747;
+
+        --ce-ansi-0: #4f5666;
+        --ce-ansi-1: #f85757;
+        --ce-ansi-2: #50d750;
+        --ce-ansi-3: #f9e131;
+        --ce-ansi-4: #4da6ff;
+        --ce-ansi-5: #de73ff;
+        --ce-ansi-6: #4cdee0;
+        --ce-ansi-7: #d4d4d4;
+        --ce-ansi-8: #7a8291;
+        --ce-ansi-9: #ff7b7b;
+        --ce-ansi-10: #73e673;
+        --ce-ansi-11: #ffeb5c;
+        --ce-ansi-12: #70b8ff;
+        --ce-ansi-13: #e899ff;
+        --ce-ansi-14: #76eaec;
+        --ce-ansi-15: #ffffff;
+    }
+}
+
+html[data-theme] .form-check-input {
+    --bs-form-check-bg: var(--ce-form-check-bg);
+    --bs-border-color: var(--ce-form-check-border);
+
+    &:focus {
+        border-color: var(--ce-form-check-focus);
+        box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--ce-form-check-focus) 50%, transparent);
+    }
+}

@@ -119,10 +119,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
     "mini-css-extract-plugin": "^2.10.2",
-    "monaco-editor-webpack-plugin": "^7.1.1",
     "npm-run-all": "^4.1.5",
-    "sass": "^1.108.2",
-    "sass-loader": "^17.1.1",
     "source-map-loader": "^5.0.0",
     "supertest": "^7.3.2",
     "terser-webpack-plugin": "^5.6.1",
@@ -143,6 +140,7 @@
   },
   "scripts": {
     "cypress": "cypress run",
+    "cypress:live": "cypress run --config-file cypress.live.config.ts",
     "lint": "biome check . --write",
     "lint-check": "biome check . --error-on-warnings",
     "test-coverage": "vitest run --coverage",
