@@ -371,6 +371,18 @@ describe('Pascal', () => {
             expect(asmLines).toContain('  .cfi_endproc');
         });
 
+        it('Should read the ARM source-line comment form', () => {
+            const asmLines = ['// [output.pas]', '// [13] Square := num * num + 14;', '\tmul\tw0,w0,w0'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '// [output.pas]',
+                '  .file 1 "output.pas"',
+                '// [13] Square := num * num + 14;',
+                '  .loc 1 13 0',
+                '\tmul\tw0,w0,w0',
+            ]);
+        });
+
         it('Should preserve full line numbers for [line:column] comments', () => {
             const asmLines = ['# [output.pas]', '# [14:1]', '# [123:5]', '// [7:2]'];
             compiler.preProcessLines(asmLines);
