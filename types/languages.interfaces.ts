@@ -65,6 +65,7 @@ export type LanguageKey =
     | 'gleam'
     | 'glsl'
     | 'go'
+    | 'h0'
     | 'haskell'
     | 'hlsl'
     | 'helion'

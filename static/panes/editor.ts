@@ -1927,10 +1927,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /**
      * Indent the way the settings ask, except where the language cannot be written that way: a recipe line in a
-     * Makefile has to begin with a tab, and make says only "missing separator" when it does not.
+     * Makefile has to begin with a tab, and make says only "missing separator" when it does not. H0 uses tabs as
+     * operand separators, so a space typed in their place changes the program.
      */
     private updateIndentationOptions(): void {
-        const needsTabs = this.currentLanguage?.id === 'makefile';
+        const needsTabs = this.currentLanguage?.id === 'makefile' || this.currentLanguage?.id === 'h0';
         this.editor.getModel()?.updateOptions({
             tabSize: this.settings.tabWidth,
             indentSize: this.settings.tabWidth,

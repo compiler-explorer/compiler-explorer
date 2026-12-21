@@ -99,6 +99,7 @@ export {GLSLCompiler} from './glsl.js';
 export {GM2Compiler} from './gm2.js';
 export {GnuCobolCompiler} from './gnucobol.js';
 export {GolangCompiler} from './golang.js';
+export {H0Compiler} from './h0.js';
 export {HaskellCompiler} from './haskell.js';
 export {HelionCompiler} from './helion.js';
 export {HLSLCompiler} from './hlsl.js';
