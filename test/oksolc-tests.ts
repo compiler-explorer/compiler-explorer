@@ -56,7 +56,7 @@ async function compile(output: object | undefined, options: string[] = []) {
     });
     const result = await compiler.runCompiler(
         'oksolc',
-        ['standard-json', '--no-cache', '-o', 'output.json', ...options, inputFilename],
+        ['standard-json', '--no-cache', '-o', 'output.json', ...options, path.basename(inputFilename)],
         inputFilename,
         {} as ExecutionOptionsWithEnv,
     );
@@ -75,7 +75,7 @@ describe('OksolcCompiler', () => {
             'output.json',
             '--solc-version',
             '0.8.36',
-            requestFilename,
+            'request.json',
         ]);
         const request = JSON.parse(await fs.readFile(requestFilename, 'utf8'));
         expect(request.sources).toEqual({'example.sol': {content: 'contract C {}'}});
