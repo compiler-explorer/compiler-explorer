@@ -1,0 +1,89 @@
+html body {
+    overflow: auto;
+    background-color: var(--ce-surface);
+    color: var(--ce-text);
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme]) {
+        nav.bg-light {
+            background-color: var(--ce-surface) !important;
+            border-bottom: 1px solid var(--ce-border);
+        }
+
+        .logo-pri {
+            fill: #67c52a !important;
+        }
+
+        .logo-sec {
+            fill: #999999 !important;
+        }
+
+        .link-primary {
+            color: #6ea8fe !important;
+        }
+
+        .btn-light {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-elevated);
+            border-color: var(--ce-border);
+        }
+
+        .dropdown-menu {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-elevated);
+            border-color: var(--ce-border);
+        }
+
+        .dropdown-item {
+            color: var(--ce-text);
+
+            &:hover,
+            &:focus {
+                color: var(--ce-text);
+                background-color: var(--ce-surface-subtle);
+            }
+        }
+
+        textarea,
+        input,
+        select {
+            color: var(--ce-text);
+            background-color: var(--ce-surface-subtle);
+            border-color: var(--ce-border);
+        }
+    }
+}
+
+form {
+    padding: 10px;
+}
+
+.form-pair-inlined {
+    min-height: 30px;
+}
+
+.form-pair-inlined label {
+    padding-right: 30px;
+}
+
+.form-pair-block * {
+    display: block;
+}
+
+nav.navbar.navbar-godbolt.navbar-expand-md.navbar-light.bg-light {
+    flex-flow: row wrap !important;
+}
+
+.noscriptdropdown a.dropdown-item {
+    display: inline-block;
+    width: auto;
+}
+
+.dropdown-item.language-option {
+    display: block;
+}
+
+textarea {
+    width: 100%;
+}

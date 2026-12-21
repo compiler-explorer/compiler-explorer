@@ -22,12 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import * as Sentry from '@sentry/browser';
 import GoldenLayout from 'golden-layout';
 
 import {type EventMap} from './event-map.js';
 import {EventDescriptor, type Hub} from './hub.js';
-import {SentryCapture} from './sentry.js';
+import {SentryCapture, SentryCaptureMessage} from './sentry.js';
 
 export type EventHubCallback<T extends unknown[]> = (...args: T) => void;
 
@@ -83,7 +82,7 @@ export class EventHub {
             try {
                 this.layoutEventHub.off(subscription.evt, subscription.fn, subscription.ctx);
             } catch (e) {
-                Sentry.captureMessage(`Can not unsubscribe from ${subscription.evt.toString()}`);
+                SentryCaptureMessage(`Can not unsubscribe from ${subscription.evt.toString()}`);
                 SentryCapture(e, 'event hub unsubscribe');
             }
         }

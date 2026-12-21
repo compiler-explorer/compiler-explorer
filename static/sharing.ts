@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {Modal} from 'bootstrap';
-import ClipboardJS from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
@@ -37,8 +36,6 @@ import {SentryCapture} from './sentry.js';
 import {Settings, SiteSettings} from './settings.js';
 
 import ClickEvent = JQuery.ClickEvent;
-
-import cloneDeep from 'lodash.clonedeep';
 
 export enum LinkType {
     Short = 0,
@@ -192,7 +189,7 @@ export class SharingBase {
             }
         }
 
-        config = cloneDeep(config);
+        config = structuredClone(config);
         filterComponentStateImpl(config);
         return config;
     }
@@ -207,7 +204,7 @@ export class Sharing extends SharingBase {
 
     private settings: SiteSettings;
 
-    private clippyButton: ClipboardJS | null;
+    private clippyAbort: AbortController | null;
     private readonly shareLinkDialog: HTMLElement;
 
     constructor(layout: GoldenLayout) {
@@ -225,7 +222,7 @@ export class Sharing extends SharingBase {
         });
         this.settings = Settings.getStoredSettings();
 
-        this.clippyButton = null;
+        this.clippyAbort = null;
 
         this.initButtons();
         this.initFullCallbacks();
@@ -319,14 +316,24 @@ export class Sharing extends SharingBase {
 
         const clippyElement = modal.find('button.clippy').get(0);
         if (clippyElement != null) {
-            this.clippyButton = new ClipboardJS(clippyElement);
-            this.clippyButton.on('success', e => {
-                this.displayTooltip(permalink, 'Link copied to clipboard');
-                e.clearSelection();
-            });
-            this.clippyButton.on('error', _e => {
-                this.displayTooltip(permalink, 'Error copying to clipboard');
-            });
+            this.clippyAbort?.abort();
+            const controller = new AbortController();
+            this.clippyAbort = controller;
+            clippyElement.addEventListener(
+                'click',
+                () => {
+                    const text = String(permalink.val() ?? '');
+                    if (!Sharing.isNavigatorClipboardAvailable()) {
+                        this.displayTooltip(permalink, 'Error copying to clipboard');
+                        return;
+                    }
+                    navigator.clipboard
+                        .writeText(text)
+                        .then(() => this.displayTooltip(permalink, 'Link copied to clipboard'))
+                        .catch(() => this.displayTooltip(permalink, 'Error copying to clipboard'));
+                },
+                {signal: controller.signal},
+            );
         }
 
         if (currentBind === LinkType.Embed) {
@@ -348,9 +355,9 @@ export class Sharing extends SharingBase {
     }
 
     private onCloseModalPane(): void {
-        if (this.clippyButton) {
-            this.clippyButton.destroy();
-            this.clippyButton = null;
+        if (this.clippyAbort) {
+            this.clippyAbort.abort();
+            this.clippyAbort = null;
         }
     }
 

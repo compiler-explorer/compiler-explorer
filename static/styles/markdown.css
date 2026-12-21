@@ -1,5 +1,5 @@
-// Shared markdown rendering styles
-// Used by components that render markdown content (e.g., explain view)
+/* Shared markdown rendering styles */
+/* Used by components that render markdown content (e.g., explain view) */
 
 .markdown-content {
     padding: 1rem;
@@ -11,8 +11,13 @@
         word-break: break-word;
     }
 
-    // Headers
-    h1, h2, h3, h4, h5, h6 {
+    /* Headers */
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
         margin-top: 1.5rem;
         margin-bottom: 1rem;
         font-weight: 600;
@@ -39,7 +44,7 @@
         font-size: 1rem;
     }
 
-    // Code blocks
+    /* Code blocks */
     pre {
         background-color: #f6f8fa;
         padding: 0.75rem;
@@ -50,7 +55,7 @@
     }
 
     code {
-        font-family: 'SF Mono', 'Courier New', Consolas, 'Liberation Mono', monospace;
+        font-family: "SF Mono", "Courier New", Consolas, "Liberation Mono", monospace;
         background-color: rgba(27, 31, 35, 0.05);
         padding: 0.125rem 0.25rem;
         border-radius: 3px;
@@ -64,14 +69,15 @@
         font-size: 0.9rem;
     }
 
-    // Tables
+    /* Tables */
     table {
         border-collapse: collapse;
         margin: 1rem 0;
         width: 100%;
         overflow: auto;
 
-        th, td {
+        th,
+        td {
             border: 1px solid #ddd;
             padding: 0.5rem 0.75rem;
         }
@@ -86,7 +92,7 @@
         }
     }
 
-    // Images
+    /* Images */
     img {
         max-width: 100%;
         height: auto;
@@ -94,7 +100,7 @@
         margin: 1rem auto;
     }
 
-    // Blockquotes
+    /* Blockquotes */
     blockquote {
         border-left: 0.25rem solid #dfe2e5;
         padding: 0 1rem;
@@ -110,8 +116,9 @@
         }
     }
 
-    // Lists
-    ul, ol {
+    /* Lists */
+    ul,
+    ol {
         padding-left: 2rem;
         margin-top: 0.75rem;
         margin-bottom: 0.75rem;
@@ -130,12 +137,12 @@
         }
     }
 
-    // Paragraphs
+    /* Paragraphs */
     p {
         margin: 0.75rem 0;
     }
 
-    // Horizontal rule
+    /* Horizontal rule */
     hr {
         height: 0.25em;
         margin: 1.5rem 0;
@@ -144,7 +151,7 @@
         border: 0;
     }
 
-    // Links
+    /* Links */
     a {
         color: #0366d6;
         text-decoration: none;
@@ -154,11 +161,12 @@
         }
     }
 
-    // Theme adjustments based on CE's dark mode
+    /* Theme adjustments based on CE's dark mode */
     [data-theme="dark"] & {
         color: #c9d1d9;
 
-        h1, h2 {
+        h1,
+        h2 {
             border-bottom-color: #30363d;
         }
 
@@ -172,7 +180,8 @@
         }
 
         table {
-            th, td {
+            th,
+            td {
                 border-color: #30363d;
             }
 
