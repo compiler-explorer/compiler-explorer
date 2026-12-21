@@ -91,7 +91,11 @@ export class GnuCobolCompiler extends BaseCompiler {
         const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const dirPath = path.join(path.dirname(outputFilename), 'handoff');
-        await fs.mkdir(dirPath, {recursive: true});
+        try {
+            await fs.mkdir(dirPath, {recursive: true});
+        } catch {
+            return {error: `a file named ${path.basename(dirPath)} is in the way of cobc's C`};
+        }
         const main = path.join(dirPath, `${path.parse(this.compileFilename).name}.c`);
         const output = this.filename(outputFilename);
         const options = unwrap(result.compilationOptions).map(option =>
@@ -100,6 +104,7 @@ export class GnuCobolCompiler extends BaseCompiler {
         const execOptions = this.getDefaultExecOptions();
         execOptions.customCwd = path.dirname(outputFilename);
         execOptions.env.SOURCE_DATE_EPOCH = '0';
+        execOptions.env.TZ = 'UTC';
         const written = await this.exec(this.compiler.exe, options, execOptions);
         if (written.code !== 0) return {error: "cobc couldn't write its C"};
         return {main, headers: [`${main}.h`, `${main}.l.h`], extraUnits: []};

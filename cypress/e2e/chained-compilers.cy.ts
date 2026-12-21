@@ -35,6 +35,9 @@ import {
 // CI has only gcc and clang, which can't hand on their output. So the C++ compilers are made to look like ones that
 // hand on C: their compiler info gets a hand-off language, their compiles hand on the source they were given, and a
 // downstream compile has its upstream replaced by that text, as the server would, before it goes on to the real server.
+// A test can add files beside the main one.
+let filesBeside: {filename: string; contents: string}[] = [];
+
 function stubHandoffs() {
     cy.intercept('GET', /\/api\/compilers\/c%2B%2B\?/, req => {
         req.continue(res => {
@@ -54,7 +57,7 @@ function stubHandoffs() {
                     res.body.handoff = {
                         lang: 'c',
                         mainFile: 'example.c',
-                        files: [{filename: 'example.c', contents: source}],
+                        files: [{filename: 'example.c', contents: source}, ...filesBeside],
                     };
             });
         }
@@ -79,6 +82,7 @@ function compileOutput() {
 beforeEach(() => {
     // Wide enough that the derived editor's tab, beside the source's, isn't in the overflow menu.
     cy.viewport(1800, 900);
+    filesBeside = [];
     stubHandoffs();
     visitPage();
 });
@@ -148,5 +152,12 @@ describe('Chained compilers', () => {
                 });
             });
         monacoEditorTextShouldContain(findPane('Editor #3').find('.monaco-editor'), 'cube:', 20000);
+    });
+
+    it("won't detach a hand-off with headers, which an ordinary editor can't hold", () => {
+        filesBeside = [{filename: 'example.h', contents: 'int square(int);'}];
+        compileOutput();
+        cy.contains('span.lm_title', 'C from').click();
+        cy.get('.derived-editor .detach').should('be.disabled');
     });
 });

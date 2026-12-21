@@ -68,6 +68,8 @@ export class DerivedEditor extends Editor {
     private upstreamOutput?: string;
     private upstreamName = '';
     private besideMain?: string;
+    // Files the main one includes, which an ordinary editor can't hold.
+    private filesBeside = false;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -248,6 +250,7 @@ export class DerivedEditor extends Editor {
             // Our compilers also take the files beside the main one and link the units, so they have to compile again
             // when only those changed.
             const others = handoff.files.filter(file => file.filename !== handoff.mainFile);
+            this.filesBeside = others.length > 0;
             const besideMain = JSON.stringify([others, handoff.extraUnitsDigest]);
             const besideChanged = besideMain !== this.besideMain;
             this.besideMain = besideMain;
@@ -270,12 +273,13 @@ export class DerivedEditor extends Editor {
         this.upstreamError = error;
         this.lineSources = undefined;
         this.besideMain = undefined;
+        this.filesBeside = false;
         this.show(`<${error}>`);
     }
 
     private show(source: string, force = false): void {
-        // A detached copy of an error message is no use to anyone.
-        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError);
+        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
