@@ -1,5 +1,3 @@
-@use 'sass:color';
-
 /* These colours from Cynthia Brewer's excellent page at
  * http://colorbrewer2.org/
  */
@@ -267,27 +265,22 @@
 }
 
 /* Gray shades */
-/*@for $i from 0 through 4 {
-    .pink- hashtag {$i} {
-        background: color.scale(#fae1fa, $lightness: -(($i + 1) * 2%));
-    }
-}*/
 .pink-0 {
-    background: color.adjust(#f9d8f9, $alpha: -0.35);
+    background: rgb(249 216 249 / 0.65);
 }
 
 .pink-1 {
-    background: color.adjust(#f7d0f7, $alpha: -0.35);
+    background: rgb(247 208 247 / 0.65);
 }
 
 .pink-2 {
-    background: color.adjust(#f6c7f6, $alpha: -0.35);
+    background: rgb(246 199 246 / 0.65);
 }
 
 .pink-3 {
-    background: color.adjust(#f4bef4, $alpha: -0.35);
+    background: rgb(244 190 244 / 0.65);
 }
 
 .pink-4 {
-    background: color.adjust(#f3b5f3, $alpha: -0.35);
+    background: rgb(243 181 243 / 0.65);
 }
