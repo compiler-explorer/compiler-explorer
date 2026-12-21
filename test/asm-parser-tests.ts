@@ -199,8 +199,15 @@ describe('AsmParser binary source corner cases', () => {
     });
 
     it('should drop an instruction with no source when library code is filtered', () => {
+        const kept = instructions([dump(), '0000000000000020 <bar>:', '/tmp/example.cpp:3', nop].join('\n'), {
+            libraryCode: true,
+        });
+        expect(kept.map(line => line.text.trim())).toEqual(['nop']);
+    });
+
+    it('should not filter library code from a binary without any line records', () => {
         const kept = instructions(dump(), {libraryCode: true});
-        expect(kept).toEqual([]);
+        expect(kept).toHaveLength(2);
     });
 
     it('should take the line record that follows each function label', () => {
