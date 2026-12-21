@@ -51,11 +51,15 @@ describe('clang hand-off', () => {
         const result = {code: 0, dirPath: dir, compilationOptions: ['-E', '-o', 'output.s']};
         const handoff = await (compiler as any).getHandoff(result, path.join(dir, 'output.s'), {});
         expect(handoff.lang).toEqual('c++');
-        expect(handoff.lineSources).toEqual({file: 'example.cpp', lines: [null, null, 2, 2]});
+        // Not example.cpp, which a compiler of the hand-off calls its own input.
+        expect(handoff.files[0].contents).toContain('# 2 "upstream.cpp" 2\n');
+        expect(handoff.lineSources).toEqual({file: 'upstream.cpp', lines: [null, null, 2, 2]});
     });
 
-    it('hands on LLVM IR, and nothing else', () => {
+    it('hands on LLVM IR, and preprocessed C or C++ as -x says, and nothing else', () => {
         expect(compiler.getHandoffLanguage(['-emit-llvm', '-S'])).toEqual('llvm');
+        expect(compiler.getHandoffLanguage(['-x', 'c', '-E'])).toEqual('c');
+        expect(compiler.getHandoffLanguage(['-xcuda', '-E'])).toHaveProperty('error');
         expect(compiler.getHandoffLanguage(['-S'])).toHaveProperty('error');
     });
 });

@@ -45,7 +45,9 @@ export class GCCCompiler extends BaseCompiler {
 
     override getHandoffLanguage(options: string[]) {
         if (!this.compiler.handoffFromOptions) return super.getHandoffLanguage(options);
-        return options.includes('-E') ? this.lang.id : {error: 'Only preprocessed output (-E) can be handed on'};
+        return options.includes('-E')
+            ? this.preprocessedLanguage(options)
+            : {error: 'Only preprocessed output (-E) can be handed on'};
     }
 
     // Preprocessed output's line markers say which lines came from the source.

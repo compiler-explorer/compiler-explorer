@@ -4534,6 +4534,7 @@ export class BaseCompiler {
             mainFile: files[0].filename,
             lineSources: this.getHandoffLineSources(files[0].contents),
         };
+        if (this.compiler.handoffFromOptions && handoff.lineSources) this.nameSourceApart(handoff, handoff.lineSources);
         if (outputs.extraUnits.length > 0) {
             // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
             // compile naming this one as its upstream needs them.
@@ -4593,6 +4594,30 @@ export class BaseCompiler {
             logger.error(`Can't read the hand-off of ${this.compiler.id}: ${e}`);
             return {error: UNREADABLE_HANDOFF};
         }
+    }
+
+    /** The language of a C or C++ compiler's preprocessed output (-E): its own, or the one -x names. */
+    protected preprocessedLanguage(options: string[]): string | {error: string} {
+        let lang: string = this.lang.id;
+        for (const [index, option] of options.entries()) {
+            const named = option === '-x' ? options[index + 1] : option.startsWith('-x') ? option.slice(2) : undefined;
+            if (named !== undefined) lang = named === 'none' ? this.lang.id : named;
+        }
+        return ['c', 'c++'].includes(lang) ? lang : {error: `Only preprocessed C or C++ can be handed on, not ${lang}`};
+    }
+
+    /**
+     * Preprocessed output's line markers name the source as example.cpp, which is also what a compiler of the hand-off
+     * calls its own input: gcc would quote that file's lines in its diagnostics. So they name it upstream.cpp instead.
+     */
+    private nameSourceApart(handoff: Handoff & {files: FiledataPair[]}, lineSources: {file: string}) {
+        const name = `upstream${path.extname(this.compileFilename)}`;
+        const marker = new RegExp(
+            `^(\\s*#(?:line)?\\s+\\d+\\s+")${this.compileFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+            'gm',
+        );
+        handoff.files[0].contents = handoff.files[0].contents.replace(marker, `$1${name}"`);
+        lineSources.file = name;
     }
 
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
@@ -5087,11 +5112,16 @@ but nothing was dumped. Possible causes are:
     /**
      * Masks the temporary directory in a whole output as for other compiler output, so it reads /app/example.cpp. A
      * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
-     * may print either separator, so mask both spellings.
+     * may print either separator, or escape the backslashes (a preprocessor's line markers), so mask every spelling.
      */
     protected maskTempDir(text: string, dirPath: string, mask = '/app/'): string {
         const masked = text.split(dirPath + path.sep).join(mask);
-        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join(mask);
+        if (path.sep === '/') return masked;
+        return masked
+            .split(dirPath.replaceAll(path.sep, '/') + '/')
+            .join(mask)
+            .split(dirPath.replaceAll('\\', '\\\\') + '\\\\')
+            .join(mask);
     }
 
     /** Throws if `filename` is not inside `dirPath`. */

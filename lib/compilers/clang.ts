@@ -71,7 +71,7 @@ export class ClangCompiler extends BaseCompiler {
 
     override getHandoffLanguage(options: string[]) {
         if (!this.compiler.handoffFromOptions) return super.getHandoffLanguage(options);
-        if (options.includes('-E')) return this.lang.id;
+        if (options.includes('-E')) return this.preprocessedLanguage(options);
         if (options.includes('-emit-llvm')) return 'llvm';
         return {error: 'Only preprocessed output (-E) or LLVM IR (-emit-llvm) can be handed on'};
     }
