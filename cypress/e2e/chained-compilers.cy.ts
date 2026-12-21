@@ -35,6 +35,9 @@ import {
 // CI has only gcc and clang, which can't hand on their output. So the C++ compilers are made to look like ones that
 // hand on C: their compiler info gets a hand-off language, their compiles hand on the source they were given, and a
 // downstream compile has its upstream replaced by that text, as the server would, before it goes on to the real server.
+// A test can give the hand-off's lines' sources.
+let lineSources: {file: string; lines: (number | null)[]} | undefined;
+
 function stubHandoffs() {
     cy.intercept('GET', /\/api\/compilers\/c%2B%2B\?/, req => {
         req.continue(res => {
@@ -55,6 +58,7 @@ function stubHandoffs() {
                         lang: 'c',
                         mainFile: 'example.c',
                         files: [{filename: 'example.c', contents: source}],
+                        lineSources,
                     };
             });
         }
@@ -79,6 +83,7 @@ function compileOutput() {
 beforeEach(() => {
     // Wide enough that the derived editor's tab, beside the source's, isn't in the overflow menu.
     cy.viewport(1800, 900);
+    lineSources = undefined;
     stubHandoffs();
     visitPage();
 });
@@ -148,5 +153,18 @@ describe('Chained compilers', () => {
                 });
             });
         monacoEditorTextShouldContain(findPane('Editor #3').find('.monaco-editor'), 'cube:', 20000);
+    });
+
+    it("marks the downstream compiler's errors of the upstream's source in its editor", () => {
+        // Valid C++ but not C, whose lines come from example.cpp2 as cppfront's would.
+        lineSources = {file: 'example.cpp2', lines: [null, 1]};
+        setupAndWaitForCompilation();
+        setMonacoEditorContent('#line 1 "example.cpp2"\nnamespace n { int f(); }');
+        openPaneFromCompiler('compile-output');
+        cy.wait('@downstreamCompile');
+        cy.window().should(win => {
+            const markers = win.monaco.editor.getModelMarkers({}).filter(m => m.owner.includes('compiler'));
+            expect(markers.map(m => m.startLineNumber)).to.include(1);
+        });
     });
 });
