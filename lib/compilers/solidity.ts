@@ -189,7 +189,10 @@ export class SolidityCompiler extends BaseCompiler {
                 .map(([name, data]) => {
                     // name is in the format of file:contract
                     // e.g. MyFile.sol:MyContract
-                    const [sourceName, contractName] = name.split(':');
+                    // Split at the last colon. A contract name never contains one, but a source path can, for example after a Windows drive letter.
+                    const separator = name.lastIndexOf(':');
+                    const sourceName = name.slice(0, separator);
+                    const contractName = name.slice(separator + 1);
 
                     // to make the asm more readable, we rename the
                     // tags (jumpdests) to show what function they're

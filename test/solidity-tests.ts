@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import type {CompilationEnvironment} from '../lib/compilation-env.js';
 import {SolidityCompiler} from '../lib/compilers/index.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
     solidity: {id: 'solidity' as LanguageKey},
@@ -81,5 +84,29 @@ describe('Solidity', () => {
         expect(result.stderr.map(line => line.text)).toEqual([
             'Warning: SPDX license identifier not provided in source file.',
         ]);
+    });
+
+    it('handles a contract whose source is a Windows absolute path', async () => {
+        const inputFilename = path.join(newTempDir(), 'example.sol');
+        await fs.writeFile(inputFilename, 'contract Square {}\n');
+        const libFile = 'C:\\libs\\Lib.sol';
+        const compiler = new SolidityCompiler(
+            makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+            env,
+        );
+        const result = await compiler.processAsm({
+            inputFilename,
+            asm: JSON.stringify({
+                sources: {[libFile]: {AST: {nodes: [{nodeType: 'ContractDefinition', name: 'Lib', nodes: []}]}}},
+                contracts: {
+                    [`${libFile}:Lib`]: {
+                        asm: {'.code': [{name: 'STOP', begin: 0, end: 1, source: 1}], '.data': {}},
+                        'generated-sources': [],
+                        'generated-sources-runtime': [],
+                    },
+                },
+            }),
+        });
+        expect(result.asm[0]).toEqual({text: '// Lib'});
     });
 });
