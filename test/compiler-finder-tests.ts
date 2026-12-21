@@ -240,9 +240,18 @@ describe('Compiler-finder remote compilers', () => {
         );
         const winprod = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'winprod', 'vcpp', true);
         const gpu = CompilerFinder.getRemoteInfo('https', 'alb.godbolt.org', 443, 'gpu', 'nvcc', false);
+        const {buildPath, ...oldWinprod} = CompilerFinder.getRemoteInfo(
+            'https',
+            'alb.godbolt.org',
+            443,
+            'winprod',
+            'oldvcpp',
+            true,
+        );
         const compilers = [
             {id: 'vcpp', lang: 'a-lang', semver: '19.0', remote: winprod},
             {id: 'nvcc', lang: 'a-lang', semver: '13.0', remote: gpu},
+            {id: 'oldvcpp', lang: 'a-lang', semver: '19.0', remote: oldWinprod},
         ] as any[];
         await finder.loadPrediscovered(compilers);
         expect(compilers[0].remote).toEqual(
@@ -250,6 +259,8 @@ describe('Compiler-finder remote compilers', () => {
         );
         expect(compilers[0].remote.target).toEqual('https://alb.godbolt.org:443');
         expect(compilers[1].remote).toEqual(gpu);
+        expect(compilers[2].remote.path).toEqual('/winstaging/api/compiler/oldvcpp/compile');
+        expect(compilers[2].remote.buildPath).toBeUndefined();
     });
 
     it('matches same-origin hosts exactly and case-insensitively', () => {

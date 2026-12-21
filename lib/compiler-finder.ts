@@ -115,7 +115,17 @@ export class CompilerFinder {
         const uriSchema = target.protocol.replace(/:$/, '');
         const port = target.port ? Number.parseInt(target.port, 10) : uriSchema === 'https' ? 443 : 80;
         const sameOrigin = remote.browserUrl === remote.basePath;
-        return CompilerFinder.getRemoteInfo(uriSchema, target.hostname, port, override, compilerId, sameOrigin);
+        const redirected = CompilerFinder.getRemoteInfo(
+            uriSchema,
+            target.hostname,
+            port,
+            override,
+            compilerId,
+            sameOrigin,
+        );
+        // Discovery from before the build route has no buildPath, and its absence is what says not to use the route.
+        if (!remote.buildPath) delete redirected.buildPath;
+        return redirected;
     }
 
     isSameOriginRemoteHost(host: string): boolean {
