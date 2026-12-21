@@ -334,7 +334,9 @@ export class DerivedEditor extends Editor {
         return super.collectOutputWidgets(
             output.flatMap(obj => {
                 if (!file || obj.tag?.file !== file) return [obj];
-                return this.linesFrom(obj.tag.line ?? 0).map(line => wholeLine(obj, line));
+                const lines = this.linesFrom(obj.tag.line ?? 0);
+                if (lines.length === 0) return [_.omit(obj, 'tag')];
+                return lines.map(line => wholeLine(obj, line));
             }),
         );
     }
