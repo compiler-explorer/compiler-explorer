@@ -17,9 +17,9 @@ FILEWATCHER_ARGS:=--watch --include "etc/config/*"
 # Doing it this way instead of NODE:=$(shell etc/scripts/find-node) means
 # if it fails, it stops the make process. As best I can tell there's no
 # way to get make to fail if a sub-shell command fails.
-# Depending on .node-version means bumping the pinned version re-resolves node;
+# Depending on .node-version and .minimum-node-version means bumping either re-resolves node;
 # if you switch node behind make's back, `rm .node-bin` (or `make clean`).
-.node-bin: etc/scripts/find-node .node-version
+.node-bin: etc/scripts/find-node .node-version .minimum-node-version
 	@etc/scripts/find-node .node-bin
 
 # All targets that need node must depend on this to ensure the NODE variable

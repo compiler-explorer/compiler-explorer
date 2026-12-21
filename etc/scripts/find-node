@@ -6,22 +6,26 @@
 #   1. $NODE_DIR/bin/node     -- explicit override; authoritative (errors if too old)
 #   2. node / nodejs on PATH  -- system node, and any version manager with shell
 #                                integration (fnm, asdf, nodenv, volta, an active nvm)
-#   3. a detected version manager, honouring .node-version -- the rescue path for
-#      nvm's off-PATH default, or a manager without `cd` auto-switching
+#   3. a detected version manager, trying the major pinned in .node-version and then
+#      the minimum's major -- the rescue path for nvm's off-PATH default, or a manager
+#      without `cd` auto-switching
 #
-# The minimum version lives in .node-version (the same file version managers read)
-# so there's a single source of truth. We compare the full major.minor.patch so a
-# node that satisfies .node-version also satisfies package.json's `engines` gate;
-# anything newer is fine. Version-manager *lookups* use the major only, since nvm/fnm
-# take a "22" prefix and resolve the newest installed 22.x -- which we then validate.
+# The minimum version lives in .minimum-node-version, which CI builds with to prove it
+# still works; it matches package.json's `engines` gate. .node-version is the version
+# we build and deploy with, and the one version managers pick by default; anything at
+# or above the minimum is fine. Version-manager *lookups* use a major only, since
+# nvm/fnm take a "22" prefix and resolve the newest installed 22.x -- which we then
+# validate.
 
 set -e
 OUT="$1"
 
 # shellcheck disable=SC1007  # `CDPATH= cd` is the intended empty-assignment idiom
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd -P)"
-MIN="$(sed 's/^v//; q' "${ROOT}/.node-version")"   # full minimum, e.g. 22.12.0
-MIN_MAJOR="${MIN%%.*}"                              # major only, for manager prefix lookups
+MIN="$(sed 's/^v//; q' "${ROOT}/.minimum-node-version")"   # full minimum, e.g. 22.22.2
+PINNED="$(sed 's/^v//; q' "${ROOT}/.node-version")"
+# Majors to ask version managers for, pinned first.
+MAJORS="${PINNED%%.*} ${MIN%%.*}"
 
 # Full version (major.minor.patch) of the node at $1, or empty if it can't be run.
 node_version() {
@@ -58,21 +62,26 @@ discover() {
     if usable "${_p}"; then echo "${_p}"; return 0; fi
   done
 
-  # nvm is a shell function, not a PATH binary, so source it and ask for the
-  # pinned major (a prefix like "22" resolves to the latest installed 22.x, which
+  # nvm is a shell function, not a PATH binary, so source it and ask for each
+  # major (a prefix like "22" resolves to the latest installed 22.x, which
   # usable() then version-checks). This is the case plain PATH discovery can't cover.
   _nvm="${NVM_DIR:-${HOME}/.nvm}/nvm.sh"
   if [ -s "${_nvm}" ]; then
-    # shellcheck disable=SC1090  # nvm.sh location is user-dependent
-    _p="$(. "${_nvm}" >/dev/null 2>&1 && nvm which "${MIN_MAJOR}" 2>/dev/null || true)"
-    if usable "${_p}"; then echo "${_p}"; return 0; fi
+    for _major in ${MAJORS}; do
+      # shellcheck disable=SC1090  # nvm.sh location is user-dependent
+      _p="$(. "${_nvm}" >/dev/null 2>&1 && nvm which "${_major}" 2>/dev/null || true)"
+      if usable "${_p}"; then echo "${_p}"; return 0; fi
+    done
   fi
 
-  # Other managers expose a binary that honours the local .node-version.
   if command -v fnm >/dev/null 2>&1; then
-    _p="$(fnm exec --using "${MIN_MAJOR}" -- node -p 'process.execPath' 2>/dev/null || true)"
-    if usable "${_p}"; then echo "${_p}"; return 0; fi
+    for _major in ${MAJORS}; do
+      _p="$(fnm exec --using "${_major}" -- node -p 'process.execPath' 2>/dev/null || true)"
+      if usable "${_p}"; then echo "${_p}"; return 0; fi
+    done
   fi
+
+  # These expose a binary that honours the local .node-version.
   if command -v nodenv >/dev/null 2>&1; then
     _p="$(nodenv which node 2>/dev/null || true)"
     if usable "${_p}"; then echo "${_p}"; return 0; fi
@@ -88,7 +97,7 @@ discover() {
 fail() {
   echo >&2 "$@"
   echo >&2
-  echo >&2 "Compiler Explorer needs node ${MIN} or newer (see .node-version)."
+  echo >&2 "Compiler Explorer needs node ${MIN} or newer (see .minimum-node-version)."
   echo >&2 "Install it from https://nodejs.org/, or:"
   echo >&2 "  - point NODE_DIR at an existing install (we use \$NODE_DIR/bin/node), or"
   echo >&2 "  - select it with your version manager (e.g. 'nvm use', 'fnm use')."

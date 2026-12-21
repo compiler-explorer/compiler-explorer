@@ -21,7 +21,7 @@ in the right direction.
 ## Node version
 
 **Compiler Explorer** currently targets [Node.js](https://nodejs.org/) version 26, so it's better if you do so as well
-when testing your changes locally.
+when testing your changes locally. It still runs on the older version in `.minimum-node-version`.
 
 > Note that this repository is compatible with `GitHub Codespaces` as well as `VS Code Dev Containers`. Opening your
 > cloned project with either of these options will ensure that your development environment is already set up and
