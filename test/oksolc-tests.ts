@@ -65,7 +65,7 @@ async function compile(output: object | undefined, options: string[] = []) {
 
 describe('OksolcCompiler', () => {
     it('sends the source as a Standard JSON request, with remappings in its settings', async () => {
-        const {dir, exec} = await compile({}, ['--solc-version', '0.8.36', '@lib/=/opt/lib/']);
+        const {dir, exec} = await compile({}, ['--allow-paths', 'example.sol', '@lib/=/opt/lib/']);
 
         const requestFilename = path.join(dir, 'request.json');
         expect(exec.mock.calls[0][1]).toEqual([
@@ -73,8 +73,8 @@ describe('OksolcCompiler', () => {
             '--no-cache',
             '-o',
             'output.json',
-            '--solc-version',
-            '0.8.36',
+            '--allow-paths',
+            'example.sol',
             requestFilename,
         ]);
         const request = JSON.parse(await fs.readFile(requestFilename, 'utf8'));
