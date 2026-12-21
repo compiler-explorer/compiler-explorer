@@ -46,6 +46,12 @@ export class SpiceCompiler extends BaseCompiler {
         this.compiler.supportsIntel = true;
         this.compiler.supportsIrView = true;
 
+        // Before v0.31.0 the linker is looked up only in system directories, where gcc is given gold's path in
+        // '-fuse-ld=', which gcc refuses. From v0.31.0 the linker comes from the PATH: the clang of extraPath.
+        if (Semver.lt(asSafeVer(this.compiler.semver), '0.31.0', true)) {
+            this.compiler.supportsExecute = false;
+        }
+
         // Before v0.24.4 there is no --output-container, so linking can only be avoided with --abort-after-dump.
         // That option was introduced in v0.19.3. Do not use it before that.
         const abortArgs = this.usesAbortAfterDump() ? ['--abort-after-dump'] : [];
