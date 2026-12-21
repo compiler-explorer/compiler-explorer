@@ -83,10 +83,11 @@ describe('Execution tests', async () => {
                 });
             });
             it('handles timeouts', async () => {
-                // ping blocks for about 5s, so the 10ms timeout always fires first.
+                // ping blocks for about 5s, so the 10ms timeout always fires first. Its output goes to nul, so a ping
+                // that outlives the kill holds no pipe open and can't delay the result.
                 await expect(
                     testExecOutput(
-                        exec.execute('cmd', ['/c', 'ping', '-n', '6', '127.0.0.1', '>nul'], {timeoutMs: 10}),
+                        exec.execute('cmd', ['/c', 'ping', '-n', '6', '127.0.0.1', '>nul', '2>&1'], {timeoutMs: 10}),
                     ),
                 ).resolves.toEqual({
                     code: 1,
