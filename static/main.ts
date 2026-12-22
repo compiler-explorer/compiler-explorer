@@ -102,6 +102,11 @@ const policyDocuments = {
     privacy: privacyDocument,
 };
 
+// As the editors do, falls back to a monospace font, and copes with a font name that CSS needs quotes around ("M+ 1m")
+function getFontStack(fonts: string): string {
+    return `${CSS.supports('font-family', fonts) ? fonts : JSON.stringify(fonts)}, monospace`;
+}
+
 function setupSettings(hub: Hub): [Themer, SiteSettings] {
     const eventHub = hub.layout.eventHub;
     const defaultSettings = {
@@ -111,7 +116,10 @@ function setupSettings(hub: Hub): [Themer, SiteSettings] {
 
     function onChange(newSettings: SiteSettings) {
         $('#settings').find('.editorsFFont').css('font-family', newSettings.editorsFFont);
-        document.documentElement.style.setProperty('--user-selected-font-stack', newSettings.editorsFFont);
+        document.documentElement.style.setProperty(
+            '--user-selected-font-stack',
+            getFontStack(newSettings.editorsFFont),
+        );
         currentSettings = newSettings;
         Settings.setStoredSettings(newSettings);
         eventHub.emit('settingsChange', newSettings);
