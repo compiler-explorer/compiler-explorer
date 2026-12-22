@@ -220,6 +220,30 @@ describe('Server Config Module', () => {
         });
     });
 
+    describe('request ids', () => {
+        async function idWith(requestIdHeader: string, sent: string) {
+            const webServer = express();
+            const router = express.Router();
+            setupBaseServerConfig(
+                {requestIdHeader, httpRoot: '/', trustProxy: false} as ServerOptions,
+                vi.fn(),
+                webServer,
+                router,
+            );
+            router.get('/id', (req, res) => res.json({id: logger.currentRequestId()}));
+            return (await request(webServer).get('/id').set('X-Request-Id', sent)).body.id;
+        }
+
+        it('come from the configured header', async () => {
+            expect(await idWith('X-Request-Id', 'an-id_==')).toBe('an-id_==');
+            expect(await idWith('X-Request-Id', 'not an id')).toBeUndefined();
+        });
+
+        it('are not used unless configured', async () => {
+            expect(await idWith('', 'an-id')).toBeUndefined();
+        });
+    });
+
     // Note: setupLoggingMiddleware is challenging to test due to issues with mocking morgan.token
     // and dependencies. The morgan token setup for GDPR IP anonymization requires complex mocking.
 

@@ -31,7 +31,7 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {logger, withoutRequestId} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 
 export class EventsWsBase {
@@ -179,7 +179,7 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = new WebSocket(this.events_url);
+        this.ws = withoutRequestId(() => new WebSocket(this.events_url));
 
         this.ws.on('open', () => {
             this.isConnected = true;

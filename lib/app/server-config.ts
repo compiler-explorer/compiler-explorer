@@ -31,7 +31,7 @@ import sanitize from 'sanitize-filename';
 
 import {unwrapString} from '../assert.js';
 import {cached, csp} from '../handlers/middleware.js';
-import {logger, makeLogStream} from '../logger.js';
+import {asRequestId, logger, makeLogStream, withRequestId} from '../logger.js';
 import {ClientOptionsSource} from '../options-handler.interfaces.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
@@ -51,6 +51,7 @@ export function setupBaseServerConfig(
     webServer: express.Express,
     router: Router,
 ): void {
+    if (options.requestIdHeader) webServer.use(requestIdFrom(options.requestIdHeader));
     webServer
         .set('trust proxy', options.trustProxy)
         .set('view engine', 'pug')
@@ -83,6 +84,15 @@ export function setupBaseServerConfig(
             logger.error('Internal server error:', err);
         }
     });
+}
+
+/** Marks what each request logs with the id that whatever is in front of us gave it in this header. */
+function requestIdFrom(header: string): express.Handler {
+    return (req: Request, res: Response, next: NextFunction) => {
+        const requestId = asRequestId(req.get(header));
+        if (requestId) withRequestId(requestId, next);
+        else next();
+    };
 }
 
 /**

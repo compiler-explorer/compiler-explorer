@@ -38,6 +38,7 @@ import {
     SqsWorkerMode,
     tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
+import {currentRequestId} from '../lib/logger.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
@@ -238,11 +239,11 @@ describe('An execution worker thread', () => {
         expect(sender.send).toHaveBeenCalledTimes(4);
     });
 
-    it('says it is running before it runs, only to a requester that asked', async () => {
+    it('says it is running before it runs, only to a requester that asked, and marks its log lines', async () => {
         const order: string[] = [];
         vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockResolvedValue();
         vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async () => {
-            order.push('execute');
+            order.push(`execute ${currentRequestId()}`);
             return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
         });
         vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
@@ -253,18 +254,18 @@ describe('An execution worker thread', () => {
         } as any;
         const environment = {ceProps: makeProps({})} as any;
         const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
-        const run = (guid: string, wantsStatus?: boolean) =>
+        const run = (guid: string, extra: {wantsStatus?: boolean; requestId?: string}) =>
             tryOneExecution(
-                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, wantsStatus})} as any,
+                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, ...extra})} as any,
                 environment,
                 sender,
                 pool,
             );
 
-        await run('asked', true);
-        await run('did-not-ask');
+        await run('asked', {wantsStatus: true, requestId: 'an-id'});
+        await run('did-not-ask', {});
 
-        expect(order).toEqual(['asked running', 'execute', 'execute']);
+        expect(order).toEqual(['asked running', 'execute an-id', 'execute did-not-ask']);
     });
 });
 
