@@ -67,7 +67,7 @@ import {
 } from '../compilation/compilation-request-parser.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {getCompilerTypeByKey} from '../compilers/index.js';
-import {logger} from '../logger.js';
+import {logger, quoteRequestId} from '../logger.js';
 import {ClientOptionsType} from '../options-handler.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -1130,7 +1130,7 @@ export class CompileHandler implements ICompileHandler {
                         logger.error('Error during compilation 4: ', error);
                     }
 
-                    error = `Internal Compiler Explorer error: ${error.stack || error}`;
+                    error = `${quoteRequestId('Internal Compiler Explorer error')}: ${error.stack || error}`;
                 }
                 return {
                     status: 200,

@@ -99,6 +99,14 @@ describe('Remote execution failure reporting', () => {
         expect(result.okToCache).toBe(false);
     });
 
+    it('quotes the request id, if there is one', async () => {
+        failWaiterWith(new RemoteExecutionTimeoutError());
+
+        const result = await withRequestId('an-id', () => makeEnv(ExecutionSpecialty.profile).execute({} as any));
+
+        expect(result.stderr[0].text).toEqual(`${remoteExecutionTimeoutMessage} (request id an-id)`);
+    });
+
     it('turns a benchmark away, queueing nothing, while the queue is full', async () => {
         const env = makeEnv(ExecutionSpecialty.profile) as any;
         env.maxQueued = 20;

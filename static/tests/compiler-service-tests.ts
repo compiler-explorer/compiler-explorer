@@ -106,6 +106,16 @@ describe('A request answered asynchronously', () => {
         }
     });
 
+    it('quotes the request id the router gave with an error', async () => {
+        let call: any;
+        vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+            call = settings;
+        }) as any);
+        const done = new CompilerService({on: () => {}} as any).submit({compiler: 'g', source: 'x', bypassCache: 1});
+        call.error({status: 408, responseJSON: {error: 'too slow', requestId: 'an-id'}}, 'error', '');
+        await expect(done).rejects.toThrow('Request failed: HTTP error code 408 (request id an-id)');
+    });
+
     it('asks again when a poll is lost on the way, but not when the job is gone', async () => {
         vi.useFakeTimers();
         try {

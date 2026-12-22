@@ -30,7 +30,7 @@ import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {asRequestId, logger, withRequestId} from '../logger.js';
+import {asRequestId, logger, quoteRequestId, withRequestId} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -331,10 +331,11 @@ async function runExecution(
                 code: -1,
                 stderr: [
                     {
-                        text:
+                        text: quoteRequestId(
                             e instanceof ExecutablePackageCacheMiss
                                 ? 'The program to run was not found in storage'
                                 : 'Internal error when remotely executing',
+                        ),
                     },
                 ],
                 stdout: [],

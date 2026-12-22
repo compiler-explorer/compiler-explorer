@@ -31,7 +31,7 @@ import sanitize from 'sanitize-filename';
 
 import {unwrapString} from '../assert.js';
 import {cached, csp} from '../handlers/middleware.js';
-import {asRequestId, logger, makeLogStream, withRequestId} from '../logger.js';
+import {asRequestId, logger, makeLogStream, quoteRequestId, withRequestId} from '../logger.js';
 import {ClientOptionsSource} from '../options-handler.interfaces.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
@@ -79,7 +79,10 @@ export function setupBaseServerConfig(
         res.status(status);
         // A route may already have marked its response cacheable before failing; a server error must not be cached.
         if (status >= 500) res.set('Cache-Control', 'no-store');
-        res.render('error', renderConfig({error: {code: status, message: message}}));
+        res.render(
+            'error',
+            renderConfig({error: {code: status, message: status >= 500 ? quoteRequestId(message) : message}}),
+        );
         if (status >= 500) {
             logger.error('Internal server error:', err);
         }
