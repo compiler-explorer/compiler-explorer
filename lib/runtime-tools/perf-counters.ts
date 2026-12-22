@@ -121,8 +121,11 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
 // raise any number of events, and each one costs time to note and to attribute.
 export const MAX_FLUSHES = 10000;
 
-// The size of the results file just after the program wrote to it, on the same clock that perf stamps its samples with.
-export type Flush = {timeNs: bigint; size: number};
+// The size of the results file after the program wrote to it. The times are on the clock that perf stamps its samples
+// with. The write was noted at timeNs, which is later than the write itself by however long this process was busy with
+// something else. It happened at writtenNs or up to a few milliseconds after, because the file's modification time is
+// only as fine as the kernel's tick.
+export type Flush = {timeNs: bigint; writtenNs: bigint; size: number};
 
 /** Notes when the program writes to its results file, and how big the file then is. */
 export class FlushWatcher {
@@ -142,9 +145,12 @@ export class FlushWatcher {
             this.watcher = fs.watch(homeDir, (event, filename) => {
                 if (event !== 'change' || filename !== BenchmarkOutputFilename || this.overflowed) return;
                 try {
+                    const {size, mtimeNs} = fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename), {bigint: true});
                     // The time after the size, so that every benchmark the size counts had finished by then.
-                    const {size} = fs.lstatSync(path.join(homeDir, BenchmarkOutputFilename));
-                    this.note(process.hrtime.bigint(), size);
+                    const timeNs = process.hrtime.bigint();
+                    // Date.now() is cut to a whole millisecond, so the next one makes sure this is not too short.
+                    const sinceWriteNs = BigInt(Date.now() + 1) * 1_000_000n - mtimeNs;
+                    this.note({timeNs, writtenNs: timeNs - sinceWriteNs, size: Number(size)});
                 } catch {
                     // The program removed the file, which leaves nothing to note.
                 }
@@ -160,7 +166,7 @@ export class FlushWatcher {
         }
     }
 
-    note(timeNs: bigint, size: number): void {
+    note(flush: Flush): void {
         if (this.overflowed) return;
         if (++this.events > this.maxFlushes) {
             this.overflowed = true;
@@ -168,7 +174,7 @@ export class FlushWatcher {
             return;
         }
         // The kernel can raise one write's event more than once, and a later event can cover several writes.
-        if (size !== this.flushes[this.flushes.length - 1]?.size) this.flushes.push({timeNs, size});
+        if (flush.size !== this.flushes[this.flushes.length - 1]?.size) this.flushes.push(flush);
     }
 
     close(): void {
@@ -180,7 +186,8 @@ export class FlushWatcher {
 // a little at a time could make this read much more than the file.
 const MAX_PARSED_BYTES = 32 * 1024 * 1024;
 
-// By this time, the first `finished` benchmarks had finished.
+// By this time, the first `finished` benchmarks had finished. If that is none, the time is no later than the first
+// benchmark's start.
 export type Progress = {timeNs: bigint; finished: number};
 
 /**
@@ -189,6 +196,12 @@ export type Progress = {timeNs: bigint; finished: number};
  * that, what each flush added. A write that stopped part way through an entry is not a flush, and what it added
  * doesn't parse until a later one finishes the entry. Several flushes can come in one event, which then counts them
  * all, and so a benchmark too quick to have an event of its own shows up as finishing along with the one before it.
+ *
+ * The first benchmark starts its timer straight after the header is written, and can run for some milliseconds before
+ * the header is noted. So the header's time is when it was written, not when it was noted.
+ * That time can be a few milliseconds early, so if the program times code of its own just before the header, up to that
+ * much of it is counted as the first benchmark's.
+ *
  * Returns undefined if the file was not written the way Google Benchmark writes it.
  */
 export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): Progress[] | undefined {
@@ -196,7 +209,7 @@ export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): 
     const finished: string[] = [];
     let readTo = 0;
     let parsedBytes = 0;
-    for (const {timeNs, size} of flushes) {
+    for (const {timeNs, writtenNs, size} of flushes) {
         // Google Benchmark only adds to the file.
         if (size < readTo || size > text.length) return undefined;
         parsedBytes += size - readTo;
@@ -215,7 +228,9 @@ export function progressOf(text: Buffer, flushes: Flush[], runNames: string[]): 
         }
         readTo = size;
         // A write part way through a report finishes nothing, and the benchmark's slices go on to the next.
-        if (progress.length === 0 || finished.length > before) progress.push({timeNs, finished: finished.length});
+        if (progress.length === 0 || finished.length > before) {
+            progress.push({timeNs: finished.length === 0 ? writtenNs : timeNs, finished: finished.length});
+        }
     }
     return progress;
 }
@@ -363,12 +378,6 @@ const NEGLIGIBLE_NS = 1e6;
  * sampled after the last flush, and would make a window of its own. The windows and the slices, ordered by their start,
  * are both in time order, so one pass over the two gives every slice its window.
  *
- * The header is the exception. Its flush is noted a little after it was written, and the first benchmark starts its
- * timer straight after writing it, so a timed slice can begin before the note and still be under way at it. Google
- * Benchmark times nothing before it has written the header, so that slice is taken to be the first benchmark's; a
- * program that calls the CPU clock itself before then can have one of its own there. A timed slice that was over
- * before the header was noted is still timed code that no benchmark owns.
- *
  * Each benchmark's CPU time in its final runs, where Google Benchmark's results say, is checked against the window's, to
  * catch a program that calls the CPU clock itself and so turns the timer's system calls odd where they are even.
  */
@@ -391,16 +400,10 @@ export function attributeSlices(
         counts: {},
     }));
     const byStart = [...slices].sort((a, b) => (a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0));
-    // When the header was noted, if the first flush was the header alone and not also a benchmark's report.
-    const headerNs = progress.length > 0 && progress[0].finished === 0 ? progress[0].timeNs : undefined;
     let windowIndex = 0;
     for (const slice of byStart) {
         while (windowIndex < progress.length && progress[windowIndex].timeNs < slice.startNs) windowIndex++;
-        // Only this slice goes on to the first benchmark's window: one that another thread began after it, and that
-        // was over before the header was noted, is still timed code that no benchmark owns.
-        const underWayAtHeader =
-            windowIndex === 0 && slice.kind === 'timed' && headerNs !== undefined && slice.timeNs > headerNs;
-        const window = windows[underWayAtHeader ? 1 : windowIndex];
+        const window = windows[windowIndex];
         if (slice.kind === 'idle') continue;
         if (slice.kind === 'boundary') {
             window.boundary++;
