@@ -827,25 +827,37 @@ export class CompileHandler implements ICompileHandler {
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
-        const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
-        // An upstream carries its own source and files, which stay out of the log as the request's do.
-        const upstream = rest.options?.compilerOptions?.upstream;
-        if (upstream) {
-            rest.options = {
-                ...rest.options,
-                compilerOptions: {
-                    ...rest.options.compilerOptions,
-                    upstream: {compiler: upstream.compiler, lang: upstream.lang},
-                },
-            };
-        }
+        const body = typeof req.body === 'object' ? req.body : {};
+        const {source, files} = body;
         const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
         logger.info(
             `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
                 ` query=${JSON.stringify(req.query)}` +
                 ` sourceLength=${(source ?? (typeof req.body === 'string' ? req.body : '')).length}` +
-                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(rest)}`,
+                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(CompileHandler.loggableBody(body, compiler))}`,
         );
+    }
+
+    // An allowlist: any field not named here may carry what the user wrote.
+    private static loggableBody(body: any, compiler: BaseCompiler) {
+        const {options} = body;
+        if (typeof options !== 'object' || options === null) {
+            // A form request names its arguments and each filter at the top level.
+            return _.pick(body, 'compiler', 'userArguments', ...Object.keys(compiler.getDefaultFilters()));
+        }
+        const upstream = options.compilerOptions?.upstream;
+        return {
+            compiler: body.compiler,
+            options: {
+                userArguments: options.userArguments,
+                filters: options.filters,
+                libraries: options.libraries,
+                tools: Array.isArray(options.tools)
+                    ? options.tools.map((tool: LegacyCompatibleActiveTool) => _.pick(tool, 'id', 'args'))
+                    : undefined,
+                compilerOptions: upstream && {upstream: _.pick(upstream, 'compiler', 'lang')},
+            },
+        };
     }
 
     parseRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver): ParsedRequest {
