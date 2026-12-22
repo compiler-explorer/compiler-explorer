@@ -58,6 +58,7 @@ import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
 import * as monacoConfig from '../monaco-config.js';
+import {findOpcode} from '../opcode-at-position.js';
 import {LanguageLibs} from '../options.interfaces.js';
 import {options} from '../options.js';
 import {getRegisterToolTip, shouldShowRegisterToolTip} from '../register-tooltips.js';
@@ -1145,12 +1146,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                         // This is useful for things like xtensa which define an instructionSet but have no docs associated
                         this.isAsmKeywordCtxKey.set(false);
                     } else {
-                        const currentWord = this.editor.getModel()?.getWordAtPosition(e.target.position);
-                        if (currentWord?.word) {
-                            this.isAsmKeywordCtxKey.set(
-                                this.isWordAsmKeyword(e.target.position.lineNumber, currentWord),
-                            );
-                        }
+                        this.isAsmKeywordCtxKey.set(this.getOpcodeAt(e.target.position) !== null);
                     }
 
                     const prevLineNumber = e.target.position.lineNumber - 1;
@@ -3808,22 +3804,23 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     this.updateDecorations();
                 }
             }
-            const hoverShowAsmDoc = this.settings.hoverShowAsmDoc;
-            if (
-                hoverShowAsmDoc &&
-                this.compiler?.supportsAsmDocs &&
-                this.isWordAsmKeyword(e.target.position.lineNumber, currentWord)
-            ) {
+            const opcode = this.getOpcodeAt(e.target.position);
+            if (this.settings.hoverShowAsmDoc && this.compiler?.supportsAsmDocs && opcode) {
                 try {
                     const response = await Compiler.getAsmInfo(
-                        currentWord.word,
+                        opcode.word,
                         unwrap(this.recentInstructionSet || this.compiler.instructionSet),
                         this.asmSyntax(),
                     );
                     if (!response) return;
                     this.decorations.asmToolTip = [
                         {
-                            range: range,
+                            range: new monaco.Range(
+                                e.target.position.lineNumber,
+                                opcode.startColumn,
+                                e.target.position.lineNumber,
+                                opcode.endColumn,
+                            ),
                             options: {
                                 isWholeLine: false,
                                 hoverMessage: [
@@ -3851,16 +3848,17 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return tokens.length > 0 ? tokens[0] : [];
     }
 
-    isWordAsmKeyword(lineNumber: number, word: monaco.editor.IWordAtPosition): boolean {
-        return this.getLineTokens(lineNumber).some(t => {
-            return t.offset + 1 === word.startColumn && this.asmKeywordTypes.includes(t.type);
-        });
+    getOpcodeAt(position: monaco.IPosition): monaco.editor.IWordAtPosition | null {
+        const tokens = this.getLineTokens(position.lineNumber);
+        if (tokens.length === 0) return null;
+        const lineContent = unwrap(this.editor.getModel()).getLineContent(position.lineNumber);
+        return findOpcode(tokens, lineContent, position.column, this.asmKeywordTypes);
     }
 
     async onAsmToolTip(ed: monaco.editor.ICodeEditor) {
         const pos = ed.getPosition();
         if (!pos || !ed.getModel()) return;
-        const word = ed.getModel()?.getWordAtPosition(pos);
+        const word = this.getOpcodeAt(pos) ?? ed.getModel()?.getWordAtPosition(pos);
         if (!word?.word) return;
         const opcode = word.word.toUpperCase();
 

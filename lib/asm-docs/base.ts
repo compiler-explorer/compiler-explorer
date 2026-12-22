@@ -40,4 +40,17 @@ export abstract class BaseAssemblyDocumentationProvider {
      * Implementors should return null if the instruction is not supported.
      */
     public abstract getInstructionInformation(instruction: string): AssemblyInstructionInfo | null;
+
+    /**
+     * Gather the information for an instruction as it is written in assembly output, where the mnemonic may carry
+     * dotted suffixes. Some are documented as instructions of their own (RISC-V's sext.w), others only without the
+     * suffix (Arm's bne.w, PTX's add.s32), so this looks up the longest name there is documentation for.
+     */
+    public findInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
+        for (let name = instruction; name; name = name.substring(0, name.lastIndexOf('.'))) {
+            const information = this.getInstructionInformation(name);
+            if (information) return information;
+        }
+        return null;
+    }
 }
