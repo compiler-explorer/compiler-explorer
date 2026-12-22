@@ -799,3 +799,44 @@ describe('Win32 demangler process limit', () => {
         expect(result.asm[2999].text).toEqual('  call demangled ?function_number_2999@@YAHXZ');
     });
 });
+
+describe('Win32 demangler quoted symbols', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('demangles every quoted symbol on a line', async () => {
+        const demangled: Record<string, string> = {
+            '?add@@YAHHH@Z': 'int add(int,int)',
+            '?sub@@YAHHH@Z': 'int sub(int,int)',
+        };
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'getDefaultExecOptions').mockReturnValue({env: {}} as any);
+        vi.spyOn(compiler, 'exec').mockImplementation(
+            async (_command, args) =>
+                ({
+                    code: 0,
+                    stdout: args
+                        .slice(1)
+                        .map((name: string) => `Undecoration of :- "${name}"\nis :- "${demangled[name]}"\n`)
+                        .join(''),
+                    stderr: '',
+                }) as any,
+        );
+
+        const demangler = new Win32Demangler('undname.exe', compiler);
+        const result = {
+            asm: [
+                {text: '"?add@@YAHHH@Z":                        # @"?add@@YAHHH@Z"'},
+                {text: '  mov "?add@@YAHHH@Z", "?sub@@YAHHH@Z"'},
+            ],
+        };
+
+        await demangler.process(result);
+
+        expect(result.asm).toEqual([
+            {text: 'int add(int,int):                        # @int add(int,int)'},
+            {text: '  mov int add(int,int), int sub(int,int)'},
+        ]);
+    });
+});
