@@ -32,6 +32,7 @@ import {
     remoteExecutionBusyMessage,
     remoteExecutionTimeoutMessage,
 } from '../../lib/execution/remote-execution-env.js';
+import {withRequestId} from '../../lib/logger.js';
 import {fakeProps} from '../../lib/properties.js';
 
 function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
@@ -60,6 +61,15 @@ describe('Remote execution limits', () => {
 
         expect(limitsFor(ExecutionSpecialty.profile)).toEqual([30_000, 60_000]);
         expect(limitsFor(ExecutionSpecialty.cpu)).toEqual([20_000, 0]);
+    });
+});
+
+describe('Remote execution request ids', () => {
+    it('go with the message, so that the execution host logs under the same one', async () => {
+        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
+        env.execQueue = {push: vi.fn()};
+        await withRequestId('an-id', () => env.queueRemoteExecution({}));
+        expect(env.execQueue.push.mock.calls[0][1].requestId).toEqual('an-id');
     });
 });
 

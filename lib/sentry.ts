@@ -25,7 +25,7 @@
 import * as Sentry from '@sentry/node';
 
 import {parse} from '../shared/stacktrace.js';
-import {logger} from './logger.js';
+import {currentRequestId, logger} from './logger.js';
 import {PropertyGetter} from './properties.interfaces.js';
 
 function shouldRedactRequestData(data: unknown) {
@@ -53,6 +53,8 @@ export function SetupSentry(
         dataCollection: {frameContextLines: 7},
         attachStacktrace: false,
         beforeSend(event) {
+            const requestId = currentRequestId();
+            if (requestId) event.tags = {...event.tags, request_id: requestId};
             if (event.request?.data && shouldRedactRequestData(event.request.data)) {
                 event.request.data = {redacted: true};
             }
