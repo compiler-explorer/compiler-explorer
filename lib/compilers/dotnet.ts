@@ -25,25 +25,47 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import {splitArguments} from '../../shared/common-utils.js';
 import type {
     CompilationResult,
     ExecutionOptions,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType, type ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, c_value_placeholder} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {AssemblyName, DotnetExtraConfiguration} from '../execution/dotnet-execution-env.js';
 import {IExecutionEnvironment} from '../execution/execution-env.interfaces.js';
+import type {ClientOptionsType} from '../options-handler.js';
 import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
 import {DotNetAsmParser} from '../parsers/asm-parser-dotnet.js';
 import {DotNetPdbParser, type DotNetSourceMapping} from '../parsers/pdb-parser-dotnet.js';
 import * as utils from '../utils.js';
+import {type BaseParser, DotNetParser} from './argument-parsers.js';
 
 type DotNetCompilationResult = CompilationResult & {dotnetSourceMapping?: DotNetSourceMapping};
+
+// Standard Roslyn C# (`csc.dll`) single-token switches (leading `-` or `/`, never `--`).
+// Flags shared with or owned by downstream .NET tools (e.g. `-O`, `--optimize`, `--feature:...`, `-r`, `-p`, `-t`,
+// `-lv`, `-il`, `-bytes`) and host file-path switches (`@...`, `-out:`, `-doc:`, etc.) are intentionally excluded;
+// `-compopt` / `--compiler-options` remains available as an explicit override for any switch.
+const CSHARP_COMPILER_OPTION_RE = new RegExp(
+    '^[-/](' +
+        [
+            '(?:optimize|checked|unsafe|deterministic|highentropyva|nostdlib|parallel|skipanalyzers|utf8output|delaysign|publicsign)[+-]?',
+            'o[+-]',
+            '(?:noconfig|nologo|fullpaths|errorendlocation|reportanalyzer|refonly)',
+            '(?:debug|nullable)(?:[+-]|:.+)?',
+            'warnaserror(?:[+-](?::.+)?|:.+)?',
+            '(?:define|d|langversion|features|target|t|platform|main|m|warn|w|nowarn|warnnotaserror|filealign|baseaddress|subsystemversion|checksumalgorithm|preferreduilang|instrument):.+',
+        ].join('|') +
+        ')$',
+    'i',
+);
 
 class DotNetCompiler extends BaseCompiler {
     private readonly sdkBaseDir: string;
@@ -74,6 +96,63 @@ class DotNetCompiler extends BaseCompiler {
 
         this.asm = new DotNetAsmParser();
         this.disassemblyLoaderPath = path.join(this.clrBuildDir, 'DisassemblyLoader', 'DisassemblyLoader.dll');
+    }
+
+    protected override getArgumentParserClass(): typeof BaseParser {
+        return DotNetParser;
+    }
+
+    override async initialise(
+        mtime: Date,
+        clientOptions: ClientOptionsType,
+        isPrediscovered = false,
+    ): Promise<BaseCompiler | null> {
+        const compiler = await super.initialise(mtime, clientOptions, isPrediscovered);
+        if (compiler && !isPrediscovered && this.compiler.cachedPossibleArguments) {
+            this.possibleArguments.populateOptions(this.compiler.cachedPossibleArguments);
+            delete this.compiler.cachedPossibleArguments;
+        }
+        return compiler;
+    }
+
+    override async populatePossibleOverrides() {
+        await super.populatePossibleOverrides();
+
+        const compilerToolName: Partial<Record<LanguageKey, string>> = {
+            csharp: 'C# compiler (csc)',
+            vb: 'Visual Basic compiler (vbc)',
+            fsharp: 'F# compiler (fsc)',
+            il: 'IL assembler (ilasm)',
+        };
+        const toolLabel = compilerToolName[this.lang.id] ?? '.NET compiler';
+        const csharpHint =
+            this.lang.id === 'csharp'
+                ? ' Standard C# flags (e.g. -optimize-, -checked+, -define:TEST) also work directly in the main Compiler options box.'
+                : '';
+
+        this.compiler.possibleOverrides ??= [];
+        this.compiler.possibleOverrides.push({
+            type: 'string',
+            name: CompilerOverrideType.compiler_options,
+            display_title: `${toolLabel} flags`,
+            description: `Options forwarded directly to the ${toolLabel}.${csharpHint}`,
+            flags: ['--compiler-options', c_value_placeholder],
+        });
+    }
+
+    override changeOptionsBasedOnOverrides(options: string[], overrides: ConfiguredOverrides): string[] {
+        const remainingOverrides: ConfiguredOverrides = [];
+        for (const override of overrides) {
+            if (override.name === CompilerOverrideType.compiler_options && override.value) {
+                // Split multi-flag override text once here so partitionOptions() never double-splits quoted user args.
+                for (const flag of splitArguments(override.value)) {
+                    options.push('--compiler-options', flag);
+                }
+            } else {
+                remainingOverrides.push(override);
+            }
+        }
+        return super.changeOptionsBasedOnOverrides(options, remainingOverrides);
     }
 
     async getCompilerInfo(lang: LanguageKey): Promise<DotNetCompilerInfo> {
@@ -155,25 +234,134 @@ class DotNetCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
     ) {
         const compilerInfo = await this.getCompilerInfo(this.lang.id);
-        const compilerOptions = this.extractCompilerOptions(options);
+        const compilerOptions = this.extractCompilerOptions(options, inputFilename);
         return await this.buildToDll(compiler, compilerInfo, inputFilename, execOptions, compilerOptions, true);
     }
 
-    extractCompilerOptions(options: string[]): string[] {
+    protected isRecognizedCompilerOption(option: string): boolean {
+        return this.lang.id === 'csharp' && CSHARP_COMPILER_OPTION_RE.test(option);
+    }
+
+    /**
+     * Partition user options before `inputFilename` into IL compiler options, downstream tool options,
+     * and runtime environment variable overrides while preserving `-compopt` / `--compiler-options`.
+     */
+    protected partitionOptions(options: string[], inputFilename?: string) {
+        const isCoreRun = this.compiler.group === 'dotnetcoreclr';
+        const isMono = this.compiler.group === 'dotnetmono';
+        const inputBasename = inputFilename ? path.basename(inputFilename) : undefined;
+
         const compilerOptions: string[] = [];
-        while (options.length > 0) {
-            const currentOption = options.shift();
+        const toolOptions: string[] = [];
+        const envVars: string[] = [];
+
+        let overrideDiffable = false;
+        let overrideDisasm = false;
+        let overrideAssembly = false;
+        let overrideTiered = false;
+        let codegenArch = 'x64';
+
+        const takeValue = (idx: number): [string | undefined, number] => {
+            const next = options[idx + 1];
+            if (!next || (inputBasename && next.includes(inputBasename))) {
+                return [undefined, idx];
+            }
+            return [next, idx + 1];
+        };
+
+        const recordJitFlag = (flagNameUpper: string) => {
+            if (flagNameUpper === 'TIEREDCOMPILATION') {
+                overrideTiered = true;
+            } else if (flagNameUpper === 'JITDISASM') {
+                overrideDisasm = true;
+            } else if (flagNameUpper === 'JITDISASMASSEMBLIES') {
+                overrideAssembly = true;
+            } else if (flagNameUpper === 'JITDIFFABLEDASM' || flagNameUpper === 'JITDISASMDIFFABLE') {
+                overrideDiffable = true;
+            }
+        };
+
+        for (let i = 0; i < options.length; i++) {
+            const currentOption = options[i];
             if (!currentOption) {
                 continue;
             }
+
+            // options before the input filename are user options
+            if (inputBasename && currentOption.includes(inputBasename)) {
+                break;
+            }
+
             if (currentOption === '-compopt' || currentOption === '--compiler-options') {
-                const value = options.shift();
+                const [value, nextIdx] = takeValue(i);
+                i = nextIdx;
                 if (value) {
                     compilerOptions.push(value);
                 }
+                continue;
             }
+
+            if ((isCoreRun || isMono) && (currentOption === '-e' || currentOption === '--env')) {
+                const [envVar, nextIdx] = takeValue(i);
+                i = nextIdx;
+                if (envVar) {
+                    const [name] = envVar.split('=');
+                    const normalizedName = name.trim().toUpperCase();
+                    if (normalizedName.startsWith('DOTNET_')) {
+                        recordJitFlag(normalizedName.slice('DOTNET_'.length));
+                    }
+                    envVars.push(envVar);
+                }
+                continue;
+            }
+
+            if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
+                toolOptions.push(currentOption);
+                const [value, nextIdx] = takeValue(i);
+                i = nextIdx;
+                if (value) {
+                    toolOptions.push(value);
+                    const eqIdx = value.indexOf('=');
+                    if (eqIdx > 0) {
+                        recordJitFlag(value.slice(0, eqIdx).trim().toUpperCase());
+                    }
+                }
+                continue;
+            }
+
+            if (currentOption === '--targetarch') {
+                toolOptions.push(currentOption);
+                const [value, nextIdx] = takeValue(i);
+                i = nextIdx;
+                if (value) {
+                    toolOptions.push(value);
+                    codegenArch = value.trim().toLowerCase();
+                }
+                continue;
+            }
+
+            if (this.isRecognizedCompilerOption(currentOption)) {
+                compilerOptions.push(currentOption);
+                continue;
+            }
+
+            toolOptions.push(currentOption);
         }
-        return compilerOptions;
+
+        return {
+            compilerOptions,
+            toolOptions,
+            envVars,
+            overrideDiffable,
+            overrideDisasm,
+            overrideAssembly,
+            overrideTiered,
+            codegenArch,
+        };
+    }
+
+    extractCompilerOptions(options: string[], inputFilename?: string): string[] {
+        return this.partitionOptions(options, inputFilename).compilerOptions;
     }
 
     async buildToDll(
@@ -602,83 +790,17 @@ do()
         const isAot = this.compiler.group === 'dotnetnativeaot';
         const isMono = this.compiler.group === 'dotnetmono';
         const isCrossgen2 = this.compiler.group === 'dotnetcrossgen2';
-        const toolOptions: string[] = [];
-        const compilerOptions = this.extractCompilerOptions([...options]);
-
-        let overrideDiffable = false;
-        let overrideDisasm = false;
-        let overrideAssembly = false;
-        let overrideTiered = false;
-        let codegenArch = 'x64';
-
-        while (options.length > 0) {
-            const currentOption = options.shift();
-            if (!currentOption) {
-                continue;
-            }
-
-            // options before the input filename are user options
-            if (currentOption.includes(path.basename(inputFilename))) {
-                break;
-            }
-
-            if (currentOption === '-compopt' || currentOption === '--compiler-options') {
-                options.shift(); // skip the value for this option, we don't need it
-                continue;
-            }
-
-            if ((isCoreRun || isMono) && (currentOption === '-e' || currentOption === '--env')) {
-                const envVar = options.shift();
-                if (envVar) {
-                    const [name] = envVar.split('=');
-                    const normalizedName = name.trim().toUpperCase();
-                    if (normalizedName === 'DOTNET_TIEREDCOMPILATION') {
-                        overrideTiered = true;
-                    }
-                    if (normalizedName === 'DOTNET_JITDISASM') {
-                        overrideDisasm = true;
-                    }
-                    if (normalizedName === 'DOTNET_JITDISASMASSEMBLIES') {
-                        overrideAssembly = true;
-                    }
-                    if (normalizedName === 'DOTNET_JITDIFFABLEDASM' || normalizedName === 'DOTNET_JITDISASMDIFFABLE') {
-                        overrideDiffable = true;
-                    }
-                    envVarFileContents.push(envVar);
-                }
-            } else {
-                toolOptions.push(currentOption);
-                if (currentOption === '--codegenopt' || currentOption === '--codegen-options') {
-                    const value = options.shift();
-                    if (value) {
-                        toolOptions.push(value);
-                        const normalizedValue = value.trim().toUpperCase();
-                        if (normalizedValue.startsWith('TIEREDCOMPILATION=')) {
-                            overrideTiered = true;
-                        }
-                        if (normalizedValue.startsWith('JITDISASM=')) {
-                            overrideDisasm = true;
-                        }
-                        if (normalizedValue.startsWith('JITDISASMASSEMBLIES=')) {
-                            overrideAssembly = true;
-                        }
-                        if (
-                            normalizedValue.startsWith('JITDIFFABLEDASM=') ||
-                            normalizedValue.startsWith('JITDISASMDIFFABLE=')
-                        ) {
-                            overrideDiffable = true;
-                        }
-                    }
-                }
-                if (currentOption === '--targetarch') {
-                    const value = options.shift();
-                    if (value) {
-                        toolOptions.push(value);
-                        codegenArch = value.trim().toLowerCase();
-                    }
-                }
-            }
-        }
+        const {
+            compilerOptions,
+            toolOptions,
+            envVars,
+            overrideDiffable,
+            overrideDisasm,
+            overrideAssembly,
+            overrideTiered,
+            codegenArch,
+        } = this.partitionOptions(options, inputFilename);
+        envVarFileContents.push(...envVars);
 
         const needCodegenOptions = isCrossgen2 || isAot;
 
