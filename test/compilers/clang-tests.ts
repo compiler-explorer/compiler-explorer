@@ -28,6 +28,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {ClangCompiler, ClangCudaCompiler} from '../../lib/compilers/index.js';
+import {splitArguments} from '../../shared/common-utils.js';
 import {makeCompilationEnvironment} from '../utils.js';
 
 describe('clang tests', () => {
@@ -272,7 +273,7 @@ describe('clang cross-compile libc++ include workaround', () => {
     });
 });
 
-describe('clang-cuda cmake tests', () => {
+describe('clang-cuda tests', () => {
     const languages = {cuda: {id: 'cuda'}};
     const makeCompiler = (options: string) =>
         new ClangCudaCompiler(
@@ -303,5 +304,23 @@ describe('clang-cuda cmake tests', () => {
 
     it('adds nothing when no cuda path is given', () => {
         expect(makeCompiler('--cuda-gpu-arch=sm_90').getExtraCMakeArgs(request())).toEqual([]);
+    });
+
+    it.each([
+        ['', '--cuda-gpu-arch=sm_90'],
+        ['-O2', '--cuda-gpu-arch=sm_90 -O2'],
+        ['--cuda-gpu-arch=sm_75', '--cuda-gpu-arch=sm_75'],
+        ['--offload-arch=sm_75', '--offload-arch=sm_75'],
+    ])('compiles for the GPU architecture the user names, if any: "%s"', (userOptions, expected) => {
+        const args = makeCompiler('--cuda-device-only --cuda-gpu-arch=sm_90').prepareArguments(
+            splitArguments(userOptions),
+            {},
+            {},
+            'example.cu',
+            'output.s',
+            [],
+            [],
+        );
+        expect(args.slice(args.indexOf('--cuda-device-only') + 1, -1)).toEqual(expected.split(' '));
     });
 });
