@@ -45,9 +45,10 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/^<.*>$/, {token: 'annotation'}],
                 // inline comments
                 [/\/\*/, 'comment', '@comment'],
-                // CL style data definition. The name can't contain a quote, but the data can contain anything, so this has to
-                // come before the label definitions, which would take a colon in a string for the end of a label.
-                [/^[^\s'#;/][^']*?(?=\s+D[BDWQ]\s)/, {token: 'type.identifier', next: '@rest'}],
+                // CL style data definition. The name can't contain a quote or a comment, but the data can contain anything,
+                // so this has to come before the label definitions, which would take a colon in a string for the end of a
+                // label.
+                [/^[^\s'#;/][^';]*?(?=\s+D[BDWQ]\s)/, {token: 'type.identifier', next: '@rest'}],
                 // Label definition (anything looking like a label, followed by anything that's not valid in a demangled
                 // identifier, until we get to a colon followed by any whitespace. This is to avoid finding the colon in
                 // a scoped (blah::foo) identifier.

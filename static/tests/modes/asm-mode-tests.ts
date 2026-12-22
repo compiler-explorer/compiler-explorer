@@ -159,5 +159,10 @@ describe('asm mode', () => {
         for (const line of ["; note DB 'x'", '; foo PROC', '# note DB 1', '// note DB 1']) {
             expect(tokens(line)).toEqual([[[line, 'comment']]]);
         }
+        expect(tokens('foo PROC ; note DB 1')[0]).toEqual([
+            ['foo', 'type.identifier'],
+            ['PROC', 'keyword'],
+            ['; note DB 1', 'comment'],
+        ]);
     });
 });
