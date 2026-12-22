@@ -106,6 +106,23 @@ describe('A compilation worker receiving a message', () => {
     });
 });
 
+describe('A compilation worker receiving a request too large for the queue', () => {
+    it('fetches it from S3 under its request id', async () => {
+        const overflow = {type: 's3-overflow', guid: 'g1', requestId: 'an-id', s3Bucket: 'b', s3Key: 'k'};
+        const queue = makeCompilationQueue(makeFakeSqs({Body: JSON.stringify(overflow)}));
+        let id: string | undefined;
+        (queue as any).s3 = {
+            getObject: async () => {
+                id = currentRequestId();
+                return {Body: {transformToString: async () => JSON.stringify({guid: 'g1'})}};
+            },
+        };
+
+        expect((await queue.pop())?.guid).toEqual('g1');
+        expect(id).toEqual('an-id');
+    });
+});
+
 describe('An execution worker receiving a message', () => {
     it('deletes it and hands it on while running normally', async () => {
         const fake = makeFakeSqs({Body: JSON.stringify({guid: 'g1'})});

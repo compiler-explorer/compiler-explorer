@@ -83,6 +83,7 @@ export type RemoteCompilationRequest = {
 export type S3OverflowMessage = {
     type: 's3-overflow';
     guid: string;
+    requestId?: string;
     compilerId: string;
     s3Bucket: string;
     s3Key: string;
@@ -357,7 +358,10 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
                         );
 
                         try {
-                            const compilationRequest = await this.fetchFromS3(parsed.s3Bucket, parsed.s3Key);
+                            const compilationRequest = await withRequestId(
+                                asRequestId(parsed.requestId) ?? parsed.guid,
+                                () => this.fetchFromS3(parsed.s3Bucket, parsed.s3Key),
+                            );
 
                             if (compilationRequest) {
                                 const sentTimestamp = queued_message.Attributes?.SentTimestamp;
