@@ -811,6 +811,20 @@ describe('perf counters in the run', () => {
             expect(result.okToCache).toBe(true);
         });
 
+        it('counts all of the first benchmark when the header is noted several samples late', async () => {
+            // Two threads, each with whole timed slices that were over before the header was noted.
+            const threads = [...scriptLines(7, 0, slices), ...scriptLines(8, 0, slices)];
+            vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: script(threads)});
+            const watcher = flushes();
+            watcher.flushes[0].timeNs = flushAfter(6);
+            const result = newResult();
+            await addPerfCounters(result, home, settings, 1200, watcher, []);
+            const block = blockOf(result).ce_perf_counters;
+            expect(block.unavailable).toBeUndefined();
+            expect(block.benchmarks.BM_A).toMatchObject({cpuNs: 60000000, counts: {instructions: 180000000}});
+            expect(block.benchmarks.BM_B).toMatchObject({cpuNs: 80000000, counts: {instructions: 240000000}});
+        });
+
         it('never takes more time than the annotation is given, or than perfCountersTimeoutMs', async () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             await addPerfCounters(newResult(), home, settings, 5000, flushes(), []);
