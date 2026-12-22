@@ -395,6 +395,10 @@ function getCudaPath(args: string[]): string | undefined {
     return arg ? arg.substring('--cuda-path='.length) : undefined;
 }
 
+function isGpuArchOption(option: string): boolean {
+    return option.startsWith('--cuda-gpu-arch=') || option.startsWith('--offload-arch=');
+}
+
 export class ClangCudaCompiler extends ClangCompiler {
     static override get key() {
         return 'clang-cuda';
@@ -417,6 +421,17 @@ export class ClangCudaCompiler extends ClangCompiler {
         const args = super.getExtraCMakeArgs(key);
         const cudaPath = getCudaPath(key.options) ?? getCudaPath(splitArguments(this.compiler.options));
         return cudaPath ? [...args, `-DCUDAToolkit_ROOT=${cudaPath}`] : args;
+    }
+
+    override fixIncompatibleOptions(
+        options: string[],
+        userOptions: string[],
+        overrides: ConfiguredOverrides,
+    ): [string[], ConfiguredOverrides] {
+        // Clang compiles for every GPU architecture it is given, and refuses to write more than one to a single
+        // output file, so an architecture the user names has to replace the configured one.
+        if (userOptions.some(isGpuArchOption)) options = options.filter(option => !isGpuArchOption(option));
+        return super.fixIncompatibleOptions(options, userOptions, overrides);
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
