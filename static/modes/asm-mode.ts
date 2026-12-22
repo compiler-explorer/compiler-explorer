@@ -47,7 +47,7 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/\/\*/, 'comment', '@comment'],
                 // CL style data definition. The name can't contain a quote, but the data can contain anything, so this has to
                 // come before the label definitions, which would take a colon in a string for the end of a label.
-                [/^[^\s'][^']*?(?=\s+D[BDWQ]\s)/, {token: 'type.identifier', next: '@rest'}],
+                [/^[^\s'#;/][^']*?(?=\s+D[BDWQ]\s)/, {token: 'type.identifier', next: '@rest'}],
                 // Label definition (anything looking like a label, followed by anything that's not valid in a demangled
                 // identifier, until we get to a colon followed by any whitespace. This is to avoid finding the colon in
                 // a scoped (blah::foo) identifier.
@@ -61,7 +61,7 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // backtracking and then a lookahead to ensure we don't consume the definition. As a nod to efficiency
                 // we assume the line has to start with a non-whitespace character before we go all back-tracky.
                 // See https://github.com/compiler-explorer/compiler-explorer/issues/1645 for examples.
-                [/^\S.*?(?=\s+(PROC|ENDP|D[BDWQ]))/, {token: 'type.identifier', next: '@rest'}],
+                [/^[^\s#;/].*?(?=\s+(PROC|ENDP|D[BDWQ]))/, {token: 'type.identifier', next: '@rest'}],
                 // Constant definition
                 [/^[.a-zA-Z0-9_$?@][^=]*=/, {token: 'type.identifier'}],
                 // CL style data definition with no label (continues the one on the line above)

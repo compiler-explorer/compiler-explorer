@@ -154,4 +154,10 @@ describe('asm mode', () => {
         ]);
         expect(rows[1][0]).toEqual(['ret', 'keyword']);
     });
+
+    it('does not take a comment that mentions DB or PROC for a definition', () => {
+        for (const line of ["; note DB 'x'", '; foo PROC', '# note DB 1', '// note DB 1']) {
+            expect(tokens(line)).toEqual([[[line, 'comment']]]);
+        }
+    });
 });
