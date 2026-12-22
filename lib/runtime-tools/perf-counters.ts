@@ -162,9 +162,10 @@ function eventMatches(printed: string, event: string): boolean {
 }
 
 /**
- * Reads the output of `perf script --show-task-events -F tid,time,period,event`. Perf leaves out the line of a member whose count did not
- * change since the previous sample, so a member that a sample has no line for counted nothing, and its delta is zero.
- * Returns undefined if the output is not in that form, or names an event that is not one of the group's.
+ * Reads the output of `perf script --show-task-events -F tid,time,period,event`. Perf leaves out the line of a member
+ * whose count did not change since the previous sample, so a member that a sample has no line for counted nothing, and
+ * its delta is zero. Returns undefined if the output is not in that form, or names an event that is not one of the
+ * group's.
  */
 export function parsePerfScript(text: string, counters: PerfCounter[]): PerfScript | undefined {
     const members = [
