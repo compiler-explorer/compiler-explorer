@@ -144,4 +144,14 @@ describe('asm mode', () => {
             ],
         ]);
     });
+
+    it('does not take a colon in an MSVC string for the end of a label', () => {
+        const rows = tokens(["$SG1 DB        'Value: %d', 0aH, 00H", '\tret\t0'].join('\n'));
+        expect(rows[0].slice(0, 3)).toEqual([
+            ['$SG1', 'type.identifier'],
+            ['DB', 'keyword'],
+            ["'Value: %d'", 'string'],
+        ]);
+        expect(rows[1][0]).toEqual(['ret', 'keyword']);
+    });
 });
