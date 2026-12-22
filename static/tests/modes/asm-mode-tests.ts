@@ -113,4 +113,35 @@ describe('asm mode', () => {
         const rows = tokens('\tmov\tx0, 1 # set x0');
         expect(rows[0].slice(-1)).toEqual([['# set x0', 'comment']]);
     });
+
+    it('reads backslashes and doubled quotes in MASM data definitions literally', () => {
+        const rows = tokens(
+            ["$SG1 DB        'C', 00H, '\\', 0aH, 'it''s'", "        DB      '\\', 00H", '\tret\t0'].join('\n'),
+        );
+        expect(rows).toEqual([
+            [
+                ['$SG1', 'type.identifier'],
+                ['DB', 'keyword'],
+                ["'C'", 'string'],
+                [',', 'operator'],
+                ['00H', 'number.hex'],
+                [',', 'operator'],
+                ["'\\'", 'string'],
+                [',', 'operator'],
+                ['0aH', 'number.hex'],
+                [',', 'operator'],
+                ["'it''s'", 'string'],
+            ],
+            [
+                ['DB', 'keyword'],
+                ["'\\'", 'string'],
+                [',', 'operator'],
+                ['00H', 'number.hex'],
+            ],
+            [
+                ['ret', 'keyword'],
+                ['0', 'number'],
+            ],
+        ]);
+    });
 });

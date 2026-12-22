@@ -61,6 +61,8 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/^\S.*?(?=\s+(PROC|ENDP|D[BDWQ]))/, {token: 'type.identifier', next: '@rest'}],
                 // Constant definition
                 [/^[.a-zA-Z0-9_$?@][^=]*=/, {token: 'type.identifier'}],
+                // CL style data definition with no label (continues the one on the line above)
+                [/D[BDWQ]\b/, {token: 'keyword', next: '@masmData'}],
                 // opcode
                 [/[.a-zA-Z_][.a-zA-Z_0-9]*/, {token: 'keyword', next: '@rest'}],
                 // braces and parentheses at the start of the line (e.g. nvcc output)
@@ -82,7 +84,8 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // inline comments
                 [/\/\*/, 'comment', '@comment'],
                 // CL style post-label definition.
-                [/PROC|ENDP|D[BDWQ]/, 'keyword'],
+                [/PROC|ENDP/, 'keyword'],
+                [/D[BDWQ]\b/, {token: 'keyword', switchTo: '@masmData'}],
 
                 // brackets
                 [/[{}<>()[\]]/, '@brackets'],
@@ -91,6 +94,7 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/[|][^|]*[|]*/, 'type.identifier'],
 
                 // numbers
+                [/\d[0-9a-fA-F]*H\b/, 'number.hex'], // MASM style
                 [/\d*\.\d+([eE][-+]?\d+)?/, 'number.float'],
                 [/([$]|0[xX])[0-9a-fA-F]+/, 'number.hex'],
                 [/\d+/, 'number'],
@@ -122,6 +126,9 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // whitespace
                 {include: '@whitespace'},
             ],
+
+            // The operands of a MASM data definition, whose strings have no escapes but '' for a quote: '\' is a backslash
+            masmData: [[/'(?:[^']|'')*'/, 'string'], {include: '@rest'}],
 
             comment: [
                 [/[^/*]+/, 'comment'],
