@@ -111,6 +111,7 @@ function setupSettings(hub: Hub): [Themer, SiteSettings] {
 
     function onChange(newSettings: SiteSettings) {
         $('#settings').find('.editorsFFont').css('font-family', newSettings.editorsFFont);
+        document.documentElement.style.setProperty('--user-selected-font-stack', newSettings.editorsFFont);
         currentSettings = newSettings;
         Settings.setStoredSettings(newSettings);
         eventHub.emit('settingsChange', newSettings);
