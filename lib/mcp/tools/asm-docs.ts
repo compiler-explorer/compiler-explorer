@@ -47,7 +47,7 @@ export function registerAsmDocsTool(server: McpServer): void {
             try {
                 const Provider = getDocumentationProviderTypeByKey(instruction_set);
                 const provider = new Provider();
-                const information = provider.getInstructionInformation(opcode.toUpperCase());
+                const information = provider.findInstructionInformation(opcode.toUpperCase());
                 if (information) {
                     return {content: [{type: 'text', text: JSON.stringify(information, null, 2)}]};
                 }
