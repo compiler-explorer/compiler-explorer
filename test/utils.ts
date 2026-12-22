@@ -74,7 +74,7 @@ export function makeCompilationEnvironment(options: Record<string, any>): Compil
 }
 
 export function makeFakeCompilerInfo(props: Partial<CompilerInfo>): CompilerInfo {
-    return props as CompilerInfo;
+    return {envVars: [], ...props} as CompilerInfo;
 }
 
 export function makeFakeLanguage(props: Partial<Language>): Language {

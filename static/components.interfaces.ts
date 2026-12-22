@@ -36,6 +36,7 @@ import {IrState} from './panes/ir-view.interfaces.js';
 import {OptPipelineViewState} from './panes/opt-pipeline.interfaces.js';
 import {MonacoPane, Pane} from './panes/pane';
 import {MonacoPaneState, PaneState} from './panes/pane.interfaces.js';
+import type {Lib} from './widgets/libs-widget.interfaces.js';
 
 /**
  * Component name constants with 'as const' assertions.
@@ -49,7 +50,9 @@ import {MonacoPaneState, PaneState} from './panes/pane.interfaces.js';
  */
 export const COMPILER_COMPONENT_NAME = 'compiler' as const;
 export const EXECUTOR_COMPONENT_NAME = 'executor' as const;
+export const BENCHMARK_COMPONENT_NAME = 'benchmark' as const;
 export const EDITOR_COMPONENT_NAME = 'codeEditor' as const;
+export const DERIVED_EDITOR_COMPONENT_NAME = 'derivedEditor' as const;
 export const TREE_COMPONENT_NAME = 'tree' as const;
 export const OUTPUT_COMPONENT_NAME = 'output' as const;
 export const TOOL_COMPONENT_NAME = 'tool' as const;
@@ -73,6 +76,7 @@ export const RUST_MIR_VIEW_COMPONENT_NAME = 'rustmir' as const;
 export const HASKELL_CORE_VIEW_COMPONENT_NAME = 'haskellCore' as const;
 export const HASKELL_STG_VIEW_COMPONENT_NAME = 'haskellStg' as const;
 export const HASKELL_CMM_VIEW_COMPONENT_NAME = 'haskellCmm' as const;
+export const MACH_IR_VIEW_COMPONENT_NAME = 'machIr' as const;
 export const JVM_BYTECODE_VIEW_COMPONENT_NAME = 'jvmBytecode' as const;
 export const LEAN_C_VIEW_COMPONENT_NAME = 'leanC' as const;
 export const GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME = 'gnatdebugtree' as const;
@@ -91,7 +95,10 @@ export type StateWithTree = {tree: number};
 export type StateWithId = {id: number};
 export type EmptyState = Record<never, never>;
 
-export type EmptyCompilerState = StateWithLanguage & StateWithEditor;
+/** What a new compiler or executor starts with in place of its language's defaults. */
+export type NewPaneStart = {libs?: Lib[]; options?: string};
+
+export type EmptyCompilerState = StateWithLanguage & StateWithEditor & NewPaneStart;
 export type PopulatedCompilerState = StateWithEditor & {
     filters: CompilerOutputOptions | undefined;
     options: unknown;
@@ -104,7 +111,8 @@ export type PopulatedCompilerState = StateWithEditor & {
 export type CompilerForTreeState = StateWithLanguage & StateWithTree;
 
 export type EmptyExecutorState = StateWithLanguage &
-    StateWithEditor & {
+    StateWithEditor &
+    NewPaneStart & {
         compilationPanelShown: boolean;
         compilerOutShown: boolean;
     };
@@ -130,6 +138,16 @@ export type PopulatedEditorState = StateWithId &
     StateWithLanguage & {
         source: string;
         options: unknown;
+    };
+/**
+ * Which compiler pane a derived editor takes its source from, and which of its outputs. Only the hand-off for now: no
+ * `output` means that too.
+ */
+export type DerivedEditorUpstream = {compiler: number; output?: string};
+/** A read-only editor whose source is an output of the upstream compiler pane; its text isn't saved. */
+export type DerivedEditorState = Partial<StateWithId> &
+    StateWithLanguage & {
+        upstream: DerivedEditorUpstream;
     };
 
 type CmakeArgsState = {cmakeArgs: string};
@@ -238,6 +256,7 @@ export type PopulatedConformanceViewState = {
     treeid: number;
     langId: string;
     source: string;
+    libs?: Lib[];
 };
 
 export type EmptyIrViewState = EmptyState;
@@ -306,6 +325,15 @@ export type EmptyLeanCViewState = EmptyState;
 export type PopulatedLeanCViewState = StateWithId & {
     source: string;
     leanCOutput: ResultLine[];
+    compilerName: string;
+    editorid: number;
+    treeid: number;
+};
+
+export type EmptyMachIrViewState = EmptyState;
+export type PopulatedMachIrViewState = StateWithId & {
+    source: string;
+    machIrOutput: ParsedAsmResultLine[];
     compilerName: string;
     editorid: number;
     treeid: number;
@@ -388,7 +416,9 @@ export type PopulatedYulViewState = StateWithId & {
 export interface ComponentStateMap {
     [COMPILER_COMPONENT_NAME]: EmptyCompilerState | PopulatedCompilerState | CompilerForTreeState;
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
+    [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
+    [DERIVED_EDITOR_COMPONENT_NAME]: DerivedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;
     [TOOL_COMPONENT_NAME]: ToolViewState;
@@ -410,6 +440,7 @@ export interface ComponentStateMap {
     [HASKELL_CORE_VIEW_COMPONENT_NAME]: EmptyHaskellCoreViewState | PopulatedHaskellCoreViewState;
     [HASKELL_STG_VIEW_COMPONENT_NAME]: EmptyHaskellStgViewState | PopulatedHaskellStgViewState;
     [HASKELL_CMM_VIEW_COMPONENT_NAME]: EmptyHaskellCmmViewState | PopulatedHaskellCmmViewState;
+    [MACH_IR_VIEW_COMPONENT_NAME]: EmptyMachIrViewState | PopulatedMachIrViewState;
     [JVM_BYTECODE_VIEW_COMPONENT_NAME]:
         | EmptyState
         | (StateWithId & {

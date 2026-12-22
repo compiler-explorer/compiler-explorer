@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,9 +29,8 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {AstState} from './ast-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -42,30 +40,17 @@ type DecorationEntry = {
     linkedCode: any[];
 };
 
-type SourceLocation = {
-    line: number | null; // Null only for malformed strings
-    col: number | null; // Ditto
-};
-
-type AstCodeEntry = {
-    text: string;
-    source?: {
-        from: SourceLocation | null;
-        to: SourceLocation | null;
-    };
-};
-
 export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstState> {
     // TODO: eliminate deprecated deltaDecorations monaco API
     decorations: DecorationEntry = {linkedCode: []};
     prevDecorations: any[] = [];
     colourScheme?: string = undefined;
     srcColours?: Record<number, number> = undefined;
-    astCode?: AstCodeEntry[] = undefined;
+    astCode?: AstResultLine[] = undefined;
     linkedFadeTimeoutId?: NodeJS.Timeout = undefined;
 
-    constructor(hub: Hub, container: Container, state: AstState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: AstState & MonacoPaneState): void {
+        super.initialize(state);
 
         if (state.astOutput) {
             this.showAstResults(state.astOutput);
@@ -80,21 +65,11 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         const mouseMoveThrottledFunction = _.throttle(this.onMouseMove.bind(this), 50);
         this.editor.onMouseMove(e => mouseMoveThrottledFunction(e));
 
-        this.fontScale.on('change', this.updateState.bind(this));
-        this.eventHub.on('renamePane', this.updateState.bind(this));
-
-        this.container.on('destroy', this.close, this);
-
-        this.eventHub.on('compileResult', this.onCompileResult, this);
-        this.eventHub.on('compiler', this.onCompiler, this);
         this.eventHub.on('colours', this.onColours, this);
         this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
-        this.eventHub.on('compilerClose', this.onCompilerClose, this);
-        this.eventHub.on('settingsChange', this.onSettingsChange, this);
         this.eventHub.emit('astViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
 
-        this.container.on('resize', this.resize, this);
         this.container.on('shown', this.resize, this);
 
         const cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);
@@ -131,11 +106,10 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
                 let colBegin = -1;
                 let colEnd = -1;
                 // We check that we actually have something to show at this point!
-                if (hoverCode.source?.from?.line) {
+                if (hoverCode.source?.from.line) {
                     sourceLine = hoverCode.source.from.line;
                     // Highlight part of a line corresponding to the node if it fits on one line
                     if (
-                        hoverCode.source.to &&
                         hoverCode.source.from.line === hoverCode.source.to.line &&
                         hoverCode.source.from.col &&
                         hoverCode.source.to.col
@@ -188,32 +162,11 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         }
     }
 
-    showAstResults(results: any) {
-        const fullText = typeof results === 'string' ? results : results.map((x: ResultLine) => x.text).join('\n');
-        this.editor.setValue(fullText);
-        if (results) {
-            if (typeof results === 'string') {
-                this.astCode = results.split('\n').map(x => {
-                    return {
-                        text: x,
-                    };
-                });
-            } else if (Array.isArray(results)) {
-                this.astCode = results;
-            } else {
-                this.astCode = [];
-            }
-        } else {
-            this.astCode = [];
-        }
+    showAstResults(results: AstResultLine[] | string) {
+        this.astCode = typeof results === 'string' ? results.split('\n').map(text => ({text})) : results;
+        this.editor.setValue(this.astCode.map(line => line.text).join('\n'));
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override onCompiler(id: number, compiler: CompilerInfo | null, options: string, editorid: number, treeid: number) {
@@ -233,8 +186,8 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         const astColours: Record<number, number> = {};
         for (const [index, code] of this.astCode.entries()) {
             if (
-                code.source?.from?.line &&
-                code.source.to?.line &&
+                code.source?.from.line &&
+                code.source.to.line &&
                 code.source.from.line <= code.source.to.line &&
                 code.source.to.line < code.source.from.line + 100
             ) {
@@ -284,8 +237,8 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
             const signalFromAnotherPane = sender !== this.getPaneName();
             for (const [i, astLine] of this.astCode.entries()) {
                 if (
-                    astLine.source?.from?.line &&
-                    astLine.source.to?.line &&
+                    astLine.source?.from.line &&
+                    astLine.source.to.line &&
                     astLine.source.from.line <= lineNumber &&
                     lineNumber <= astLine.source.to.line
                 ) {

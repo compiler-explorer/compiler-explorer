@@ -39,13 +39,11 @@ describe('Basic reconstructions', () => {
 });
 
 describe('Visual Studio reconstruction', () => {
-    function reconstruct() {
+    async function reconstruct() {
         const asm = fs.readFileSync('test/maps/squareprintfstaticlib.asm', 'utf16le').split('\n');
-        const reconstructor = new PELabelReconstructor(
-            asm,
-            false,
-            new MapFileReaderVS('test/maps/squareprintfstaticlib.map'),
-        );
+        const mapFileReader = new MapFileReaderVS('test/maps/squareprintfstaticlib.map');
+        await mapFileReader.run();
+        const reconstructor = new PELabelReconstructor(asm, false, mapFileReader);
         reconstructor.run('output.s.obj');
         return reconstructor.asmLines;
     }
@@ -57,14 +55,14 @@ describe('Visual Studio reconstruction', () => {
         return next.startsWith('/app/') ? next : null;
     }
 
-    it("gives the program's own functions their object as source", () => {
-        const lines = reconstruct();
+    it("gives the program's own functions their object as source", async () => {
+        const lines = await reconstruct();
         expect(sourceOf(lines, 'main')).toEqual('/app/output.s.obj:0');
         expect(sourceOf(lines, '?square@@YAHH@Z')).toEqual('/app/output.s.obj:0');
     });
 
-    it('gives functions from library archives no source, although they share a section with the program', () => {
-        const lines = reconstruct();
+    it('gives functions from library archives no source, although they share a section with the program', async () => {
+        const lines = await reconstruct();
         expect(sourceOf(lines, 'mainCRTStartup')).toBeNull();
         expect(sourceOf(lines, '?getValue@String@Groundfloor@@QEBAPEADXZ')).toBeNull();
     });

@@ -48,10 +48,14 @@ export interface Cache {
 
     get(key: string): Promise<GetResult>;
 
-    put(key: string, value: any, creator?: string): Promise<void>;
+    /** Whether the value was stored: a cache may swallow a failed write rather than fail its caller. */
+    put(key: string, value: any, creator?: string): Promise<boolean>;
 
     /** Whether another process can read what this holds. */
     readonly isShared: boolean;
+
+    /** Where in its bucket a shared cache keeps what putShared returns a key for, such as "cache/". */
+    readonly sharedPrefix: string | undefined;
 
     /**
      * Store a value somewhere another process can fetch it, returning the key it went under

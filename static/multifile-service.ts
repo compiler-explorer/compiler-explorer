@@ -414,6 +414,22 @@ export class MultifileService {
         this.addFile(file);
     }
 
+    /** An included file keeps what its editor held when it closed; a file that was only open in it goes. */
+    public closeEditor(editorId: number) {
+        const file = this.getFileByEditorId(editorId);
+        if (!file) return;
+
+        if (!file.isIncluded) {
+            this.removeFileByFileId(file.fileId);
+            return;
+        }
+        const editor = this.hub.getEditorById(editorId);
+        file.isOpen = false;
+        file.langId = editor?.currentLanguage?.id ?? 'c++';
+        file.content = editor?.getSource() ?? '';
+        file.editorId = -1;
+    }
+
     public removeFileByFileId(fileId: number): MultifileFile | undefined {
         const file = this.getFileByFileId(fileId);
         if (file) {
@@ -468,6 +484,19 @@ export class MultifileService {
             if (file.isOpen && file.editorId > 0) {
                 callback(file);
             }
+        }
+    }
+
+    /** Whether closing these editors leaves a file without one: an included file outlives its editor, others go. */
+    public wouldLeaveFilesUnopened(closingEditorIds: number[]): boolean {
+        return this.files.some(file => !file.isOpen || (file.isIncluded && closingEditorIds.includes(file.editorId)));
+    }
+
+    /** A file open in an editor is named as its pane is, which renaming the pane changes. */
+    public takeNamesFromEditors() {
+        for (const file of this.files) {
+            const editor = this.hub.getEditorById(file.editorId);
+            if (editor) file.filename = editor.getPaneName();
         }
     }
 
@@ -552,7 +581,6 @@ export class MultifileService {
                         if (!this.fileExists(value, file)) {
                             file.filename = value;
 
-                            // The rename click opened the editor if it was closed
                             if (file.isOpen && file.editorId > 0) {
                                 editor = this.hub.getEditorById(file.editorId);
                                 if (editor) {

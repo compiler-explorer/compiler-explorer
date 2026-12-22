@@ -26,6 +26,10 @@ This file provides guidance to AI Agents when working with code in this reposito
   5. ONLY THEN commit changes with plain `git commit` (NO FLAGS!)
 - Bypassing these checks will lead to broken builds, failed tests, and PRs that cannot be merged
 
+## Updating Monaco
+- Monaco is 0.x, so minor releases break things, and the unit tests run under happy-dom, which renders nothing; run the Cypress suite
+- After every Cypress test, `cypress/support/css-variables.ts` fails it if a rendered element uses a theme colour variable that hasn't reached it, which is what happens when Monaco moves a popup outside `.monaco-editor`
+
 ## Style Guidelines
 - TypeScript: Strict typing, no implicit any, no unused locals
 - Formatting: 4-space indentation, 120 char line width, single quotes
@@ -73,7 +77,10 @@ This file provides guidance to AI Agents when working with code in this reposito
   - `compilequeue.queue_url`: SQS queue URL for compilation requests (both regular and CMake)
   - `compilequeue.events_url`: WebSocket URL for sending compilation results
   - `compilequeue.worker_threads=2`: Number of concurrent worker threads
-  - `execqueue.request_deadline_ms=60000`: How long the caller waits, measured from the SQS SentTimestamp of its request. A result produced after that reaches nobody, so the worker stops retrying the acknowledgement rather than spending its full budget on a result that cannot be delivered. Read by `PersistentEventsSender`, so one value covers both compilations and executions. Must track ce-router's own request deadline.
+  - `execqueue.worker_threads=2`: Number of executions an execution worker runs at once
+  - `execqueue.host_specialty`: What an execution worker offers beyond a plain CPU (`nvgpu`, `amdgpu`, `profile`), and so which queue it takes work from. Unset means `cpu`; nothing is detected from the hardware
+  - `execqueue.benchmark_specialty`: Where to send benchmarks. When set (amazon sets `profile`), any execution using the googlebenchmark runtime tool and built for linux amd64 or x86 goes to `amd64-linux-<specialty>`, and every benchmark gets its own execution cache key. It never runs locally instead: if the triple is missing from the remote execution archs read at startup the run fails with "No execution available", and if nothing is consuming the queue it times out. Unset means benchmarks run wherever other executions do. The profile hosts are documented in the infra repo's `docs/profile_execution.md`
+  - A queued compilation carries `resultWaitMs`, how long ce-router waits for its result from the SQS SentTimestamp (60s, or longer for an asynchronous request). A result finished after that reaches nobody, so the worker doesn't start a request whose deadline has passed (counted in `ce_sqs_compilations_skipped_total`), doesn't send a late result, and stops retrying an unacknowledged one once that time has passed: a worker takes no new work while a result waits for its acknowledgement. Execution results have no such deadline: their requester's wait starts only once the request is queued
   - `compilequeue.poll_interval_ms`: Idle time between finishing one message and polling for the next. 50 on AWS, 1000 elsewhere. It costs nothing on an empty queue, where `WaitTimeSeconds=20` long polling blocks regardless, so it is purely per-message latency while work is waiting: at 1000ms a thread spends a second idle between messages, which capped a prod instance near 44 pickups a minute however much compile capacity it had spare
   - `--instance-color <color>`: Optional command-line parameter to differentiate deployment instances. When specified (blue or green), modifies the queue URL by appending the color to the queue name (e.g., `staging-compilation-queue-blue.fifo`)
 - **Implementation**: Located in `/lib/compilation/sqs-compilation-queue.ts` with shared parsing utilities in `/lib/compilation/compilation-request-parser.ts`
@@ -89,6 +96,14 @@ This file provides guidance to AI Agents when working with code in this reposito
 - **Remote Compiler Support**: Workers automatically detect and proxy requests to remote compilers using HTTP, maintaining compatibility with existing remote compiler infrastructure
 - **S3 Storage Integration**: Compilation results include an `s3Key` property containing the cache key hash for S3 storage reference. Large results (>31KiB) can be stored in S3 and referenced by this key. The s3Key is removed from API responses before sending to users.
 - **Metrics & Statistics**: SQS workers track separate Prometheus metrics (`ce_sqs_compilations_total`, `ce_sqs_executions_total`, `ce_sqs_cmake_compilations_total`, `ce_sqs_cmake_executions_total`) and record compilation statistics via `statsNoter.noteCompilation` for Grafana monitoring, mirroring the regular API route behavior.
+
+## Slot Metrics
+- A `SlotPool` (`lib/slot-pool.ts`) is a fixed number of slots jobs run in, with each slot's busy time accounted for. There are two:
+  - `compile`: `CompilationQueue`'s, sized by `maxConcurrentCompiles`. Everything that goes through `env.enqueue()` runs in it: compilations, local executions on compile nodes, formatting and the health check, whether the request came over HTTP or from the SQS compile queue
+  - `execute`: the SQS execution worker's, sized by `execqueue.worker_threads`, only on execution workers. Each remote execution (download and run) takes a slot
+- `slotMetricsPools`: comma-separated pools whose metrics are published, empty (the default) for none. Each environment sets it in its own properties file: `compile` for prod (amazon), staging, beta and gpu; `execute` for aarch64* and profile*; empty on Windows, which doesn't pass `--instance-color` yet. Naming a pool the process doesn't run fails startup
+- `metricsEnvironment`: the `Environment` dimension, set in each environment's own properties file. With pools named, a missing `metricsEnvironment`, AWS region or `--instance-color` fails startup rather than being guessed
+- Once a minute, per pool, two CloudWatch Sums in the `CompilerExplorer` namespace with `Environment`, `Color` (from `--instance-color`) and `Pool` dimensions: `SlotBusySeconds`, the time jobs held a slot (from starting to run until the slot is given back, on settling or timing out), and `SlotAvailableSeconds`, the pool's size times the elapsed time. Utilisation is `SUM(busy) / SUM(available)`; never publish or average per-host ratios. A busy slot may be waiting on a remote execution or S3, which counts: it can't take other work. Failures while publishing are logged, rate-limited, and never affect jobs
 
 ## Configuration Management
 

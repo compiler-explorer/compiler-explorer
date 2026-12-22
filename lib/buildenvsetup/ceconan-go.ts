@@ -29,7 +29,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {VersionInfo} from '../options-handler.js';
 import {ExecCompilerCachedFunc} from './base.js';
-import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
+import type {BuildEnvSetupResult} from './buildenv.interfaces.js';
 import {BuildEnvSetupCeConanDirect} from './ceconan.js';
 
 export class BuildEnvSetupCeConanGoDirect extends BuildEnvSetupCeConanDirect {
@@ -83,7 +83,7 @@ export class BuildEnvSetupCeConanGoDirect extends BuildEnvSetupCeConanDirect {
         key: CacheKey,
         dirPath: string,
         libraryDetails: Record<string, VersionInfo>,
-    ): Promise<BuildEnvDownloadInfo[]> {
+    ): Promise<BuildEnvSetupResult> {
         const modifiedLibraryDetails: Record<string, VersionInfo> = {};
 
         _.each(libraryDetails, (details: VersionInfo, libId: string) => {

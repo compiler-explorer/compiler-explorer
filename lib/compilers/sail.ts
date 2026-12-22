@@ -33,6 +33,9 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import * as utils from '../utils.js';
 
+// The C runtime that the generated C is compiled and linked with, in the lib directory of `sail -dir`.
+const RUNTIME_UNITS = ['elf.c', 'rts.c', 'sail.c', 'sail_failure.c'];
+
 export class SailCompiler extends BaseCompiler {
     // Path to C compiler to use to compile generated C code to binary.
     private readonly cCompiler: string;
@@ -128,10 +131,7 @@ export class SailCompiler extends BaseCompiler {
                 // Sail C support files.
                 '-I',
                 `${sailDir}/lib`,
-                `${sailDir}/lib/elf.c`,
-                `${sailDir}/lib/rts.c`,
-                `${sailDir}/lib/sail.c`,
-                `${sailDir}/lib/sail_failure.c`,
+                ...RUNTIME_UNITS.map(unit => `${sailDir}/lib/${unit}`),
                 // Support for .elf.gz files. This has been removed in Sail 0.19
                 // so it isn't needed for future versions.
                 '-lz',
@@ -159,6 +159,25 @@ export class SailCompiler extends BaseCompiler {
         }
 
         return fullResult;
+    }
+
+    // The runtime goes along as extra units; its headers and links come from a C library.
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        // Where `sail -dir` says it is, read here rather than in the compiler's sandbox.
+        const lib = path.resolve(path.dirname(this.compiler.exe), '../share/sail/lib');
+        // Sail 0.20 and later declare the model's types in a header beside the C.
+        const header = utils.changeExtension(outputFilename, '.h');
+        return {
+            ...outputs,
+            headers: (await utils.fileExists(header)) ? [header] : [],
+            extraUnits: RUNTIME_UNITS.map(unit => path.join(lib, unit)),
+        };
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {

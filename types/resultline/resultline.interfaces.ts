@@ -41,8 +41,18 @@ export type MessageWithLocation = {
     endcolumn?: number;
 };
 
+/**
+ * The severity CE reports for a diagnostic in its compilation results. This is CE's own scale, not Monaco's
+ * `MarkerSeverity` (whose values differ), so the editor converts it before marking anything.
+ */
+export enum DiagnosticSeverity {
+    Note = 1,
+    Warning = 2,
+    Error = 3,
+}
+
 export type ResultLineTag = MessageWithLocation & {
-    severity: number;
+    severity: DiagnosticSeverity;
     link?: Link;
     flow?: MessageWithLocation[];
     fixes?: Fix[];
@@ -59,4 +69,20 @@ export type ResultLine = {
     tag?: ResultLineTag;
     source?: ResultLineSource;
     line?: number; // todo: this should not exist
+};
+
+export type AstSourcePoint = {
+    line: number | null; // Null only for malformed locations
+    col: number | null; // Ditto
+};
+
+// The source an AST node spans, from the start of its first token to the start of its last
+export type AstSourceRange = {
+    from: AstSourcePoint;
+    to: AstSourcePoint;
+};
+
+export type AstResultLine = {
+    text: string;
+    source?: AstSourceRange;
 };

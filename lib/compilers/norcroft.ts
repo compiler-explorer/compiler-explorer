@@ -32,7 +32,6 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
 import {NorcroftObjAsmParser} from '../parsers/asm-parser-norcroft.js';
 
 export class NorcroftCompiler extends BaseCompiler {
@@ -40,30 +39,12 @@ export class NorcroftCompiler extends BaseCompiler {
         super(compilerInfo, env);
 
         this.asm = new NorcroftObjAsmParser(this.compilerProps);
+        // Norcroft's version comes from running it with no arguments.
+        this.compiler.versionFlag = [];
     }
 
     static get key() {
         return 'norcroft';
-    }
-
-    override async getVersion() {
-        logger.info(`Gathering ${this.compiler.id} version information on ${this.compiler.exe}...`);
-        if (this.compiler.explicitVersion) {
-            logger.debug(`${this.compiler.id} has forced version output: ${this.compiler.explicitVersion}`);
-            return {stdout: this.compiler.explicitVersion, stderr: '', code: 0};
-        }
-        const execOptions = this.getDefaultExecOptions();
-        const versionFlag: string[] = [];
-        execOptions.timeoutMs = 0;
-        execOptions.ldPath = this.getSharedLibraryPathsAsLdLibraryPaths([]);
-
-        try {
-            const res = await this.execCompilerCached(this.compiler.exe, versionFlag, execOptions);
-            return {stdout: res.stdout, stderr: res.stderr, code: res.code};
-        } catch (err) {
-            logger.error(`Unable to get version for compiler '${this.compiler.exe}' - ${err}`);
-            return null;
-        }
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string, userOptions?: string[]) {

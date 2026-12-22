@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,7 +29,6 @@ import _ from 'underscore';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ToolState} from '../components.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {SiteSettings} from '../settings.js';
 import {MonacoPaneState} from './pane.interfaces.js';
@@ -44,9 +42,9 @@ export class ToolInputView extends MonacoPane<monaco.editor.IStandaloneCodeEdito
     debouncedEmitChange: (() => void) & _.Cancelable;
     cursorSelectionThrottledFunction: ((e: any) => void) & _.Cancelable;
     lastChangeEmitted: string | undefined;
-    constructor(hub: Hub, container: Container, state: ToolInputViewState & MonacoPaneState) {
+    override initialize(state: ToolInputViewState & MonacoPaneState): void {
         if ((state as any).compilerId) state.id = (state as any).compilerId;
-        super(hub, container, state);
+        super.initialize(state);
 
         this._toolId = state.toolId;
         this._toolName = state.toolName;

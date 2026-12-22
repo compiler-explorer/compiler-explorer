@@ -39,7 +39,8 @@ type DefKeys =
     | 'monacoDisassembly'
     | 'tooltip'
     | 'digitSeparator'
-    | 'noAsmHint';
+    | 'noAsmHint'
+    | 'supportsBenchmark';
 type LanguageDefinition = Pick<Language, DefKeys>;
 
 const definitions: Record<LanguageKey, LanguageDefinition> = {
@@ -65,6 +66,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
         digitSeparator: "'",
+        supportsBenchmark: true,
         noAsmHint:
             '# Tip: Inline or template functions may not generate code.\n' +
             '# Use __attribute__((noinline)) or instantiate templates explicitly.',
@@ -331,6 +333,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    mielia: {
+        name: 'Mielia',
+        monaco: 'mielia',
+        extensions: ['.mie'],
+        alias: [],
+        logoFilename: 'mielia.svg',
+        logoFilenameDark: 'mielia-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
+    },
     mlir: {
         name: 'MLIR',
         monaco: 'mlir',
@@ -547,6 +560,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    h0: {
+        name: 'H0',
+        monaco: 'plaintext',
+        extensions: ['.h0'],
+        alias: [],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     haskell: {
         name: 'Haskell',
         monaco: 'haskell',
@@ -650,6 +674,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    koka: {
+        name: 'Koka',
+        monaco: 'koka',
+        extensions: ['.kk'],
+        alias: [],
+        logoFilename: 'koka.png',
+        logoFilenameDark: 'koka-dark.png',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     kotlin: {
         name: 'Kotlin',
         monaco: 'kotlin',
@@ -661,6 +697,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
+    },
+    lapila: {
+        name: 'Lapila',
+        monaco: 'lapila',
+        extensions: ['.lpa'],
+        alias: [],
+        logoFilename: 'lapila.svg',
+        logoFilenameDark: 'lapila-dark.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'llvm-ir',
     },
     lean: {
         name: 'Lean',
@@ -714,10 +761,21 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         alias: [],
         logoFilename: 'mach-tile.svg',
         logoFilenameDark: null,
-        formatter: null,
+        formatter: 'machfmt',
         previewFilter: null,
         monacoDisassembly: null,
         digitSeparator: '_',
+    },
+    metal: {
+        name: 'Metal Shading Language',
+        monaco: 'metal',
+        extensions: ['.metal'],
+        alias: ['msl'],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: 'clangformat',
+        previewFilter: null,
+        monacoDisassembly: null,
     },
     modula2: {
         name: 'Modula-2',
@@ -865,6 +923,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    phorm: {
+        name: 'Phorm',
+        monaco: 'phorm',
+        extensions: ['.phorm'],
+        alias: [],
+        logoFilenameDark: 'phorm.svg',
+        logoFilename: 'phorm.svg',
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     pony: {
         name: 'Pony',
         monaco: 'pony',
@@ -921,13 +990,13 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
-    razorforge: {
-        name: 'RazorForge',
-        monaco: 'razorforge',
-        extensions: ['.rf'],
+    revare: {
+        name: 'Revare',
+        monaco: 'revare',
+        extensions: ['.rvr'],
         alias: [],
-        logoFilename: 'razorforge.svg',
-        logoFilenameDark: null,
+        logoFilename: 'revare.svg',
+        logoFilenameDark: 'revare-dark.svg',
         formatter: null,
         previewFilter: null,
         monacoDisassembly: 'llvm-ir',
@@ -1188,6 +1257,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    wang: {
+        name: 'Wang',
+        monaco: 'swiftp',
+        extensions: ['.wang'],
+        alias: [],
+        logoFilename: null,
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: 'cppp',
+    },
     wasm: {
         name: 'WASM',
         monaco: 'wat',
@@ -1245,23 +1325,24 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: /^\s*#include/,
         monacoDisassembly: null,
     },
-    ylc: {
-        name: 'Ygen',
-        monaco: 'llvm-ir',
-        extensions: ['.yl'],
-        alias: [],
-        logoFilename: null, // ygen does not yet have a logo ping me if it requires one (@Cr0a3)
-        logoFilenameDark: null,
-        formatter: null,
-        previewFilter: null,
-        monacoDisassembly: null,
-    },
     sway: {
         name: 'sway',
         monaco: 'sway',
         extensions: ['.sw'],
         alias: [],
         logoFilename: 'sway.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
+    wlang: {
+        name: 'wlang',
+        monaco: 'wlang',
+        extensions: ['.w'],
+        alias: [],
+        logoFilename: 'wlang.svg',
         logoFilenameDark: null,
         formatter: null,
         previewFilter: null,

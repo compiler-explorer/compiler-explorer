@@ -165,3 +165,7 @@ export function* zip<T>(a: T[], b: T[]) {
         yield [a[i], b[i]] as [T, T];
     }
 }
+
+export function returnCodeText(label: string, result: {code: number; timedOut?: boolean}) {
+    return `${label}: ${result.code}${result.timedOut ? ' (timed out)' : ''}`;
+}

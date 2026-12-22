@@ -26,4 +26,18 @@ export type BuildEnvDownloadInfo = {
     step: string;
     packageUrl: string;
     time: number;
+    // Set when this download is a library package: the id of that library.
+    libId?: string;
+};
+
+export type UnavailableLibrary = {
+    id: string;
+    version: string;
+};
+
+export type BuildEnvSetupResult = {
+    downloads: BuildEnvDownloadInfo[];
+    // Selected libraries with no package matching this compiler and options: whatever such a package would have
+    // supplied (headers, binaries) is missing from the build.
+    unavailableLibraries: UnavailableLibrary[];
 };

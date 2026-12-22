@@ -22,22 +22,22 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
+import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {RustMirState} from './rustmir-view.interfaces.js';
 
 export class RustMir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustMirState> {
-    constructor(hub: Hub, container: Container, state: RustMirState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: RustMirState & MonacoPaneState): void {
+        super.initialize(state);
+        new CompilationOptions(this, this.compilerInfo.compilerId, result => result);
         if (state.rustMirOutput) {
             this.showRustMirResults(state.rustMirOutput);
         }
@@ -109,13 +109,7 @@ export class RustMir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Rus
             .getModel()
             ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Rust MIR generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override close(): void {

@@ -68,16 +68,21 @@ export class AburiCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
     ) {
         const irPath = this.getIrOutputFilename(inputFilename);
-        const irOptions_ = options
-            .filter(opt => opt !== '-S')
-            .map(opt => {
-                if (opt === '-o') return '__OFLAG__';
-                return opt;
-            });
-        const oIdx = irOptions_.indexOf('__OFLAG__');
-        if (oIdx !== -1 && oIdx + 1 < irOptions_.length) {
-            irOptions_[oIdx] = '-o';
-            irOptions_[oIdx + 1] = irPath;
+        const irOptions_: string[] = [];
+        let seenOutputFlag = false;
+        for (let i = 0; i < options.length; i++) {
+            const opt = options[i];
+            if (opt === '-S') continue;
+            if (opt !== '-o') {
+                irOptions_.push(opt);
+            } else if (!seenOutputFlag) {
+                // The first -o is the one CE added; later ones come from the user and would override it.
+                seenOutputFlag = true;
+                irOptions_.push('-o', irPath);
+                i++;
+            } else {
+                i++;
+            }
         }
         return super.generateIR(inputFilename, irOptions_, irOptions, produceCfg, filters);
     }

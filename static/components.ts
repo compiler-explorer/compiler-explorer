@@ -24,6 +24,7 @@
 
 import GoldenLayout from 'golden-layout';
 
+import {DEFAULT_BENCHMARK_LIB} from '../shared/benchmark-results.js';
 import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {GccDumpOutput} from '../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
@@ -31,9 +32,12 @@ import {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import * as BootstrapUtils from './bootstrap-utils.js';
+import type {NewPaneStart} from './components.interfaces.js';
 import {
     AnyComponentConfig,
     AST_VIEW_COMPONENT_NAME,
+    BENCHMARK_COMPONENT_NAME,
     CFG_VIEW_COMPONENT_NAME,
     CLANGIR_VIEW_COMPONENT_NAME,
     CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -41,6 +45,7 @@ import {
     CONFORMANCE_VIEW_COMPONENT_NAME,
     ComponentConfig,
     ComponentStateMap,
+    DERIVED_EDITOR_COMPONENT_NAME,
     DEVICE_VIEW_COMPONENT_NAME,
     DIFF_VIEW_COMPONENT_NAME,
     DragSourceFactory,
@@ -61,6 +66,7 @@ import {
     LayoutItem,
     LEAN_C_VIEW_COMPONENT_NAME,
     LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME,
+    MACH_IR_VIEW_COMPONENT_NAME,
     OPT_PIPELINE_VIEW_COMPONENT_NAME,
     OPT_VIEW_COMPONENT_NAME,
     OUTPUT_COMPONENT_NAME,
@@ -74,16 +80,24 @@ import {
     TREE_COMPONENT_NAME,
     YUL_VIEW_COMPONENT_NAME,
 } from './components.interfaces.js';
+import type {OptPipelineKind} from './panes/opt-pipeline.interfaces.js';
+import type {TreeState} from './panes/tree.js';
 import {SentryCapture} from './sentry.js';
+import type {Lib} from './widgets/libs-widget.interfaces.js';
 
 /** Get an empty compiler component. */
-export function getCompiler(editorId: number, lang: string): ComponentConfig<typeof COMPILER_COMPONENT_NAME> {
+export function getCompiler(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof COMPILER_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: COMPILER_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
+            ...start,
         },
     };
 }
@@ -131,13 +145,39 @@ export function getCompilerForTree(treeId: number, lang: string): ComponentConfi
 }
 
 /** Get an empty executor component. */
-export function getExecutor(editorId: number, lang: string): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
+export function getExecutor(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: EXECUTOR_COMPONENT_NAME,
         componentState: {
             source: editorId,
             lang,
+            ...start,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+        },
+    };
+}
+
+/** Get an empty benchmark component: an executor that charts Google Benchmark results. */
+export function getBenchmark(
+    editorId: number,
+    lang: string,
+    start?: NewPaneStart,
+): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            lang,
+            ...start,
+            // The pane adds Google Benchmark only to a state that names no libraries.
+            libs: start?.libs && withBenchmarkLib(start.libs),
             compilationPanelShown: true,
             compilerOutShown: true,
         },
@@ -173,6 +213,42 @@ export function getExecutorWith(
     };
 }
 
+function withBenchmarkLib(libraries: Lib[]): Lib[] {
+    return libraries.some(lib => lib.name === DEFAULT_BENCHMARK_LIB.name)
+        ? libraries
+        : [...libraries, DEFAULT_BENCHMARK_LIB];
+}
+
+/** A benchmark pane set up like the given compiler, with Google Benchmark added to its libraries if it isn't there. */
+export function getBenchmarkWith(
+    editorId: number,
+    lang: string,
+    compilerId: string,
+    libraries: {name: string; ver: string}[],
+    compilerArgs: string | undefined,
+    treeId: number,
+    overrides?: ConfiguredOverrides,
+    runtimeTools?: ConfiguredRuntimeTools,
+): ComponentConfig<typeof BENCHMARK_COMPONENT_NAME> {
+    const libs = withBenchmarkLib(libraries);
+    return {
+        type: 'component',
+        componentName: BENCHMARK_COMPONENT_NAME,
+        componentState: {
+            source: editorId,
+            tree: treeId,
+            compiler: compilerId,
+            libs,
+            options: compilerArgs,
+            lang,
+            compilationPanelShown: true,
+            compilerOutShown: true,
+            overrides,
+            runtimeTools,
+        },
+    };
+}
+
 /** Get an executor for a tree mode component. */
 export function getExecutorForTree(treeId: number, lang: string): ComponentConfig<typeof EXECUTOR_COMPONENT_NAME> {
     return {
@@ -203,6 +279,21 @@ export function getEditor(langId: LanguageKey, id?: number): ComponentConfig<typ
     };
 }
 
+/** Get a read-only editor whose source is the output of the given compiler. */
+export function getDerivedEditor(
+    compilerId: number,
+    langId: string,
+): ComponentConfig<typeof DERIVED_EDITOR_COMPONENT_NAME> {
+    return {
+        type: 'component',
+        componentName: DERIVED_EDITOR_COMPONENT_NAME,
+        componentState: {
+            lang: langId,
+            upstream: {compiler: compilerId, output: 'handoff'},
+        },
+    };
+}
+
 /** Get an editor component with the given configuration. */
 export function getEditorWith(
     id: number,
@@ -222,19 +313,13 @@ export function getEditorWith(
     };
 }
 
-/**
- * Get an empty tree component.
- *
- * TODO: main.js calls this with no arguments.
- */
-export function getTree(id?: number): ComponentConfig<typeof TREE_COMPONENT_NAME> {
+/** Get a tree component holding the given state, or an empty one. */
+export function getTree(state?: TreeState): ComponentConfig<typeof TREE_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: TREE_COMPONENT_NAME,
         // Build system arguments are prefilled from its descriptor when one is picked, not hardcoded here.
-        componentState: {
-            id,
-        },
+        componentState: state ?? {},
     };
 }
 
@@ -280,15 +365,6 @@ export function getToolViewWith(
     };
 }
 
-/** Get an empty tool input view component. */
-export function getToolInputView(): ComponentConfig<typeof TOOL_INPUT_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: TOOL_INPUT_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a tool input view component with the given configuration. */
 export function getToolInputViewWith(
     compilerId: number,
@@ -311,31 +387,6 @@ export function getDiffView(): ComponentConfig<typeof DIFF_VIEW_COMPONENT_NAME> 
     return {
         type: 'component',
         componentName: DIFF_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
-/**
- * Get a diff component with the given configuration.
- *
- * TODO: possibly unused?
- */
-export function getDiffViewWith(lhs: unknown, rhs: unknown): ComponentConfig<typeof DIFF_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: DIFF_VIEW_COMPONENT_NAME,
-        componentState: {
-            lhs,
-            rhs,
-        },
-    };
-}
-
-/** Get an empty opt view component. */
-export function getOptView(): ComponentConfig<typeof OPT_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: OPT_VIEW_COMPONENT_NAME,
         componentState: {},
     };
 }
@@ -363,13 +414,6 @@ export function getOptViewWith(
     };
 }
 
-export function getStackUsageView(): ComponentConfig<typeof STACK_USAGE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: STACK_USAGE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
 export function getStackUsageViewWith(
     id: number,
     source: string,
@@ -392,15 +436,6 @@ export function getStackUsageViewWith(
     };
 }
 
-/** Get an empty flags view component. */
-export function getFlagsView(): ComponentConfig<typeof FLAGS_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: FLAGS_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a flags view with the given configuration. */
 export function getFlagsViewWith(
     id: number,
@@ -415,15 +450,6 @@ export function getFlagsViewWith(
             compilerName,
             compilerFlags,
         },
-    };
-}
-
-/** Get an empty preprocessor view component. */
-export function getPpView(): ComponentConfig<typeof PP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: PP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -450,15 +476,6 @@ export function getPpViewWith(
     };
 }
 
-/** Get an empty ast view component. */
-export function getAstView(): ComponentConfig<typeof AST_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: AST_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get an ast view with the given configuration. */
 export function getAstViewWith(
     id: number,
@@ -479,15 +496,6 @@ export function getAstViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty gcc dump view component. */
-export function getGccDumpView(): ComponentConfig<typeof GCC_DUMP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: GCC_DUMP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -512,15 +520,6 @@ export function getGccDumpViewWith(
             // & GccDumpFiltersState
             ...gccDumpOutput,
         },
-    };
-}
-
-/** Get an empty cfg view component. */
-export function getCfgView(): ComponentConfig<typeof CFG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CFG_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -551,6 +550,7 @@ export function getConformanceView(
     treeid: number,
     source: string,
     langId: string,
+    libs?: Lib[],
 ): ComponentConfig<typeof CONFORMANCE_VIEW_COMPONENT_NAME> {
     return {
         type: 'component',
@@ -560,16 +560,8 @@ export function getConformanceView(
             treeid,
             source,
             langId,
+            libs,
         },
-    };
-}
-
-/** Get an empty ir view component. */
-export function getIrView(): ComponentConfig<typeof IR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: IR_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -596,14 +588,6 @@ export function getIrViewWith(
     };
 }
 
-export function getClangirView(): ComponentConfig<typeof CLANGIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CLANGIR_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 export function getClangirViewWith(
     id: number,
     source: string,
@@ -626,15 +610,6 @@ export function getClangirViewWith(
     };
 }
 
-/** Get an empty opt pipeline view component. */
-export function getOptPipelineView(): ComponentConfig<typeof OPT_PIPELINE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: OPT_PIPELINE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a opt pipeline view with the given configuration. */
 export function getOptPipelineViewWith(
     id: number,
@@ -643,6 +618,7 @@ export function getOptPipelineViewWith(
     compilerName: string,
     editorid: number,
     treeid: number,
+    kind: OptPipelineKind,
 ): ComponentConfig<typeof OPT_PIPELINE_VIEW_COMPONENT_NAME> {
     return {
         type: 'component',
@@ -657,16 +633,8 @@ export function getOptPipelineViewWith(
             selectedGroup: '',
             selectedIndex: 0,
             sidebarWidth: 0,
+            kind,
         },
-    };
-}
-
-/** Get an empty rust mir view component. */
-export function getRustMirView(): ComponentConfig<typeof RUST_MIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_MIR_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -693,15 +661,6 @@ export function getRustMirViewWith(
     };
 }
 
-/** Get an empty haskell core view component. */
-export function getHaskellCoreView(): ComponentConfig<typeof HASKELL_CORE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_CORE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a haskell core view with the given configuration. */
 export function getHaskellCoreViewWith(
     id: number,
@@ -722,15 +681,6 @@ export function getHaskellCoreViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty haskell stg view component. */
-export function getHaskellStgView(): ComponentConfig<typeof HASKELL_STG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_STG_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -757,15 +707,6 @@ export function getHaskellStgViewWith(
     };
 }
 
-/** Get an empty haskell cmm view component. */
-export function getHaskellCmmView(): ComponentConfig<typeof HASKELL_CMM_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: HASKELL_CMM_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 export function getHaskellCmmViewWith(
     id: number,
     source: string,
@@ -785,15 +726,6 @@ export function getHaskellCmmViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty Yul view component. */
-export function getYulView(): ComponentConfig<typeof YUL_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: YUL_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -842,15 +774,6 @@ export function getJvmBytecodeViewWith(
     };
 }
 
-/** Get an empty Lean C view component. */
-export function getLeanCView(): ComponentConfig<typeof LEAN_C_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: LEAN_C_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a Lean C view with the given configuration. */
 export function getLeanCViewWith(
     id: number,
@@ -874,12 +797,26 @@ export function getLeanCViewWith(
     };
 }
 
-/** Get an empty gnat debug tree view component. */
-export function getGnatDebugTreeView(): ComponentConfig<typeof GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME> {
+/** Get a Mach IR view with the given configuration. */
+export function getMachIrViewWith(
+    id: number,
+    source: string,
+    machIrOutput: ParsedAsmResultLine[] | undefined,
+    compilerName: string,
+    editorid: number,
+    treeid: number,
+): ComponentConfig<typeof MACH_IR_VIEW_COMPONENT_NAME> {
     return {
         type: 'component',
-        componentName: GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME,
-        componentState: {},
+        componentName: MACH_IR_VIEW_COMPONENT_NAME,
+        componentState: {
+            id,
+            source,
+            machIrOutput,
+            compilerName,
+            editorid,
+            treeid,
+        },
     };
 }
 
@@ -906,15 +843,6 @@ export function getGnatDebugTreeViewWith(
     };
 }
 
-/** Get an empty gnat debug info view component. */
-export function getGnatDebugView(): ComponentConfig<typeof GNAT_DEBUG_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: GNAT_DEBUG_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a gnat debug info view with the given configuration. */
 export function getGnatDebugViewWith(
     id: number,
@@ -935,15 +863,6 @@ export function getGnatDebugViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty rust macro exp view component. */
-export function getRustMacroExpView(): ComponentConfig<typeof RUST_MACRO_EXP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_MACRO_EXP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -970,15 +889,6 @@ export function getRustMacroExpViewWith(
     };
 }
 
-/** Get an empty rust hir view component. */
-export function getRustHirView(): ComponentConfig<typeof RUST_HIR_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: RUST_HIR_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a rust hir view with the given configuration. */
 export function getRustHirViewWith(
     id: number,
@@ -999,15 +909,6 @@ export function getRustHirViewWith(
             editorid,
             treeid,
         },
-    };
-}
-
-/** Get an empty Clojure macro exp view component. */
-export function getClojureMacroExpView(): ComponentConfig<typeof CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
-        componentState: {},
     };
 }
 
@@ -1034,15 +935,6 @@ export function getClojureMacroExpViewWith(
     };
 }
 
-/** Get an empty device view component. */
-export function getDeviceView(): ComponentConfig<typeof DEVICE_VIEW_COMPONENT_NAME> {
-    return {
-        type: 'component',
-        componentName: DEVICE_VIEW_COMPONENT_NAME,
-        componentState: {},
-    };
-}
-
 /** Get a device view with the given configuration. */
 export function getDeviceViewWith(
     id: number,
@@ -1064,11 +956,6 @@ export function getDeviceViewWith(
             treeid: treeid,
         },
     };
-}
-
-/** Get an empty explain view component. */
-export function getExplainView(): ComponentConfig<typeof EXPLAIN_VIEW_COMPONENT_NAME> {
-    return createComponentConfig(EXPLAIN_VIEW_COMPONENT_NAME, {});
 }
 
 /** Get an explain view with the given configuration. */
@@ -1237,21 +1124,19 @@ export function toGoldenLayoutConfig(config: GoldenLayoutConfig): GoldenLayout.C
 }
 
 /**
- * Typed wrapper for createDragSource that returns the drag event emitter directly.
- * This simplifies the API by hiding the internal _dragListener implementation detail.
+ * Typed wrapper for createDragSource.
  *
- * Note: We still need to cast internally because GoldenLayout's TypeScript
- * definitions don't properly type the second parameter as accepting a function.
+ * If the element is an item in a dropdown menu, the menu is closed when a drag starts, as it
+ * would be on a click: the drag replaces the click, and Bootstrap never sees one.
  */
 export function createDragSource<K extends keyof ComponentStateMap>(
     layout: GoldenLayout,
     element: HTMLElement | JQuery,
     factory: DragSourceFactory<K>,
-): GoldenLayout.EventEmitter {
-    // TODO(#7808): Fix GoldenLayout TypeScript definitions to eliminate 'as any' cast
-    // Both the factory parameter type and return type are incorrectly defined
-    const result = layout.createDragSource(element, factory as any) as any;
-    return result._dragListener;
+): GoldenLayout.DragSource {
+    const dragSource = layout.createDragSource(element, factory);
+    dragSource.on('dragStart', () => BootstrapUtils.hideDropdownContaining(element));
+    return dragSource;
 }
 
 /**
@@ -1274,12 +1159,19 @@ function validateComponentState(componentName: string, state: any): boolean {
             );
 
         case EXECUTOR_COMPONENT_NAME:
+        case BENCHMARK_COMPONENT_NAME:
             // Executor states require compilation panel booleans
             return typeof state.compilationPanelShown === 'boolean' && typeof state.compilerOutShown === 'boolean';
 
         case EDITOR_COMPONENT_NAME:
             // Editor states are flexible but must have valid properties
             return true;
+
+        case DERIVED_EDITOR_COMPONENT_NAME:
+            return (
+                typeof state.upstream?.compiler === 'number' &&
+                ['undefined', 'string'].includes(typeof state.upstream.output)
+            );
 
         case TREE_COMPONENT_NAME:
             // Tree states are flexible but must have valid properties

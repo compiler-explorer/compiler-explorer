@@ -35,6 +35,7 @@ import {splitArguments} from '../shared/common-utils.js';
 import {getRemoteId} from '../shared/remote-utils.js';
 import {CompilerInfo, Remote} from '../types/compiler.interfaces.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
+import type {LibraryBuildType} from '../types/libraries/libraries.interfaces.js';
 import type {Source} from '../types/source.interfaces.js';
 import type {Tool, ToolTypeKey} from '../types/tool.interfaces.js';
 import {AppArguments} from './app.interfaces.js';
@@ -60,6 +61,8 @@ export type VersionInfo = {
     options: string[];
     hidden: boolean;
     packagedheaders?: boolean;
+    // Set per compilation from the request (SelectedLibraryVersion.buildType), never from properties.
+    buildType?: LibraryBuildType;
     sysroot?: string;
     dynamicLinker?: string;
     $order?: number;
@@ -126,6 +129,8 @@ export type ClientOptionsType = {
     };
     motdUrl: string;
     pageloadUrl: string;
+    benchmarkWarning: string;
+    benchmarkPerfEvents: string[];
     explainApiEndpoint: string;
 };
 
@@ -234,6 +239,10 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             motdUrl: ceProps('motdUrl', ''),
             explainApiEndpoint: ceProps('explainApiEndpoint', ''),
             pageloadUrl: ceProps('pageloadUrl', ''),
+            benchmarkWarning: ceProps('benchmarkWarning', ''),
+            benchmarkPerfEvents: ceProps<string>('benchmarkPerfEvents', '')
+                .split(':')
+                .filter(event => event !== ''),
         };
         // Replaced with real values by the first setCompilers() call, which
         // always happens before the server starts listening.

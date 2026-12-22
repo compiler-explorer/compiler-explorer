@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
@@ -30,15 +29,14 @@ import _ from 'underscore';
 import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import {extendConfig} from '../monaco-config.js';
 import {GnatDebugState} from './gnatdebug-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 
 export class GnatDebug extends MonacoPane<monaco.editor.IStandaloneCodeEditor, GnatDebugState> {
-    constructor(hub: Hub, container: Container, state: GnatDebugState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: GnatDebugState & MonacoPaneState): void {
+        super.initialize(state);
         if (state.gnatDebugOutput) {
             this.showGnatDebugResults(state.gnatDebugOutput);
         }
@@ -89,17 +87,17 @@ export class GnatDebug extends MonacoPane<monaco.editor.IStandaloneCodeEditor, G
 
     override onCompiler(
         compilerId: number,
-        compiler: CompilerInfo,
+        compiler: CompilerInfo | null,
         options: string,
         editorId?: number,
         treeId?: number,
     ): void {
         if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler.name;
+            this.compilerInfo.compilerName = compiler ? compiler.name : '';
             this.compilerInfo.editorId = editorId;
             this.compilerInfo.treeId = treeId;
             this.updateTitle();
-            if (!compiler.supportsGnatDebugViews) {
+            if (compiler && !compiler.supportsGnatDebugViews) {
                 this.showGnatDebugResults([{text: '<GNAT Debug output is not supported for this compiler>'}]);
             }
         }
@@ -110,13 +108,7 @@ export class GnatDebug extends MonacoPane<monaco.editor.IStandaloneCodeEditor, G
             .getModel()
             ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No GNAT Debug generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override close(): void {

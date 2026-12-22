@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import * as utils from '../utils.js';
@@ -33,6 +35,9 @@ type Source = {file: string | null; line: number};
 const lineRe = /^\s*#line\s+(?<line>\d+)\s+"(?<file>[^"]+)"/;
 
 export class AsmParserCpp implements IAsmParser {
+    /** Lines from #line directives naming `mainSourceFile` are marked as the user's source. */
+    constructor(private readonly mainSourceFile?: string) {}
+
     process(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
 
@@ -50,7 +55,11 @@ export class AsmParserCpp implements IAsmParser {
                 // TODO perhaps we'll need to check the file here at some point in the future.
                 // TODO I've temporarily disabled this as the result is visually too noisy
                 // was:  source = {file: null, line: parseInt(match.groups.line)};
-                source = {file: match.groups.file, line: Number.parseInt(match.groups.line, 10)};
+                const file = match.groups.file;
+                source = {
+                    file: path.basename(file) === this.mainSourceFile ? null : file,
+                    line: Number.parseInt(match.groups.line, 10),
+                };
                 if (filters.directives) {
                     continue;
                 }

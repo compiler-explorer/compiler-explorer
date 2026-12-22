@@ -28,6 +28,7 @@ import path from 'node:path';
 import Semver from 'semver';
 
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import type {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {asSafeVer} from '../utils.js';
@@ -38,6 +39,11 @@ export class SolidityCompiler extends BaseCompiler {
         return 'solidity';
     }
 
+    /** The Solidity language version this compiler implements, which decides the layout of its output. */
+    protected solidityVersion() {
+        return this.compiler.semver;
+    }
+
     override getSharedLibraryPathsAsArguments() {
         return [];
     }
@@ -46,7 +52,7 @@ export class SolidityCompiler extends BaseCompiler {
         return ClangParser;
     }
 
-    override getIncludeArguments() {
+    override getIncludeArguments(_libraries: SelectedLibraryVersion[]): string[] {
         return [];
     }
 
@@ -54,12 +60,40 @@ export class SolidityCompiler extends BaseCompiler {
         return [
             // We use --combined-json instead of `--asm-json` to have compacted json
             '--combined-json',
-            Semver.lt(asSafeVer(this.compiler.semver), '0.8.0', true)
+            Semver.lt(asSafeVer(this.solidityVersion()), '0.8.0', true)
                 ? 'asm,ast'
                 : 'asm,ast,generated-sources,generated-sources-runtime',
             '-o',
             'contracts',
         ];
+    }
+
+    // solc runs in the input file's directory. Passing the file by its bare name makes solc name it the same
+    // way in its output in every version, whereas an absolute path would be the sandbox's path, not ours.
+    override orderArguments(
+        options: string[],
+        inputFilename: string,
+        libIncludes: string[],
+        libOptions: string[],
+        libPaths: string[],
+        libLinks: string[],
+        userOptions: string[],
+        staticLibLinks: string[],
+    ) {
+        return super.orderArguments(
+            options,
+            path.basename(inputFilename),
+            libIncludes,
+            libOptions,
+            libPaths,
+            libLinks,
+            userOptions,
+            staticLibLinks,
+        );
+    }
+
+    protected override sourceFileIndex(options: string[], inputFilename: string) {
+        return super.sourceFileIndex(options, path.basename(inputFilename));
     }
 
     override isCfgCompiler() {
@@ -167,13 +201,18 @@ export class SolidityCompiler extends BaseCompiler {
             }
             return line;
         });
-        const hasOldJSONLayout = Semver.lt(asSafeVer(this.compiler.semver), '0.8.0', true);
-        const hasGeneratedSources = Semver.gte(asSafeVer(this.compiler.semver), '0.8.0', true);
+        const hasOldJSONLayout = Semver.lt(asSafeVer(this.solidityVersion()), '0.8.0', true);
+        const hasGeneratedSources = Semver.gte(asSafeVer(this.solidityVersion()), '0.8.0', true);
 
         const asm = JSON.parse(result.asm);
         if (!asm.contracts) {
             return {asm: [{text: result.asm}]};
         }
+
+        // solc numbers its sources in the order of sourceList, which is sorted by name, so imported files
+        // can come before the file being edited. orderArguments passes that file by its bare name, so that
+        // is how solc names it.
+        const editorSourceName = path.basename(result.inputFilename);
 
         return {
             asm: (Object.entries(asm.contracts) as [string, any][])
@@ -189,7 +228,12 @@ export class SolidityCompiler extends BaseCompiler {
                 .map(([name, data]) => {
                     // name is in the format of file:contract
                     // e.g. MyFile.sol:MyContract
-                    const [sourceName, contractName] = name.split(':');
+                    // Split at the last colon. A contract name never contains one, but a source path
+                    // can, for example after a Windows drive letter.
+                    const separator = name.lastIndexOf(':');
+                    const sourceName = name.slice(0, separator);
+                    const contractName = name.slice(separator + 1);
+                    const contractSourceIndex = asm.sourceList.indexOf(sourceName);
 
                     // to make the asm more readable, we rename the
                     // tags (jumpdests) to show what function they're
@@ -256,16 +300,17 @@ export class SolidityCompiler extends BaseCompiler {
                         };
 
                         for (const opcode of opcodes) {
-                            // source 0 is the .sol file the user is
-                            // editing, everything else is generated
-                            // sources (from version 0.8.x onwards).
-                            // if source is undefined, then this is
-                            // a compiler version which doesn't
-                            // provide one (< 0.6.x), but we can
-                            // infer 0 in this case.
-                            if (opcode.source === 0 || opcode.source === undefined) {
-                                opcode.line = charToLine[opcode.begin];
-
+                            // An opcode can come from the contract's own file, an imported file (for
+                            // example an inherited base contract) or, from 0.8.0 onwards, a generated
+                            // source. Compilers before 0.6.0 give no source, so there we assume every
+                            // opcode comes from the contract's own file, even inherited ones.
+                            const fromContractFile =
+                                opcode.source === undefined || opcode.source === contractSourceIndex;
+                            if (fromContractFile) {
+                                // Only the file being edited has lines to link to.
+                                if (sourceName === editorSourceName) {
+                                    opcode.line = charToLine[opcode.begin];
+                                }
                                 processPossibleTagOpcode(opcode, contractFunctions);
                             } else {
                                 processPossibleTagOpcode(opcode, generatedSources[opcode.source] || []);

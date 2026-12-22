@@ -98,6 +98,7 @@ const plugins: Webpack.WebpackPluginInstance[] = [
             'elixir',
             'clojure',
             'coffee',
+            'lua',
             'xml',
         ],
         filename: isDev ? '[name].worker.js' : `[name].worker.${workerBuildSalt}.[contenthash].js`,
@@ -144,7 +145,13 @@ export default {
     },
     resolve: {
         alias: {
-            'monaco-editor$': 'monaco-editor/esm/vs/editor/editor.api',
+            'monaco-editor$': 'monaco-editor/editor/editor.api',
+            // monaco-vim still imports Monaco through pre-0.56 deep paths, which the package's "exports" map no longer
+            // allows. Map exactly those requests onto the supported subpaths, and remove these two aliases (and their
+            // copies in vitest.config.ts) once monaco-vim ships https://github.com/brijeshb42/monaco-vim/pull/172.
+            'monaco-editor/esm/vs/editor/editor.api$': 'monaco-editor/editor/editor.api',
+            'monaco-editor/esm/vs/editor/common/commands/shiftCommand$':
+                'monaco-editor/editor/common/commands/shiftCommand',
             // The package's "browser" export is a UMD bundle with its own copy of monaco-editor inlined, which
             // is out of step with ours. The exports map blocks deep imports, hence the absolute path.
             'monaco-vim$': path.resolve(__dirname, 'node_modules/monaco-vim/dist/index.mjs'),
@@ -225,7 +232,10 @@ export default {
             },
             {
                 test: /\.ts$/,
-                loader: 'ts-loader',
+                loader: path.resolve(__dirname, 'etc/webpack/esbuild-ts-loader.js'),
+                // Stopgap until ts-loader supports TypeScript 7: see #9737.
+                // Keep in step with "target" in tsconfig.frontend.json.
+                options: {target: 'es2022'},
             },
             {
                 test: /\.js$/,
@@ -236,6 +246,15 @@ export default {
                 // resolution rejects.
                 test: /monaco-vim[/\\]dist[/\\]index\.mjs$/,
                 resolve: {fullySpecified: false},
+            },
+            {
+                // Each Monaco language feature with a worker has a fallback, `new Worker(new URL(...))`, for when
+                // MonacoEnvironment can't create one. Ours always can, through the MonacoEditorWebpackPlugin's
+                // getWorkerUrl, but webpack would still build the fallback as a worker entry of its own, and the
+                // 'vendor' cacheGroup would then put that worker's dependencies (for TypeScript, the whole compiler)
+                // into the bundle every page loads.
+                test: /monaco-editor[/\\]esm[/\\]vs[/\\]languages[/\\]features[/\\][^/\\]+[/\\]workerManager\.js$/,
+                parser: {worker: false, url: false},
             },
         ],
     },

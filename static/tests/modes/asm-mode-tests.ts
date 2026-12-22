@@ -91,4 +91,78 @@ describe('asm mode', () => {
         expect(rows[0].some(([, type]) => type.startsWith('string'))).toBe(false);
         expect(rows[1][0]).toEqual(['ret', 'keyword']);
     });
+
+    it('reads an ARM relocation operator after a # as an operand, not a comment', () => {
+        const rows = tokens(['\tldr\tx26, [x21, #:lo12:.LANCHOR0]', '\tmovw\tr3, #:lower16:.LC0'].join('\n'));
+        expect(rows[0].slice(-5)).toEqual([
+            ['#:', 'operator'],
+            ['lo12', 'type.identifier'],
+            [':', 'operator'],
+            ['.LANCHOR0', 'type.identifier'],
+            [']', 'delimiter.square'],
+        ]);
+        expect(rows[1].slice(-4)).toEqual([
+            ['#:', 'operator'],
+            ['lower16', 'type.identifier'],
+            [':', 'operator'],
+            ['.LC0', 'type.identifier'],
+        ]);
+    });
+
+    it('still reads a # at the end of a line as a comment', () => {
+        const rows = tokens('\tmov\tx0, 1 # set x0');
+        expect(rows[0].slice(-1)).toEqual([['# set x0', 'comment']]);
+    });
+
+    it('reads backslashes and doubled quotes in MASM data definitions literally', () => {
+        const rows = tokens(
+            ["$SG1 DB        'C', 00H, '\\', 0aH, 'it''s'", "        DB      '\\', 00H", '\tret\t0'].join('\n'),
+        );
+        expect(rows).toEqual([
+            [
+                ['$SG1', 'type.identifier'],
+                ['DB', 'keyword'],
+                ["'C'", 'string'],
+                [',', 'operator'],
+                ['00H', 'number.hex'],
+                [',', 'operator'],
+                ["'\\'", 'string'],
+                [',', 'operator'],
+                ['0aH', 'number.hex'],
+                [',', 'operator'],
+                ["'it''s'", 'string'],
+            ],
+            [
+                ['DB', 'keyword'],
+                ["'\\'", 'string'],
+                [',', 'operator'],
+                ['00H', 'number.hex'],
+            ],
+            [
+                ['ret', 'keyword'],
+                ['0', 'number'],
+            ],
+        ]);
+    });
+
+    it('does not take a colon in an MSVC string for the end of a label', () => {
+        const rows = tokens(["$SG1 DB        'Value: %d', 0aH, 00H", '\tret\t0'].join('\n'));
+        expect(rows[0].slice(0, 3)).toEqual([
+            ['$SG1', 'type.identifier'],
+            ['DB', 'keyword'],
+            ["'Value: %d'", 'string'],
+        ]);
+        expect(rows[1][0]).toEqual(['ret', 'keyword']);
+    });
+
+    it('does not take a comment that mentions DB or PROC for a definition', () => {
+        for (const line of ["; note DB 'x'", '; foo PROC', '# note DB 1', '// note DB 1']) {
+            expect(tokens(line)).toEqual([[[line, 'comment']]]);
+        }
+        expect(tokens('foo PROC ; note DB 1')[0]).toEqual([
+            ['foo', 'type.identifier'],
+            ['PROC', 'keyword'],
+            ['; note DB 1', 'comment'],
+        ]);
+    });
 });

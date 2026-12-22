@@ -1,0 +1,18 @@
+//- The body of the welcome shown to people arriving from quick-bench.com (static/quick-bench-welcome.ts).
+#quick-bench-welcome-tpl
+  p
+    | Quick Bench was created and run by Fred Tingaud. When he closed it in 2026, he handed it over to Compiler
+    | Explorer, along with its saved benchmarks, so that links like yours keep working. Fred explains why he closed it
+    | in #[a(href="https://www.patreon.com/FredTingaud/posts/closing-quick-175993917" target="_blank" rel="noopener noreferrer") his note on Patreon].
+  p
+    | Your benchmark is in the Benchmark pane, which runs it on Compiler Explorer's own machines. For a saved link, the
+    | pane first shows the results Quick Bench recorded, and its buttons switch between those and the new run. The
+    | machines differ, so compare which benchmark is faster rather than the times themselves.
+  p
+    | To start a new benchmark later, open #[strong Templates] at the top of the page and pick
+    | #[strong Google Benchmark].
+  //- No id on the checkbox: this markup is copied into the alert, so the label wraps it instead of pointing at it.
+  .form-check.mt-3
+    label.form-check-label
+      input.form-check-input.quick-bench-welcome-hide(type="checkbox")
+      | Don't show this again

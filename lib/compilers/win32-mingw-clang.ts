@@ -29,10 +29,10 @@ import {
     BypassCache,
     CacheKey,
     CompilationCacheKey,
-    CompilationResult,
 } from '../../types/compilation/compilation.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {StartedExecution} from '../base-compiler.js';
 import {copyNeededDlls} from '../binaries/win-utils.js';
 import * as utils from '../utils.js';
 import {ClangCompiler} from './clang.js';
@@ -75,8 +75,19 @@ export class Win32MingWClang extends ClangCompiler {
         userOptions: string[],
         staticLibLinks: string[],
     ) {
-        const newUserOptions = userOptions.filter(opt => !opt.startsWith('-l'));
-        const newLinkOptions = userOptions.filter(opt => opt.startsWith('-l'));
+        const newUserOptions: string[] = [];
+        const newLinkOptions: string[] = [];
+        for (let i = 0; i < userOptions.length; i++) {
+            const opt = userOptions[i];
+            if (!opt.startsWith('-l')) {
+                newUserOptions.push(opt);
+            } else if (opt === '-l' && i + 1 < userOptions.length) {
+                // The separate form "-l name" must stay together when moved after the input file.
+                newLinkOptions.push(opt, userOptions[++i]);
+            } else {
+                newLinkOptions.push(opt);
+            }
+        }
 
         return options.concat(
             newUserOptions,
@@ -116,7 +127,7 @@ export class Win32MingWClang extends ClangCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         const execOptions = this.getDefaultExecOptions();
         return super.handleExecution(key, {...executeParameters, env: execOptions.env}, bypassCache);
     }

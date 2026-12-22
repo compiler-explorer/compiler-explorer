@@ -22,14 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {Hub} from '../hub.js';
 import * as monacoConfig from '../monaco-config.js';
 import {Settings, SiteSettings} from '../settings.js';
 import {FlagsViewState} from './flags-view.interfaces.js';
@@ -40,8 +38,8 @@ export class Flags extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Flags
     debouncedEmitChange: (e: boolean) => void = () => {};
     cursorSelectionThrottledFunction: ((e: any) => void) & _.Cancelable;
     lastChangeEmitted: string;
-    constructor(hub: Hub, container: Container, state: FlagsViewState & MonacoPaneState) {
-        super(hub, container, state);
+    override initialize(state: FlagsViewState & MonacoPaneState): void {
+        super.initialize(state);
 
         let value = '';
         if (state.compilerFlags) {

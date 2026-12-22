@@ -37,10 +37,15 @@ export class RocCompiler extends BaseCompiler {
         return 'roc';
     }
 
-    override fixFiltersBeforeCacheKey(filters: ParseFiltersAndOutputOptions, options: string[], files: FiledataPair[]) {
+    override fixFiltersForCompiler(
+        filters: ParseFiltersAndOutputOptions,
+        options: string[],
+        files: FiledataPair[],
+        backendOptions: Record<string, any>,
+    ) {
         // `roc build` produces linked binaries rather than textual assembly.
         filters.binary = true;
-        super.fixFiltersBeforeCacheKey(filters, options, files);
+        super.fixFiltersForCompiler(filters, options, files, backendOptions);
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string): string[] {

@@ -22,13 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {BufferOkFunc, BuildResult, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {Artifact, ArtifactType} from '../types/tool.interfaces.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import * as utils from './utils.js';
+
+// Artifacts go back base64-encoded in the response. The largest are clang time traces and heaptrack flamegraphs.
+const maxArtifactSize = 64 * 1024 * 1024;
 
 export async function addArtifactToResult(
     result: CompilationResult,
@@ -37,7 +39,14 @@ export async function addArtifactToResult(
     customTitle?: string,
     checkFunc?: BufferOkFunc,
 ): Promise<void> {
-    const file_buffer = await fs.readFile(filepath);
+    if (!(await utils.isRegularFile(filepath))) return;
+    let file_buffer: Buffer;
+    try {
+        file_buffer = await utils.readOutputFile(filepath, maxArtifactSize);
+    } catch (e) {
+        if (e instanceof utils.OutputFileTooLargeError) return;
+        throw e;
+    }
 
     if (checkFunc && !checkFunc(file_buffer)) return;
 

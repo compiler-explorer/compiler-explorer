@@ -34,13 +34,46 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {VersionInfo} from '../options-handler.js';
 import * as utils from '../utils.js';
-import type {BuildEnvDownloadInfo} from './buildenv.interfaces.js';
+import type {BuildEnvSetupResult} from './buildenv.interfaces.js';
+
+// Setting up a compilation's libraries failed: the user gets this message as the compilation's result, not as an
+// internal error, and the result is not cached since the cause (e.g. the conan server) may be transient.
+export class BuildEnvSetupError extends Error {
+    constructor(cause: unknown) {
+        // Shown to the user, so without this host's paths (e.g. from an extraction error).
+        const reason = utils.maskRootdir(cause instanceof Error ? cause.message : String(cause ?? 'unknown error'));
+        super(`Library setup failed: ${reason}`, {cause});
+        this.name = 'BuildEnvSetupError';
+    }
+}
 
 export type ExecCompilerCachedFunc = (
     compiler: string,
     args: string[],
     options?: ExecutionOptionsWithEnv,
 ) => Promise<UnprocessedExecResult>;
+
+// Clang takes the last occurrence of these flags, and accepts both the joined and the separate spelling.
+function lastOptionValue(options: string[], joinedPrefixes: string[], separateFlags: string[]): string | undefined {
+    let value: string | undefined;
+    options.forEach((option, i) => {
+        const prefix = joinedPrefixes.find(candidate => option.startsWith(candidate));
+        if (prefix) {
+            value = option.substring(prefix.length);
+        } else if (separateFlags.includes(option) && i + 1 < options.length) {
+            value = options[i + 1];
+        }
+    });
+    return value;
+}
+
+function lastTargetOption(options: string[]): string | undefined {
+    return lastOptionValue(options, ['-target=', '--target='], ['-target', '--target']);
+}
+
+function lastStdlibOption(options: string[]): string | undefined {
+    return lastOptionValue(options, ['-stdlib=', '--stdlib='], ['--stdlib']);
+}
 
 export class BuildEnvSetupBase {
     protected compiler: any;
@@ -124,7 +157,7 @@ export class BuildEnvSetupBase {
             result = await execCompilerCached(this.compiler.exe, ['--target-help']);
         } else if (this.compilerTypeOrGCC === 'clang' || this.compilerTypeOrGCC === 'win32-mingw-clang') {
             const binpath = path.dirname(this.compiler.exe);
-            const llc = path.join(binpath, 'llc');
+            const llc = path.join(binpath, process.platform === 'win32' ? 'llc.exe' : 'llc');
             if (await utils.fileExists(llc)) {
                 result = await execCompilerCached(llc, ['--version']);
             }
@@ -150,8 +183,8 @@ export class BuildEnvSetupBase {
         dirPath: string,
         selectedLibraries: Record<string, VersionInfo>,
         binary: boolean,
-    ): Promise<BuildEnvDownloadInfo[]> {
-        return [];
+    ): Promise<BuildEnvSetupResult> {
+        return {downloads: [], unavailableLibraries: []};
     }
 
     getCompilerArch(): string | false {
@@ -159,18 +192,7 @@ export class BuildEnvSetupBase {
             return option.startsWith('-march=');
         });
 
-        let target = _.find(this.compilerOptionsArr, option => {
-            return option.startsWith('-target=') || option.startsWith('--target=');
-        });
-
-        if (target) {
-            target = target.substring(target.indexOf('=') + 1);
-        } else {
-            const targetIdx = this.compilerOptionsArr.indexOf('-target');
-            if (targetIdx !== -1) {
-                target = this.compilerOptionsArr[targetIdx + 1];
-            }
-        }
+        const target = lastTargetOption(this.compilerOptionsArr);
 
         if (arch) {
             arch = arch.substring(7);
@@ -189,19 +211,7 @@ export class BuildEnvSetupBase {
     }
 
     getLibcxx(key: CacheKey): string {
-        const match = this.compiler.options.match(/-stdlib=(\S*)/i);
-        if (match) {
-            return match[1];
-        }
-        const stdlibOption: string | undefined = _.find(key.options, option => {
-            return option.startsWith('-stdlib=');
-        });
-
-        if (stdlibOption) {
-            return stdlibOption.substring(8);
-        }
-
-        return this.defaultLibCxx;
+        return lastStdlibOption(this.compilerOptionsArr) ?? lastStdlibOption(key.options) ?? this.defaultLibCxx;
     }
 
     getTarget(key: CacheKey): string {
@@ -217,15 +227,7 @@ export class BuildEnvSetupBase {
         if (key.options.includes('-m32')) {
             return 'x86';
         }
-        const target: string | undefined = _.find(key.options, option => {
-            return option.startsWith('-target=') || option.startsWith('--target=');
-        });
-
-        if (target) {
-            return target.substring(target.indexOf('=') + 1);
-        }
-
-        return 'x86_64';
+        return lastTargetOption(key.options) ?? 'x86_64';
     }
 
     hasBinariesToLink(details: VersionInfo) {

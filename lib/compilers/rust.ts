@@ -38,11 +38,48 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
-import type {BuildEnvDownloadInfo} from '../buildenvsetup/buildenv.interfaces.js';
+import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
 import {RustParser} from './argument-parsers.js';
+
+// An emit kind may name its output file, as in `asm=out.s`.
+function isEmitKind(kind: string, name: string): boolean {
+    return kind === name || kind.startsWith(name + '=');
+}
+
+function isMirEmitKind(kind: string): boolean {
+    return isEmitKind(kind, 'mir');
+}
+
+function isAsmOrMirEmitKind(kind: string): boolean {
+    return isEmitKind(kind, 'asm') || isMirEmitKind(kind);
+}
+
+/**
+ * Removes the emit kinds matching `shouldRemove` from `--emit KINDS` and `--emit=KINDS` arguments, where KINDS is a
+ * comma-separated list. Other kinds in the same list are kept, and an `--emit` left with no kinds is dropped entirely.
+ * Arguments that are not an `--emit` value are never touched, even if they look like an emit kind.
+ */
+function removeEmitKinds(options: string[], shouldRemove: (kind: string) => boolean): string[] {
+    const result: string[] = [];
+    for (let idx = 0; idx < options.length; idx++) {
+        const opt = options[idx];
+        const isSeparate = opt === '--emit' && idx + 1 < options.length;
+        if (!isSeparate && !opt.startsWith('--emit=')) {
+            result.push(opt);
+            continue;
+        }
+        const value = isSeparate ? options[idx + 1] : opt.slice('--emit='.length);
+        if (isSeparate) idx++;
+        const kept = value.split(',').filter(kind => !shouldRemove(kind));
+        if (kept.length === 0) continue;
+        if (isSeparate) result.push('--emit', kept.join(','));
+        else result.push(`--emit=${kept.join(',')}`);
+    }
+    return result;
+}
 
 export class RustCompiler extends BaseCompiler {
     amd64linker: string;
@@ -66,6 +103,11 @@ export class RustCompiler extends BaseCompiler {
         this.compiler.supportsRustHirView = isNightly;
         if (this.compiler.name === 'rustc nightly') {
             this.compiler.supportsOptOutput = true;
+            this.compiler.rustMirOptPipeline = {
+                monacoLanguage: 'rust',
+                supportedOptions: [],
+                supportedFilters: [],
+            };
             // not setting compiler.optArg, overriding prepareOptRemarksArgs instead (2 args needed)
         }
 
@@ -87,19 +129,15 @@ export class RustCompiler extends BaseCompiler {
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
     ) {
-        // Filter out the options pairs `--emit mir=*` and `emit asm`, and specify explicit `.ll` extension
-        const newOptions = options
-            .filter(option => !option.startsWith('--color='))
-            .filter(
-                (opt, idx, allOpts) =>
-                    !(opt === '--emit' && allOpts[idx + 1].startsWith('mir=')) && !opt.startsWith('mir='),
-            )
-            .filter((opt, idx, allOpts) => !(opt === '--emit' && allOpts[idx + 1] === 'asm') && opt !== 'asm')
-            .map((opt, idx, allOpts) =>
-                opt.endsWith('.s') && idx > 0 && allOpts[idx - 1] === '-o'
-                    ? this.getIrOutputFilename(inputFilename, filters)
-                    : opt,
-            );
+        // Drop the asm and mir outputs CE asks for, and specify explicit `.ll` extension
+        const newOptions = removeEmitKinds(
+            options.filter(option => !option.startsWith('--color=')),
+            isAsmOrMirEmitKind,
+        ).map((opt, idx, allOpts) =>
+            opt.endsWith('.s') && idx > 0 && allOpts[idx - 1] === '-o'
+                ? this.getIrOutputFilename(inputFilename, filters)
+                : opt,
+        );
         // Rust intermediate files that get copied to the output get a name of the form "base-HASH-*" -- so
         // if there are any other compiles running on the same code with `--emit-llvm` then those will clash
         // with the output and lead to corruptions/missing files. We use a uniquifier here for each potentially
@@ -206,12 +244,12 @@ export class RustCompiler extends BaseCompiler {
         ]);
     }
 
-    override async setupBuildEnvironment(key: any, dirPath: string): Promise<BuildEnvDownloadInfo[]> {
+    override async setupBuildEnvironment(key: any, dirPath: string): Promise<BuildEnvSetupResult> {
         if (this.buildenvsetup) {
             const libraryDetails = await this.getRequiredLibraryVersions(key.libraries);
             return this.buildenvsetup.setup(key, dirPath, libraryDetails);
         }
-        return [];
+        return {downloads: [], unavailableLibraries: []};
     }
 
     override fixIncompatibleOptions(
@@ -350,10 +388,7 @@ export class RustCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
     ) {
         // bug #5630: in presence of `--emit mir=..` rustc does not produce an executable.
-        const newOptions = options.filter(
-            (opt, idx, allOpts) =>
-                !(opt === '--emit' && allOpts[idx + 1].startsWith('mir=')) && !opt.startsWith('mir='),
-        );
+        const newOptions = removeEmitKinds(options, isMirEmitKind);
         return super.runCompiler(compiler, newOptions, inputFilename, execOptions);
     }
 

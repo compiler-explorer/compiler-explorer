@@ -511,6 +511,28 @@ describe.skipIf(process.platform === 'win32')('LLVM IR demangler', () => {
         ]);
     });
 
+    it('demangles type names in metadata strings', () => {
+        const result = {
+            asm: [
+                {text: '!30 = !{!"_ZTS5Outer", !31, i64 0, !34, i64 4}'},
+                {text: '!34 = !{!"_ZTS5Inner", !35, i64 0}'},
+                {text: '!40 = !{!"omnipotent char", !41, i64 0}'},
+            ],
+        };
+
+        const baseDemangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+        const demangler = new LLVMIRDemangler(baseDemangler);
+
+        return demangler
+            .process(result)
+            .then(output => {
+                expect(output.asm[0].text).toEqual('!30 = !{!"typeinfo name for Outer", !31, i64 0, !34, i64 4}');
+                expect(output.asm[1].text).toEqual('!34 = !{!"typeinfo name for Inner", !35, i64 0}');
+                expect(output.asm[2].text).toEqual('!40 = !{!"omnipotent char", !41, i64 0}');
+            })
+            .catch(catchCppfiltNonexistence);
+    });
+
     it('leaves labels named after inlined functions alone, keeping the IR CFG intact', () => {
         // clang trunk -O2 IR, keeping value names, for:
         //   void ext(int); void ext2(int);
@@ -733,5 +755,47 @@ describe('LLVM IR demangler with Windows demanglers', () => {
             'define linkonce_odr dso_local noundef ptr @"S::S(void)"(ptr noundef nonnull returned align 8 dereferenceable(8) %0) unnamed_addr comdat align 2 {',
             '  store ptr @"const S::`vftable\'", ptr %3, align 8',
         ]);
+    });
+});
+
+describe('Win32 demangler process limit', () => {
+    class CountingUndnameCompiler extends DummyCompiler {
+        running = 0;
+        maxRunning = 0;
+        calls = 0;
+
+        override getDefaultExecOptions() {
+            return {env: {}} as any;
+        }
+
+        override async exec(command, args, options) {
+            this.calls++;
+            this.running++;
+            this.maxRunning = Math.max(this.maxRunning, this.running);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            this.running--;
+            const names: string[] = args.slice(1);
+            return {
+                code: 0,
+                stdout: names.map(name => `Undecoration of :- "${name}"\nis :- "demangled ${name}"\n`).join(''),
+                stderr: '',
+            } as any;
+        }
+    }
+
+    it('runs a bounded number of undname processes at once', async () => {
+        const compiler = new CountingUndnameCompiler();
+        const demangler = new Win32Demangler('undname.exe', compiler);
+        // Long enough names that the ~8,000 character command line limit splits them into many sets.
+        const symbols = Array.from({length: 3000}, (_, i) => `?function_number_${i}@@YAHXZ`);
+        const result = {asm: symbols.map(symbol => ({text: `  call ${symbol}`}))};
+
+        await demangler.process(result);
+
+        expect(compiler.calls).toBeGreaterThan(Win32Demangler.maxConcurrentUndname);
+        expect(compiler.maxRunning).toBeLessThanOrEqual(Win32Demangler.maxConcurrentUndname);
+        expect(demangler.getTranslations()).toHaveLength(symbols.length);
+        expect(result.asm[0].text).toEqual('  call demangled ?function_number_0@@YAHXZ');
+        expect(result.asm[2999].text).toEqual('  call demangled ?function_number_2999@@YAHXZ');
     });
 });

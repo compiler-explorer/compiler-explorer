@@ -70,7 +70,7 @@ describe('Roc compiler', () => {
     it('forces binary mode and builds with --no-cache and --output', () => {
         const compiler = makeCompiler();
         const filters: ParseFiltersAndOutputOptions = {};
-        compiler.fixFiltersBeforeCacheKey(filters, [], []);
+        compiler.fixFiltersForCompiler(filters, [], [], {});
         expect(filters.binary).toBe(true);
 
         const outputPath = compiler.getOutputFilename('/tmp/ce-roc', 'output');

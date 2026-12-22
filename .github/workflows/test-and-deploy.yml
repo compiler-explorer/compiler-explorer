@@ -4,6 +4,8 @@ on: [push, pull_request]
 
 jobs:
   test:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
 
     steps:
@@ -11,10 +13,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Install prerequisites
@@ -22,7 +24,7 @@ jobs:
           make prereqs
           python3 -m pip install numba
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.4.0
       - name: Run checks
         run: |
           npm run lint-check
@@ -37,6 +39,8 @@ jobs:
           verbose: true
 
   build_minimum_support:
+    # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -70,10 +74,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Build distribution
@@ -96,10 +100,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Download the built distribution
@@ -123,15 +127,12 @@ jobs:
           retry npm run sentry -- releases set-commits --auto "${{ needs.build_dist.outputs.release_name }}"
           retry npm run sentry -- sourcemaps upload --release "${{ needs.build_dist.outputs.release_name }}" out/dist/static
       - name: Deploy
-        uses: jakejarvis/s3-sync-action@master
-        with:
-          args: --acl public-read --follow-symlinks
+        run: aws s3 sync out/dist-bin "s3://compiler-explorer/dist/gh/${BRANCH}" --acl public-read --follow-symlinks --no-progress
         env:
-          AWS_S3_BUCKET: compiler-explorer
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          SOURCE_DIR: out/dist-bin
-          DEST_DIR: dist/gh/${{ needs.build_dist.outputs.branch }}
+          AWS_DEFAULT_REGION: us-east-1
+          BRANCH: ${{ needs.build_dist.outputs.branch }}
       - name: Tag the commit
         # May 403 on branch builds whose commit changes workflow files (GITHUB_TOKEN can't hold workflows=write): https://github.com/orgs/community/discussions/26164
         uses: actions/github-script@v9
@@ -146,7 +147,26 @@ jobs:
 
   post_deploy_check:
     needs: [test, build_dist, deploy]
-    runs-on: [admin]
+    # Not the self-hosted admin runner: it takes one job at a time, and the nightly compiler install holds it for hours.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - name: Checkout infra
+        uses: actions/checkout@v7
+        with:
+          repository: compiler-explorer/infra
+          persist-credentials: false
+      - name: Set up the infra python environment
+        run: make ce
+      # A short-lived, read-only role rather than the deploy keys: this runs infra main and unpinned dependencies.
+      - name: Get read-only AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::052730242331:role/github-actions/ce-post-deploy-check
+          aws-region: us-east-1
       - name: Check hashes for deploy ${{ needs.build_dist.outputs.release_name }} to cdn
-        run: ce --env staging builds check_hashes ${{ needs.build_dist.outputs.release_name }}
+        env:
+          RELEASE_NAME: ${{ needs.build_dist.outputs.release_name }}
+        run: bin/ce --env staging builds check_hashes "${RELEASE_NAME}"

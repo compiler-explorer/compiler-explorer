@@ -22,8 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 
 export interface AstState {
-    astOutput?: ResultLine[];
+    astOutput?: AstResultLine[] | string;
 }

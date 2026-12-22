@@ -24,7 +24,7 @@
 
 import path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {SemVer} from 'semver';
 import _ from 'underscore';
 
@@ -105,6 +105,11 @@ export class BaseTool implements ITool {
 
     exec(toolExe: string, args: string[], options: ExecutionOptions) {
         return exec.execute(toolExe, args, options);
+    }
+
+    /** The most of any one output file a tool run reads back. */
+    protected maxOutputSize(): number {
+        return this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
     }
 
     getDefaultExecOptions(): ExecutionOptions {
@@ -207,8 +212,7 @@ export class BaseTool implements ITool {
         if (inputFilepath) execOptions.customCwd = path.dirname(inputFilepath);
         execOptions.input = stdin;
 
-        args = args || [];
-        if (this.addOptionsToToolArgs) args = this.tool.options.concat(args);
+        args = this.addOptionsToToolArgs ? this.tool.options.concat(args ?? []) : [...(args ?? [])];
         if (inputFilepath && !dontAppendInputFilepath) args.push(inputFilepath);
 
         const toolExe = this.getToolExe(compilationInfo);
@@ -216,14 +220,19 @@ export class BaseTool implements ITool {
 
         try {
             const result = await this.exec(toolExe, args, execOptions);
-            return this.convertResult(result, inputFilepath, exeDir);
+            return this.convertResult(result, inputFilepath, exeDir, compilationInfo);
         } catch (e) {
             logger.error('Error while running tool: ', e);
             return this.createErrorResponse('Error while running tool');
         }
     }
 
-    convertResult(result: UnprocessedExecResult, inputFilepath?: string, exeDir?: string): ToolResult {
+    convertResult(
+        result: UnprocessedExecResult,
+        inputFilepath?: string,
+        exeDir?: string,
+        compilationInfo?: CompilationInfo,
+    ): ToolResult {
         const transformedFilepath = inputFilepath ? result.filenameTransform(inputFilepath) : undefined;
         return {
             id: this.tool.id,

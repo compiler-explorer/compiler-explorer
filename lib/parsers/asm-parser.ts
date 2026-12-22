@@ -44,6 +44,10 @@ function maybeAddBlank(asm: ParsedAsmResultLine[]) {
     if (!lastBlank) asm.push({text: '', source: null, labels: []});
 }
 
+export function truncatedLine(): ParsedAsmResultLine {
+    return {text: '[truncated; too many lines]', source: null, labels: []};
+}
+
 export type ParsingContext = {
     files: Record<number, string>;
     source: AsmResultSource | undefined | null;
@@ -58,6 +62,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected parsingState: ParsingState;
 
     protected maxAsmLines: number;
+    // Filtered text asm output stops at this many lines; the whole input is still read, so label usage and the file
+    // table are unaffected
+    protected maxTextAsmLines: number;
 
     protected labelFindNonMips: RegExp;
     protected labelFindMips: RegExp;
@@ -278,6 +285,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             const labelsInLine = match ? [] : this.getUsedLabelsInLine(text);
 
+            if (asm.length >= this.maxTextAsmLines) {
+                asm.push(truncatedLine());
+                break;
+            }
             asm.push({
                 text: text,
                 source: this.hasOpcode(line, this.parsingState.inNvccCode, this.parsingState.inVLIWpacket)
@@ -401,6 +412,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         this.binaryHideFuncRe = null;
         this.maxAsmLines = 5000;
+        this.maxTextAsmLines = 200000;
         if (compilerProps) {
             const binaryHideFuncReValue = compilerProps('binaryHideFuncRe');
             if (binaryHideFuncReValue) {
@@ -409,6 +421,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             this.maxAsmLines = compilerProps('maxLinesOfAsm', this.maxAsmLines);
+            this.maxTextAsmLines = compilerProps('maxLinesOfTextAsm', this.maxTextAsmLines);
         }
 
         this.asmOpcodeRe = /^\s*(?<address>[\da-f]+):\s*(?<opcodes>([\da-f]{2} ?)+)\s*(?<disasm>.*)/;
@@ -678,7 +691,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         let functionLabels: string[] = [];
         let functionHasUserCode = false;
         let truncated = false;
-        const mayRemoveFunction = () => filters.libraryCode && !functionHasUserCode;
+        let filterLibraryCode = false;
+        const mayRemoveFunction = () => filterLibraryCode && !functionHasUserCode;
         const removeFunctionIfLibrary = () => {
             if (!mayRemoveFunction()) return;
             asm.splice(functionStart);
@@ -686,7 +700,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         };
         const markTruncated = () => {
             if (truncated) return;
-            asm.push({text: '[truncated; too many lines]', source: null, labels: []});
+            asm.push(truncatedLine());
             truncated = true;
         };
         // A function kept for its user code may have run past the limit while it could still be removed
@@ -709,6 +723,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
 
         if (filters.preProcessBinaryAsmLines) asmLines = filters.preProcessBinaryAsmLines(asmLines);
+        // Library code is told apart by its line records, so a binary built without debug info (e.g. a CMake build with
+        // no build type) has nothing to tell it by: filtering would remove all of it.
+        filterLibraryCode = !!filters.libraryCode && asmLines.some(line => this.lineRe.test(line));
 
         for (const line of asmLines) {
             const labelsInLine: AsmResultLabel[] = [];
@@ -766,7 +783,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             // Within the user's functions, library code is code without line information: code inlined from another
             // file is still the user's, even though it doesn't belong to the main source
-            if (filters.libraryCode && !source) continue;
+            if (filterLibraryCode && !source) continue;
 
             match = line.match(this.asmOpcodeRe);
             if (match) {
@@ -824,6 +841,17 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     process(asm: string, filters: ParseFiltersAndOutputOptions) {
-        return this.processAsm(asm, filters);
+        const result = this.processAsm(asm, filters);
+        // The binary path has its own limit. This catches parsers whose own processAsm doesn't stop at maxTextAsmLines.
+        if (!filters.binary && !filters.binaryObject && result.asm.length > this.maxTextAsmLines + 1) {
+            result.asm.splice(this.maxTextAsmLines);
+            result.asm.push(truncatedLine());
+            if (result.labelDefinitions) {
+                for (const [label, line] of Object.entries(result.labelDefinitions)) {
+                    if (line > this.maxTextAsmLines) delete result.labelDefinitions[label];
+                }
+            }
+        }
+        return result;
     }
 }

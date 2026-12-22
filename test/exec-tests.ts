@@ -42,10 +42,11 @@ describe('Execution tests', async () => {
     if (process.platform === 'win32') {
         // win32
         describe('Executes external commands', () => {
-            // note: we use powershell, since echo is a builtin, and false doesn't exist
+            // These use cmd.exe rather than PowerShell: PowerShell can take over 5s to start on a cold
+            // CI runner, which timed these specs out (#10314).
             it('supports output', async () => {
                 await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'echo "hello world"'], {})),
+                    testExecOutput(exec.execute('cmd', ['/c', 'echo', 'hello', 'world'], {})),
                 ).resolves.toEqual({
                     code: 0,
                     okToCache: true,
@@ -58,7 +59,7 @@ describe('Execution tests', async () => {
             it('limits output', async () => {
                 await expect(
                     testExecOutput(
-                        exec.execute('powershell', ['-Command', 'echo "A very very very very very long string"'], {
+                        exec.execute('cmd', ['/c', 'echo', ...'A very very very very very long string'.split(' ')], {
                             maxOutput: 22,
                         }),
                     ),
@@ -72,9 +73,7 @@ describe('Execution tests', async () => {
                 });
             });
             it('handles failing commands', async () => {
-                await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'function Fail { exit 1 }; Fail'], {})),
-                ).resolves.toEqual({
+                await expect(testExecOutput(exec.execute('cmd', ['/c', 'exit', '1'], {}))).resolves.toEqual({
                     code: 1,
                     okToCache: true,
                     stderr: '',
@@ -84,10 +83,12 @@ describe('Execution tests', async () => {
                 });
             });
             it('handles timeouts', async () => {
-                // Start-Sleep actually blocks; the bare string "sleep 5" is just echoed by PowerShell and
-                // exits immediately, making the timeout a race against process startup (flaky on CI).
+                // ping blocks for about 5s, so the 10ms timeout always fires first. Its output goes to nul, so a ping
+                // that outlives the kill holds no pipe open and can't delay the result.
                 await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'Start-Sleep -Seconds 5'], {timeoutMs: 10})),
+                    testExecOutput(
+                        exec.execute('cmd', ['/c', 'ping', '-n', '6', '127.0.0.1', '>nul', '2>&1'], {timeoutMs: 10}),
+                    ),
                 ).resolves.toEqual({
                     code: 1,
                     okToCache: false,
@@ -162,6 +163,27 @@ describe('Execution tests', async () => {
         });
     }
 
+    describe('timeout messages', () => {
+        async function timedOutStderr(timeoutSubject: 'compilation' | 'execution') {
+            const result = await exec.execute(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], {
+                timeoutMs: 100,
+                timeoutSubject,
+            });
+            expect(result.timedOut).toBe(true);
+            return result.stderr;
+        }
+
+        it('says that a compilation timed out, and after how long', async () => {
+            await expect(timedOutStderr('compilation')).resolves.toContain('Killed - compilation timed out after 0.1s');
+        });
+
+        it('says that the program was still running when its execution timed out', async () => {
+            await expect(timedOutStderr('execution')).resolves.toContain(
+                'Killed - execution timed out after 0.1s: the program was still running',
+            );
+        });
+    });
+
     describe('nsjail unit tests', () => {
         beforeAll(() => {
             props.initialize(path.resolve('./test/test-properties/execution'), ['test']);
@@ -189,6 +211,15 @@ describe('Execution tests', async () => {
             ]);
             expect(options).toEqual({});
             expect(filenameTransform).to.be.undefined;
+        });
+        it('should put extra arguments for a config straight after it, so they override it', () => {
+            const {args} = exec.getNsJailOptions('overridden', '/path/to/compiler', [], {});
+            expect(args.slice(0, 4)).toEqual([
+                '--config',
+                exec.getNsJailCfgFilePath('overridden'),
+                '--cgroup_cpu_ms_per_sec=0',
+                '--rlimit_cpu=soft',
+            ]);
         });
         it('should pass through options', () => {
             const options = exec.getNsJailOptions('sandbox', '/path/to/compiler', [], {

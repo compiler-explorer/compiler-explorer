@@ -23,16 +23,24 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 import express, {Express} from 'express';
 import request from 'supertest';
-import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import type {BaseCompiler} from '../../lib/base-compiler.js';
+import {unwrap} from '../../lib/assert.js';
+import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
+import {logger} from '../../lib/logger.js';
 import {fakeProps} from '../../lib/properties.js';
-import {ActiveTool, BypassCache, LegacyCompatibleActiveTool} from '../../types/compilation/compilation.interfaces.js';
+import {
+    ActiveTool,
+    BypassCache,
+    FiledataPair,
+    LegacyCompatibleActiveTool,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {makeCompilationEnvironment} from '../utils.js';
 
@@ -62,6 +70,8 @@ describe('Compiler tests', () => {
         app.post('/:compiler/compile', textParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/cmake', compileHandler.handleCmake.bind(compileHandler));
         app.post('/:compiler/build/:buildSystem', compileHandler.handleBuildProject.bind(compileHandler));
+        app.post('/:compiler/popularArguments', compileHandler.handlePopularArguments.bind(compileHandler));
+        app.post('/:compiler/optimizationArguments', compileHandler.handleOptimizationArguments.bind(compileHandler));
     });
 
     it('throws for unknown compilers', async () => {
@@ -120,7 +130,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -149,7 +158,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -178,7 +186,6 @@ describe('Compiler tests', () => {
                         id: 'newcompilerid',
                         alias: ['oldid1', 'oldid2'],
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -206,7 +213,6 @@ describe('Compiler tests', () => {
             [
                 {
                     compilerType: 'fake-for-test',
-                    exe: 'fake',
                     fakeResult: fakeResult || {},
                 },
             ],
@@ -220,7 +226,6 @@ describe('Compiler tests', () => {
                 [
                     {
                         compilerType: 'fake-for-test',
-                        exe: 'fake',
                         fakeResult: {
                             code: 0,
                             stdout: [{text: 'Something from stdout'}],
@@ -277,11 +282,94 @@ describe('Compiler tests', () => {
         }
 
         it('rejects an output filename that escapes the compilation directory as a bad request', async () => {
-            for (const customOutputFilename of ['../../escape', '../out.s', '../ce-compilation-dir/x', 5]) {
+            for (const customOutputFilename of ['../../escape', '../out.s', '../ce-compilation-dir/x']) {
                 await makeFakeJson('I am a program', {compilerOptions: {customOutputFilename}})
                     .expect('Content-Type', /json/)
                     .expect(400, {error: true, message: 'Invalid filename'});
             }
+            const res = await makeFakeJson('I am a program', {compilerOptions: {customOutputFilename: 5}})
+                .expect('Content-Type', /json/)
+                .expect(400);
+            expect(res.body.message).toContain('customOutputFilename');
+        });
+
+        it("rejects extra units that aren't among the request's files as a bad request", async () => {
+            await makeFakeWithExtraFilesJson('int main;', {compilerOptions: {extraUnits: ['../x.c']}}, [
+                {filename: 'x.c', contents: ''},
+            ])
+                .expect('Content-Type', /json/)
+                .expect(400, {error: true, message: "Extra unit ../x.c is not one of the request's files"});
+        });
+
+        it('passes known compilerOptions through unchanged and in request order', async () => {
+            await setFakeResult();
+            const compilerOptions = {
+                skipAsm: false,
+                producePp: null,
+                produceGccDump: {opened: false, pass: {name: 'x', filename_suffix: null}},
+                produceCfg: false,
+                produceIr: {filterDebugInfo: true, demangle: true},
+                executorRequest: false,
+                overrides: [
+                    {name: 'stdver', value: 'c++20'},
+                    {name: 'env', values: [{name: 'FOO', value: '1'}]},
+                ],
+                cmakeArgs: '-DFOO=1',
+            };
+            const res = await makeFakeJson('I am a program', {compilerOptions}).expect(200);
+            expect(res.body.input.backendOptions).toEqual(compilerOptions);
+            expect(Object.keys(res.body.input.backendOptions)).toEqual(Object.keys(compilerOptions));
+        });
+
+        it('drops compilerOptions it does not know about', async () => {
+            await setFakeResult();
+            const res = await makeFakeJson('I am a program', {
+                compilerOptions: {skipAsm: true, notARealOption: {lots: 'of stuff'}},
+            }).expect(200);
+            expect(res.body.input.backendOptions).toEqual({skipAsm: true});
+        });
+
+        it('rejects compilerOptions of the wrong type as a bad request', async () => {
+            const bad = [
+                {skipAsm: 'false'},
+                {produceGccDump: true},
+                {produceCfg: true},
+                {overrides: 'stdver'},
+                {cmakeArgs: ['-DFOO=1']},
+                {overrides: [{name: 'env', values: [{name: 5, value: 'x'}]}]},
+                {overrides: [{name: 'env', values: 'FOO=1'}]},
+                {overrides: [{name: 'stdver', value: 20}]},
+                {overrides: [{name: 'arch', value: null}]},
+                {overrides: [{name: 'arch'}]},
+            ];
+            for (const compilerOptions of bad) {
+                const res = await makeFakeJson('I am a program', {compilerOptions})
+                    .expect('Content-Type', /json/)
+                    .expect(400);
+                expect(res.body.message).toContain('Invalid compilerOptions');
+                expect(res.body.message).toContain(Object.keys(compilerOptions)[0]);
+            }
+            const cfg = await makeFakeJson('I am a program', {compilerOptions: {produceCfg: true}}).expect(400);
+            expect(cfg.body.message).toEqual('Invalid compilerOptions: produceCfg: expected an object or false');
+            for (const compilerOptions of ['skipAsm', false, 0, '']) {
+                const res = await makeFakeJson('I am a program', {compilerOptions}).expect(400);
+                expect(res.body.message).toContain('Invalid compilerOptions');
+            }
+        });
+
+        it('treats null compilerOptions as none', async () => {
+            await setFakeResult();
+            const res = await makeFakeJson('I am a program', {compilerOptions: null}).expect(200);
+            expect(res.body.input.backendOptions).toEqual({});
+        });
+
+        it('rejects an unknown library build type as a bad request', async () => {
+            await makeFakeJson('I am a program', {libraries: [{id: 'fmt', version: '100', buildType: 'Fast'}]})
+                .expect('Content-Type', /json/)
+                .expect(400, {
+                    error: true,
+                    message: 'Unknown library buildType "Fast" for fmt: use one of Debug, Release',
+                });
         });
 
         it('lets a CMake output filename reach the project root, which is one level above the build', async () => {
@@ -523,6 +611,55 @@ describe('Compiler tests', () => {
         });
     });
 
+    describe('Popular and optimization arguments', () => {
+        beforeEach(async () => {
+            await setFakeResult();
+            compileHandler.findCompiler('fake-lang', 'fake-for-test').possibleArguments.populateOptions({
+                '-O2': {description: 'optimization level 2', timesused: 0},
+                '-O3': {description: 'optimization level 3', timesused: 0},
+                '-Wall': {description: 'enable warnings', timesused: 0},
+            });
+        });
+
+        it('leaves out the options in a usedOptions string', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/popularArguments')
+                .send({usedOptions: '-O2 -Wall', presplit: false})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves out the options in a presplit usedOptions array', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/optimizationArguments')
+                .send({usedOptions: ['-O2'], presplit: true})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves nothing out without a body', async () => {
+            const res = await request(app).post('/fake-for-test/popularArguments').expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        it.each([{usedOptions: null}, {usedOptions: null, presplit: true}])('treats %j as no options', async body => {
+            const res = await request(app).post('/fake-for-test/popularArguments').send(body).expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        describe.each(['popularArguments', 'optimizationArguments'])('%s', endpoint => {
+            it.each([
+                [{usedOptions: ['-O2']}, 'usedOptions must be a string'],
+                [{usedOptions: 2}, 'usedOptions must be a string'],
+                [{usedOptions: '-O2', presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+                [{usedOptions: [2], presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+            ])('rejects %j as a bad request', async (body, message) => {
+                const res = await request(app).post(`/fake-for-test/${endpoint}`).send(body).expect(400);
+                expect(res.body).toEqual({error: true, message});
+            });
+        });
+    });
+
     describe('Multi language', () => {
         async function setFakeCompilers() {
             await compileHandler.setCompilers(
@@ -531,21 +668,18 @@ describe('Compiler tests', () => {
                         compilerType: 'fake-for-test',
                         id: 'a',
                         lang: 'a',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG A'}]},
                     },
                     {
                         compilerType: 'fake-for-test',
                         id: 'b',
                         lang: 'b',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG B'}]},
                     },
                     {
                         compilerType: 'fake-for-test',
                         id: 'a',
                         lang: 'b',
-                        exe: 'fake',
                         fakeResult: {code: 0, stdout: [], stderr: [], asm: [{text: 'LANG B but A'}]},
                     },
                 ],
@@ -577,6 +711,156 @@ describe('Compiler tests', () => {
             await setFakeCompilers();
             const res = await makeFakeJson('a', 'b');
             expect(res.body.asm).toEqual([{text: 'LANG B but A'}]);
+        });
+    });
+
+    describe('Chained compiles', () => {
+        afterEach(() => vi.restoreAllMocks());
+
+        const upstream = {compiler: 'up', lang: 'a', source: 'upstream source', options: {userArguments: '-x'}};
+
+        async function compileDownstreamOf(
+            handoff: unknown,
+            canHandOn = true,
+            madeUnits?: FiledataPair[],
+            onlyWhenBypassing = false,
+            downstreamResult: object = {code: 0},
+        ) {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        name: 'Upstream',
+                        lang: 'a',
+                        handoffLanguage: canHandOn ? 'b' : undefined,
+                        fakeResult: {code: 0, handoff},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: downstreamResult},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const up = unwrap(compileHandler.findCompiler('a', 'up'));
+            const upstreamCompile = vi.spyOn(up, 'compile');
+            // As a real compile that made its hand-off, rather than found it in the cache.
+            if (madeUnits)
+                upstreamCompile.mockImplementation((...args: any[]) => {
+                    if (args[10] && (!onlyWhenBypassing || args[4])) args[10].extraUnits = madeUnits;
+                    return FakeCompiler.prototype.compile.apply(up, args as any);
+                });
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'b',
+                    source: '',
+                    files: [{filename: 'own.h', contents: 'own'}],
+                    options: {compilerOptions: {upstream}},
+                })
+                .expect(200);
+            return {body: res.body, upstreamCompile};
+        }
+
+        const unitsHandoff = {
+            lang: 'b',
+            mainFile: 'out.cpp',
+            files: [{filename: 'out.cpp', contents: 'handed on'}],
+            extraUnits: ['out.c'],
+            extraUnitsDigest: 'digest',
+        };
+
+        it("compiles the upstream's hand-off in place of the request's source", async () => {
+            const cacheGet = vi
+                .spyOn(compileHandler.compilerEnv, 'cacheGet')
+                .mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff);
+            expect(cacheGet).toHaveBeenCalledWith(extraUnitsCacheKey('digest'));
+            expect(body.input.source).toEqual('handed on');
+            expect(body.input.backendOptions).toEqual({extraUnits: ['out.c']});
+            expect(body.input.files).toEqual([
+                {filename: 'own.h', contents: 'own'},
+                {filename: 'out.c', contents: 'unit'},
+            ]);
+            // As an upstream, which isn't run.
+            expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
+            const handoff = {
+                lang: 'b',
+                mainFile: 'out.c',
+                files: [{filename: 'out.c', contents: 'handed on'}],
+                lineSources: {file: 'example.up', lines: [null, 1]},
+            };
+            const line = (source: object) => ({text: 'x', source: {line: 2, ...source}});
+            const {body} = await compileDownstreamOf(handoff, true, undefined, false, {
+                code: 0,
+                asm: [
+                    line({file: '/app/example.up', mainsource: true}),
+                    line({file: 'example.up'}),
+                    line({file: 'example.c', mainsource: true}),
+                    line({file: 'header.h', mainsource: false}),
+                ],
+                devices: {gpu: {code: 0, asm: [line({file: 'example.up', mainsource: true})]}},
+            });
+            expect(body.input.filters.dontMaskFilenames).toBe(true);
+            expect(body.asm.map((asm: {source: object}) => asm.source)).toEqual([
+                {file: null, line: 2},
+                {file: null, line: 2},
+                {file: 'example.c', line: 2, mainsource: false},
+                {file: 'header.h', line: 2, mainsource: false},
+            ]);
+            expect(body.devices.gpu.asm[0].source).toEqual({file: null, line: 2});
+        });
+
+        it('takes extra units from an upstream compile that made them, with no cache', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit]);
+            expect(upstreamCompile).toHaveBeenCalledOnce();
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
+        });
+
+        it("compiles the upstream again when its extra units aren't cached", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const unit = {filename: 'out.c', contents: 'unit'};
+            const {body, upstreamCompile} = await compileDownstreamOf(unitsHandoff, true, [unit], true);
+            expect(upstreamCompile.mock.calls.map(call => call[4])).toEqual([0, BypassCache.Compilation]);
+            expect(body.input.files).toEqual([{filename: 'own.h', contents: 'own'}, unit]);
+        });
+
+        it("fails when compiling the upstream again doesn't make its extra units", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue(null);
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            expect(body.stderr).toEqual([{text: "<Upstream's extra units weren't kept>"}]);
+        });
+
+        it("fails with the upstream's hand-off error", async () => {
+            const {body} = await compileDownstreamOf({error: 'The compilation failed'});
+            expect(body).toEqual({
+                code: -1,
+                timedOut: false,
+                stdout: [],
+                stderr: [{text: '<Upstream: The compilation failed>'}],
+            });
+        });
+
+        it("doesn't compile an upstream that can't hand on its output", async () => {
+            const {body, upstreamCompile} = await compileDownstreamOf(undefined, false);
+            expect(body.stderr).toEqual([{text: "<Upstream can't hand on its output>"}]);
+            expect(upstreamCompile).not.toHaveBeenCalled();
+        });
+
+        it('rejects an upstream or extra units on a project build', async () => {
+            const files = [{filename: 'out.c', contents: 'unit'}];
+            for (const compilerOptions of [{upstream}, {extraUnits: ['out.c']}]) {
+                const res = await request(app)
+                    .post('/up/build/cmake')
+                    .send({source: '', files, options: {compilerOptions}})
+                    .expect(400);
+                expect(res.text).toContain("A project build can't take an upstream or extra units");
+            }
         });
     });
 
@@ -614,5 +898,112 @@ describe('Compiler tests', () => {
             expect(stat).toHaveBeenCalledWith('/remote-only/compiler');
             expect(initialise).not.toHaveBeenCalled();
         });
+
+        it('rejects a compiler whose exe is not on the PATH', async () => {
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise');
+
+            const compiler = await compileHandler.create({
+                ...makeCompiler(false),
+                exe: 'no-such-compiler-exe-on-path',
+            });
+
+            expect(compiler).toBeNull();
+            expect(initialise).not.toHaveBeenCalled();
+        });
+
+        it('resolves a compiler exe from the PATH and initialises it', async () => {
+            const initialise = vi.spyOn(FakeCompiler.prototype, 'initialise').mockResolvedValue({} as BaseCompiler);
+            const info = {...makeCompiler(false), exe: 'node'};
+
+            const compiler = await compileHandler.create(info);
+
+            expect(compiler).not.toBeNull();
+            expect(path.isAbsolute(info.exe)).toBe(true);
+            expect(initialise).toHaveBeenCalledOnce();
+        });
+    });
+});
+
+describe('Compile request logging', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("leaves an upstream's source and files out of the log", () => {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const upstream = {
+            compiler: 'cppfront',
+            lang: 'cpp2',
+            source: 'secret source',
+            options: {},
+            files: [{filename: 'other.h', contents: 'secret file'}],
+        };
+        const req = {
+            body: {source: '', options: {userArguments: '-O2', compilerOptions: {upstream}}},
+            query: {},
+            get: () => 'application/json',
+        };
+
+        handler.logCompileRequest(req, {getInfo: () => ({id: 'g130'})});
+
+        const logged = String(info.mock.calls[0][0]);
+        expect(logged).not.toContain('secret');
+        expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
+        expect(logged).toContain('"userArguments":"-O2"');
+    });
+});
+
+describe('Compile request log fields', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function logged(body: unknown) {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const req = {body, query: {}, get: () => 'application/json'};
+        handler.logCompileRequest(req, {
+            getInfo: () => ({id: 'g130'}),
+            getDefaultFilters: () => ({intel: true, binary: false}),
+        });
+        return String(info.mock.calls[0][0]);
+    }
+
+    it('logs only the known fields of a JSON request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: '',
+            unknownField: 'secret',
+            options: {
+                userArguments: '-O2',
+                filters: {intel: true},
+                libraries: [{id: 'fmt', version: '1000'}],
+                tools: [{id: 'pahole', args: '-x', stdin: 'secret stdin'}],
+                executeParameters: {args: 'secret args', stdin: 'secret input'},
+                compilerOptions: {overrides: [{name: 'env', values: [{name: 'TOKEN', value: 'secret env'}]}]},
+            },
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain(
+            'body={"compiler":"g130","options":{"userArguments":"-O2","filters":{"intel":true},' +
+                '"libraries":[{"id":"fmt","version":"1000"}],"tools":[{"id":"pahole","args":"-x"}]}}',
+        );
+    });
+
+    it('logs the arguments and filters of a form request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: 'secret source',
+            userArguments: '-O2',
+            intel: 'true',
+            executeParametersStdin: 'secret input',
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain('body={"compiler":"g130","userArguments":"-O2","intel":"true"}');
     });
 });

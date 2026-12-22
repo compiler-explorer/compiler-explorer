@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
@@ -31,8 +30,8 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolResult} from '../../types/tool.interfaces.js';
-import {Hub} from '../hub.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {disposeDiffEditor} from '../monaco-config.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import {DiffState, DiffType} from './diff.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
@@ -91,15 +90,18 @@ export class DiffStateObject {
     result?: CompilationResult;
     difftype: DiffType;
     extraoption?: string;
+    private readonly onContentChange?: () => void;
 
     constructor(
         id: number | string | undefined,
         model: monaco.editor.ITextModel,
         difftype: DiffType,
         extraoption?: string,
+        onContentChange?: () => void,
     ) {
         this.id = id;
         this.model = model;
+        this.onContentChange = onContentChange;
         this.compiler = null;
         this.source = null;
         this.result = undefined;
@@ -126,7 +128,7 @@ export class DiffStateObject {
 
     refresh() {
         if (this.difftype === DiffType.Source) {
-            this.model.setValue(this.source?.source ?? '');
+            this.setContent(this.source?.source ?? '');
             return;
         }
 
@@ -189,12 +191,12 @@ export class DiffStateObject {
                     ];
                     break;
                 case DiffType.RustMacroExpOutput:
-                    output = this.result.rustMacroExpOutput || [
+                    output = this.result.rustMacroExpOutput?.output || [
                         {text: "<select 'Add new...' → 'Rust Macro Expansion' in this compiler's pane>"},
                     ];
                     break;
                 case DiffType.RustHirOutput:
-                    output = this.result.rustHirOutput || [
+                    output = this.result.rustHirOutput?.output || [
                         {text: "<select 'Add new...' → 'Rust HIR' in this compiler's pane>"},
                     ];
                     break;
@@ -222,19 +224,30 @@ export class DiffStateObject {
                 }
             }
         }
-        this.model.setValue(output.map(x => x.text).join('\n'));
+        this.setContent(output.map(x => x.text).join('\n'));
+    }
+
+    setContent(text: string) {
+        this.model.setValue(text);
+        this.onContentChange?.();
     }
 }
 
-function getItemDisplayTitle(item) {
+function getItemDisplayTitle(item: CompilerEntry) {
+    let title = 'Compiler #' + item.id;
     if (typeof item.id === 'string') {
         const p = item.id.indexOf('_exec');
         if (p !== -1) {
-            return 'Executor #' + item.id.substr(0, p);
+            title = 'Executor #' + item.id.substr(0, p);
         }
     }
 
-    return 'Compiler #' + item.id;
+    return item.paneName ? `${item.paneName} (${title})` : title;
+}
+
+// A compiler pane the user has renamed is labelled with that name rather than the generated one.
+function getEntryLabel(entry: CompilerEntry) {
+    return entry.paneName || entry.name;
 }
 
 type CompilerEntry = {
@@ -245,6 +258,8 @@ type CompilerEntry = {
     editorId: number;
     treeId: number;
     sourceName: string;
+    // The name the user gave the compiler's pane, if they renamed it.
+    paneName?: string;
     compiler: CompilerInfo;
 };
 
@@ -271,8 +286,9 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
     lhs: DiffStateObject;
     rhs: DiffStateObject;
     selectize: SelectizeType;
-    constructor(hub: Hub, container: Container, state: MonacoPaneState & DiffState) {
-        super(hub, container, state);
+    private viewModel: monaco.editor.IDiffEditorViewModel | null = null;
+    override initialize(state: MonacoPaneState & DiffState): void {
+        super.initialize(state);
 
         // note: keep this hacky line, properties will be filled in later (1 by 1)
         this.selectize = {} as any;
@@ -282,14 +298,16 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
             monaco.editor.createModel('', 'asm'),
             getInitialDiffType(state.lhs, state.lhsdifftype),
             state.lhsextraoption,
+            () => this.resetViewModel(),
         );
         this.rhs = new DiffStateObject(
             state.rhs,
             monaco.editor.createModel('', 'asm'),
             getInitialDiffType(state.rhs, state.rhsdifftype),
             state.rhsextraoption,
+            () => this.resetViewModel(),
         );
-        this.editor.setModel({original: this.lhs.model, modified: this.rhs.model});
+        this.resetViewModel();
 
         this.domRoot[0].querySelectorAll('.difftype-picker').forEach(picker => {
             if (!(picker instanceof HTMLSelectElement)) {
@@ -326,6 +344,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.updateState();
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhsdifftype')) {
                 this.selectize.lhsdifftype = instance;
@@ -342,12 +361,12 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                 sortField: 'name',
                 valueField: 'id',
                 labelField: 'name',
-                searchField: ['name'],
+                searchField: ['name', 'paneName'],
                 options: [],
                 items: [],
                 render: <any>{
                     item: (item, escapeHtml) => {
-                        return `<div>${escapeHtml(item.name)}</div>`;
+                        return `<div>${escapeHtml(item.kind === 'compiler' ? getEntryLabel(item) : item.name)}</div>`;
                     },
                     option: (item, escapeHtml) => {
                         if (item.kind === 'source') {
@@ -389,6 +408,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.onDiffSelect(entry);
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhs')) {
                 this.selectize.lhs = instance;
@@ -553,9 +573,22 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
         side.result = undefined;
         side.difftype = DiffType.ASM;
         side.extraoption = '';
-        side.model.setValue('');
+        side.setContent('');
         picker.clear(true);
         this.updateDiffTypeOptionsFor(side, difftypePicker);
+    }
+
+    // Monaco computes the diff asynchronously and, if the models change while it is being computed,
+    // applies the result to the new contents anyway. When the models have shrunk the stale line
+    // ranges are out of bounds and Monaco throws from inside its own promise chain (an unhandled
+    // rejection; see #9518). A view model drops its in-flight result once it is disposed, so after
+    // every content change hand the editor a fresh view model and dispose the old one right away.
+    // A view model passed to setModel() belongs to the caller: the editor never disposes it.
+    resetViewModel() {
+        const previous = this.viewModel;
+        this.viewModel = this.editor.createViewModel({original: this.lhs.model, modified: this.rhs.model});
+        this.editor.setModel(this.viewModel);
+        previous?.dispose();
     }
 
     override getInitialHTML() {
@@ -636,6 +669,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) {
         if (!compiler) return;
         options = options || '';
@@ -649,6 +683,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
             editorId: editorId,
             treeId: treeId,
             sourceName: source,
+            paneName: paneName,
             compiler: compiler,
         };
         this.compilers[id] = compilerEntry;
@@ -743,8 +778,9 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) {
-        this.onCompiler(id + '_exec', compiler, options, editorId, treeId, sourceName);
+        this.onCompiler(id + '_exec', compiler, options, editorId, treeId, sourceName, paneName);
     }
 
     override onCompilerClose(id: number | string) {
@@ -763,8 +799,8 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
     override getPaneTag() {
         // this gets called during the super's constructor before lhs/rhs have been initialized
         if ((this.lhs as any) !== undefined && (this.rhs as any) !== undefined) {
-            const lhsName = this.lhs.compiler?.name ?? this.lhs.source?.name;
-            const rhsName = this.rhs.compiler?.name ?? this.rhs.source?.name;
+            const lhsName = this.lhs.compiler ? getEntryLabel(this.lhs.compiler) : this.lhs.source?.name;
+            const rhsName = this.rhs.compiler ? getEntryLabel(this.rhs.compiler) : this.rhs.source?.name;
             if (lhsName && rhsName) {
                 return `${lhsName} vs ${rhsName}`;
             }
@@ -826,6 +862,9 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
 
     close() {
         this.eventHub.unsubscribe();
-        this.editor.dispose();
+        disposeDiffEditor(this.editor);
+        this.viewModel?.dispose();
+        this.lhs.model.dispose();
+        this.rhs.model.dispose();
     }
 }

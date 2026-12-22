@@ -340,7 +340,7 @@ These insights were gathered during the migration process and may be helpful for
 ### Additional Pending Issues
 
 - [ ] Check Sentry for additional errors on the live site
-- [ ] ~~Investigate the "focus" selected check boxes in the settings view. They're very light when focused, in particular in pink theme. I couldn't work out how to fix this, but it seemed minor.~~ (tracked in [issue #7603](https://github.com/compiler-explorer/compiler-explorer/issues/7603))
+- [x] ~~Investigate the "focus" selected check boxes in the settings view. They're very light when focused, in particular in pink theme. I couldn't work out how to fix this, but it seemed minor.~~ (fixed for [issue #7603](https://github.com/compiler-explorer/compiler-explorer/issues/7603): each theme sets its checkbox colours through the mixin in `static/styles/themes/form-check.scss`)
 - [ ] ~~The "pop out" div that's attached to the compiler picker doesn't work on the conformance view: this was broken before. Essentially the z-order means it's drawn behind the lower conformance compilers and `z-index` can't fix it. Needs a rethink of how this is done.~~ (tracked in [issue #7604](https://github.com/compiler-explorer/compiler-explorer/issues/7604))
 - [x] ~~File tracking issues for anything on this list we don't complete.~~ (completed - all issues have been tracked)
 

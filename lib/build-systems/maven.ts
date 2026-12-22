@@ -465,7 +465,10 @@ export class MavenBuildSystem extends BaseBuildSystem {
             return {cannotRun: 'Nothing to run: maven compiled no classes.'};
         }
 
-        const mainClass = await MavenBuildSystem.findMainClass(classesDir);
+        const mainClass = await MavenBuildSystem.findMainClass(
+            classesDir,
+            ctx.env.ceProps('max-asm-size', 64 * 1024 * 1024),
+        );
         if (!mainClass) {
             return {
                 cannotRun:
@@ -498,12 +501,18 @@ export class MavenBuildSystem extends BaseBuildSystem {
     }
 
     /** The first class with a `main`, named the way the JVM wants it: package-qualified, dots not slashes. */
-    private static async findMainClass(classesDir: string): Promise<string | undefined> {
+    private static async findMainClass(classesDir: string, maxSize: number): Promise<string | undefined> {
         const entries = await fs.readdir(classesDir, {recursive: true, withFileTypes: true});
         for (const entry of entries) {
             if (!entry.isFile() || !entry.name.endsWith('.class')) continue;
             const full = path.join(entry.parentPath ?? classesDir, entry.name);
-            const contents = await fs.readFile(full);
+            let contents: Buffer;
+            try {
+                contents = await utils.readOutputFile(full, maxSize);
+            } catch (e) {
+                if (e instanceof utils.OutputFileTooLargeError) continue;
+                throw e;
+            }
             // Every class carrying a main has the name and descriptor in its constant pool.
             if (!contents.includes('([Ljava/lang/String;)V') || !contents.includes('main')) continue;
             return path

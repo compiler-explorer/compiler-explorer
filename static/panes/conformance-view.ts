@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Container} from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
 
@@ -37,11 +36,12 @@ import {CompilerService} from '../compiler-service.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {SourceAndFiles} from '../download-service.js';
-import {Hub} from '../hub.js';
 import * as LibUtils from '../lib-utils.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
 import {options} from '../options.js';
+import {SentryCapture} from '../sentry.js';
 import {languagesService} from '../services/languages.service.js';
+import {SetupQueue} from '../setup-queue.js';
 import * as utils from '../utils.js';
 import {BaseCompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
@@ -74,15 +74,17 @@ type AddCompilerPickerConfig = {
 export class Conformance extends Pane<ConformanceViewState> {
     private libsWidget: LibsWidget;
     private compilerService: CompilerService;
-    private readonly maxCompilations: number;
+    private maxCompilations: number;
     private langId: string;
     private source: string;
     private sourceNeedsExpanding: boolean;
     private compilerPickers: CompilerEntry[] = [];
     private expandedSourceAndFiles: SourceAndFiles | null;
     private currentLibs: Lib[];
-    private librariesReady: Promise<void>;
-    private readonly stateByLang: Record<string, ConformanceViewState>;
+    // Runs the library updates in order, each using the compilers and language current when it starts: an update that
+    // finished after a later one would set the libraries for compilers no longer there.
+    private librariesSetup = new SetupQueue(() => {});
+    private stateByLang: Record<string, ConformanceViewState>;
     private libsButton: JQuery<HTMLElement>;
     private conformanceContentRoot: JQuery<HTMLElement>;
     private selectorList: JQuery<HTMLElement>;
@@ -90,9 +92,9 @@ export class Conformance extends Pane<ConformanceViewState> {
     private selectorTemplate: JQuery<HTMLElement>;
     private lastState?: ConformanceViewState;
 
-    constructor(hub: Hub, container: Container, state: PaneState & ConformanceViewState) {
-        super(hub, container, state);
-        this.compilerService = hub.compilerService;
+    override initialize(state: PaneState & ConformanceViewState): void {
+        super.initialize(state);
+        this.compilerService = this.hub.compilerService;
         this.maxCompilations = options.cvCompilerCountMax;
         this.langId = state.langId || _.keys(languagesService.getLanguagesOrFail())[0];
         this.source = state.source ?? '';
@@ -101,7 +103,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
         this.stateByLang = {};
 
-        this.paneRenaming = new PaneRenaming(this, state, hub);
+        this.paneRenaming = new PaneRenaming(this, state, this.hub);
 
         this.initButtons();
         this.initCallbacks();
@@ -109,7 +111,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         // The widget applies the saved libs only once the library list loads, well after the
         // first compile, so seed from the state to not lose them in the meantime.
         this.currentLibs = stateLibsToLibs(state.libs);
-        this.librariesReady = this.initLibraries(state);
+        this.librariesSetup.run(() => this.initLibraries(state));
         this.handleToolbarUI();
 
         // Dismiss the popover on escape.
@@ -148,10 +150,17 @@ export class Conformance extends Pane<ConformanceViewState> {
     }
 
     async initLibraries(state: PaneState & ConformanceViewState): Promise<void> {
+        const langId = this.langId;
         const compilerIds = this.getCurrentCompilersIds();
-        const libs = await this.getOverlappingLibraries(compilerIds);
+        // Without its libraries the view still needs a widget, which the next library update fills.
+        let libs: CompilerLibs | null = null;
+        try {
+            libs = await this.getOverlappingLibraries(compilerIds);
+        } catch (e) {
+            SentryCapture(e, 'Conformance.initLibraries');
+        }
         this.libsWidget = new LibsWidget(
-            this.langId,
+            langId,
             compilerIds.join('|'),
             this.libsButton,
             state,
@@ -160,6 +169,8 @@ export class Conformance extends Pane<ConformanceViewState> {
         );
         // No callback is done on initialization, so make sure we store the current libs
         await this.libsWidget.stateLoaded;
+        // A language change meanwhile has its own update queued, which keys the widget by the new language.
+        if (this.langId !== langId) return;
         const loadedLibs = this.libsWidget.get();
         if (!areLibsEqual(loadedLibs, this.currentLibs)) {
             this.currentLibs = loadedLibs;
@@ -196,6 +207,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         this.eventHub.on('resize', this.resize, this);
         this.eventHub.on('editorChange', this.onEditorChange, this);
         this.eventHub.on('editorClose', this.onEditorClose, this);
+        this.eventHub.on('editorReplace', this.onEditorReplace, this);
         this.eventHub.on('languageChange', this.onLanguageChange, this);
 
         this.addCompilerButton.on('click', () => {
@@ -224,7 +236,10 @@ export class Conformance extends Pane<ConformanceViewState> {
                 // Compiler id which is being used
                 compilerId: '',
                 // Options which are in use: a new entry starts with the language's defaults
-                options: languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ?? '',
+                options:
+                    this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.newPaneStart()?.options ??
+                    languagesService.getLanguagesOrFail()[this.langId as LanguageKey]?.defaultOptions ??
+                    '',
             };
         }
         const newSelector = this.selectorTemplate.clone();
@@ -291,10 +306,7 @@ export class Conformance extends Pane<ConformanceViewState> {
         createDragSource(this.container.layoutManager, popCompilerButton, () => getCompilerConfig());
 
         popCompilerButton.on('click', () => {
-            const insertPoint =
-                this.hub.findParentRowOrColumn(this.container.parent) ||
-                this.container.layoutManager.root.contentItems[0];
-            insertPoint.addChild(getCompilerConfig());
+            this.hub.addToParentRowOrColumn(this.container, getCompilerConfig());
         });
 
         this.selectorList.append(newSelector);
@@ -306,7 +318,7 @@ export class Conformance extends Pane<ConformanceViewState> {
 
     override onCompiler(
         compilerId: number,
-        compiler: CompilerInfo,
+        compiler: CompilerInfo | null,
         options: string,
         editorId: number,
         treeId: number,
@@ -356,6 +368,14 @@ export class Conformance extends Pane<ConformanceViewState> {
         }
     }
 
+    onEditorReplace(editorId: number, newEditorId: number): void {
+        if (editorId !== this.compilerInfo.editorId) return;
+        this.compilerInfo.editorId = newEditorId;
+        this.eventHub.emit('conformanceViewOpen', newEditorId);
+        this.updateTitle();
+        this.saveState();
+    }
+
     private hasResultAnyOutput(result: CompilationResult): boolean {
         return (result.stdout || []).length > 0 || (result.stderr || []).length > 0;
     }
@@ -390,6 +410,17 @@ export class Conformance extends Pane<ConformanceViewState> {
         if (compilerId === '') return;
         compilerEntry.compilationOptions.displaySpinner();
 
+        const upstreamError = this.hub.getEditorById(this.compilerInfo.editorId ?? 0)?.getUpstreamError();
+        if (upstreamError) {
+            this.onCompileResponse(compilerEntry, {
+                asm: [],
+                code: -1,
+                stdout: [],
+                stderr: [{text: `<${upstreamError}>`}],
+                timedOut: false,
+            });
+            return;
+        }
         this.expandToFiles().then(expanded => {
             const request = {
                 source: expanded.source,
@@ -470,11 +501,10 @@ export class Conformance extends Pane<ConformanceViewState> {
     }
 
     async getOverlappingLibraries(compilerIds: string[]): Promise<CompilerLibs> {
-        const compilers = await Promise.all(
-            compilerIds.map(compilerId => this.compilerService.findCompiler(this.langId, compilerId)),
-        );
-
         const langId = this.langId;
+        const compilers = await Promise.all(
+            compilerIds.map(compilerId => this.compilerService.findCompiler(langId, compilerId)),
+        );
 
         let libraries: Record<string, Library | false> = {};
         let first = true;
@@ -525,12 +555,14 @@ export class Conformance extends Pane<ConformanceViewState> {
         );
     }
 
-    async updateLibraries(): Promise<void> {
-        // Re-keying carries over the libs in use, so it must wait for those to be restored.
-        await this.librariesReady;
-        const compilerIds = this.getCurrentCompilersIds();
-        const libs = await this.getOverlappingLibraries(compilerIds);
-        this.libsWidget.setNewLangId(this.langId, compilerIds.join('|'), libs);
+    // Re-keying carries over the libs in use, so it also waits for those to be restored.
+    updateLibraries(): Promise<void> {
+        return this.librariesSetup.run(async () => {
+            const langId = this.langId;
+            const compilerIds = this.getCurrentCompilersIds();
+            const libs = await this.getOverlappingLibraries(compilerIds);
+            await this.libsWidget.setNewLangId(langId, compilerIds.join('|'), libs);
+        });
     }
 
     onLanguageChange(editorId: number | boolean, newLangId: string): void {

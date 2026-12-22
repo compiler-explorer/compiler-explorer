@@ -22,15 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {ShiftCommand} from 'monaco-editor/esm/vs/editor/common/commands/shiftCommand';
-import {describe, expect, it, vi} from 'vitest';
+import * as monaco from 'monaco-editor';
+import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 // the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
 
-import {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
-import {Editor, patchVimIndentLine} from '../../panes/editor.js';
+import {CompilerInfo} from '../../../types/compiler.interfaces.js';
+import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
+import {CompilerService} from '../../compiler-service.js';
+import {Editor, patchVimIndentLine, patchVimReplaceStack} from '../../panes/editor.js';
+import {compilersService} from '../../services/compilers.service.js';
+import {type LanguageMap, languagesService} from '../../services/languages.service.js';
 
 /**
  * What the parser hands the editor for rustc 1.96 building `example.rs` with `mod a;`: an error in the main source, a
@@ -70,11 +75,11 @@ const tree = {
     },
 };
 
-function pane(id: number, trees: any[] = []) {
+function pane(id: number, tree?: unknown) {
     const view = Object.create(Editor.prototype) as Editor;
     Object.assign(view, {
         id,
-        hub: {trees},
+        hub: {getTree: () => tree},
         editor: {getModel: () => null},
         getTokenSpan: () => ({colBegin: 0, colEnd: 0}),
         currentLanguage: {extensions: ['.rs']},
@@ -86,6 +91,40 @@ function marked(view: Editor, output = diagnostics) {
     return view.collectOutputWidgets(output).widgets.map(w => [w.startLineNumber, w.message]);
 }
 
+describe('initial editor selection', () => {
+    it('restores the saved position after loading the source moves the cursor', () => {
+        vi.useFakeTimers();
+        try {
+            const savedSelection = new monaco.Selection(1, 1, 1, 1);
+            const setSelection = vi.fn();
+            const revealLinesInCenter = vi.fn();
+            const view = Object.create(Editor.prototype) as Editor;
+
+            Object.assign(view, {
+                selection: savedSelection,
+                awaitingInitialResults: false,
+                editor: {
+                    getModel: () => ({getFullModelRange: () => new monaco.Range(1, 1, 1, 1)}),
+                    setSelection,
+                    revealLinesInCenter,
+                },
+                applyEdit: vi.fn(),
+                updateState: vi.fn(),
+            });
+
+            view.updateSource('int main() {}');
+            view.updateSource('int main() {\n}\n');
+            view.onDidChangeCursorSelection({selection: new monaco.Selection(3, 1, 3, 1)} as any);
+            vi.advanceTimersByTime(500);
+
+            expect(setSelection).toHaveBeenCalledWith(savedSelection);
+            expect(revealLinesInCenter).toHaveBeenCalledWith(1, 1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
 describe('Editor diagnostics', () => {
     it('marks nothing from outside the compiled sources when there is no tree', () => {
         // a single-file compile: the standard library's note would otherwise mark line 1003 of the user's file
@@ -94,13 +133,13 @@ describe('Editor diagnostics', () => {
     });
 
     it('marks the editor holding the file a diagnostic names, subdirectories included', () => {
-        expect(marked(pane(1, [tree]))).toEqual([[9, 'error[E0308]: mismatched types']]);
-        expect(marked(pane(2, [tree]))).toEqual([[1, 'note: function defined here']]);
+        expect(marked(pane(1, tree))).toEqual([[9, 'error[E0308]: mismatched types']]);
+        expect(marked(pane(2, tree))).toEqual([[1, 'note: function defined here']]);
     });
 
     it('marks no editor of a tree for a file the crate does not hold', () => {
         // b/mod.rs shares a basename with a/mod.rs and with the standard library's vec/mod.rs
-        expect(marked(pane(3, [tree]))).toEqual([]);
+        expect(marked(pane(3, tree))).toEqual([]);
     });
 
     it('still marks a single editor for a file named other than the compiled one', () => {
@@ -113,6 +152,34 @@ describe('Editor diagnostics', () => {
             },
         ];
         expect(marked(pane(1), co2)).toEqual([[3, 'error: expected `;`']]);
+    });
+
+    it("gives each marker a severity on Monaco's own scale", () => {
+        const at = (line: number, severity: number): ResultLine & {sourcePane: string} => ({
+            text: `line ${line}`,
+            sourcePane: 'gcc #1',
+            tag: {line, column: 1, text: `line ${line}`, severity},
+        });
+        // 0, 4 and 8 are off CE's scale: results written by older or remote code have held each of them
+        const output = [
+            at(1, DiagnosticSeverity.Note),
+            at(2, DiagnosticSeverity.Warning),
+            at(3, DiagnosticSeverity.Error),
+            at(4, 0),
+            at(5, 4),
+            at(6, 8),
+        ];
+        const severities = pane(1)
+            .collectOutputWidgets(output)
+            .widgets.map(w => [w.startLineNumber, w.severity]);
+        expect(severities).toEqual([
+            [1, monaco.MarkerSeverity.Hint],
+            [2, monaco.MarkerSeverity.Warning],
+            [3, monaco.MarkerSeverity.Error],
+            [4, monaco.MarkerSeverity.Error],
+            [5, monaco.MarkerSeverity.Error],
+            [6, monaco.MarkerSeverity.Error],
+        ]);
     });
 });
 
@@ -155,41 +222,261 @@ describe('vim indentation', () => {
     });
 });
 
-describe('Editor shown lifecycle', () => {
-    it('forces editor render when container is shown', async () => {
-        const callbacks: Record<string, () => void> = {};
-        const container = {
-            on: vi.fn((event: string, cb: () => void) => {
-                callbacks[event] = cb;
-            }),
-            layoutManager: {on: vi.fn()},
+describe('vim replace mode', () => {
+    async function makeVimMode() {
+        const {VimMode} = await vi.importActual<any>('monaco-vim');
+        const editor = {
+            getPosition: () => new monaco.Position(1, 2),
+            getModel: () => ({getValueInRange: () => 'b'}),
+            executeEdits: vi.fn(),
+            setPosition: vi.fn(),
         };
-        const editorInstance = {
-            render: vi.fn(),
-            getModel: () => null,
-            onMouseMove: vi.fn(),
-            onDidChangeCursorSelection: vi.fn(),
-            onDidFocusEditorText: vi.fn(),
-            onDidBlurEditorText: vi.fn(),
-            onDidChangeCursorPosition: vi.fn(),
-        };
-        const view = Object.create(Editor.prototype) as Editor;
-        Object.assign(view, {
-            container,
-            editor: editorInstance,
-            eventHub: {on: vi.fn(), emit: vi.fn()},
-            settings: {delayAfterChange: 0},
-            resize: vi.fn(),
-        });
+        const vimMode = Object.assign(Object.create(VimMode.prototype), {editor});
+        patchVimReplaceStack(vimMode);
+        const event = {preventDefault: vi.fn(), stopPropagation: vi.fn()};
+        return {vimMode, editor, event};
+    }
 
-        view.registerCallbacks();
+    it('ignores Backspace before anything has been replaced', async () => {
+        const {vimMode, editor, event} = await makeVimMode();
+
+        expect(() => vimMode.handleReplaceMode('Backspace', event)).not.toThrow();
+        expect(editor.executeEdits).not.toHaveBeenCalled();
+    });
+
+    it('restores the replaced character on Backspace', async () => {
+        const {vimMode, editor, event} = await makeVimMode();
+
+        vimMode.handleReplaceMode("'x'", event);
+        vimMode.handleReplaceMode('Backspace', event);
+
+        const texts = editor.executeEdits.mock.calls.map(([, edits]) => edits[0].text);
+        expect(texts).toEqual(['x', 'b']);
+    });
+});
+
+function registeredView(delayAfterChange = 0) {
+    const callbacks: Record<string, () => void> = {};
+    const container = {
+        on: vi.fn((event: string, cb: () => void) => {
+            callbacks[event] = cb;
+        }),
+        layoutManager: {on: vi.fn()},
+    };
+    let changeContent = () => {};
+    const editorInstance = {
+        resetLineWidthCaches: vi.fn(),
+        getModel: () => ({
+            onDidChangeContent: (cb: () => void) => {
+                changeContent = cb;
+            },
+        }),
+        onMouseMove: vi.fn(),
+        onDidChangeCursorSelection: vi.fn(),
+        onDidFocusEditorText: vi.fn(),
+        onDidBlurEditorText: vi.fn(),
+        onDidChangeCursorPosition: vi.fn(),
+        dispose: vi.fn(),
+    };
+    const view = Object.create(Editor.prototype) as Editor;
+    Object.assign(view, {
+        container,
+        editor: editorInstance,
+        eventHub: {on: vi.fn(), emit: vi.fn(), unsubscribe: vi.fn()},
+        hub: {removeEditor: vi.fn()},
+        settings: {delayAfterChange},
+        resize: vi.fn(),
+        updateState: vi.fn(),
+        maybeEmitChange: vi.fn(),
+    });
+
+    view.registerCallbacks();
+
+    return {view, callbacks, container, editorInstance, changeContent: () => changeContent()};
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+describe('Editor shown lifecycle', () => {
+    it('drops the line widths Monaco measured while hidden when the container is shown', () => {
+        const {view, callbacks, container, editorInstance} = registeredView();
 
         expect(container.on).toHaveBeenCalledWith('shown', expect.any(Function));
 
         callbacks.shown();
 
         expect(view.resize).toHaveBeenCalled();
-        await new Promise(resolve => setTimeout(resolve, 10));
-        expect(editorInstance.render).toHaveBeenCalledWith(true);
+        expect(editorInstance.resetLineWidthCaches).toHaveBeenCalled();
+    });
+});
+
+describe('Editor language from a link without one', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('takes the language from the compiler of the executor that opens', async () => {
+        const executor = {id: 2, originalCompilerId: 'cgdefault'};
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            ourExecutors: {},
+            container: {
+                layoutManager: {root: {getComponentsByName: (name: string) => (name === 'executor' ? [executor] : [])}},
+            },
+            hub: {compilerService: {processFromLangAndCompiler: async () => ({langId: 'c', compiler: {lang: 'c'}})}},
+            changeLanguage: vi.fn(),
+            maybeEmitChange: vi.fn(),
+        });
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).toHaveBeenCalledWith('c');
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect(vi.mocked(view.changeLanguage).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(view.maybeEmitChange).mock.invocationCallOrder[0],
+        );
+    });
+
+    // An editor waiting for a language, with an executor pane open on it, looked up through a real CompilerService
+    // that knows one C compiler.
+    function waitingViewWithExecutor(executor: object, currentLanguage = 'c++') {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++'},
+            c: {id: 'c'},
+        } as unknown as LanguageMap);
+        const cgdefault = {id: 'cgdefault', lang: 'c', alias: []} as unknown as CompilerInfo;
+        vi.spyOn(compilersService, 'getCompilersForLang').mockImplementation(
+            async (langId: string): Promise<Record<string, CompilerInfo>> => (langId === 'c' ? {cgdefault} : {}),
+        );
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            currentLanguage: {id: currentLanguage},
+            ourExecutors: {},
+            editor: {getModel: () => null},
+            container: {
+                layoutManager: {root: {getComponentsByName: (name: string) => (name === 'executor' ? [executor] : [])}},
+            },
+            hub: {compilerService: new CompilerService({on: () => {}} as any)},
+            changeLanguage: vi.fn(),
+            maybeEmitChange: vi.fn(),
+        });
+        return view;
+    }
+
+    it('falls back to the pane language when its compiler no longer exists', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'removed-compiler', originalLang: 'c'});
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).toHaveBeenCalledWith('c');
+    });
+
+    it('stops waiting when the pane names the language the editor already has', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'}, 'c');
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(view.changeLanguage).not.toHaveBeenCalled();
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('stops waiting, without a lookup, when the pane has neither a compiler nor a language', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: ''});
+
+        await view.onExecutorOpen(2, 1);
+
+        expect(compilersService.getCompilersForLang).not.toHaveBeenCalled();
+        expect(view.changeLanguage).not.toHaveBeenCalled();
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('still registers the executor and emits when the compiler list fails to load', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'});
+        vi.mocked(compilersService.getCompilersForLang).mockRejectedValue(new Error('offline'));
+
+        await view.onExecutorOpen(2, 1);
+
+        expect((view as any).ourExecutors[2]).toBe(true);
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+
+    it('does not take back an executor that closes during the lookup', async () => {
+        const view = waitingViewWithExecutor({id: 2, originalCompilerId: 'cgdefault'});
+
+        const opening = view.onExecutorOpen(2, 1);
+        view.onExecutorClose(2);
+        await opening;
+
+        expect((view as any).ourExecutors[2]).toBeUndefined();
+    });
+
+    it('emits straight away, without looking up the pane, when it already has a language', () => {
+        const getComponentsByName = vi.fn(() => []);
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: false,
+            ourExecutors: {},
+            container: {layoutManager: {root: {getComponentsByName}}},
+            maybeEmitChange: vi.fn(),
+        });
+
+        void view.onExecutorOpen(2, 1);
+
+        expect(view.maybeEmitChange).toHaveBeenCalledWith(true);
+        expect(getComponentsByName).not.toHaveBeenCalled();
+    });
+
+    it('keeps waiting through the initial language the constructor sets', () => {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {id: 'c++', monaco: 'cppp'},
+        } as unknown as LanguageMap);
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            waitingForLanguage: true,
+            settings: {},
+            editor: {getModel: () => null},
+            eventHub: {emit: vi.fn()},
+            isCpp: {set: vi.fn()},
+            isClean: {set: vi.fn()},
+            initLoadSaver: vi.fn(),
+            updateLanguageTooltip: vi.fn(),
+            updateTitle: vi.fn(),
+            updateState: vi.fn(),
+        });
+
+        view.onLanguageChange('c++', true);
+        expect((view as any).waitingForLanguage).toBe(true);
+
+        view.onLanguageChange('c++');
+        expect((view as any).waitingForLanguage).toBe(false);
+    });
+});
+
+describe('Editor close', () => {
+    it('emits an edit once the change delay passes', async () => {
+        const {view, changeContent} = registeredView(5);
+
+        changeContent();
+        await sleep(30);
+
+        expect(view.maybeEmitChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops an edit still waiting on the change delay when the editor closes', async () => {
+        // emitting after close would run format-on-compile against a disposed Monaco editor, which has no actions
+        const {view, changeContent} = registeredView(5);
+
+        changeContent();
+        view.close();
+        await sleep(30);
+
+        expect(view.maybeEmitChange).not.toHaveBeenCalled();
     });
 });

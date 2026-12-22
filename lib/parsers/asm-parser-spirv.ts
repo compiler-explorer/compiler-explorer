@@ -41,6 +41,17 @@ export class SPIRVAsmParser extends AsmParser {
         return files;
     }
 
+    private findLabelIndex(line: string, label: string, from: number): number {
+        for (const start of [from, 0]) {
+            let index = line.indexOf(label, start);
+            while (index !== -1) {
+                if (!/\w/.test(line.charAt(index + label.length))) return index;
+                index = line.indexOf(label, index + 1);
+            }
+        }
+        return -1;
+    }
+
     override getUsedLabelsInLine(line: string): AsmResultLabel[] {
         const labelsInLine: AsmResultLabel[] = [];
 
@@ -70,8 +81,11 @@ export class SPIRVAsmParser extends AsmParser {
             }
         }
 
+        let searchFrom = 0;
         for (const label of labels) {
-            const startCol = line.indexOf(label) + 1;
+            const index = this.findLabelIndex(line, label, searchFrom);
+            const startCol = index + 1;
+            searchFrom = index + label.length;
             labelsInLine.push({
                 name: label,
                 range: {
@@ -104,8 +118,9 @@ export class SPIRVAsmParser extends AsmParser {
         const opLine = /OpLine/;
         const opNoLine = /OpNoLine/;
         const opExtDbg = /OpExtInst\s+%void\s+%\d+\s+Debug/;
-        const opExtDbgLine = /OpExtInst.*DebugLine %\w+\s+(%\w+)\s+(%\w+)/;
-        const opExtDbgNoLine = /OpExtInst.*DebugNoLine/;
+        const opExtDbgLine =
+            /^\s*%\w+\s+=\s+OpExtInst\s+%\w+\s+%\w+\s+DebugLine\s+(%\w+)\s+(%\w+)\s+(%\w+)(?:\s+(%\w+)\s+(%\w+))?/;
+        const opExtDbgNoLine = /OpExtInst\s+%\w+\s+%\w+\s+DebugNoLine\b/;
         const opModuleProcessed = /OpModuleProcessed/;
         const opString = /OpString/;
         const opSource = /OpSource/;
@@ -117,7 +132,7 @@ export class SPIRVAsmParser extends AsmParser {
         // It is validated these will only be int/uint so can ignore floats
         const opConstant = /(%\w+)\s+=\s+OpConstant\s+%\w+\s+(\d+)/;
         const constantIdToValue: Record<string, number> = {};
-        const opDebugSoruce = /(%\w+) = OpExtInst.*DebugSource %\w+\s+(%\w+)/;
+        const opDebugSource = /^\s*(%\w+)\s+=\s+OpExtInst\s+%\w+\s+%\w+\s+DebugSource\s+(%\w+)/;
         const idToOpString: Record<string, string> = {};
 
         const labelDef = /^\s*(%\w+)\s*=\s*(?:OpFunction\s+|OpLabel)/;
@@ -142,21 +157,30 @@ export class SPIRVAsmParser extends AsmParser {
             if (match) {
                 constantIdToValue[match[1]] = Number.parseInt(match[2], 10);
             }
-            match = line.match(opDebugSoruce);
+            match = line.match(opDebugSource);
             if (match) {
                 idToOpString[match[1]] = match[2];
             }
 
-            // TODO - Currently don't handle if there is 'Line End' being used
-            // (most people just have 'Line Start' and 'Line End' the same)
             match = line.match(opExtDbgLine);
             if (match) {
                 const opStringId = idToOpString[match[1]];
-                source = {
-                    file: utils.maskRootdir(opStrings[Number.parseInt(opStringId, 10)]),
-                    line: constantIdToValue[match[1]],
-                    mainsource: true,
-                };
+                const rawFile = opStringId ? opStrings[Number.parseInt(opStringId.slice(1), 10)] : undefined;
+                const lineNum = constantIdToValue[match[2]];
+                if (rawFile !== undefined && lineNum !== undefined) {
+                    source = {
+                        file: utils.maskRootdir(rawFile),
+                        line: lineNum,
+                        mainsource: true,
+                    };
+                    const colNum = match[4] ? constantIdToValue[match[4]] : undefined;
+                    if (colNum !== undefined && colNum !== 0) {
+                        source.column = colNum;
+                    }
+                    if (opLabel.test(lastLine) && asm.length > 0) {
+                        asm[asm.length - 1].source = source;
+                    }
+                }
             }
 
             // Will only have either OpLine or DebugLine
@@ -190,7 +214,7 @@ export class SPIRVAsmParser extends AsmParser {
                     continue;
                 }
                 // strip the comment at end of the line
-                const commentIndex = line.indexOf(';');
+                const commentIndex = line.search(/;(?=(?:[^"]|"[^"]*")*$)/);
                 if (commentIndex > 0) {
                     line = line.substring(0, commentIndex);
                 }

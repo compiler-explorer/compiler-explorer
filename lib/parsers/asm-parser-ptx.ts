@@ -26,7 +26,7 @@ import {AsmResultSource, ParsedAsmResult, ParsedAsmResultLine} from '../../types
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
-import {AsmParser} from './asm-parser.js';
+import {AsmParser, truncatedLine} from './asm-parser.js';
 
 export class PTXAsmParser extends AsmParser {
     protected commentOnlyLine: RegExp;
@@ -35,6 +35,7 @@ export class PTXAsmParser extends AsmParser {
     protected externFuncDirective: RegExp;
     protected paramDirective: RegExp;
     protected visibleDirective: RegExp;
+    protected functionHeader: RegExp;
     protected override fileFind: RegExp;
     protected override sourceTag: RegExp;
     protected externFuncStart: RegExp;
@@ -59,13 +60,16 @@ export class PTXAsmParser extends AsmParser {
         this.externFuncDirective = /^\s*\.extern\s+\.func/;
         this.paramDirective = /^\s*\.param/;
         this.visibleDirective = /^\s*\.visible/;
+        // Kernel and function headers, whatever their linkage: clang emits OpenMP kernels as
+        // `.weak .entry` and internal functions as a bare `.func`.
+        this.functionHeader = /^\s*(\.(visible|weak|extern)\s+)*\.(entry|func)\b/;
 
         this.fileFind = /^\s*\.file\s+(\d+)\s+"([^"]+)"/;
         this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(\d+)/;
 
         this.externFuncStart = /^\s*\.extern\s+\.func/;
         this.openParen = /^\s*\(\s*$/;
-        this.closeParen = /^\s*\)\s*$/;
+        this.closeParen = /^\s*(\(\s*)?\)\s*$/;
         this.semicolon = /^\s*;\s*$/;
 
         this.ptxDataDeclaration =
@@ -200,6 +204,10 @@ export class PTXAsmParser extends AsmParser {
                 processedLine = this.applyTrimFilter(processedLine);
             }
 
+            if (asm.length >= this.maxTextAsmLines) {
+                asm.push(truncatedLine());
+                break;
+            }
             asm.push({
                 text: processedLine,
                 source: this.hasOpcode(line) ? currentSource : null,
@@ -231,7 +239,7 @@ export class PTXAsmParser extends AsmParser {
             return inFunctionImplementation;
         }
 
-        if (this.visibleDirective.test(line)) {
+        if (this.visibleDirective.test(line) || this.functionHeader.test(line)) {
             return false;
         }
 

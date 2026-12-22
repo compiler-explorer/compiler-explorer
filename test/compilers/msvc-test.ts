@@ -39,6 +39,7 @@ describe('msvc tests', () => {
         remote: true,
         lang: 'c++',
         ldPath: [],
+        envVars: [],
         options: '/EHsc /utf-8',
     };
 
@@ -143,6 +144,13 @@ describe('msvc tests', () => {
                 '/MAP:output.s.map',
                 '/STACK:4096',
             ]);
+        });
+
+        it('should split linker options at -link as well as /link', async () => {
+            const prepared = msvc.prepareArguments(['-link', 'foo.lib'], {}, {}, 'example.cpp', 'output.s', [], []);
+            expect(prepared.slice(prepared.indexOf('example.cpp'))).toEqual(['example.cpp', '/link', 'foo.lib']);
+            const clangCl = new ClangCLCompiler(info as any, makeCompilationEnvironment({languages}));
+            expect((clangCl as any).optionsForIntermediate(['/O2', '-link', 'foo.lib'])).toEqual(['/O2']);
         });
 
         it('should not ask for a map file from a compiler that does not support one', async () => {
@@ -300,6 +308,25 @@ describe('msvc tests', () => {
             const lines = await disassemble('vc', true);
             expect(functionLabels(lines)).toEqual([]);
             expect(lines.length).toBeGreaterThan(5000);
+        });
+
+        it('does not read the map file for an error document', async () => {
+            const msvc = new Win32VcCompiler(info as any, makeCompilationEnvironment({languages}));
+            const filters: any = {binary: true};
+            msvc.optionsForFilter(filters, 'test/maps/nonexistent');
+            const result = await msvc.processAsm({asm: '<No output: objdump returned 1>'}, filters);
+            expect(result.asm).toEqual([{text: '<No output: objdump returned 1>', source: null}]);
+        });
+
+        it('does not read the map file in dumpbin mode', async () => {
+            const msvc = new Win32VcCompiler(
+                {...info, objdumperType: 'vc'} as any,
+                makeCompilationEnvironment({languages}),
+            );
+            const filters: any = {binary: true};
+            msvc.optionsForFilter(filters, 'test/maps/nonexistent');
+            const result = await msvc.processAsm({asm: 'mov eax, 1'}, filters);
+            expect(result.asm).toEqual([{text: 'mov eax, 1', source: null}]);
         });
     });
 

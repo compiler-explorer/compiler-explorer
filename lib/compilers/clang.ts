@@ -25,8 +25,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import _ from 'underscore';
-
 import {splitArguments} from '../../shared/common-utils.js';
 import {OptRemark} from '../../static/panes/opt-view.interfaces.js';
 import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
@@ -46,11 +44,12 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {InstructionSet} from '../../types/instructionsets.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import {addArtifactToResult} from '../artifact-utils.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, UpstreamCompile} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {LLVMWin32Demangler} from '../demangler/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {getAmdGpuInstructionSet, getAmdGpuInstructionSetFromLabel} from '../instructionsets.js';
+import {LlvmObjdumper} from '../objdumper/llvm.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
 import {HexagonAsmParser} from '../parsers/asm-parser-hexagon.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
@@ -64,6 +63,7 @@ export class ClangCompiler extends BaseCompiler {
     protected offloadBundlerPath?: string;
     protected llvmDisassemblerPath?: string;
     protected msvcDemanglerPath?: string;
+    private ptxDeviceParserInstance?: PTXAsmParser;
 
     static get key() {
         return 'clang';
@@ -123,6 +123,15 @@ export class ClangCompiler extends BaseCompiler {
         return !!target && /-(windows|win32)(-msvc|$)/.test(target);
     }
 
+    protected override getObjdumperForResult(result: CompilationResult) {
+        // GNU objdump only reads the host's architecture, while clang targets whatever -target or --target names
+        const target = this.getEffectiveTarget(result.compilationOptions ?? []);
+        if (this.compiler.llvmObjdumper && target && !/^(x86|i[3-7]86|amd64)/.test(target)) {
+            return {exe: this.compiler.llvmObjdumper, cls: LlvmObjdumper};
+        }
+        return super.getObjdumperForResult(result);
+    }
+
     override async postProcessAsm(
         result,
         filters?: ParseFiltersAndOutputOptions,
@@ -158,9 +167,15 @@ export class ClangCompiler extends BaseCompiler {
         }
 
         if (jsonFilepath) {
-            addArtifactToResult(result, jsonFilepath, ArtifactType.timetrace, 'Trace events JSON', (buffer: Buffer) => {
-                return buffer.toString('utf8').startsWith('{"traceEvents":[');
-            });
+            await addArtifactToResult(
+                result,
+                jsonFilepath,
+                ArtifactType.timetrace,
+                'Trace events JSON',
+                (buffer: Buffer) => {
+                    return buffer.toString('utf8').startsWith('{"traceEvents":[');
+                },
+            );
         }
     }
 
@@ -211,21 +226,18 @@ export class ClangCompiler extends BaseCompiler {
     // compiling `#include <string>` with flag `-stdlib=libc++` succeeds: https://godbolt.org/z/7dKrad7Wc
 
     override filterUserOptions(userOptions: string[]): string[] {
-        if (
-            this.lang.id === 'c++' &&
-            !this.buildenvsetup?.compilerSupportsX86 && // cross-compilation
-            _.any(userOptions, option => {
-                return option === '-stdlib=libc++';
-            })
-        ) {
+        const isCrossCompile = !this.buildenvsetup?.compilerSupportsX86;
+        // clang accepts -stdlib=libc++, --stdlib=libc++ and `--stdlib libc++`
+        const usesLibCxx = userOptions.some(
+            (option, i) =>
+                option === '-stdlib=libc++' ||
+                option === '--stdlib=libc++' ||
+                (option === '--stdlib' && userOptions[i + 1] === 'libc++'),
+        );
+        if (this.lang.id === 'c++' && isCrossCompile && usesLibCxx) {
             const addedIncludePath =
                 '-I' + path.join(path.dirname(this.compiler.exe), '../include/x86_64-unknown-linux-gnu/c++/v1/');
-            if (
-                !_.any(userOptions, option => {
-                    return option === addedIncludePath;
-                })
-            )
-                userOptions = userOptions.concat(addedIncludePath);
+            if (!userOptions.includes(addedIncludePath)) userOptions = userOptions.concat(addedIncludePath);
         }
         return userOptions;
     }
@@ -233,7 +245,8 @@ export class ClangCompiler extends BaseCompiler {
     override async afterCompilation(
         result: CompilationResult,
         doExecute: boolean,
-        key: CacheKey,
+        adaptedRequest: CacheKey,
+        compilationCacheKey: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         tools: ActiveTool[],
         backendOptions: Record<string, any>,
@@ -244,8 +257,9 @@ export class ClangCompiler extends BaseCompiler {
         bypassCache: BypassCache,
         customBuildPath?: string,
         delayCaching?: boolean,
+        asUpstream?: UpstreamCompile,
     ) {
-        const compilationInfo = this.getCompilationInfo(key, result, customBuildPath);
+        const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
         const dirPath = path.dirname(compilationInfo.outputFilename);
         const filename = path.basename(compilationInfo.outputFilename);
@@ -254,7 +268,8 @@ export class ClangCompiler extends BaseCompiler {
         return super.afterCompilation(
             result,
             doExecute,
-            key,
+            adaptedRequest,
+            compilationCacheKey,
             executeParameters,
             tools,
             backendOptions,
@@ -265,6 +280,7 @@ export class ClangCompiler extends BaseCompiler {
             bypassCache,
             customBuildPath,
             delayCaching,
+            asUpstream,
         );
     }
 
@@ -341,9 +357,16 @@ export class ClangCompiler extends BaseCompiler {
                 return disassembleResult.stderr;
             }
 
-            return await fs.promises.readFile(llvmirFile, 'utf8');
+            return await this.readOutputText(llvmirFile, 'LLVM IR');
         }
         return '<error: no llvm-dis found to disassemble bitcode>';
+    }
+
+    // Created on first use: most clang instances never see nvptx device code.
+    protected get ptxDeviceParser(): PTXAsmParser {
+        if (this.asm instanceof PTXAsmParser) return this.asm;
+        this.ptxDeviceParserInstance ??= new PTXAsmParser(this.compilerProps);
+        return this.ptxDeviceParserInstance;
     }
 
     async processDeviceAssembly(deviceName: string, deviceAsm: string, filters, compilationInfo: CompilationInfo) {
@@ -353,6 +376,11 @@ export class ClangCompiler extends BaseCompiler {
 
         // Bitcode devices show LLVM IR, so an AMDGPU instruction set would be the wrong docs.
         if (this.llvmIr.isLlvmIr(deviceAsm)) return this.llvmIr.process(deviceAsm, filters);
+
+        if (deviceName.includes('nvptx')) {
+            // OpenMP device names (openmp-nvptx64-nvidia-cuda) don't name the instruction set.
+            return {...(await this.ptxDeviceParser.process(deviceAsm, filters)), instructionSet: 'ptx' as const};
+        }
 
         const processed = await this.asm.process(deviceAsm, filters);
         // Offload bundle targets embed the gfx target (hipv4-amdgcn-amd-amdhsa--gfx942); the
@@ -365,6 +393,10 @@ export class ClangCompiler extends BaseCompiler {
 function getCudaPath(args: string[]): string | undefined {
     const arg = args.find(arg => arg.startsWith('--cuda-path='));
     return arg ? arg.substring('--cuda-path='.length) : undefined;
+}
+
+function isGpuArchOption(option: string): boolean {
+    return option.startsWith('--cuda-gpu-arch=') || option.startsWith('--offload-arch=');
 }
 
 export class ClangCudaCompiler extends ClangCompiler {
@@ -389,6 +421,17 @@ export class ClangCudaCompiler extends ClangCompiler {
         const args = super.getExtraCMakeArgs(key);
         const cudaPath = getCudaPath(key.options) ?? getCudaPath(splitArguments(this.compiler.options));
         return cudaPath ? [...args, `-DCUDAToolkit_ROOT=${cudaPath}`] : args;
+    }
+
+    override fixIncompatibleOptions(
+        options: string[],
+        userOptions: string[],
+        overrides: ConfiguredOverrides,
+    ): [string[], ConfiguredOverrides] {
+        // Clang compiles for every GPU architecture it is given, and refuses to write more than one to a single
+        // output file, so an architecture the user names has to replace the configured one.
+        if (userOptions.some(isGpuArchOption)) options = options.filter(option => !isGpuArchOption(option));
+        return super.fixIncompatibleOptions(options, userOptions, overrides);
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {

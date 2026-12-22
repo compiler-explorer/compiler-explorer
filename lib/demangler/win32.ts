@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {default as Queue} from 'p-queue';
+
 import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import {DemanglerExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import type {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
@@ -35,6 +37,10 @@ export class Win32Demangler extends CppDemangler {
     static override get key() {
         return 'win32';
     }
+
+    // Each set of names is its own undname.exe process; a listing with many distinct symbols needs many sets, so
+    // cap how many of them run at the same time.
+    static readonly maxConcurrentUndname = 4;
 
     flags: string;
     allDecoratedLabels: RegExp;
@@ -163,7 +169,8 @@ export class Win32Demangler extends CppDemangler {
             commandLineArray.push(currentArray);
         }
 
-        await Promise.all(commandLineArray.map(demangleSingleSet));
+        const queue = new Queue({concurrency: Win32Demangler.maxConcurrentUndname});
+        await queue.addAll(commandLineArray.map(names => () => demangleSingleSet(names)));
         this.translations = translations;
         return translations;
     }

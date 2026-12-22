@@ -21,6 +21,12 @@
     visibility: visible;
 }
 
+// Monaco sizes the code action (quick fix) popup for content-box: under Bootstrap's global border-box its padding and
+// border come out of the width it measured for the longest title, truncating it
+.action-widget {
+    box-sizing: content-box;
+}
+
 .monaco-editor .asm-label-link {
     text-decoration: underline;
     cursor: pointer;
@@ -30,7 +36,7 @@
 // Official support using the IEditorOptions.codeLensFontFamily property has landed in vscode
 // These blocks should be removed once a downstream release of monaco is cut
 :root {
-    // updated at runtime
+    // setupSettings in main.ts sets this from the user's font setting
     --user-selected-font-stack: Consolas, 'Liberation Mono', Courier, monospace;
 }
 .monaco-editor .codelens-decoration {
@@ -240,6 +246,8 @@ li.tweet {
 }
 
 pre.content {
+    // Bootstrap's font for pre, code etc: compiler and program output use the same font as the editors
+    --bs-font-monospace: var(--user-selected-font-stack);
     width: 100%;
     padding-top: 3px;
     padding-bottom: 0;
@@ -262,7 +270,9 @@ pre.content.wrap {
     white-space: pre-wrap;
 }
 
-pre.content.wrap * {
+// Monaco lays out its own fixed-height lines (the benchmark pane's annotation sits in here), so it keeps its own wrapping.
+// The benchmark results are laid out as a page, not program output, so they keep theirs too.
+pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .benchmark-results *) {
     word-wrap: break-word;
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
@@ -602,10 +612,6 @@ input.vim-check {
     cursor: help;
 }
 
-.program-exec-output {
-    font-family: 'Courier New', Courier, monospace;
-}
-
 .execution-stdoutstderr {
     overflow: unset;
     line-height: 1;
@@ -774,7 +780,6 @@ li.lm_tab.lm_active {
 }
 
 .open-in-cppinsights *,
-.open-in-quickbench *,
 .open-in-abiexplorer * {
     vertical-align: middle;
 }
@@ -1031,16 +1036,50 @@ div.populararguments div.dropdown-menu {
     font-size: smaller;
 }
 
-#library-selection .libs-selected-col {
+// Selected and Favorites share a sidebar so Favorites can never wrap below the (very long) Results list.
+#library-selection .libs-sidebar-col {
+    flex: 0 0 250px;
+    width: 250px;
     padding: 0 15px 0 0;
-    min-width: 250px;
-    max-width: 250px;
+    // Keep Selected and Favorites in view while scrolling through Results.
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+}
+
+// Capped so that selecting many libraries can't push Favorites out from under the pointer.
+#library-selection .libs-selected-items {
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+#library-selection .libs-favorites-col {
+    margin-top: 1rem;
+}
+
+#library-selection .lib-favorites {
+    max-height: 40vh;
+    overflow-y: auto;
 }
 
 #library-selection .libs-results-col {
-    padding: 0 0 0 0;
-    min-width: 450px;
-    max-width: 450px;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 250px;
+    padding: 0;
+}
+
+@media (max-width: 620px) {
+    #library-selection .libs-sidebar-col {
+        flex-basis: 100%;
+        width: 100%;
+        padding: 0;
+        position: static;
+    }
+
+    #library-selection .libs-results-col {
+        margin-top: 1rem;
+    }
 }
 
 #library-selection .lib-results-items .card {
@@ -1049,11 +1088,6 @@ div.populararguments div.dropdown-menu {
 
 #library-selection.mobile .lib-results-items .card-body {
     display: none;
-}
-
-#library-selection.mobile .libs-results-col {
-    min-width: 250px;
-    max-width: 450px;
 }
 
 #library-selection .libs-results-col span.lib-version {
@@ -1066,12 +1100,6 @@ div.populararguments div.dropdown-menu {
 
 #library-selection .libs-results-col span.lib-fav {
     float: right;
-}
-
-#library-selection .libs-favorites-col {
-    padding: 0 0 0 15px;
-    min-width: 200px;
-    max-width: 200px;
 }
 
 #library-selection.mobile .libs-favorites-col {
@@ -1387,6 +1415,31 @@ html[data-theme='one-dark'] {
 
 .checkbox label {
     cursor: pointer;
+}
+
+// A compiler's list of panes can be longer than the window is tall.
+.new-pane-dropdown {
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
+.read-only-note {
+    display: none;
+    align-items: center;
+    font-size: small;
+    opacity: 0.8;
+}
+
+// A derived editor shows another compiler's output, which can't be edited: hatch it like a disabled control.
+.derived-editor {
+    .read-only-note {
+        display: flex;
+    }
+
+    .monaco-editor-background,
+    .monaco-editor .margin {
+        background-image: repeating-linear-gradient(-45deg, rgba(128, 128, 128, 0.07) 0 6px, transparent 6px 12px);
+    }
 }
 
 .ctrlSNothing {
@@ -1747,4 +1800,172 @@ span.lib-info {
 
 .link-primary {
     cursor: pointer;
+}
+
+.benchmark-results {
+    white-space: normal;
+    font-family: var(--bs-body-font-family, sans-serif);
+    padding: 0.5rem 0.5rem 1rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+    // The toolbar's labels give way to their icons as the pane narrows, as the pane's own top bar does.
+    container: benchmark-results / inline-size;
+
+    .benchmark-toolbar {
+        min-height: 2rem;
+
+        .btn {
+            white-space: nowrap;
+        }
+
+        .btn .fas + .benchmark-label {
+            margin-left: 0.35em;
+        }
+    }
+
+    // A small basis, so the toolbar shrinks the picker (with an ellipsis) before wrapping it onto a line of its own.
+    .benchmark-perf-function {
+        width: auto;
+        min-width: 0;
+        max-width: max-content;
+        flex: 1 1 8rem;
+        text-overflow: ellipsis;
+    }
+
+    .benchmark-perf-event {
+        width: auto;
+        flex: 0 0 auto;
+    }
+
+    .benchmark-chart-menu {
+        font-size: 0.875rem;
+        max-height: 80vh;
+        overflow-y: auto;
+
+        .dropdown-item {
+            padding-top: 0.15rem;
+            padding-bottom: 0.15rem;
+        }
+
+        .dropdown-header {
+            padding-top: 0.25rem;
+            padding-bottom: 0.25rem;
+        }
+
+        .dropdown-item:disabled {
+            opacity: 0.5;
+        }
+
+        .benchmark-menu-check {
+            width: 1.25em;
+            visibility: hidden;
+        }
+
+        [aria-checked='true'] .benchmark-menu-check {
+            visibility: visible;
+        }
+    }
+
+    .benchmark-note {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5em;
+        font-size: 0.875em;
+        line-height: 1.35;
+        padding: 0.1rem 0 0.1rem 0.5rem;
+        margin-bottom: 0.25rem;
+        border-left: 3px solid var(--bs-warning, #c90);
+
+        > .fas {
+            color: var(--bs-warning, #c90);
+            flex: none;
+        }
+    }
+
+    .benchmark-note-info {
+        border-left-color: rgba(128, 128, 128, 0.5);
+
+        > .fas {
+            color: inherit;
+            opacity: 0.7;
+        }
+    }
+
+    .benchmark-footer {
+        margin-top: 0.25rem;
+    }
+
+    .benchmark-chart-container {
+        position: relative;
+        height: 280px;
+        margin: 0.5rem 0;
+    }
+
+    // Its numbers don't wrap, so a narrow pane scrolls the table rather than clipping it (Wrap lines hides overflow).
+    .benchmark-table-scroll {
+        overflow-x: auto;
+    }
+
+    .benchmark-table {
+        width: auto;
+        color: inherit;
+        --bs-table-bg: transparent;
+        --bs-table-color: inherit;
+
+        td:not(:first-child),
+        th:not(:first-child) {
+            text-align: right;
+            white-space: nowrap;
+        }
+    }
+
+    // The hardware counter columns are set apart by a rule, in the same translucent grey as the pane's other rules.
+    .benchmark-hw-first {
+        border-left: 1px solid rgba(128, 128, 128, 0.3);
+    }
+
+    .benchmark-table th.benchmark-hw-group {
+        text-align: center;
+        font-weight: 400;
+        font-size: 0.85em;
+        opacity: 0.8;
+    }
+
+    .benchmark-hw-na {
+        opacity: 0.6;
+    }
+
+    .benchmark-warning {
+        color: var(--bs-warning, #c90);
+    }
+
+    .benchmark-perf-editor {
+        height: 60vh;
+        min-height: 240px;
+        border: 1px solid rgba(128, 128, 128, 0.3);
+    }
+}
+
+@container benchmark-results (max-width: 720px) {
+    .benchmark-results .benchmark-label {
+        display: none;
+    }
+}
+
+// Hot lines in the archived Quick Bench annotation, by share of the function's samples: <1%, <5%, <10%, <20%, more.
+@each $level, $alpha in (1: 0.08, 2: 0.18, 3: 0.3, 4: 0.45, 5: 0.6) {
+    .benchmark-perf-heat-#{$level} {
+        background-color: rgba(230, 120, 30, $alpha);
+    }
+}
+
+.benchmark-perf-sampled {
+    background-color: #4e79a7;
+    width: 4px !important;
+    margin-left: 3px;
+}
+
+.benchmark-perf-percent {
+    opacity: 0.75;
+    font-style: italic;
 }

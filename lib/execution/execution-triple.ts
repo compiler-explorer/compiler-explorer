@@ -27,7 +27,7 @@ import os from 'node:os';
 import {InstructionSet} from '../../types/instructionsets.js';
 import {OSType} from '../binaries/binary-utils.js';
 import {logger} from '../logger.js';
-import * as utils from '../utils.js';
+import {PropertyGetter} from '../properties.interfaces.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from './base-execution-triple.js';
 
 let _host_specialty = ExecutionSpecialty.cpu;
@@ -36,18 +36,19 @@ function setHostSpecialty(value: ExecutionSpecialty) {
     _host_specialty = value;
 }
 
-export async function initHostSpecialties(): Promise<void> {
-    if (os.platform() !== 'win32') {
-        const nvidiaGpuExists = await utils.fileExists('/dev/nvidia0');
-        if (nvidiaGpuExists) {
-            setHostSpecialty(ExecutionSpecialty.nvgpu);
-        }
+/** The specialty a property names, or undefined when it names none. Throws on one CE does not know. */
+export function parseSpecialtyProperty(propertyName: string, value: string): ExecutionSpecialty | undefined {
+    if (value === '') return undefined;
+    if (!(Object.values(ExecutionSpecialty) as string[]).includes(value))
+        throw new Error(`${propertyName}=${value} is not an execution specialty`);
+    return value as ExecutionSpecialty;
+}
 
-        // const cpuInfo = await fs.readFile('/proc/cpuinfo');
-        // if (cpuInfo.includes('GenuineIntel')) {
-
-        // }
-    }
+export function initHostSpecialties(ceProps: PropertyGetter): void {
+    setHostSpecialty(
+        parseSpecialtyProperty('execqueue.host_specialty', ceProps<string>('execqueue.host_specialty', '')) ??
+            ExecutionSpecialty.cpu,
+    );
 }
 
 export class CurrentHostExecHelper {
@@ -82,9 +83,8 @@ export class CurrentHostExecHelper {
     static specialtyMatchesCurrentHost(value: ExecutionSpecialty) {
         if (value === _host_specialty) return true;
 
-        if (_host_specialty === ExecutionSpecialty.nvgpu && value === ExecutionSpecialty.cpu) return true;
-
-        return _host_specialty === ExecutionSpecialty.amdgpu && value === ExecutionSpecialty.cpu;
+        // Hosts with something extra can still run plain CPU work.
+        return value === ExecutionSpecialty.cpu && _host_specialty !== ExecutionSpecialty.cpu;
     }
 
     static getInstructionSetByNodeJSArch(value: string): InstructionSet {

@@ -69,6 +69,8 @@ export class ClientStateCompiler {
     overrides: any[] = [];
     source?: number;
     tree?: number;
+    /** Sessions whose source is this compiler's hand-off: chained compilers, each with a derived editor. */
+    downstream?: ClientStateSession[];
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -116,6 +118,10 @@ export class ClientStateCompiler {
         } else {
             this.overrides = jsondata.overrides;
         }
+
+        if (Array.isArray(jsondata.downstream)) {
+            this.downstream = jsondata.downstream.map((session: any) => new ClientStateSession(session));
+        }
     }
 }
 
@@ -130,6 +136,8 @@ export class ClientStateExecutor {
     wrap?: boolean;
     runtimeTools: any[] = [];
     overrides: any[] = [];
+    // Present when the executor is a benchmark pane, holding that pane's display settings.
+    benchmark?: ClientStateBenchmarkSettings;
 
     constructor(jsondata?: any) {
         if (jsondata) {
@@ -169,8 +177,43 @@ export class ClientStateExecutor {
             this.overrides = jsondata.overrides;
         }
 
+        if (typeof jsondata.benchmark === 'object' && jsondata.benchmark !== null) {
+            this.benchmark = benchmarkSettingsFrom(jsondata.benchmark);
+        }
+
         this.compiler = new ClientStateCompiler(jsondata.compiler);
     }
+}
+
+export type ClientStateBenchmarkSettings = {
+    chartMode?: string;
+    normalisation?: string;
+    baseline?: string;
+    showNoop?: boolean;
+    timeMetric?: string;
+    perfEvent?: string;
+    // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
+    archived?: string;
+    archivedCompiler?: string;
+    archivedOptions?: string;
+    archivedCode?: string;
+};
+
+export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+    const {chartMode, normalisation, baseline, showNoop, timeMetric, perfEvent} = state;
+    const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
+    return {
+        chartMode,
+        normalisation,
+        baseline,
+        showNoop,
+        timeMetric,
+        perfEvent,
+        archived,
+        archivedCompiler,
+        archivedOptions,
+        archivedCode,
+    };
 }
 
 export class ClientStateConformanceView {
@@ -309,6 +352,8 @@ export class ClientStateSession {
     compilers: ClientStateCompiler[] = [];
     executors: ClientStateExecutor[] = [];
     filename = undefined;
+    /** For a layout only: the compiler whose hand-off is this session's source. */
+    upstream?: ClientStateCompiler;
 
     constructor(jsondata?: any) {
         if (jsondata) this.fromJsonData(jsondata);
@@ -326,7 +371,7 @@ export class ClientStateSession {
             }
         }
 
-        for (const compilerdata of jsondata.compilers) {
+        for (const compilerdata of jsondata.compilers ?? []) {
             const compiler = new ClientStateCompiler(compilerdata);
             if (compiler.id) {
                 this.compilers.push(compiler);
