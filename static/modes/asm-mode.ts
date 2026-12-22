@@ -45,6 +45,10 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/^<.*>$/, {token: 'annotation'}],
                 // inline comments
                 [/\/\*/, 'comment', '@comment'],
+                // CL style data definition. The name can't contain a quote or a comment, but the data can contain anything,
+                // so this has to come before the label definitions, which would take a colon in a string for the end of a
+                // label.
+                [/^[^\s'#;/][^';]*?(?=\s+D[BDWQ]\s)/, {token: 'type.identifier', next: '@rest'}],
                 // Label definition (anything looking like a label, followed by anything that's not valid in a demangled
                 // identifier, until we get to a colon followed by any whitespace. This is to avoid finding the colon in
                 // a scoped (blah::foo) identifier.
@@ -58,9 +62,11 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // backtracking and then a lookahead to ensure we don't consume the definition. As a nod to efficiency
                 // we assume the line has to start with a non-whitespace character before we go all back-tracky.
                 // See https://github.com/compiler-explorer/compiler-explorer/issues/1645 for examples.
-                [/^\S.*?(?=\s+(PROC|ENDP|D[BDWQ]))/, {token: 'type.identifier', next: '@rest'}],
+                [/^[^\s#;/].*?(?=\s+(PROC|ENDP|D[BDWQ]))/, {token: 'type.identifier', next: '@rest'}],
                 // Constant definition
                 [/^[.a-zA-Z0-9_$?@][^=]*=/, {token: 'type.identifier'}],
+                // CL style data definition with no label (continues the one on the line above)
+                [/D[BDWQ]\b/, {token: 'keyword', next: '@masmData'}],
                 // opcode
                 [/[.a-zA-Z_][.a-zA-Z_0-9]*/, {token: 'keyword', next: '@rest'}],
                 // braces and parentheses at the start of the line (e.g. nvcc output)
@@ -82,7 +88,8 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // inline comments
                 [/\/\*/, 'comment', '@comment'],
                 // CL style post-label definition.
-                [/PROC|ENDP|D[BDWQ]/, 'keyword'],
+                [/PROC|ENDP/, 'keyword'],
+                [/D[BDWQ]\b/, {token: 'keyword', switchTo: '@masmData'}],
 
                 // brackets
                 [/[{}<>()[\]]/, '@brackets'],
@@ -91,6 +98,7 @@ function definition(): monaco.languages.IMonarchLanguage {
                 [/[|][^|]*[|]*/, 'type.identifier'],
 
                 // numbers
+                [/\d[0-9a-fA-F]*H\b/, 'number.hex'], // MASM style
                 [/\d*\.\d+([eE][-+]?\d+)?/, 'number.float'],
                 [/([$]|0[xX])[0-9a-fA-F]+/, 'number.hex'],
                 [/\d+/, 'number'],
@@ -122,6 +130,9 @@ function definition(): monaco.languages.IMonarchLanguage {
                 // whitespace
                 {include: '@whitespace'},
             ],
+
+            // The operands of a MASM data definition, whose strings have no escapes but '' for a quote: '\' is a backslash
+            masmData: [[/'(?:[^']|'')*'/, 'string'], {include: '@rest'}],
 
             comment: [
                 [/[^/*]+/, 'comment'],
