@@ -38,7 +38,7 @@ import {
     SqsWorkerMode,
     tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
-import {currentRequestId} from '../lib/logger.js';
+import {currentRequestId, withRequestId} from '../lib/logger.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
@@ -385,10 +385,10 @@ describe('Remote execution results too large for the websocket', () => {
 
     it('reports a large result it could not store, rather than sending it', async () => {
         const {env} = envStoring(undefined);
-        const sent = await resultToSend(env, 'g', large);
+        const sent = await withRequestId('an-id', () => resultToSend(env, 'g', large));
         expect(sent.s3Key).toBeUndefined();
         expect(sent.code).toEqual(-1);
         expect(sent.okToCache).toBe(false);
-        expect(sent.stderr[0].text).toContain('too large to return');
+        expect(sent.stderr[0].text).toContain('too large to return (request id an-id)');
     });
 });

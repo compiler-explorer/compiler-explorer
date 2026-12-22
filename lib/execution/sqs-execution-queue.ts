@@ -229,7 +229,10 @@ export async function resultToSend(
     // as it is, so it says what happened rather than looking like a run that printed nothing.
     if (s3Key)
         return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
-    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
+    return {
+        ...stub,
+        stderr: [{text: quoteRequestId(`The execution's output (${bytes} bytes) was too large to return`)}],
+    };
 }
 
 async function sendResultViaWebsocket(
