@@ -30,7 +30,7 @@ export class DoolangCompiler extends BaseCompiler {
     }
 
     override optionsForFilter(filters, outputFilename, userOptions) {
-        return ['build', '--keep-ll'].concat(userOptions || []);
+        return ['build', '--emit-llvm'].concat(userOptions || []);
     }
 
     override getOutputFilename(dirPath, outputFilebase) {
