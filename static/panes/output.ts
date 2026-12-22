@@ -262,7 +262,7 @@ export class Output extends Pane<OutputState> {
     ) {}
 
     programOutput(msg: string, color?: string) {
-        const elem = $('<div/>').appendTo(this.contentRoot).html(msg).addClass('program-exec-output');
+        const elem = $('<div/>').appendTo(this.contentRoot).html(msg);
 
         if (color) elem.css('color', color);
     }
