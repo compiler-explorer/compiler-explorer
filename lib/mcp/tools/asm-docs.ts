@@ -35,7 +35,7 @@ export function registerAsmDocsTool(server: McpServer): void {
             instruction_set: z
                 .enum(availableAsmDocsKeys as [string, ...string[]])
                 .describe('Instruction set architecture (no default — must match the asm dialect being looked up).'),
-            opcode: z.string().describe('Assembly instruction mnemonic (e.g. "MOV", "ADD", "JMP")'),
+            opcode: z.string().max(100).describe('Assembly instruction mnemonic (e.g. "MOV", "ADD", "JMP")'),
         },
         {
             title: 'Look up assembly instruction',
