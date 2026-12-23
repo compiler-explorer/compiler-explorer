@@ -30,6 +30,12 @@ export type SourceHandlerContext = {
     dontMaskFilenames: boolean;
 };
 
+export type SourceLinePatterns = {
+    source6502Dbg: RegExp;
+    source6502DbgEnd: RegExp;
+    stdInLooking: RegExp;
+};
+
 // STAB debugging format constants
 // See: http://www.math.utah.edu/docs/info/stabs_11.html#SEC48
 const STAB_N_SLINE = 68; // Source line: maps line numbers to addresses
@@ -45,14 +51,14 @@ export class SourceLineHandler {
     private sourceStab: RegExp;
     private stdInLooking: RegExp;
 
-    constructor() {
+    constructor(patterns: Partial<SourceLinePatterns> = {}) {
         this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;
         this.sourceD2Tag = /^\s*\.d2line\s+(\d+),?\s*(\d*).*/;
         this.sourceCVTag = /^\s*\.cv_loc\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+).*/;
-        this.source6502Dbg = /^\s*\.dbg\s+line,\s*"([^"]+)",\s*(\d+)/;
-        this.source6502DbgEnd = /^\s*\.dbg\s+line[^,]/;
+        this.source6502Dbg = patterns.source6502Dbg ?? /^\s*\.dbg\s+line,\s*"([^"]+)",\s*(\d+)/;
+        this.source6502DbgEnd = patterns.source6502DbgEnd ?? /^\s*\.dbg\s+line[^,]/;
         this.sourceStab = /^\s*\.stabn\s+(\d+),0,(\d+),.*/;
-        this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
+        this.stdInLooking = patterns.stdInLooking ?? /<stdin>|^-$|example\.[^/]+$|<source>/;
     }
 
     private createSource(file: string, line: number, context: SourceHandlerContext, column?: number): AsmResultSource {
@@ -172,6 +178,10 @@ export class SourceLineHandler {
             if (source) {
                 return {source, resetPrevLabel: false};
             }
+        }
+
+        if (this.source6502DbgEnd.test(line)) {
+            return {source: null, resetPrevLabel: false};
         }
 
         // Special handling for stabs

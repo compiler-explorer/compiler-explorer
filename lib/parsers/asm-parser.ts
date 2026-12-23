@@ -106,8 +106,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected sourceTag: RegExp;
     protected sourceD2Tag: RegExp;
     protected sourceCVTag: RegExp;
-    protected source6502Dbg: RegExp;
-    protected source6502DbgEnd: RegExp;
     protected sourceStab: RegExp;
     protected stdInLooking: RegExp;
     protected startBlock: RegExp;
@@ -446,8 +444,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;
         this.sourceD2Tag = /^\s*\.d2line\s+(\d+),?\s*(\d*).*/;
         this.sourceCVTag = /^\s*\.cv_loc\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+).*/;
-        this.source6502Dbg = /^\s*\.dbg\s+line,\s*"([^"]+)",\s*(\d+)/;
-        this.source6502DbgEnd = /^\s*\.dbg\s+line[^,]/;
         this.sourceStab = /^\s*\.stabn\s+(\d+),0,(\d+),.*/;
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
         this.startBlock = /\.cfi_startproc\b/;
