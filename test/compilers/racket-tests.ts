@@ -30,10 +30,11 @@ import {makeCompilationEnvironment, makeFakeCompilerInfo} from '../utils.js';
 it.each([
     {code: 0, stdout: '(module example ....)', asm: '(module example ....)'},
     {code: 1, stdout: '', asm: '<No output: `raco decompile` returned 1>'},
-])('racket shows the result of a decompile that returns $code', async ({code, stdout, asm}) => {
+    {code: -1, truncated: true, stdout: '(module\n[Truncated]', asm: '(module\n[Truncated]'},
+])('racket shows the result of a decompile that returns $code', async ({asm, ...decompiled}) => {
     const env = makeCompilationEnvironment({languages: {racket: {id: 'racket'}}});
     const compiler = new RacketCompiler(makeFakeCompilerInfo({exe: 'racket', lang: 'racket', remote: {} as any}), env);
-    vi.spyOn(compiler, 'exec').mockResolvedValue({code, stdout, stderr: '', execTime: 5} as any);
+    vi.spyOn(compiler, 'exec').mockResolvedValue({...decompiled, stderr: '', execTime: 5} as any);
 
     const result = await compiler.objdump('/tmp/example_rkt.zo', {}, 1000, false, false, false, false, {} as any);
 

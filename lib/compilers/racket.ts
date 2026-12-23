@@ -164,7 +164,7 @@ export class RacketCompiler extends BaseCompiler {
         const decompileResult = await this.exec(this.raco, ['decompile', outputFilename], execOptions);
 
         result.objdumpTime = decompileResult.execTime;
-        if (decompileResult.code) {
+        if (decompileResult.code && !decompileResult.truncated) {
             logger.error('Error decompiling via `raco decompile`', decompileResult);
             result.asm = `<No output: \`raco decompile\` returned ${decompileResult.code}>`;
         } else {
