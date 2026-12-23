@@ -144,13 +144,9 @@ export class SPIRVCompiler extends BaseSPIRVCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        execOptions.customCwd = path.dirname(inputFilename);
-
         const sourceDir = path.dirname(inputFilename);
+        execOptions.customCwd = sourceDir;
+
         const outputFile = path.join(sourceDir, this.outputFilebase + '.bc');
 
         const newOptions = [...options];
