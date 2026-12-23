@@ -36,18 +36,4 @@ export {
     RDNA35DocumentationProvider,
 } from './amdgpu.js';
 export {Arm32DocumentationProvider, ArmArch64DocumentationProvider} from './arm.js';
-export {
-    AvrDocumentationProvider,
-    EvmDocumentationProvider,
-    JavaDocumentationProvider,
-    LLVMDocumentationProvider,
-    Mos6502DocumentationProvider,
-    PerlDocumentationProvider,
-    PowerDocumentationProvider,
-    PTXDocumentationProvider,
-    PythonDocumentationProvider,
-    Riscv32DocumentationProvider,
-    Riscv64DocumentationProvider,
-    SASSDocumentationProvider,
-    WDC65c816DocumentationProvider,
-} from './simple.js';
+export * from './simple.js';

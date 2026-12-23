@@ -44,11 +44,9 @@ export const LLVMDocumentationProvider = makeDocumentationProvider('llvm', getLl
 export const Mos6502DocumentationProvider = makeDocumentationProvider('6502', get6502Opcode);
 export const PerlDocumentationProvider = makeDocumentationProvider('perl', getPerlOpcode);
 export const PowerDocumentationProvider = makeDocumentationProvider('powerpc', getPowerOpcode);
-export const PTXDocumentationProvider = makeDocumentationProvider('ptx', opcode => getPtxOpcode(opcode.toLowerCase()));
+export const PTXDocumentationProvider = makeDocumentationProvider('ptx', getPtxOpcode);
 export const PythonDocumentationProvider = makeDocumentationProvider('python', getPythonOpcode);
 export const Riscv32DocumentationProvider = makeDocumentationProvider('riscv32', getRiscv32Opcode);
 export const Riscv64DocumentationProvider = makeDocumentationProvider('riscv64', getRiscv64Opcode);
-export const SASSDocumentationProvider = makeDocumentationProvider('sass', opcode =>
-    getSassOpcode(opcode.toUpperCase()),
-);
+export const SASSDocumentationProvider = makeDocumentationProvider('sass', getSassOpcode);
 export const WDC65c816DocumentationProvider = makeDocumentationProvider('wdc65c816', get65c816Opcode);

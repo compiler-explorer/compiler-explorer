@@ -48,7 +48,7 @@ Once your tool has generated the JavaScript file, you want to connect it to CE. 
 in the `/lib/asm-docs` directory which is adjacent to your newly generated JavaScript file.
 
 In most cases a provider only looks the opcode up in your generated file. For those, add one line to
-`/lib/asm-docs/simple.ts`, giving the instruction set name and the generated lookup function:
+`/lib/asm-docs/simple.ts`, giving the instruction set name and the generated lookup function. That function should ignore the case of the opcode.
 
 ```ts
 import {getAsmOpcode as getJavaOpcode} from './generated/asm-docs-java.js';
@@ -58,10 +58,8 @@ export const JavaDocumentationProvider = makeDocumentationProvider('java', getJa
 
 If the instruction set needs more than that, as Arm32 does for its condition codes, add a new file named after it
 instead. It should export a class extending `BaseAssemblyDocumentationProvider`, with a static `key` and a
-`getInstructionInformation` method that returns null if the opcode is not found.
-
-Finally we want to tell CE that the new documentation provider exists. This is done by re-exporting it inside
-`/lib/asm-docs/_all.ts`. Please keep the exports here in alphabetic order.
+`getInstructionInformation` method that returns null if the opcode is not found. Re-export the class from
+`/lib/asm-docs/_all.ts` so that CE knows about it, keeping the exports there in alphabetic order.
 
 ## 4. Testing
 
