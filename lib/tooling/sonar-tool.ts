@@ -186,17 +186,6 @@ export class SonarTool extends BaseTool {
         return {output, reproducer};
     }
 
-    buildCompilationCMD(
-        compilationInfo: CompilationInfo,
-        inputFilePath: string,
-        supportedLibraries?: Record<string, OptionsHandlerLibrary>,
-    ) {
-        return [
-            compilationInfo.compiler.exe,
-            ...this.getCompileFlags(compilationInfo, inputFilePath, supportedLibraries).filter(flag => flag !== ''),
-        ];
-    }
-
     override getDefaultExecOptions(): ExecutionOptions {
         const opts = super.getDefaultExecOptions();
         // Allow bigger output for reproducer
@@ -216,10 +205,14 @@ export class SonarTool extends BaseTool {
                 resolve(this.createErrorResponse('Unable to run tool'));
             });
         }
-        let sonarArgs: string[] = (args ?? [])
-            .filter(a => !a.includes('subprocess'))
-            .concat(['--directory', path.dirname(inputFilePath), '--']);
-        sonarArgs = sonarArgs.concat(this.buildCompilationCMD(compilationInfo, inputFilePath, supportedLibraries));
+        const sonarArgs = [
+            ...(args ?? []).filter(a => !a.includes('subprocess')),
+            '--directory',
+            path.dirname(inputFilePath),
+            '--',
+            compilationInfo.compiler.exe,
+            ...this.getCompileFlags(compilationInfo, inputFilePath, supportedLibraries).filter(flag => flag !== ''),
+        ];
 
         return await super.runTool(compilationInfo, inputFilePath, sonarArgs);
     }

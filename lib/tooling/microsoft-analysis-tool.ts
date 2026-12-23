@@ -36,12 +36,16 @@ export class MicrosoftAnalysisTool extends BaseTool {
         return 'microsoft-analysis-tool';
     }
 
-    async runCompilerTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[], stdin?: string) {
+    async runCompilerTool(
+        compilationInfo: CompilationInfo,
+        inputFilepath: string | undefined,
+        args: string[],
+        stdin?: string,
+    ) {
         const execOptions = this.getDefaultExecOptions();
         if (inputFilepath) execOptions.customCwd = path.dirname(inputFilepath);
         execOptions.input = stdin;
 
-        args = [...(args ?? [])];
         if (inputFilepath) args.push(inputFilepath);
 
         const exeDir = path.dirname(compilationInfo.compiler.exe);

@@ -44,15 +44,13 @@ export class ClangQueryTool extends BaseTool {
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
         const sourcefile = inputFilepath;
-        const compilerExe = compilationInfo.compiler.exe;
-        const options = compilationInfo.options;
         const dir = path.dirname(sourcefile);
 
-        let compileFlags = options.filter((option: string) => option !== sourcefile);
-        if (!compilerExe.includes('clang++')) {
-            compileFlags = compileFlags.concat(this.tool.options);
-        }
-        compileFlags = compileFlags.concat(this.getLibraryArguments(compilationInfo, sourcefile, supportedLibraries));
+        const compileFlags = [
+            ...compilationInfo.options.filter(option => option !== sourcefile),
+            ...(compilationInfo.compiler.exe.includes('clang++') ? [] : this.tool.options),
+            ...this.getLibraryArguments(compilationInfo, sourcefile, supportedLibraries),
+        ];
 
         const query_commands_file = this.getUniqueFilePrefix() + 'query_commands.txt';
 

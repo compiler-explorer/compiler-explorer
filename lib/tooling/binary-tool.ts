@@ -28,14 +28,17 @@ import {BaseTool} from './base-tool.js';
 
 /** A tool that inspects the executable, or the object file if the compilation didn't link one. */
 export class BinaryTool extends BaseTool {
+    static get key() {
+        return ['bloaty-tool', 'llvm-dwarfdump-tool', 'nm-tool', 'pahole-tool', 'readelf-tool', 'strings-tool'];
+    }
+
     override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
         if (!compilationInfo.filters.binary && !compilationInfo.filters.binaryObject) {
             return this.createErrorResponse(`${this.tool.name ?? this.id} requires an executable or binary object`);
         }
 
-        if (await fileExists(compilationInfo.executableFilename)) {
-            return super.runTool(compilationInfo, compilationInfo.executableFilename, args);
-        }
-        return super.runTool(compilationInfo, compilationInfo.outputFilename, args);
+        const {executableFilename, outputFilename} = compilationInfo;
+        const binary = (await fileExists(executableFilename)) ? executableFilename : outputFilename;
+        return super.runTool(compilationInfo, binary, args);
     }
 }
