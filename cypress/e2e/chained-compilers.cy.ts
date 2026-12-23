@@ -35,8 +35,9 @@ import {
 // CI has only gcc and clang, which can't hand on their output. So the C++ compilers are made to look like ones that
 // hand on C: their compiler info gets a hand-off language, their compiles hand on the source they were given, and a
 // downstream compile has its upstream replaced by that text, as the server would, before it goes on to the real server.
-// A test can add files beside the main one.
+// A test can add files beside the main one, and give the hand-off's lines' sources.
 let filesBeside: {filename: string; contents: string}[] = [];
+let lineSources: {file: string; lines: (number | null)[]} | undefined;
 
 function stubHandoffs() {
     cy.intercept('GET', /\/api\/compilers\/c%2B%2B\?/, req => {
@@ -58,6 +59,7 @@ function stubHandoffs() {
                         lang: 'c',
                         mainFile: 'example.c',
                         files: [{filename: 'example.c', contents: source}, ...filesBeside],
+                        lineSources,
                     };
             });
         }
@@ -83,6 +85,7 @@ beforeEach(() => {
     // Wide enough that the derived editor's tab, beside the source's, isn't in the overflow menu.
     cy.viewport(1800, 900);
     filesBeside = [];
+    lineSources = undefined;
     stubHandoffs();
     visitPage();
 });
@@ -159,5 +162,22 @@ describe('Chained compilers', () => {
         compileOutput();
         cy.contains('span.lm_title', 'C from').click();
         cy.get('.derived-editor .detach').should('be.disabled');
+    });
+
+    it("marks the downstream compiler's errors of the upstream's source in its editor, until it closes", () => {
+        // Valid C++ but not C, whose lines come from example.cpp2 as cppfront's would.
+        lineSources = {file: 'example.cpp2', lines: [null, 1]};
+        setupAndWaitForCompilation();
+        setMonacoEditorContent('#line 1 "example.cpp2"\nnamespace n { int f(); }');
+        openPaneFromCompiler('compile-output');
+        monacoEditorTextShouldContain(derivedEditor(), 'namespace', 20000);
+        // Only the markers passed on to the upstream's editor are owned by "<editor> compiler <id>".
+        const passedOn = (win: Cypress.AUTWindow) =>
+            win.monaco.editor.getModelMarkers({}).filter(m => m.owner.includes('compiler'));
+        cy.window({timeout: 20000}).should(win => {
+            expect([...new Set(passedOn(win).map(m => m.startLineNumber))]).to.deep.equal([1]);
+        });
+        cy.contains('span.lm_title', 'Editor #2').closest('.lm_tab').find('.lm_close_tab').click({force: true});
+        cy.window().should(win => expect(passedOn(win)).to.be.empty);
     });
 });

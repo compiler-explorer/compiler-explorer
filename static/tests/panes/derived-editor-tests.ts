@@ -68,6 +68,7 @@ function makeEditor(compileOnChange = true) {
         upstream: 1,
         upstreamError: 'Waiting for compiler #1',
         sourceColours: {},
+        passedOn: new Map(),
         currentLanguage: {id: 'c++', name: 'C++'},
         settings: {compileOnChange},
         eventHub: {emit},
@@ -257,5 +258,34 @@ describe('Derived editor', () => {
             line({line: 1, text: 'in the derived file'}),
             line(),
         ]);
+    });
+
+    it("passes its compilers' diagnostics of the upstream's source on to its editor, and takes them back", () => {
+        const {editor, emit} = makeEditor();
+        Object.assign(editor, {upstreamEditorId: 5, ourCompilers: {3: true}});
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        vi.spyOn(Editor.prototype, 'onCompileResult').mockImplementation(() => {});
+        const tag = {file: 'example.cpp2', line: 4, column: 2, text: 'bad'};
+        editor.onCompileResult(3, {name: 'g++'} as CompilerInfo, {code: 1, stderr: [{text: 'x', tag}]} as any);
+        expect(emit).toHaveBeenCalledWith('diagnosticsForEditor', 5, '2 compiler 3', [
+            expect.objectContaining({tag: expect.objectContaining({line: 4, column: undefined, file: undefined})}),
+        ]);
+        vi.spyOn(Editor.prototype, 'onCompilerClose').mockImplementation(() => {});
+        editor.onCompilerClose(3);
+        expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '2 compiler 3', []);
+    });
+
+    it("passes on diagnostics from further down the chain of lines that came from the upstream's source", () => {
+        const {editor, emit} = makeEditor();
+        Object.assign(editor, {upstreamEditorId: 5});
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        vi.spyOn(Editor.prototype, 'onDiagnosticsForEditor').mockImplementation(() => {});
+        const diagnostic = {text: 'x', sourcePane: 'g++', tag: {line: 3, text: 'bad'} as any};
+        editor.onDiagnosticsForEditor(2, '7 compiler 8', [diagnostic]);
+        expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '7 compiler 8', [
+            expect.objectContaining({tag: expect.objectContaining({line: 4})}),
+        ]);
+        editor.onDiagnosticsForEditor(2, '7 compiler 8', []);
+        expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '7 compiler 8', []);
     });
 });
