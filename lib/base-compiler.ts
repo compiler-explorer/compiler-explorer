@@ -4515,7 +4515,7 @@ export class BaseCompiler {
         const maxSize = this.env.ceProps('handoffMaxSize', 16 * 1024 * 1024);
         let remaining = maxSize;
         const headers = outputs.headers ?? [];
-        for (const file of [outputs.main, ...headers, ...outputs.extraUnits]) {
+        for (const file of [outputs.main, ...headers, ...outputs.extraUnits, ...(outputs.support ?? [])]) {
             const text = await this.readHandoffFile(result, file, remaining);
             if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
             if (typeof text !== 'string') return text;
@@ -4529,12 +4529,12 @@ export class BaseCompiler {
             lineSources: this.getHandoffLineSources(files[0].contents, lang),
         };
         if (this.compiler.handoffFromOptions && handoff.lineSources) this.nameSourceApart(handoff, handoff.lineSources);
-        if (outputs.extraUnits.length > 0) {
-            // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
-            // compile naming this one as its upstream needs them.
+        if (files.length > 1 + headers.length) {
+            // Cached apart from the result, which goes to the browser: the units and support files can be hundreds of KB,
+            // and only a compile naming this one as its upstream needs them.
             const units = files.slice(1 + headers.length);
             handoff.files = files.slice(0, 1 + headers.length);
-            handoff.extraUnits = units.map(file => file.filename);
+            if (outputs.extraUnits.length > 0) handoff.extraUnits = outputs.extraUnits.map(file => path.basename(file));
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
             if (asUpstream) asUpstream.extraUnits = units;
@@ -4548,14 +4548,14 @@ export class BaseCompiler {
     }
 
     /**
-     * The files a compilation hands on: its main output, any headers that go beside it, and any other translation
-     * units to compile and link with it.
+     * The files a compilation hands on: its main output, any headers that go beside it, any other translation units to
+     * compile and link with it, and any support files (e.g. a runtime's headers) that go beside it unseen.
      */
     protected async getHandoffOutputs(
         result: CompilationResult,
         outputFilename: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<{main: string; headers?: string[]; extraUnits: string[]} | {error: string}> {
+    ): Promise<{main: string; headers?: string[]; extraUnits: string[]; support?: string[]} | {error: string}> {
         if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
         return {main: outputFilename, extraUnits: []};
     }
