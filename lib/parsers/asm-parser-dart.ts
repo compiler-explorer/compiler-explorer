@@ -38,7 +38,8 @@ export class DartAsmParser extends AsmParser {
     constructor() {
         super();
 
-        this.lineRe = /^(file:)?(\/[^:]+):(?<line>\d+).*/;
+        // Program files are `file:///app/example.dart:3`, inlined SDK and package code `dart:core/uri.dart:619`
+        this.lineRe = /^(?:file:(?:\/\/)?)?(?<file>(?:(?:dart|package):|\/)[^:]+):(?<line>\d+).*/;
     }
 
     override processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
@@ -89,15 +90,14 @@ export class DartAsmParser extends AsmParser {
             let match = line.match(this.lineRe);
             if (match) {
                 assert(match.groups);
-                if (dontMaskFilenames) {
-                    source = {
-                        file: utils.maskRootdir(match[1]),
-                        line: Number.parseInt(match.groups.line, 10),
-                        mainsource: true,
-                    };
-                } else {
-                    source = {file: null, line: Number.parseInt(match.groups.line, 10), mainsource: true};
-                }
+                const file = match.groups.file;
+                const mainsource = this.stdInLooking.test(file);
+                source = {
+                    file: dontMaskFilenames || !mainsource ? utils.maskRootdir(file) : null,
+                    line: Number.parseInt(match.groups.line, 10),
+                    mainsource,
+                };
+                if (mainsource || this.isProgramFile(file)) mayRemovePreviousLabel = false;
                 continue;
             }
 
@@ -121,14 +121,6 @@ export class DartAsmParser extends AsmParser {
             if (func && line === `${func}():`) continue;
 
             if (!func || !this.isUserFunction(func)) continue;
-
-            // note: normally the source.file will be null if it's code from example.ext
-            //  but with filters.dontMaskFilenames it will be filled with the actual filename
-            //  instead we can test source.mainsource in that situation
-            const isMainsource = source && (source.file === null || source.mainsource);
-            if (isMainsource) {
-                mayRemovePreviousLabel = false;
-            }
 
             match = line.match(this.asmOpcodeRe);
             if (match) {

@@ -631,7 +631,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     // The temp dir matcher only knows forward slashes, but a Windows build records e.g. C:\Temp\<tempdir>\src\helper.cpp
-    private isProgramFile(file: string) {
+    protected isProgramFile(file: string) {
         const normalised = file.replaceAll('\\', '/');
         return utils.maskRootdir(normalised) !== normalised;
     }
