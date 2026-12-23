@@ -84,14 +84,7 @@ export class RubyCompiler extends BaseCompiler {
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
-        return [
-            this.disasmScriptPath,
-            '--outputfile',
-            outputFilename,
-            '--fname',
-            path.basename(this.compileFilename),
-            '--inputfile',
-        ];
+        return [this.disasmScriptPath, '--outputfile', outputFilename, '--fname', path.basename(this.compileFilename)];
     }
 
     override getArgumentParserClass() {
