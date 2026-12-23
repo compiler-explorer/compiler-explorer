@@ -1,4 +1,4 @@
-// Copyright (c) 2022, Compiler Explorer Authors
+// Copyright (c) 2026, Compiler Explorer Authors
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -22,6 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-export interface HaskellCoreState {
-    haskellCoreOutput: any;
-}
+import {expect, it, vi} from 'vitest';
+
+import {RacketCompiler} from '../../lib/compilers/index.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo} from '../utils.js';
+
+it.each([
+    {code: 0, stdout: '(module example ....)', asm: '(module example ....)'},
+    {code: 1, stdout: '', asm: '<No output: `raco decompile` returned 1>'},
+    {code: -1, truncated: true, stdout: '(module\n[Truncated]', asm: '(module\n[Truncated]'},
+])('racket shows the result of a decompile that returns $code', async ({asm, ...decompiled}) => {
+    const env = makeCompilationEnvironment({languages: {racket: {id: 'racket'}}});
+    const compiler = new RacketCompiler(makeFakeCompilerInfo({exe: 'racket', lang: 'racket', remote: {} as any}), env);
+    vi.spyOn(compiler, 'exec').mockResolvedValue({...decompiled, stderr: '', execTime: 5} as any);
+
+    const result = await compiler.objdump('/tmp/example_rkt.zo', {}, 1000, false, false, false, false, {} as any);
+
+    expect(result).toEqual({asm, objdumpTime: 5});
+});

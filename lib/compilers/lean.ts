@@ -175,10 +175,6 @@ export class LeanCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const tmpDir = path.dirname(inputFilename);
         if (!execOptions.customCwd) {
             execOptions.customCwd = tmpDir;
