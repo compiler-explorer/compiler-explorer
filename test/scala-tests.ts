@@ -125,7 +125,7 @@ describe('Scala execution', () => {
     });
 
     it('gives the program a thread stack the Scala library can load in', () => {
-        // 136K, Java's own, overflows while the Scala library loads; 192K was the least that ran 3.x here
+        // 136K overflows while the Scala library loads; 192K was the least that ran 3.x here
         const {compiler} = makeDistribution();
         expect(compiler.getExecutionThreadStackSize()).toBe('512K');
     });
