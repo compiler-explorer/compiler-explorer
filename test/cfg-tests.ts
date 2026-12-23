@@ -128,6 +128,76 @@ describe('Cfg test cases', () => {
                 '0x4020 blue 0x4024',
             ]);
         });
+
+        const oatCompilerInfo = makeFakeCompilerInfo({
+            group: 'dex2oat',
+            instructionSet: 'aarch64',
+            version: '',
+            compilerType: '',
+        });
+
+        async function getOatCfg(instructions: string[]) {
+            const name = 'int Square.f(int[], int) [44 bytes]';
+            const asm = ['Instruction set:          Arm64', '', name, ...instructions, ''].map(text => ({text}));
+            const {[name]: cfg} = await generateStructure(oatCompilerInfo, asm, false);
+            return {
+                blocks: cfg.nodes.map(node => node.label.split('\n')),
+                edges: cfg.edges.map(({from, to, color}) => [from, to, color]),
+            };
+        }
+
+        it('keeps the first instruction after a ret', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004028    cmp w2, w0',
+                '    0x0000402c    b.hs #+0xc (addr 0x00004038)',
+                '    0x00004030    ldr w0, [x0, x2, lsl #2]',
+                '    0x00004034    ret',
+                '    0x00004038    mov x0, x2',
+                '    0x0000403c    ret',
+            ]);
+            expect(blocks).toEqual([
+                ['0x4028:', '    0x00004028    cmp w2, w0', '    0x0000402c    b.hs #+0xc (addr 0x00004038)'],
+                ['0x4030:', '    0x00004030    ldr w0, [x0, x2, lsl #2]', '    0x00004034    ret'],
+                ['0x4038:', '    0x00004038    mov x0, x2', '    0x0000403c    ret'],
+            ]);
+            expect(edges).toEqual([
+                ['0x4028', '0x4038', 'green'],
+                ['0x4028', '0x4030', 'red'],
+            ]);
+        });
+
+        it('starts a block at a branch that is itself a branch target', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004010    cbz w1, #+0xc (addr 0x0000401c)',
+                '    0x00004014    cmp w0, w1',
+                '    0x00004018    mov w0, #0x0',
+                '    0x0000401c    b.ge #+0x8 (addr 0x00004024)',
+                '    0x00004020    mov w0, #0x1',
+                '    0x00004024    ret',
+            ]);
+            expect(blocks.map(([id]) => id)).toEqual(['0x4010:', '0x4014:', '0x401c:', '0x4020:', '0x4024:']);
+            expect(edges).toEqual([
+                ['0x4010', '0x401c', 'green'],
+                ['0x4010', '0x4014', 'red'],
+                ['0x4014', '0x401c', 'grey'],
+                ['0x401c', '0x4024', 'green'],
+                ['0x401c', '0x4020', 'red'],
+                ['0x4020', '0x4024', 'grey'],
+            ]);
+        });
+
+        it('makes one block for a loop back to the first instruction', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004010    subs w1, w1, #0x1 (1)',
+                '    0x00004014    b.ne #-0x4 (addr 0x00004010)',
+                '    0x00004018    ret',
+            ]);
+            expect(blocks.map(([id]) => id)).toEqual(['0x4010:', '0x4018:']);
+            expect(edges).toEqual([
+                ['0x4010', '0x4010', 'green'],
+                ['0x4010', '0x4018', 'red'],
+            ]);
+        });
     });
 
     describe('disassembled binaries', () => {
