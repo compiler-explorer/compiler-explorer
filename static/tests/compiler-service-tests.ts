@@ -195,9 +195,10 @@ describe('The browser cache', () => {
     });
 
     it.each([
-        ['run', {okToCache: false}],
-        ["run's build", {buildResult: {okToCache: false}}],
-    ])('does not keep a %s that failed in a way that may not happen again', async (_name, execResult) => {
-        expect(await requestsForTwoSubmits({okToCache: true, execResult})).toEqual(2);
+        ['run', {execResult: {okToCache: false}}],
+        ["run's build", {execResult: {buildResult: {okToCache: false}}}],
+        ["executor pane's build", {buildResult: {okToCache: false}}],
+    ])('does not keep a %s that failed in a way that may not happen again', async (_name, result) => {
+        expect(await requestsForTwoSubmits({okToCache: true, ...result})).toEqual(2);
     });
 });

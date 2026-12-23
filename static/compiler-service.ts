@@ -330,7 +330,8 @@ export class CompilerService {
                     return;
                 }
                 // Like the server's cache, not when the run or its build failed in a way that may not happen again.
-                const run = result?.execResult;
+                // An executor pane's answer is the run itself.
+                const run = result?.execResult ?? result;
                 const runOkToCache = run?.okToCache !== false && run?.buildResult?.okToCache !== false;
                 if (result?.okToCache && runOkToCache && options.doCache) {
                     this.cache.set(jsonRequest, result);
