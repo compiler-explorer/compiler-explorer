@@ -70,7 +70,7 @@ export class RacketCompiler extends BaseCompiler {
             };
         }
         this.raco = this.compilerProps<string>(`compiler.${this.compiler.id}.raco`);
-        this.passDumpParser = new RacketPassDumpParser(this.compilerProps);
+        this.passDumpParser = new RacketPassDumpParser();
     }
 
     override optionsForFilter(
@@ -282,6 +282,6 @@ export class RacketCompiler extends BaseCompiler {
         optPipelineOptions: OptPipelineBackendOptions,
         debugPatched?: boolean,
     ) {
-        return this.passDumpParser.process(output.stderr, filters, optPipelineOptions);
+        return this.passDumpParser.process(output.stderr);
     }
 }

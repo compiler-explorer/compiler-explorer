@@ -22,23 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 
 import {MlirPassDumpParser} from '../lib/parsers/mlir-pass-dump-parser.js';
-import * as properties from '../lib/properties.js';
 
 function deepCopy<T>(obj: T): T {
     return JSON.parse(JSON.stringify(obj));
 }
 
 describe('mlir-pass-dump-parser', () => {
-    let mlirPassDumpParser: MlirPassDumpParser;
-
-    beforeAll(() => {
-        const fakeProps = new properties.CompilerProps({mlir: {id: 'mlir'}}, properties.fakeProps({}));
-        const compilerProps = (fakeProps.get as any).bind(fakeProps, 'mlir');
-        mlirPassDumpParser = new MlirPassDumpParser(compilerProps);
-    });
+    const mlirPassDumpParser = new MlirPassDumpParser();
 
     const rawMlirDump = [
         {
@@ -197,7 +190,7 @@ describe('mlir-pass-dump-parser', () => {
             demangle: true,
             libraryFunctions: false,
         };
-        const result = mlirPassDumpParser.process(deepCopy(rawMlirDump), {}, optPipelineOptions);
+        const result = mlirPassDumpParser.process(deepCopy(rawMlirDump), optPipelineOptions);
 
         expect(Object.keys(result)).toContain('add_kernel');
         expect(result['add_kernel'].length).toBe(2);
