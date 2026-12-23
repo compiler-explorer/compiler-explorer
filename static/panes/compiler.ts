@@ -46,7 +46,13 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
+import {
+    CompilerService,
+    describeRequestStatus,
+    executionStatusWording,
+    RequestProgress,
+    reportMissingCompiler,
+} from '../compiler-service.js';
 import {
     COMPILER_COMPONENT_NAME,
     ComponentConfig,
@@ -499,6 +505,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const result = await this.compilerService.processFromLangAndCompiler(langId ?? null, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? null;
+        if (this.compiler && result?.missingCompilerId) {
+            reportMissingCompiler(this.alertSystem, result.missingCompilerId, this.compiler);
+        }
         await this.updateLibraries();
     }
 

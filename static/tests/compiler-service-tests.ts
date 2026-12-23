@@ -27,6 +27,11 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
 import {options} from '../options.js';
+import {Compiler} from '../panes/compiler.js';
+import {Executor} from '../panes/executor.js';
+import * as sentry from '../sentry.js';
+import {compilersService} from '../services/compilers.service.js';
+import {languagesService} from '../services/languages.service.js';
 
 describe('Describing how a request is getting on', () => {
     const benchmark = {host: 'a benchmark host', run: 'benchmark'};
@@ -210,5 +215,56 @@ describe('The browser cache', () => {
         ["executor pane's build", {buildResult: {okToCache: false}}],
     ])('does not keep a %s that failed in a way that may not happen again', async (_name, result) => {
         expect(await requestsForTwoSubmits({okToCache: true, ...result})).toEqual(2);
+    });
+});
+
+describe('A compiler we do not have', () => {
+    afterEach(() => {
+        delete (options as any).config;
+        vi.restoreAllMocks();
+    });
+
+    async function open(pane: typeof Compiler | typeof Executor, state: any) {
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue({
+            g1: {id: 'g1', name: 'gcc 1', alias: ['old-g1']},
+        } as any);
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({'c++': {defaultCompiler: 'not-here'}} as any);
+        const capture = vi.spyOn(sentry, 'SentryCapture').mockImplementation(() => {});
+        const compilerService = new CompilerService({on: () => {}} as any);
+        const notify = vi.fn();
+        const opened = Object.assign(Object.create(pane.prototype), {
+            compilerService,
+            hub: {compilerService},
+            alertSystem: {notify},
+            updateLibraries: vi.fn(),
+        });
+        await opened.initLangAndCompiler({lang: 'c++', ...state});
+        expect(opened.compiler.id).toEqual('g1');
+        return {notify, capture};
+    }
+
+    it.each([
+        ['compiler', Compiler],
+        ['executor', Executor],
+    ])('is named, along with the one used instead, by a %s pane', async (_name, pane) => {
+        const {notify, capture} = await open(pane, {compiler: '<img src=x>'});
+        expect(notify).toHaveBeenCalledOnce();
+        expect(notify.mock.calls[0][0]).toContain('&lt;img src=x&gt;');
+        expect(notify.mock.calls[0][0]).not.toContain('<img');
+        expect(notify.mock.calls[0][0]).toContain('gcc 1');
+        expect(capture).not.toHaveBeenCalled();
+    });
+
+    it('is logged when a short link asked for it', async () => {
+        (options as any).config = {};
+        const {capture} = await open(Compiler, {compiler: 'gone'});
+        expect(capture).toHaveBeenCalledExactlyOnceWith('gone', expect.any(String));
+    });
+
+    it.each(['g1', 'old-g1', '', undefined])('is not reported for %s', async compiler => {
+        (options as any).config = {};
+        const {notify, capture} = await open(Compiler, {compiler});
+        expect(notify).not.toHaveBeenCalled();
+        expect(capture).not.toHaveBeenCalled();
     });
 });
