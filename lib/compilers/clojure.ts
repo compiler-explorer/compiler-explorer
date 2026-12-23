@@ -33,7 +33,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import * as utils from '../utils.js';
-import {ClojureParser} from './argument-parsers.js';
+import {BaseParser} from './argument-parsers.js';
 import {JavaCompiler} from './java.js';
 
 export class ClojureCompiler extends JavaCompiler {
@@ -90,7 +90,7 @@ export class ClojureCompiler extends JavaCompiler {
     }
 
     override getArgumentParserClass() {
-        return ClojureParser;
+        return BaseParser;
     }
 
     override async readdir(dirPath: string): Promise<string[]> {
