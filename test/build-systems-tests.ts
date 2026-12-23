@@ -1506,7 +1506,8 @@ describe('Project build toolchain', () => {
     let compiler: BaseCompiler;
 
     beforeEach(async () => {
-        root = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-toolchain-test-'));
+        // Forward slashes on Windows too: a backslash is an escape in the compiler's options.
+        root = (await fs.mkdtemp(path.join(os.tmpdir(), 'ce-toolchain-test-'))).replaceAll('\\', '/');
         for (const toolchain of ['default', 'other']) {
             await fs.mkdir(path.join(root, toolchain, 'bin'), {recursive: true});
             for (const tool of tools) await fs.writeFile(path.join(root, toolchain, 'bin', tool), '');
