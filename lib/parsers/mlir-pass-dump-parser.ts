@@ -27,10 +27,8 @@ import {
     OptPipelineResults,
     Pass,
 } from '../../types/compilation/opt-pipeline-output.interfaces.js';
-import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
-import {PropertyGetter} from '../properties.interfaces.js';
 
 // Helper function to extract pass name from header
 function extractPassName(header: string): string {
@@ -52,7 +50,6 @@ function extractPassName(header: string): string {
 // Ir Dump for a pass with raw lines
 type PassDump = {
     header: string;
-    affectedFunction: string | undefined;
     lines: ResultLine[];
 };
 
@@ -67,11 +64,8 @@ export class MlirPassDumpParser {
     locationReference: RegExp;
     irDumpHeader: RegExp;
     functionDefine: RegExp;
-    moduleDefine: RegExp;
-    functionEnd: RegExp;
-    moduleEnd: RegExp;
 
-    constructor(compilerProps: PropertyGetter) {
+    constructor() {
         // Location definitions: #loc0 = loc(...)
         this.locationDefine = /^#loc\d* = loc\(.+\)$/;
 
@@ -84,15 +78,6 @@ export class MlirPassDumpParser {
         // MLIR function definitions look like "func.func @function_name(...) {"
         // or "tt.func public @function_name(...) {"
         this.functionDefine = /^\s*(\w+\.func\s+(?:\w+\s+)?@(\w+).*\{)$/;
-
-        // MLIR module definitions look like "module {"
-        this.moduleDefine = /^\s*(module\s*\{)$/;
-
-        // Functions end with a closing brace
-        this.functionEnd = /^\s*\}\s*$/;
-
-        // Modules end with a closing brace
-        this.moduleEnd = /^\s*\}\s*$/;
     }
 
     breakdownOutputIntoPassDumps(ir: ResultLine[]) {
@@ -112,7 +97,6 @@ export class MlirPassDumpParser {
                 const headerText = irMatch[1];
                 pass = {
                     header: headerText,
-                    affectedFunction: undefined,
                     lines: [],
                 };
                 lastWasBlank = true; // skip leading newlines after the header
@@ -180,53 +164,8 @@ export class MlirPassDumpParser {
 
                 passDumpsByFunction[function_name].push({
                     header,
-                    affectedFunction: undefined,
                     lines,
                 });
-            }
-        }
-
-        return passDumpsByFunction;
-    }
-
-    associateFullDumpsWithFunctions(passDumps: PassDump[]) {
-        // Currently we have an array of passes that'll have target annotations
-        const passDumpsByFunction: Record<string, PassDump[]> = {};
-
-        // First figure out what all the functions are
-        for (const pass of passDumps) {
-            if (pass.affectedFunction) {
-                passDumpsByFunction[pass.affectedFunction] = [];
-            }
-        }
-
-        // Add a special entry for the full module
-        passDumpsByFunction['<Full Module>'] = [];
-
-        for (const pass of passDumps) {
-            const {header, affectedFunction, lines} = pass;
-
-            if (affectedFunction) {
-                // This pass affects a specific function
-                assert(affectedFunction in passDumpsByFunction);
-
-                // Add to both the specific function and the full module view
-                [passDumpsByFunction[affectedFunction], passDumpsByFunction['<Full Module>']].map(entry =>
-                    entry.push({
-                        header: `${header} (${affectedFunction})`,
-                        affectedFunction,
-                        lines,
-                    }),
-                );
-            } else {
-                // This pass applies to everything
-                for (const [_, entry] of Object.entries(passDumpsByFunction)) {
-                    entry.push({
-                        header,
-                        affectedFunction: undefined,
-                        lines,
-                    });
-                }
             }
         }
 
@@ -299,11 +238,10 @@ export class MlirPassDumpParser {
             // This happened in Triton since it sets enableIRPrinting(printAfterOnlyOnFailure=false)
             if (passes.length === 0) {
                 for (let i = 0; i < beforePasses.length - 1; i++) {
-                    const isLast = i === beforePasses.length - 1;
                     const passName = extractPassName(beforePasses[i].header);
                     const before = beforePasses[i].lines;
-                    const after = isLast ? beforePasses[i].lines : beforePasses[i + 1].lines;
-                    const irChanged = isLast ? false : this.isIrChanged(before, after);
+                    const after = beforePasses[i + 1].lines;
+                    const irChanged = this.isIrChanged(before, after);
                     const pass: Pass = {
                         name: passName,
                         machine: false,
@@ -339,9 +277,8 @@ export class MlirPassDumpParser {
         const raw_passes = this.breakdownOutputIntoPassDumps(ir);
 
         if (optPipelineOptions.fullModule) {
-            const passDumpsByFunction = this.associateFullDumpsWithFunctions(raw_passes);
-            // Match before / after pass dumps and we're done
-            return this.matchPassDumps(passDumpsByFunction);
+            // We don't work out which function a pass ran on, so all of them go in one entry
+            return this.matchPassDumps({'<Full Module>': raw_passes});
         }
 
         // Further break down by functions in each dump
@@ -364,7 +301,7 @@ export class MlirPassDumpParser {
             }));
     }
 
-    process(output: ResultLine[], _: ParseFiltersAndOutputOptions, optPipelineOptions: OptPipelineBackendOptions) {
+    process(output: ResultLine[], optPipelineOptions: OptPipelineBackendOptions) {
         // Crop out any junk before the pass dumps
         const ir = output.slice(output.findIndex(line => this.irDumpHeader.test(line.text)));
 
