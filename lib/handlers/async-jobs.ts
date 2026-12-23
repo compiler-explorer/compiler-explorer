@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 
 import express from 'express';
 
-import {logger} from '../logger.js';
+import {logger, quoteRequestId} from '../logger.js';
 import {SentryCapture} from '../sentry.js';
 
 /** A response worked out in full before it is sent, so that a job can hand it out later exactly as it would have been. */
@@ -129,7 +129,7 @@ export class AsyncJobs {
             return {
                 status: 500,
                 type: 'json' as const,
-                body: JSON.stringify({error: true, message: 'Internal Compiler Explorer error'}),
+                body: JSON.stringify({error: true, message: quoteRequestId('Internal Compiler Explorer error')}),
             };
         }).then(finished => {
             job.response = finished;

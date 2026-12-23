@@ -50,7 +50,7 @@ import {propsFor} from '../properties.js';
 import {addGoogleBenchmarkResults, googleBenchmarkArgs} from '../runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from '../runtime-tools/heaptrack-wrapper.js';
 import {addPerfAnnotation, getPerfSettings, perfSettingsForRun, recordWithPerf} from '../runtime-tools/perf.js';
-import {addPerfCounters, FlushWatcher} from '../runtime-tools/perf-counters.js';
+import {addPerfCounters} from '../runtime-tools/perf-counters.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
 import {ExecutablePackageCacheMiss, IExecutionEnvironment} from './execution-env.interfaces.js';
@@ -384,20 +384,13 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             };
         }
         const annotateTimeoutMs = perf ? recordWithPerf(execOptions, perf, homeDir) : 0;
-        // The counts are told apart by benchmark with the times at which the program flushes its results file.
-        const watcher = perf?.counters.length ? new FlushWatcher(homeDir) : undefined;
-        let execResult: UnprocessedExecResult;
-        try {
-            execResult = await exec.sandbox(executable, runArgs, execOptions);
-        } finally {
-            watcher?.close();
-        }
+        const execResult = await exec.sandbox(executable, runArgs, execOptions);
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
         if (perf) {
             await Promise.all([
                 addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                watcher ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs, watcher, args) : undefined,
+                addPerfCounters(processed, homeDir, perf, annotateTimeoutMs),
             ]);
         }
         return processed;

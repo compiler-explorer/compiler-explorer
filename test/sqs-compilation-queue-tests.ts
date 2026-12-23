@@ -36,6 +36,7 @@ import {
     sendCompilationResultViaWebsocket,
 } from '../lib/compilation/sqs-compilation-queue.js';
 import {CompileHandler} from '../lib/handlers/compile.js';
+import {currentRequestId} from '../lib/logger.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeMessage(fields: Partial<RemoteCompilationRequest>): RemoteCompilationRequest {
@@ -395,5 +396,55 @@ describe('A compilation worker reporting its status', () => {
 
     it('sends none to a requester that did not ask, which would take one for the result', async () => {
         expect(await runWith(undefined)).toEqual([]);
+    });
+});
+
+describe('A compilation worker logging a request', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function idWhileCompiling(ids: {guid: string; requestId?: string}) {
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, backendOptions: {}} as any);
+        let id: string | undefined;
+        const compiler = {
+            lang: {id: 'c++'},
+            getInfo: () => ({id: 'gcc'}),
+            getDefaultFilters: () => ({}),
+            compile: async () => {
+                id = currentRequestId();
+                return {code: 0};
+            },
+        };
+        const env = {findCompiler: () => compiler, statsNoter: {noteCompilation: () => {}}} as any;
+        const sender = {isReadyForNewMessages: () => true, send: async () => {}} as any;
+        await doOneCompilation({pop: async () => ({headers: {}, ...ids})} as any, env, sender, () => {});
+        return id;
+    }
+
+    it("marks its lines with the router's request id, or with the guid if it sent none", async () => {
+        expect(await idWhileCompiling({guid: 'a-guid', requestId: 'an-id'})).toEqual('an-id');
+        expect(await idWhileCompiling({guid: 'a-guid'})).toEqual('a-guid');
+        expect(await idWhileCompiling({guid: 'a-guid', requestId: 'not an id'})).toEqual('a-guid');
+    });
+
+    it('quotes the id in an error of ours, but not for a request it could not use', async () => {
+        const errorFor = async (env: any) => {
+            const send = vi.fn();
+            const sender = {isReadyForNewMessages: () => true, send} as any;
+            const queue = {pop: async () => ({guid: 'g', requestId: 'an-id', headers: {}, compilerId: 'x', lang: 'y'})};
+            await doOneCompilation(queue as any, env, sender, () => {});
+            return send.mock.calls[0][1].stderr[0].text;
+        };
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, backendOptions: {}} as any);
+        const failing = {
+            findCompiler: () => ({lang: {id: 'c++'}, getInfo: () => ({id: 'x'}), getDefaultFilters: () => ({})}),
+            statsNoter: {
+                noteCompilation: () => {
+                    throw new Error('broken');
+                },
+            },
+        };
+
+        expect(await errorFor(failing)).toEqual('broken (request id an-id)');
+        expect(await errorFor({findCompiler: () => undefined})).toEqual('Compiler with ID x not found for language y');
     });
 });

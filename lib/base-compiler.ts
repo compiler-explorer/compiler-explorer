@@ -73,7 +73,7 @@ import type {
     OptPipelineResults,
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
-import type {CompilerInfo, PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
+import {type CompilerInfo, canHandOn, type PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -128,7 +128,7 @@ import {InstructionSets} from './instructionsets.js';
 import {languages} from './languages.js';
 import {LlvmAstParser} from './llvm-ast.js';
 import {LlvmIrParser} from './llvm-ir.js';
-import {logger} from './logger.js';
+import {logger, quoteRequestId} from './logger.js';
 import {BaseObjdumper, getObjdumperTypeByKey} from './objdumper/index.js';
 import {LlvmObjdumper} from './objdumper/llvm.js';
 import {ClientOptionsType, OptionsHandlerLibrary, VersionInfo} from './options-handler.js';
@@ -249,7 +249,7 @@ export type UpstreamCompile = {extraUnits?: FiledataPair[]};
 
 // The machine that runs it fetches the build from the executable cache, so without it there is nothing to send.
 function packageNotStoredMessage(execTriple: BaseExecutionTriple): string {
-    return `Could not prepare the program to run on ${execTriple.toString()}.`;
+    return quoteRequestId(`Could not prepare the program to run on ${execTriple.toString()}.`);
 }
 
 export function completedExecution(result: CompilationResult): StartedExecution {
@@ -751,10 +751,6 @@ export class BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -773,10 +769,6 @@ export class BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -3021,14 +3013,16 @@ export class BaseCompiler {
 
                 this.cleanupResult(result);
 
-                // Not when the build or the run failed in a way that may not happen again, timeouts included: a
-                // busy host can cause one. Nor when a requested library version did not resolve: the key holds the
-                // version asked for, not the one used.
+                // The key holds the library version asked for, not the one used, so don't cache a run without one,
+                // here or in the browser.
+                if (this.hasUnresolvedLibraries(key.libraries)) result.okToCache = false;
+
+                // Nor when the build or the run failed in a way that may not happen again, timeouts included: a
+                // busy host can cause one.
                 if (
                     !bypassExecutionCache(bypassCache) &&
                     result.buildResult?.okToCache !== false &&
-                    result.okToCache !== false &&
-                    !this.hasUnresolvedLibraries(key.libraries)
+                    result.okToCache !== false
                 ) {
                     await this.env.cachePut(execKey, result, undefined);
                 }
@@ -4070,7 +4064,7 @@ export class BaseCompiler {
         } else {
             delete backendOptions.darkBackgroundColours;
         }
-        if (!this.compiler.handoffLanguage) delete backendOptions.produceHandoff;
+        if (!canHandOn(this.compiler)) delete backendOptions.produceHandoff;
     }
 
     async compile(
@@ -4512,6 +4506,8 @@ export class BaseCompiler {
         asUpstream?: UpstreamCompile,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
+        const lang = this.getHandoffLanguage(result.compilationOptions ?? []);
+        if (typeof lang !== 'string') return lang;
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
@@ -4527,11 +4523,12 @@ export class BaseCompiler {
             files.push({filename: path.basename(file), contents: text});
         }
         const handoff: Handoff = {
-            lang: unwrap(this.compiler.handoffLanguage),
+            lang,
             files,
             mainFile: files[0].filename,
-            lineSources: this.getHandoffLineSources(files[0].contents),
+            lineSources: this.getHandoffLineSources(files[0].contents, lang),
         };
+        if (this.compiler.handoffFromOptions && handoff.lineSources) this.nameSourceApart(handoff, handoff.lineSources);
         if (files.length > 1 + headers.length) {
             // Cached apart from the result, which goes to the browser: the units and support files can be hundreds of KB,
             // and only a compile naming this one as its upstream needs them.
@@ -4543,6 +4540,11 @@ export class BaseCompiler {
             if (asUpstream) asUpstream.extraUnits = units;
         }
         return handoff;
+    }
+
+    /** The CE language id of what a compilation with these options hands on, or why it hands on nothing. */
+    getHandoffLanguage(options: string[]): string | {error: string} {
+        return this.compiler.handoffLanguage ?? {error: "This compiler can't hand on its output"};
     }
 
     /**
@@ -4588,8 +4590,33 @@ export class BaseCompiler {
         }
     }
 
+    /** The language of a C or C++ compiler's preprocessed output (-E): its own, or the one -x names. */
+    protected preprocessedLanguage(options: string[]): string | {error: string} {
+        let lang: string = this.lang.id;
+        for (const [index, option] of options.entries()) {
+            const named = option === '-x' ? options[index + 1] : option.startsWith('-x') ? option.slice(2) : undefined;
+            // A header (-x c++-header) preprocesses to its language.
+            if (named !== undefined) lang = named === 'none' ? this.lang.id : named.replace(/-header$/, '');
+        }
+        return ['c', 'c++'].includes(lang) ? lang : {error: `Only preprocessed C or C++ can be handed on, not ${lang}`};
+    }
+
+    /**
+     * Preprocessed output's line markers name the source as example.cpp, which is also what a compiler of the hand-off
+     * calls its own input: gcc would quote that file's lines in its diagnostics. So they name it upstream.cpp instead.
+     */
+    private nameSourceApart(handoff: Handoff & {files: FiledataPair[]}, lineSources: {file: string}) {
+        const name = `upstream${path.extname(this.compileFilename)}`;
+        const marker = new RegExp(
+            `^(\\s*#(?:line)?\\s+\\d+\\s+")${this.compileFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+            'gm',
+        );
+        handoff.files[0].contents = handoff.files[0].contents.replace(marker, `$1${name}"`);
+        lineSources.file = name;
+    }
+
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
-    protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
+    protected getHandoffLineSources(text: string, lang: string): {file: string; lines: (number | null)[]} | undefined {
         return undefined;
     }
 
@@ -5080,11 +5107,16 @@ but nothing was dumped. Possible causes are:
     /**
      * Masks the temporary directory in a whole output as for other compiler output, so it reads /app/example.cpp. A
      * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
-     * may print either separator, so mask both spellings.
+     * may print either separator, or escape the backslashes (a preprocessor's line markers), so mask every spelling.
      */
     protected maskTempDir(text: string, dirPath: string, mask = '/app/'): string {
         const masked = text.split(dirPath + path.sep).join(mask);
-        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join(mask);
+        if (path.sep === '/') return masked;
+        return masked
+            .split(dirPath.replaceAll(path.sep, '/') + '/')
+            .join(mask)
+            .split(dirPath.replaceAll('\\', '\\\\') + '\\\\')
+            .join(mask);
     }
 
     /** Throws if `filename` is not inside `dirPath`. */

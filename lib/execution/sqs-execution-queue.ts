@@ -30,7 +30,7 @@ import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {asRequestId, logger, quoteRequestId, withRequestId} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -44,6 +44,8 @@ import {getExecutionTriplesForCurrentHost} from './execution-triple.js';
 
 export type RemoteExecutionMessage = {
     guid: string;
+    /** The id of the request this run is for, to mark our log lines with. */
+    requestId?: string;
     hash: string;
     params: ExecutionParams;
     /** SQS SentTimestamp, so the result sender can tell when the caller stops waiting. */
@@ -227,7 +229,10 @@ export async function resultToSend(
     // as it is, so it says what happened rather than looking like a run that printed nothing.
     if (s3Key)
         return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
-    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
+    return {
+        ...stub,
+        stderr: [{text: quoteRequestId(`The execution's output (${bytes} bytes) was too large to return`)}],
+    };
 }
 
 async function sendResultViaWebsocket(
@@ -267,74 +272,85 @@ async function doOneExecution(
     }
 
     const msg = await queue.pop();
+    if (!msg?.guid) return;
+    await withRequestId(asRequestId(msg.requestId) ?? msg.guid, () =>
+        runExecution(msg, compilationEnvironment, persistentSender, executePool),
+    );
+}
+
+async function runExecution(
+    msg: RemoteExecutionMessage,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    executePool: SlotPool,
+) {
     // A requester from before timeoutMs doesn't send it, and runs by its own binaryExecTimeoutMs, assumed to be this host's.
-    const timeoutMs = msg?.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
-    const waitMs = remoteExecutionWaitMs(timeoutMs) + (msg?.queueWaitMs ?? 0);
-    if (msg?.guid && isAbandoned(msg, Date.now(), waitMs)) {
+    const timeoutMs = msg.timeoutMs ?? compilationEnvironment.ceProps<number>('binaryExecTimeoutMs', 2000);
+    const waitMs = remoteExecutionWaitMs(timeoutMs) + (msg.queueWaitMs ?? 0);
+    if (isAbandoned(msg, Date.now(), waitMs)) {
         // A worker that falls behind would otherwise spend its time on these while every newer
         // request waits behind them and is abandoned in turn.
         logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting for it`);
         return;
     }
-    if (msg?.guid) {
-        const startTime = Date.now();
-        let executor: LocalExecutionEnvironment | undefined;
-        try {
-            const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
-            executor = localExecutor;
-            const result = await executePool.run(async () => {
-                await localExecutor.downloadExecutablePackage(msg.hash);
-                // Queueing and the download used some of the requester's wait, so the run gets only what is left,
-                // less a second for the reply: a run that used its whole limit would finish after the requester gave up.
-                const leftMs =
-                    msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
-                if (leftMs <= 0) return undefined;
-                if (msg.wantsStatus) persistentSender.sendStatus(msg.guid, {state: 'running'});
-                localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
-                return await localExecutor.execute(msg.params);
-            });
-            if (result === undefined) {
-                logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
-                return;
-            }
-
-            const endTime = Date.now();
-            const duration = endTime - startTime;
-
-            await sendResultViaWebsocket(persistentSender, compilationEnvironment, msg.guid, result, duration);
-        } catch (e) {
-            logger.error(`Execution ${msg.guid} failed`, e);
-            // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
-            if (isAbandoned(msg, Date.now(), waitMs)) return;
-
-            const endTime = Date.now();
-            const duration = endTime - startTime;
-
-            await sendResultViaWebsocket(
-                persistentSender,
-                compilationEnvironment,
-                msg.guid,
-                {
-                    code: -1,
-                    stderr: [
-                        {
-                            text:
-                                e instanceof ExecutablePackageCacheMiss
-                                    ? 'The program to run was not found in storage'
-                                    : 'Internal error when remotely executing',
-                        },
-                    ],
-                    stdout: [],
-                    okToCache: false,
-                    timedOut: false,
-                    filenameTransform: f => f,
-                    execTime: 0,
-                },
-                duration,
-            );
-        } finally {
-            await executor?.cleanup();
+    const startTime = Date.now();
+    let executor: LocalExecutionEnvironment | undefined;
+    try {
+        const localExecutor = new LocalExecutionEnvironment(compilationEnvironment);
+        executor = localExecutor;
+        const result = await executePool.run(async () => {
+            await localExecutor.downloadExecutablePackage(msg.hash);
+            // Queueing and the download used some of the requester's wait, so the run gets only what is left,
+            // less a second for the reply: a run that used its whole limit would finish after the requester gave up.
+            const leftMs =
+                msg.sentTimestampMs === undefined ? timeoutMs : msg.sentTimestampMs + waitMs - Date.now() - 1000;
+            if (leftMs <= 0) return undefined;
+            if (msg.wantsStatus) persistentSender.sendStatus(msg.guid, {state: 'running'});
+            localExecutor.setTimeoutMs(Math.min(timeoutMs, leftMs));
+            return await localExecutor.execute(msg.params);
+        });
+        if (result === undefined) {
+            logger.info(`Dropping execution ${msg.guid}: its requester stopped waiting during the download`);
+            return;
         }
+
+        const endTime = Date.now();
+        const duration = endTime - startTime;
+
+        await sendResultViaWebsocket(persistentSender, compilationEnvironment, msg.guid, result, duration);
+    } catch (e) {
+        logger.error(`Execution ${msg.guid} failed`, e);
+        // Nobody would read the error, and the worker takes no new work until its send is acknowledged.
+        if (isAbandoned(msg, Date.now(), waitMs)) return;
+
+        const endTime = Date.now();
+        const duration = endTime - startTime;
+
+        await sendResultViaWebsocket(
+            persistentSender,
+            compilationEnvironment,
+            msg.guid,
+            {
+                code: -1,
+                stderr: [
+                    {
+                        text: quoteRequestId(
+                            e instanceof ExecutablePackageCacheMiss
+                                ? 'The program to run was not found in storage'
+                                : 'Internal error when remotely executing',
+                        ),
+                    },
+                ],
+                stdout: [],
+                okToCache: false,
+                timedOut: false,
+                filenameTransform: f => f,
+                execTime: 0,
+            },
+            duration,
+        );
+    } finally {
+        await executor?.cleanup();
     }
 }
 

@@ -22,20 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
-
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {YulBackendOptions} from '../../types/compilation/yul.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
+import {TextView, TextViewDescription} from './text-view.js';
 import {YulState} from './yul-view.interfaces.js';
 
-export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulState> {
+export class Yul extends TextView<YulState> {
+    protected override readonly description: TextViewDescription = {
+        name: 'yul',
+        title: 'Yul',
+        templateId: 'yul',
+        language: 'yul',
+        supportedBy: 'supportsYulView',
+    };
     private filters: Toggles;
     private lastOptions: YulBackendOptions = {
         filterDebugInfo: true,
@@ -43,31 +44,7 @@ export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulStat
 
     override initialize(state: YulState & MonacoPaneState): void {
         super.initialize(state);
-        if (state.yulOutput) {
-            this.showYulResults(state.yulOutput);
-        }
-
         this.onOptionsChange(true);
-    }
-
-    override getInitialHTML(): string {
-        return $('#yul').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'yul',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'Yul Output';
     }
 
     override getDefaultPaneName(): string {
@@ -82,16 +59,6 @@ export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulStat
 
     updateButtons(compiler: CompilerInfo | null): void {
         this.filters.enableToggle('filter-debug-info', !!compiler?.supportsYulView);
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('yulViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
     }
 
     override getCurrentState(): MonacoPaneState {
@@ -121,16 +88,6 @@ export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulStat
         }
     }
 
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-
-        if (result.yulOutput) {
-            this.showYulResults(result.yulOutput);
-        } else if (compiler.supportsYulView) {
-            this.showYulResults([{text: '<No output>'}]);
-        }
-    }
-
     override onCompiler(
         compilerId: number,
         compiler: CompilerInfo | null,
@@ -148,21 +105,8 @@ export class Yul extends MonacoPane<monaco.editor.IStandaloneCodeEditor, YulStat
                 const text = compiler?.name.toLowerCase().includes('resolc')
                     ? '<Yul output is only supported for this compiler when the input language is Solidity>'
                     : '<Yul output is not supported for this compiler>';
-                this.showYulResults([{text}]);
+                this.showResults([{text}]);
             }
         }
-    }
-
-    showYulResults(result: any[]): void {
-        const newValue = result.length ? _.pluck(result, 'text').join('\n') : '<No Yul generated>';
-        this.editor.getModel()?.setValue(newValue);
-
-        this.restoreSelectionOnFirstResults();
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('yulViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
     }
 }

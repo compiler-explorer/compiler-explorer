@@ -45,7 +45,6 @@ const settings: PerfSettings = {
     counters: [],
     countersPeriodNs: 1000000,
     countersTimeoutMs: 2000,
-    tracefsPath: '',
     sampledEvent: 'cycles',
     sampledEvents: ['cycles'],
 };

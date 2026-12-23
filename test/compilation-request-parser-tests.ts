@@ -26,7 +26,7 @@ import {describe, expect, it} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {parseTools} from '../lib/compilation/compilation-request-parser.js';
-import {CompilationInfo, LegacyCompatibleActiveTool} from '../types/compilation/compilation.interfaces.js';
+import {CompilationInfo} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {ToolResult} from '../types/tool.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
@@ -36,6 +36,10 @@ describe('parseTools', () => {
         expect(parseTools([{id: 'a', args: '-x "y z"', stdin: ''}])).toEqual([
             {id: 'a', args: ['-x', 'y z'], stdin: ''},
         ]);
+    });
+
+    it('fills in missing args and stdin', () => {
+        expect(parseTools([{id: 'a'}])).toEqual([{id: 'a', args: [], stdin: ''}]);
     });
 
     it('keeps identical entries only once', () => {
@@ -50,9 +54,9 @@ describe('parseTools', () => {
 
     it('treats missing args or stdin as empty when spotting repeats', () => {
         const tools = [
-            {id: 'a', args: '-1'} as LegacyCompatibleActiveTool,
+            {id: 'a', args: '-1'},
             {id: 'a', args: ['-1'], stdin: ''},
-            {id: 'b'} as LegacyCompatibleActiveTool,
+            {id: 'b'},
             {id: 'b', args: [], stdin: ''},
         ];
         expect(parseTools(tools).map(tool => tool.id)).toEqual(['a', 'b']);

@@ -237,6 +237,14 @@
           - 'lib/compilers/golang.ts'
           - 'etc/config/go.*.properties'
 
+'lang-h0':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/h0.ts'
+          - 'etc/config/h0.*.properties'
+          - 'examples/h0/**'
+          - 'test/h0-tests.ts'
+
 'lang-haskell':
   - changed-files:
       - any-glob-to-any-file:
@@ -546,6 +554,13 @@
           - 'etc/config/vala.*.properties'
           - 'static/modes/vala-mode.ts'
 
+'lang-wang':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/wang.ts'
+          - 'etc/config/wang.*.properties'
+          - 'examples/wang/**'
+
 'lang-wasm':
   - changed-files:
       - any-glob-to-any-file:
@@ -633,6 +648,6 @@
           - 'lib/compilers/slang.ts'
           - 'lib/compilers/spirv*.ts'
           - 'lib/parsers/asm-parser-{amdgpu,ptx,sass,spirv}.ts'
-          - 'lib/asm-docs/{amdgpu,amdgpu-render,ptx,sass}.ts'
+          - 'lib/asm-docs/{amdgpu,amdgpu-render}.ts'
           - 'lib/asm-docs/generated/asm-docs-{ptx,sass}.ts'
           - 'static/panes/device-view*.ts'

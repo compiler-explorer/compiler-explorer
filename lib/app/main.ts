@@ -121,6 +121,7 @@ export async function initialiseApplication(options: ApplicationOptions): Promis
         staticRoot: config.staticRoot,
         httpRoot: config.httpRoot,
         sentrySlowRequestMs: ceProps('sentrySlowRequestMs', 0),
+        requestIdHeader: ceProps('requestIdHeader', ''),
         manifestPath: distPath,
         extraBodyClass: config.extraBodyClass,
         siteLogo: config.siteLogo,

@@ -78,24 +78,11 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = path.dirname(inputFilename);
-        }
-
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
         const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
         const javaOptions = _.compact([...userOptions, inputFilename]);
-        const result = await this.exec(compiler, javaOptions, execOptions);
-        return {
-            ...this.transformToCompilationResult(result, inputFilename),
-            languageId: this.getCompilerResultLanguageId(filters),
-            instructionSet: this.getInstructionSetFromCompilerArgs(options),
-        };
+        return super.runCompiler(compiler, javaOptions, inputFilename, execOptions, filters);
     }
 
     async readdir(dirPath: string): Promise<string[]> {
@@ -205,16 +192,18 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
     }
 
     getExecutionThreadStackSize(): string {
-        return '136K';
+        // Small, but JDK 8 refuses to start with less than 228K
+        return '256K';
     }
 
     async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
-        return [await this.getMainClassName(dirPath), '-cp', dirPath, ...programArgs];
+        // No -cp: the program runs in dirPath, and java looks in the working directory by default
+        return [await this.getMainClassName(dirPath), ...programArgs];
     }
 
     async getMainClassName(dirPath: string) {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-        const classFiles = (await fs.readdir(dirPath)).filter(f => f.endsWith('.class'));
+        const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
         if (classFiles.length > 0) {
             const objResult = await this.exec(this.compiler.objdumper, classFiles, {
                 maxOutput: maxSize,

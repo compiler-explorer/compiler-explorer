@@ -163,7 +163,10 @@ describe('Server Config Module', () => {
 
             // Test with status code 500 (server error)
             const serverError = {message: 'Internal Error'};
-            errorHandler(serverError, mockReq, mockRes, mockNext);
+            logger.withRequestId('an-id', () => errorHandler(serverError, mockReq, mockRes, mockNext));
+            expect(mockRenderConfig).toHaveBeenLastCalledWith({
+                error: {code: 500, message: 'Internal Error (request id an-id)'},
+            });
 
             expect(mockRes.status).toHaveBeenCalledWith(500);
             expect(mockRes.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
@@ -217,6 +220,30 @@ describe('Server Config Module', () => {
             const seen = await clientSeenWith(false, '203.0.113.9');
             expect(seen.ip).toMatch(LOOPBACK);
             expect(seen.ips).toEqual([]);
+        });
+    });
+
+    describe('request ids', () => {
+        async function idWith(requestIdHeader: string, sent: string) {
+            const webServer = express();
+            const router = express.Router();
+            setupBaseServerConfig(
+                {requestIdHeader, httpRoot: '/', trustProxy: false} as ServerOptions,
+                vi.fn(),
+                webServer,
+                router,
+            );
+            router.get('/id', (req, res) => res.json({id: logger.currentRequestId()}));
+            return (await request(webServer).get('/id').set('X-Request-Id', sent)).body.id;
+        }
+
+        it('come from the configured header', async () => {
+            expect(await idWith('X-Request-Id', 'an-id_==')).toBe('an-id_==');
+            expect(await idWith('X-Request-Id', 'not an id')).toBeUndefined();
+        });
+
+        it('are not used unless configured', async () => {
+            expect(await idWith('', 'an-id')).toBeUndefined();
         });
     });
 

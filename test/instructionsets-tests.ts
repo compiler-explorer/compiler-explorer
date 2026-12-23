@@ -55,4 +55,10 @@ describe('InstructionSets', () => {
 
         expect(isets.getCompilerInstructionSetHint('hppa-unknown-linux-gnu')).toBe('hppa');
     });
+
+    it('should recognize alpha from compiler target string', () => {
+        const isets = new InstructionSets();
+
+        expect(isets.getCompilerInstructionSetHint('alphaev4-unknown-linux-gnu')).toBe('alpha');
+    });
 });

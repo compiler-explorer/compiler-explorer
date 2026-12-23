@@ -29,7 +29,7 @@ import {Gauge} from '@prometheus-io/client';
 import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {currentRequestId, logger, quoteRequestId} from '../logger.js';
 import * as utils from '../utils.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js';
@@ -103,6 +103,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private async queueRemoteExecution(params: ExecutionParams) {
         await this.execQueue.push(this.triple, {
             guid: this.guid,
+            requestId: currentRequestId(),
             hash: this.packageHash,
             params: params,
             timeoutMs: this.timeoutMs,
@@ -195,8 +196,11 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     }
 
     private failureResult(e: unknown): BasicExecutionResult {
-        let message = 'Internal error while trying to remotely execute';
-        if (e instanceof RemoteExecutionTimeoutError) message = remoteExecutionTimeoutMessage;
+        let message = quoteRequestId(
+            e instanceof RemoteExecutionTimeoutError
+                ? remoteExecutionTimeoutMessage
+                : 'Internal error while trying to remotely execute',
+        );
         if (e instanceof RemoteExecutionBusyError) message = remoteExecutionBusyMessage;
         return {
             code: -1,

@@ -1224,6 +1224,7 @@ describe('MCP compile tool', () => {
                 handoffLibraries: [{id: 'cpp2util', version: 'trunk'}],
                 handoffOptions: '-std=c++20',
             }),
+            getHandoffLanguage: () => 'c++',
         });
         registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
 

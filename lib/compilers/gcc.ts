@@ -25,12 +25,34 @@
 import path from 'node:path';
 
 import {OptRemark} from '../../static/panes/opt-view.interfaces.js';
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import {CompilationEnvironment} from '../compilation-env.js';
 import * as utils from '../utils.js';
 
 export class GCCCompiler extends BaseCompiler {
     static get key() {
         return 'gcc';
+    }
+
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(info, env);
+        // Its preprocessed output (-E) is C or C++ that another compiler can take.
+        if (!this.compiler.handoffLanguage && ['c', 'c++'].includes(this.lang.id)) {
+            this.compiler.handoffFromOptions = true;
+        }
+    }
+
+    override getHandoffLanguage(options: string[]) {
+        if (!this.compiler.handoffFromOptions) return super.getHandoffLanguage(options);
+        return options.includes('-E')
+            ? this.preprocessedLanguage(options)
+            : {error: 'Only preprocessed output (-E) can be handed on'};
+    }
+
+    // Preprocessed output's line markers say which lines came from the source.
+    protected override getHandoffLineSources(text: string) {
+        return this.compiler.handoffFromOptions ? this.lineSourcesFromDirectives(text) : undefined;
     }
 
     override getOptFilePath(dirPath: string, outputFilebase: string): string {

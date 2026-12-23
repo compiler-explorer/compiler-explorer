@@ -94,5 +94,6 @@ import './toml-mode';
 import './v-mode';
 import './vala-mode';
 import './wat-mode';
+import './wlang-mode';
 import './yul-mode';
 import './zig-mode';

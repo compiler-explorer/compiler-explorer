@@ -266,53 +266,21 @@ export class BaseCFGParser {
         return '@';
     }
 
-    protected splitToCanonicalBasicBlock(basicBlock: BBRange): CanonicalBB[] {
-        const actionPos = basicBlock.actionPos;
-        let actPosSz = actionPos.length;
-        if (actionPos[actPosSz - 1] + 1 === basicBlock.end) {
-            --actPosSz;
-        }
+    // Names the block that starts at `start`, after a jump inside `basicBlock`
+    protected getSplitBlockName(asmArr: AssemblyLine[], basicBlock: BBRange, start: number): string {
+        return basicBlock.nameId + this.getLabelSeparator() + start;
+    }
 
-        if (actPosSz === 0)
-            return [
-                {
-                    nameId: basicBlock.nameId,
-                    start: basicBlock.start,
-                    end: basicBlock.end,
-                },
-            ];
-        if (actPosSz === 1)
-            return [
-                {nameId: basicBlock.nameId, start: basicBlock.start, end: actionPos[0] + 1},
-                {
-                    nameId: basicBlock.nameId + this.getLabelSeparator() + (actionPos[0] + 1),
-                    start: actionPos[0] + 1,
-                    end: basicBlock.end,
-                },
-            ];
-
-        let cur = 0;
-        const last = actPosSz;
-        const blockName = basicBlock.nameId;
-        let tmp: CanonicalBB = {nameId: blockName, start: basicBlock.start, end: actionPos[cur] + 1};
-        const result: CanonicalBB[] = [];
-        result.push(_.clone(tmp));
-        while (cur !== last - 1) {
-            tmp.nameId = blockName + this.getLabelSeparator() + (actionPos[cur] + 1);
-            tmp.start = actionPos[cur] + 1;
-            ++cur;
-            tmp.end = actionPos[cur] + 1;
-            result.push(_.clone(tmp));
-        }
-
-        tmp = {
-            nameId: blockName + this.getLabelSeparator() + (actionPos[cur] + 1),
-            start: actionPos[cur] + 1,
-            end: basicBlock.end,
-        };
-        result.push(_.clone(tmp));
-
-        return result;
+    protected splitToCanonicalBasicBlock(asmArr: AssemblyLine[], basicBlock: BBRange): CanonicalBB[] {
+        const starts = basicBlock.actionPos.map(pos => pos + 1);
+        // A jump that ends the block has nothing after it to split off
+        if (starts[starts.length - 1] === basicBlock.end) starts.pop();
+        starts.unshift(basicBlock.start);
+        return starts.map((start, i) => ({
+            nameId: i === 0 ? basicBlock.nameId : this.getSplitBlockName(asmArr, basicBlock, start),
+            start,
+            end: starts[i + 1] ?? basicBlock.end,
+        }));
     }
 
     protected concatInstructions(asmArr: AssemblyLine[], first: number, last: number) {
@@ -478,12 +446,8 @@ export class BaseCFGParser {
         }
         // Split fn to basic blocks by compiler-given labels
         const basicBlocks = this.splitToBasicBlocks(code, fn);
-        let arrOfCanonicalBasicBlock: CanonicalBB[] = [];
-        for (const bb of basicBlocks) {
-            // Split further, considering jump targets start new blocks
-            const tmp = this.splitToCanonicalBasicBlock(bb);
-            arrOfCanonicalBasicBlock = arrOfCanonicalBasicBlock.concat(tmp);
-        }
+        // Split further, as a jump also ends a block
+        const arrOfCanonicalBasicBlock = basicBlocks.flatMap(bb => this.splitToCanonicalBasicBlock(code, bb));
         return {
             nodes: this.makeNodes(code, arrOfCanonicalBasicBlock),
             edges: this.makeEdges(code, arrOfCanonicalBasicBlock),

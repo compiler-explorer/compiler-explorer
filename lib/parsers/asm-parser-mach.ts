@@ -22,10 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {ParsedAsmResult, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
+import type {
+    AsmResultSource,
+    ParsedAsmResult,
+    ParsedAsmResultLine,
+} from '../../types/asmresult/asmresult.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {PropertyGetter} from '../properties.interfaces.js';
-import {AsmParser, type ParsingContext} from './asm-parser.js';
+import {AsmParser} from './asm-parser.js';
 import {SPIRVAsmParser} from './asm-parser-spirv.js';
 
 /** Separates the modules of one compilation in the text handed to the parser. */
@@ -103,32 +107,8 @@ export class MachAsmParser extends AsmParser {
         return {asm, labelDefinitions, parsingTime, filteredCount};
     }
 
-    protected override isUserFunctionByLookingAhead(
-        context: ParsingContext,
-        asmLines: string[],
-        idxFrom: number,
-    ): boolean {
-        const funcContext: ParsingContext = {
-            files: context.files,
-            source: undefined,
-            dontMaskFilenames: true,
-            prevLabelIsUserFunction: false,
-            prevLabel: '',
-        };
-
-        for (let idx = idxFrom; idx < asmLines.length; idx++) {
-            const line = asmLines[idx];
-            if (this.endBlock.test(line)) return false;
-
-            this.handleSource(funcContext, line);
-            this.handleStabs(funcContext, line);
-            this.handle6502(funcContext, line);
-
-            if (funcContext.source?.mainsource || this.isOwnSourceFile(funcContext.source?.file)) {
-                return true;
-            }
-        }
-        return false;
+    protected override marksUserFunction(source: AsmResultSource | undefined | null): boolean {
+        return super.marksUserFunction(source) || this.isOwnSourceFile(source?.file);
     }
 
     override processAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {

@@ -29,6 +29,8 @@ import {
     BaseParser,
     ClangParser,
     GCCParser,
+    GHCParser,
+    GlslangParser,
     GnuCobolParser,
     ICCParser,
     PascalParser,
@@ -100,6 +102,14 @@ describe('option parser', () => {
         const compiler = makeCompiler('--foo\n', '--bar\n', 1);
         const parser = new BaseParser(compiler);
         await expect(parser.getOptions('')).resolves.toEqual({});
+    });
+    it('reads help from a compiler that prints it and then fails', async () => {
+        const parser = new GlslangParser(makeCompiler('--foo\n', '--bar\n', 1));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['--foo', '--bar']);
+    });
+    it('ignores stderr for a compiler whose help is only on stdout', async () => {
+        const parser = new GHCParser(makeCompiler('    -foo\n', '    -bar\n'));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['-foo']);
     });
 });
 

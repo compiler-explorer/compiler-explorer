@@ -56,6 +56,11 @@ describe('Basic compiler setup', () => {
         new JavaCompiler(info, env);
     });
 
+    it('should give programs a big enough thread stack for JDK 8', () => {
+        // JDK 8 refuses to start with less than 228K
+        expect(new JavaCompiler(info, env).getExecutionThreadStackSize()).toBe('256K');
+    });
+
     it('should ignore second param for getOutputFilename', () => {
         // Because javac produces a class files based on user provided class names,
         // it's not possible to determine the main class file before compilation/parsing
@@ -280,16 +285,10 @@ describe('javap invocation', () => {
         await expect(compiler.getMainClassName(dirPath)).resolves.toEqual('Main');
     });
 
-    it('keeps the execution arguments order', async () => {
+    it('passes programs only their own arguments', async () => {
         const compiler = new JavaCompiler(javapInfo, env);
         vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Program');
 
-        await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual([
-            'Program',
-            '-cp',
-            '/some/dir',
-            'a',
-            'b',
-        ]);
+        await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual(['Program', 'a', 'b']);
     });
 });

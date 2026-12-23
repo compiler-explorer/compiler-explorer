@@ -299,17 +299,36 @@ describe('ClientState parsing', () => {
         const state = new ClientState(JSON.parse(jsonStr));
         expect(state.sessions[0].compilers.length).toEqual(1);
     });
+
+    it.each([
+        {name: 'one file', fileIds: [1], saved: undefined, expected: 2},
+        {name: 'several files', fileIds: [1, 2, 3], saved: undefined, expected: 4},
+        {name: 'files out of order', fileIds: [5, 2], saved: undefined, expected: 6},
+        {name: 'a saved id already in use', fileIds: [1, 2], saved: 2, expected: 3},
+        {name: 'a saved id beyond the last file', fileIds: [1, 2], saved: 7, expected: 7},
+    ])('Should give a tree with $name an unused newFileId', ({fileIds, saved, expected}) => {
+        const state = new ClientState({
+            sessions: [],
+            trees: [{id: 1, files: fileIds.map(fileId => ({fileId})), newFileId: saved}],
+        });
+
+        expect(state.trees[0].newFileId).toEqual(expected);
+    });
 });
 
 describe('Special output panes', () => {
     it('Should open the pane each special output names', () => {
         const gl = new ClientStateGoldenifier();
-        const session = new ClientState({sessions: [{id: 1, language: 'c++', source: ''}]}).sessions[0];
-        for (const viewtype of ['ast', 'opt', 'stackusage', 'cfg', 'gccdump']) {
-            expect(gl.createSpecialOutputComponent(viewtype, session, 1).componentName).toEqual(viewtype);
-            expect(gl.createSpecialOutputComponentForTreeCompiler(viewtype, 1).componentName).toEqual(viewtype);
+        for (const viewtype of ['ast', 'opt', 'stackusage', 'cfg']) {
+            const pane = gl.createSpecialOutputComponent(viewtype, 3, 7);
+            expect(pane.componentName).toEqual(viewtype);
+            expect(pane.componentState).toMatchObject({id: 3, editorid: 7});
         }
-        expect(gl.createSpecialOutputComponent('cfg', session, 1).componentState.narrowtreelayout).toBe(true);
+        expect(gl.createSpecialOutputComponent('cfg', 3, 7).componentState.narrowtreelayout).toBe(true);
+
+        const gccDump = gl.createSpecialOutputComponent('gccdump', 3, 7);
+        expect(gccDump.componentName).toEqual('gccdump');
+        expect(gccDump.componentState).toEqual({_compilerid: 3, _editorid: 7});
     });
 });
 
@@ -534,6 +553,51 @@ describe('Trees', () => {
         // Nothing to show on the right, so no empty pane should be reserved for it.
         expect(componentNamesOf(golden)).toEqual(['tree', 'codeEditor', 'codeEditor', 'codeEditor']);
         expect(golden.content[0].content.length).toEqual(2);
+    });
+
+    describe('tools of a tree compiler', () => {
+        const readelf = {id: 'readelf', args: '-h', stdin: ''};
+
+        function treeStateWithTool() {
+            const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
+            data.trees[0].id = 2;
+            data.trees[0].compilers[0].tools = [readelf];
+            return new ClientState(data);
+        }
+
+        function componentStatesOf(layout: any, componentName: string): any[] {
+            if (layout.componentName === componentName) return [layout.componentState];
+            return (layout.content ?? []).flatMap((item: any) => componentStatesOf(item, componentName));
+        }
+
+        it('have a pane in the desktop layout', () => {
+            const gl = new ClientStateGoldenifier();
+            gl.fromClientState(treeStateWithTool());
+
+            const [compiler] = componentStatesOf(gl.golden, 'compiler');
+            expect(componentStatesOf(gl.golden, 'tool')).toEqual([
+                {tree: 2, id: compiler.id, toolId: 'readelf', args: '-h', stdin: ''},
+            ]);
+        });
+
+        it('survive a round trip through the desktop layout', () => {
+            const gl = new ClientStateGoldenifier();
+            gl.fromClientState(treeStateWithTool());
+            const normalizer = new ClientStateNormalizer();
+            normalizer.fromGoldenLayout(gl.golden);
+
+            expect(normalizer.normalized.trees[0].compilers[0].tools).toEqual([readelf]);
+        });
+
+        it('name the tree of their mobile slide', () => {
+            const [slide] = new ClientStateGoldenifier().generatePresentationModeMobileViewerSlides(
+                treeStateWithTool(),
+            );
+
+            const [tree] = componentStatesOf(slide, 'tree');
+            const [tool] = componentStatesOf(slide, 'tool');
+            expect(tool.tree).toEqual(tree.id);
+        });
     });
 
     it('ClientState to Mobile GL', () => {

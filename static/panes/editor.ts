@@ -1191,6 +1191,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         if (!this.awaitingInitialResults) {
             if (this.selection) {
+                const initialSelection = this.selection;
+
                 /*
                  * this setTimeout is a really crap workaround to fix #2150
                  * the TL;DR; is that we reach this point *before* GL has laid
@@ -1207,10 +1209,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                  * This is bad and I feel bad.
                  */
                 setTimeout(() => {
-                    if (this.selection) {
-                        this.editor.setSelection(this.selection);
-                        this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-                    }
+                    this.editor.setSelection(initialSelection);
+                    this.editor.revealLinesInCenter(initialSelection.startLineNumber, initialSelection.endLineNumber);
                 }, 500);
             }
             this.awaitingInitialResults = true;
@@ -1927,10 +1927,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /**
      * Indent the way the settings ask, except where the language cannot be written that way: a recipe line in a
-     * Makefile has to begin with a tab, and make says only "missing separator" when it does not.
+     * Makefile has to begin with a tab, and make says only "missing separator" when it does not. H0 uses tabs as
+     * operand separators, so a space typed in their place changes the program.
      */
     private updateIndentationOptions(): void {
-        const needsTabs = this.currentLanguage?.id === 'makefile';
+        const needsTabs = this.currentLanguage?.id === 'makefile' || this.currentLanguage?.id === 'h0';
         this.editor.getModel()?.updateOptions({
             tabSize: this.settings.tabWidth,
             indentSize: this.settings.tabWidth,
