@@ -24,7 +24,7 @@
 
 import Path from 'node:path';
 
-import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
@@ -47,28 +47,28 @@ export class ScaleNvccNvidiaCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void> {
+    ): Promise<Record<string, ParsedAsmResult>> {
         const {ptxas, nvdisasm} = this.compiler;
         const ptx = await this.readOutputText(Path.join(dirPath, name), 'PTX');
         const ptxFilters = {...filters, binary: false};
-        Object.assign(devices, {
+        const devices: Record<string, ParsedAsmResult> = {
             [`PTX (${arch.toLowerCase()})`]: await this.demangleDeviceAsm(
                 this.ptxParser.process(ptx, ptxFilters),
                 ptxFilters,
             ),
-        });
+        };
 
         const cubinPath = Path.join(dirPath, `${Path.basename(name, '.s')}.cubin`);
         const execOptions = {customCwd: dirPath};
         let disassembled: UnprocessedExecResult;
         try {
             const assembled = await this.exec(unwrap(ptxas), ['-arch', arch, name, '-o', cubinPath], execOptions);
-            if (assembled.code !== 0) return;
+            if (assembled.code !== 0) return devices;
+            // Not nvcc's nvdisasm(), which would take scale's version number for a CUDA version too old for -hex.
             disassembled = await this.exec(unwrap(nvdisasm), [cubinPath, '-c', '-g', '-hex'], execOptions);
         } catch (err) {
             logger.error('[processDeviceAsmFile]: exception running ptxas or nvdisasm for', name, err);
-            return;
+            return devices;
         }
         const sass =
             disassembled.code === 0
@@ -76,11 +76,10 @@ export class ScaleNvccNvidiaCompiler extends ScaleNvccCompiler {
                 : `<nvdisasm failed with code ${disassembled.code}>`;
 
         const sassFilters = {...filters, binary: true};
-        Object.assign(devices, {
-            [`SASS (${arch.toLowerCase()})`]: await this.demangleDeviceAsm(
-                this.deviceAsmParser.process(sass, sassFilters),
-                sassFilters,
-            ),
-        });
+        devices[`SASS (${arch.toLowerCase()})`] = await this.demangleDeviceAsm(
+            this.deviceAsmParser.process(sass, sassFilters),
+            sassFilters,
+        );
+        return devices;
     }
 }

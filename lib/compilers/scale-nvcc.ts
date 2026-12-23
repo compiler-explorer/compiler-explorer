@@ -25,9 +25,12 @@
 import * as fs from 'node:fs/promises';
 import Path from 'node:path';
 
+import _ from 'underscore';
+
 import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {CompilationInfo, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import {unwrap} from '../assert.js';
 import {allSettledOrThrow} from '../utils.js';
 import {NvccCompiler} from './nvcc.js';
 
@@ -39,14 +42,13 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
     /** Matches the files kept for a GPU, assembly (`.s`) or LLVM bitcode (`.bc`), and captures the GPU's name. */
     protected abstract readonly deviceFileRe: RegExp;
 
-    /** Adds what should be shown for a GPU's assembly file to `devices`. */
+    /** What to show for a GPU's assembly file, by the name to show it under. */
     protected abstract processDeviceAsmFile(
         name: string,
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void>;
+    ): Promise<Record<string, ParsedAsmResult>>;
 
     // TEMP: no `-o`, as scale can't combine it with `-Xcompiler=-S`. It then names its output after the source file
     // instead of a predictable `output.s`, so postProcess() has to go looking for it.
@@ -116,8 +118,7 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void> {
+    ): Promise<Record<string, ParsedAsmResult>> {
         //Tune the display of llvmir here !
         const ir = await this.llvmIr.process(await this.disassembleBitcode(name, dirPath), {
             demangle: !!filters.demangle,
@@ -126,9 +127,9 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
             filterAttributes: false,
             filterComments: false,
         });
-        Object.assign(devices, {
+        return {
             [`Device LLVM IR (${arch.toLowerCase()})`]: await this.demangleDeviceAsm(ir, {...filters, binary: false}),
-        });
+        };
     }
 
     protected async processDeviceFile(
@@ -136,10 +137,9 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void> {
-        if (name.endsWith('.s')) return this.processDeviceAsmFile(name, arch, dirPath, filters, devices);
-        return this.processDeviceBitcodeFile(name, arch, dirPath, filters, devices);
+    ): Promise<Record<string, ParsedAsmResult>> {
+        if (name.endsWith('.s')) return this.processDeviceAsmFile(name, arch, dirPath, filters);
+        return this.processDeviceBitcodeFile(name, arch, dirPath, filters);
     }
 
     override async extractDeviceCode(
@@ -149,15 +149,19 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
     ) {
         const {dirPath} = result;
         if (dirPath) {
-            const devices: Record<string, CompilationResult> = {...result.devices};
             const files = await fs.readdir(dirPath);
-            await allSettledOrThrow(
-                files.flatMap(name => {
-                    const arch = name.match(this.deviceFileRe)?.[1];
-                    return arch ? [this.processDeviceFile(name, arch, dirPath, filters, devices)] : [];
+            // Assembly goes before LLVM IR, as the device view starts with the first thing listed.
+            const deviceFiles = _.sortBy(
+                files.filter(name => this.deviceFileRe.test(name)),
+                name => name.endsWith('.bc'),
+            );
+            const devices = await allSettledOrThrow(
+                deviceFiles.map(name => {
+                    const arch = unwrap(name.match(this.deviceFileRe))[1];
+                    return this.processDeviceFile(name, arch, dirPath, filters);
                 }),
             );
-            result.devices = devices;
+            result.devices = Object.assign({}, result.devices, ...devices);
         }
         return result;
     }

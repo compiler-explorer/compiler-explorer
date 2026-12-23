@@ -24,7 +24,7 @@
 
 import Path from 'node:path';
 
-import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {getAmdGpuInstructionSet} from '../instructionsets.js';
 import {logger} from '../logger.js';
@@ -44,13 +44,13 @@ export class ScaleNvccAMDCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void> {
+    ): Promise<Record<string, ParsedAsmResult>> {
         try {
-            await super.processDeviceFile(name, arch, dirPath, filters, devices);
+            return await super.processDeviceFile(name, arch, dirPath, filters);
         } catch (err) {
             // Never let a single device's failure take down the whole result.
             logger.error('[processDeviceFile]: exception processing', name, err);
+            return {};
         }
     }
 
@@ -59,16 +59,15 @@ export class ScaleNvccAMDCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-        devices: Record<string, CompilationResult>,
-    ): Promise<void> {
+    ): Promise<Record<string, ParsedAsmResult>> {
         const asm = await this.readOutputText(Path.join(dirPath, name), 'AMDGPU assembly');
         const asmFilters = {...filters, binary: false};
         const processed = await this.demangleDeviceAsm(this.amdgpuAsmParser.process(asm, asmFilters), asmFilters);
         // Lets the device view find the right asm docs; the label alone is not
         // a valid instruction set. The .bc devices show LLVM IR, so are skipped.
         const instructionSet = getAmdGpuInstructionSet(arch);
-        Object.assign(devices, {
+        return {
             [`AMDGPU (${arch.toLowerCase()})`]: instructionSet ? {...processed, instructionSet} : processed,
-        });
+        };
     }
 }
