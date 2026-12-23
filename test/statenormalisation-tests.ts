@@ -26,8 +26,13 @@ import fs from 'node:fs';
 
 import {describe, expect, it} from 'vitest';
 
-import {ClientState, ClientStateCompilerOptions} from '../lib/clientstate.js';
-import {ClientStateGoldenifier, ClientStateNormalizer, GoldenLayoutRootStruct} from '../lib/clientstate-normalizer.js';
+import {ClientState, ClientStateCompilerOptions, ClientStateSession} from '../lib/clientstate.js';
+import {
+    ClientStateGoldenifier,
+    ClientStateNormalizer,
+    GoldenLayoutRootStruct,
+    goldenLayoutFromClientState,
+} from '../lib/clientstate-normalizer.js';
 
 describe('Normalizing clientstate', () => {
     it('Should translate 2 compilers GL layout to clientstate', () => {
@@ -329,6 +334,29 @@ describe('Special output panes', () => {
         const gccDump = gl.createSpecialOutputComponent('gccdump', 3, 7);
         expect(gccDump.componentName).toEqual('gccdump');
         expect(gccDump.componentState).toEqual({_compilerid: 3, _editorid: 7});
+    });
+});
+
+describe('Tool panes', () => {
+    it('Should keep each tool on its own compiler when a layout is built and read back', () => {
+        const readelf = {id: 'readelf', args: '-h', stdin: ''};
+        const nm = {id: 'nm', args: '', stdin: ''};
+        const sessionWith = (id: number, tool: object) => ({
+            id,
+            language: 'c++',
+            source: '',
+            compilers: [{id: 'g141', options: '', tools: [tool]}],
+        });
+        const state = new ClientState({sessions: [sessionWith(1, readelf), sessionWith(2, nm)]});
+
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(goldenLayoutFromClientState(state));
+
+        const toolsOf = (session: ClientStateSession) => session.compilers.map(({id, tools}) => ({id, tools}));
+        expect(normalizer.normalized.sessions.map(toolsOf)).toEqual([
+            [{id: 'g141', tools: [readelf]}],
+            [{id: 'g141', tools: [nm]}],
+        ]);
     });
 });
 

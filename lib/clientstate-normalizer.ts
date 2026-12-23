@@ -470,7 +470,7 @@ class GoldenLayoutComponents {
         args: string[],
         stdin: string,
     ): GoldenLayoutComponentStruct {
-        return paneComponent('tool', {editor: editorId, compiler: compilerIndex, toolId, args, stdin});
+        return paneComponent('tool', {editor: editorId, id: compilerIndex, toolId, args, stdin});
     }
 
     createToolComponentForTreeCompiler(
@@ -1230,15 +1230,10 @@ function uniqueIds(ids: unknown[], avoid: unknown[] = []): number[] {
 
 /**
  * The state with each compiler's downstream sessions as sessions of their own, after the others, each fed by its
- * upstream compiler. As a derived editor names its upstream's pane by id, and the tree layouts number compilers per
- * tree and session, every editor and compiler then gets an id of its own. The state passed in is left as it is.
+ * upstream compiler. Tool, special output and derived editor panes name their compiler's pane by id, so every editor
+ * and compiler gets an id of its own. The state passed in is left as it is.
  */
 function withDownstreamSessions(state: ClientState): ClientState {
-    // A tree's layout numbers its compilers apart from the sessions' ones, so those need ids of their own too.
-    const owners = [...state.trees, ...state.sessions];
-    const chained = owners.some(owner => owner.compilers.some(compiler => compiler.downstream?.length));
-    if (!chained && state.trees.length === 0) return state;
-
     const copyCompilers = (owner: {compilers: ClientStateCompiler[]}) =>
         owner.compilers.map(compiler => Object.assign(new ClientStateCompiler(), compiler));
     const copySession = (session: ClientStateSession, changes: Partial<ClientStateSession> = {}) =>
