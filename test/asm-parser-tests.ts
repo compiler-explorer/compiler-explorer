@@ -1246,6 +1246,13 @@ describe('PolkaVMAsmParser tests', () => {
         const result = parser.process(pvm, filters);
         expectParsedAsmResult(result, expected);
     });
+
+    it('should trim whitespace in jump target lines', () => {
+        const pvm = '      : @16      (gas:   5)\n    64: ra  =   6,  jump @42';
+        const text = (trim: boolean) => parser.process(pvm, {trim}).asm.map(line => line.text);
+        expect(text(true)).toEqual(['        @16 (gas: 5)', '        ra = 6, jump @42']);
+        expect(text(false)).toEqual(['        @16      (gas:   5)', '        ra  =   6,  jump @42']);
+    });
 });
 
 describe('Text asm line limit', () => {
