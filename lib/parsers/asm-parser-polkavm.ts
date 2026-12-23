@@ -105,7 +105,7 @@ export class PolkaVMAsmParser implements IAsmParser {
             if ((match = line.match(this.instructionRe))) {
                 this.parseInstruction(parsedAsm, match, filters);
             } else if ((match = line.match(this.jumpTargetRe))) {
-                this.parseJumpTarget(parsedAsm, match, labelDefinitions);
+                this.parseJumpTarget(parsedAsm, match, filters);
             } else if ((match = line.match(this.labelRe))) {
                 this.parseLabel(parsedAsm, match, labelDefinitions);
             } else if ((match = line.match(this.commentOnlyRe))) {
