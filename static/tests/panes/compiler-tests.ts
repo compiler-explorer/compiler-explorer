@@ -236,7 +236,7 @@ describe('Compiler language change', () => {
     function compilerForEditor(compileOnChange: boolean) {
         vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
             'c++': {id: 'c++'},
-            c: {id: 'c'},
+            c: {id: 'c', defaultOptions: '-O2'},
         } as LanguageMap);
         const compiler = Object.create(Compiler.prototype) as Compiler;
         const editor = {
@@ -328,6 +328,22 @@ describe('Compiler language change', () => {
         await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalled());
         expect(addLibs).toHaveBeenCalledWith(libs);
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
+    });
+
+    it("starts a language it hasn't had with its default options, but keeps cleared ones when switching back", async () => {
+        const compiler = compilerForEditor(false);
+        const optionsField = $('<input>');
+        Object.assign(compiler, {updateCompilersSelector: Compiler.prototype.updateCompilersSelector, optionsField});
+        changeEditorLanguage(compiler, 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(1));
+        expect(optionsField.val()).toBe('-O2');
+
+        Reflect.set(compiler, 'options', '');
+        changeEditorLanguage(compiler, 'c++');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(2));
+        changeEditorLanguage(compiler, 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(3));
+        expect(optionsField.val()).toBe('');
     });
 
     it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
