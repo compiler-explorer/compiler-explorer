@@ -36,14 +36,11 @@ import {AssemblyLine, BaseCFGParser, BBRange, CanonicalBB, Edge, Range} from './
 // - arm    i        0x00004052    b 0x00004078
 // - riscv64         0x0000411c    bltz t6, +40 ; 0x00004144
 export class OatCFGParser extends BaseCFGParser {
-    code: AssemblyLine[];
-
     jmpAddrRegex: RegExp;
     hexRegex: RegExp;
 
     constructor(instructionSetInfo: BaseInstructionSetInfo) {
         super(instructionSetInfo);
-        this.code = [];
         this.jmpAddrRegex = /.*\(addr (0x.*)\)/;
         this.hexRegex = /0x0+(.*)/;
     }
@@ -163,16 +160,14 @@ export class OatCFGParser extends BaseCFGParser {
         while (first < last) {
             const inst = asmArr[first].text;
             const opcode = this.getOpcode(inst);
-            if (this.isBasicBlockEnd(inst, asmArr[first - 1] ? asmArr[first - 1].text : '')) {
-                rangeBb.end = first;
-                result.push(_.clone(rangeBb));
-                rangeBb = newRangeWith(rangeBb, this.extractJmpTargetName(inst), first + 1);
-            } else if (this.instructionSetInfo.isJmpInstruction(opcode)) {
-                rangeBb.actionPos.push(first);
-            } else if (this.isJmpTarget(inst, jmpAddrs)) {
+            const startsBlock = this.isBasicBlockEnd(inst, asmArr[first - 1].text) || this.isJmpTarget(inst, jmpAddrs);
+            if (startsBlock && first > rangeBb.start) {
                 rangeBb.end = first;
                 result.push(_.clone(rangeBb));
                 rangeBb = newRangeWith(rangeBb, this.extractJmpTargetName(inst), first);
+            }
+            if (this.instructionSetInfo.isJmpInstruction(opcode)) {
+                rangeBb.actionPos.push(first);
             }
             ++first;
         }
@@ -192,55 +187,8 @@ export class OatCFGParser extends BaseCFGParser {
         return this.shortenHex(this.getPc(inst));
     }
 
-    // Identical to splitToCanonicalBasicBlock(), but with a different node
-    // naming scheme.
-    splitToCanonicalBasicBlockOat(code: AssemblyLine[], basicBlock: BBRange): CanonicalBB[] {
-        const actionPos = basicBlock.actionPos;
-        let actPosSz = actionPos.length;
-        if (actionPos[actPosSz - 1] + 1 === basicBlock.end) {
-            --actPosSz;
-        }
-
-        if (actPosSz === 0)
-            return [
-                {
-                    nameId: basicBlock.nameId,
-                    start: basicBlock.start,
-                    end: basicBlock.end,
-                },
-            ];
-        if (actPosSz === 1)
-            return [
-                {nameId: basicBlock.nameId, start: basicBlock.start, end: actionPos[0] + 1},
-                {
-                    nameId: this.extractJmpTargetName(this.code[actionPos[0] + 1].text),
-                    start: actionPos[0] + 1,
-                    end: basicBlock.end,
-                },
-            ];
-
-        let first = 0;
-        const last = actPosSz;
-        const blockName = basicBlock.nameId;
-        let tmp: CanonicalBB = {nameId: blockName, start: basicBlock.start, end: actionPos[first] + 1};
-        const result: CanonicalBB[] = [];
-        result.push(_.clone(tmp));
-        while (first !== last - 1) {
-            tmp.nameId = this.extractJmpTargetName(this.code[actionPos[first] + 1].text);
-            tmp.start = actionPos[first] + 1;
-            ++first;
-            tmp.end = actionPos[first] + 1;
-            result.push(_.clone(tmp));
-        }
-
-        tmp = {
-            nameId: this.extractJmpTargetName(this.code[actionPos[first] + 1].text),
-            start: actionPos[first] + 1,
-            end: basicBlock.end,
-        };
-        result.push(_.clone(tmp));
-
-        return result;
+    override getSplitBlockName(asmArr: AssemblyLine[], basicBlock: BBRange, start: number) {
+        return this.extractJmpTargetName(asmArr[start].text);
     }
 
     override makeEdges(asmArr: AssemblyLine[], arrOfCanonicalBasicBlock: CanonicalBB[]) {
@@ -288,20 +236,5 @@ export class OatCFGParser extends BaseCFGParser {
         }
         logger.debug(edges);
         return edges;
-    }
-
-    override generateFunctionCfg(code: AssemblyLine[], fn: Range) {
-        this.code = _.clone(code);
-        const basicBlocks = this.splitToBasicBlocks(code, fn);
-        let arrOfCanonicalBasicBlock: CanonicalBB[] = [];
-        for (const bb of basicBlocks) {
-            // We don't want to use the base class's split method.
-            const tmp = this.splitToCanonicalBasicBlockOat(code, bb);
-            arrOfCanonicalBasicBlock = arrOfCanonicalBasicBlock.concat(tmp);
-        }
-        return {
-            nodes: this.makeNodes(code, arrOfCanonicalBasicBlock),
-            edges: this.makeEdges(code, arrOfCanonicalBasicBlock),
-        };
     }
 }

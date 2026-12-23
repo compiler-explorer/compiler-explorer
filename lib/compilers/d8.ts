@@ -153,7 +153,7 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
             logger.error('Language is neither android-java nor android-kotlin.');
         }
 
-        // D8 should not run if initial compile stage failed, the JavaCompiler
+        // D8 or R8 should not run if initial compile stage failed, the JavaCompiler
         // result can be returned instead.
         if (initialResult && initialResult.code !== 0) {
             return initialResult;
@@ -188,10 +188,11 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         const files = await fs.readdir(preliminaryCompilePath, {encoding: 'utf8', recursive: true});
         const classFiles = files.filter(f => f.endsWith('.class'));
         const d8Options = [
+            ...this.getJvmArguments(),
             ...syspropOptions,
             '-cp',
             this.compiler.exe, // R8 jar.
-            'com.android.tools.r8.D8', // Main class name for the D8 compiler.
+            ...(await this.getMainClassArguments(libPaths, execOptions.customCwd)),
             ...userOptions,
             ...this.getMinApiArgument(useDefaultMinApi),
             ...classFiles,
@@ -203,13 +204,22 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
         };
     }
 
+    protected getJvmArguments(): string[] {
+        return [];
+    }
+
+    /** The class in the R8 jar to run, and the arguments it needs besides the user's own. */
+    protected async getMainClassArguments(libPaths: string[], dirPath: string): Promise<string[]> {
+        return ['com.android.tools.r8.D8'];
+    }
+
     async generateSmali(outputFilename: string, maxSize: number) {
         const dirPath = path.dirname(outputFilename);
 
         const javaCompiler = unwrap(this.env.findCompiler('java', this.javaId)) as JavaCompiler;
 
         // There is only one dex file for all classes.
-        let files = await fs.readdir(dirPath);
+        const files = await fs.readdir(dirPath);
         const dexFile = files.find(f => f.endsWith('.dex'));
         if (!dexFile) {
             return (
@@ -226,14 +236,18 @@ export class D8Compiler extends BaseCompiler implements SimpleOutputFilenameComp
             logger.warn(`baksmali failed: ${execResult.stderr}\n${execResult.stdout}`);
         }
 
-        // There is one smali file for each class.
-        files = await fs.readdir(dirPath);
-        const smaliFiles = files.filter(f => f.endsWith('.smali'));
+        const smaliFiles = await D8Compiler.findSmaliFiles(dirPath);
         let objResult = '';
         for (const smaliFile of smaliFiles) {
             objResult = objResult.concat((await this.readOutputText(path.join(dirPath, smaliFile), 'smali')) + '\n\n');
         }
         return objResult;
+    }
+
+    /** baksmali writes a file for each class, in a directory for each package. */
+    static async findSmaliFiles(dirPath: string): Promise<string[]> {
+        const files = await fs.readdir(dirPath, {recursive: true});
+        return files.filter(f => f.endsWith('.smali'));
     }
 
     override async objdump(outputFilename: string, result: any, maxSize: number) {

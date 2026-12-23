@@ -51,8 +51,12 @@ export type ActiveTool = {
     stdin: string;
 };
 
-// This is a legacy type that allows a single string to be passed as args but is otherwise identical to ActiveTool:
-export type LegacyCompatibleActiveTool = Omit<ActiveTool, 'args'> & {args: string | string[]};
+// A tool as a request gives it: args may be a single string, and args and stdin may be left out.
+export type LegacyCompatibleActiveTool = {
+    id: string;
+    args?: string | string[];
+    stdin?: string;
+};
 
 export type UnparsedExecutionParams = {
     args?: string | string[];

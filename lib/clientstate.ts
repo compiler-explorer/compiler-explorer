@@ -289,24 +289,13 @@ export class ClientStateTree {
         this.isCMakeProject = this.buildSystem === 'cmake';
         this.compilerLanguageId = jsondata.compilerLanguageId;
 
-        let requiresFix = jsondata.newFileId === undefined;
+        this.newFileId = jsondata.newFileId ?? 1;
         for (const file of jsondata.files) {
             const newFile = new MultifileFile(file);
             this.files.push(newFile);
-            if (this.newFileId <= newFile.id) {
-                requiresFix = true;
+            if (newFile.fileId >= this.newFileId) {
+                this.newFileId = newFile.fileId + 1;
             }
-        }
-
-        if (requiresFix) {
-            this.newFileId = 1;
-            for (const file of this.files) {
-                if (file.id > this.newFileId) {
-                    this.newFileId = file.id + 1;
-                }
-            }
-        } else {
-            this.newFileId = jsondata.newFileId;
         }
 
         if (jsondata.compilers !== undefined) {

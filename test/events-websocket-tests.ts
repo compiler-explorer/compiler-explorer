@@ -60,6 +60,7 @@ function makeSenderWithPending(guid: string, retryCount = 0) {
     sender.lastOpenedAt = 0;
     sender.reconnectAttempts = 0;
     sender.reconnectDelay = 1000;
+    sender.isConnected = true;
     sender.ws = {readyState: 1, send: (d: string) => sent.push(d), terminate: vi.fn()};
     sender.pendingAcks = new Map([
         [
@@ -84,11 +85,36 @@ describe('Retrying an acknowledgement across reconnections', () => {
     // without spending budget here the same result is resent forever and pendingAcks never
     // empties - which keeps the worker from ever pulling new work again.
     it('spends a retry per reconnection', () => {
-        const {sender} = makeSenderWithPending('guid');
+        const {sender, sent} = makeSenderWithPending('guid');
         sender.retryPendingAcknowledgments();
         expect(sender.pendingAcks.get('guid').retryCount).toBe(1);
         sender.retryPendingAcknowledgments();
         expect(sender.pendingAcks.get('guid').retryCount).toBe(2);
+        expect(sent).toHaveLength(2);
+    });
+
+    it('spends no retry while the socket is closing, as nothing is sent', () => {
+        const {sender, sent} = makeSenderWithPending('guid');
+        sender.retryPendingAcknowledgments();
+        sender.ws.readyState = 2;
+        vi.advanceTimersByTime(3000);
+        expect(sent).toHaveLength(1);
+        expect(sender.pendingAcks.get('guid').retryCount).toBe(1);
+    });
+
+    it('drops a result that cannot be resent, so the worker can take work again', () => {
+        const {sender, rejected} = makeSenderWithPending('guid');
+        const error = new Error('cannot send');
+        sender.ws.send = () => {
+            throw error;
+        };
+        sender.awaitAck('guid', sender.pendingAcks.get('guid'));
+        vi.advanceTimersByTime(3000);
+        expect(rejected).toEqual([error]);
+        expect(sender.pendingAcks.size).toBe(0);
+
+        vi.advanceTimersByTime(30_000);
+        expect(rejected).toHaveLength(1);
     });
 
     it('gives up on a result whose requester has stopped waiting, rather than resending it', () => {
