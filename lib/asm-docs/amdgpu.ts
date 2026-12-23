@@ -22,8 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {AssemblyInstructionInfo} from '../../types/assembly-docs.interfaces.js';
-import {BaseAssemblyDocumentationProvider} from './base.js';
+import {makeDocumentationProvider} from './base.js';
 import {getAsmOpcode as getCdna1Opcode} from './generated/asm-docs-amd_cdna1.js';
 import {getAsmOpcode as getCdna2Opcode} from './generated/asm-docs-amd_cdna2.js';
 import {getAsmOpcode as getCdna3Opcode} from './generated/asm-docs-amd_cdna3.js';
@@ -35,27 +34,13 @@ import {getAsmOpcode as getRdna3Opcode} from './generated/asm-docs-amd_rdna3.js'
 import {getAsmOpcode as getRdna35Opcode} from './generated/asm-docs-amd_rdna3_5.js';
 import {getAsmOpcode as getRdna4Opcode} from './generated/asm-docs-amd_rdna4.js';
 
-type AsmOpcodeGetter = (opcode: string) => AssemblyInstructionInfo | undefined;
-
-function makeAmdGpuProvider(key: string, getAsmOpcode: AsmOpcodeGetter) {
-    return class extends BaseAssemblyDocumentationProvider {
-        public static get key() {
-            return key;
-        }
-
-        public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-            return getAsmOpcode(instruction.toLowerCase()) || null;
-        }
-    };
-}
-
-export const CDNA1DocumentationProvider = makeAmdGpuProvider('amd_cdna1', getCdna1Opcode);
-export const CDNA2DocumentationProvider = makeAmdGpuProvider('amd_cdna2', getCdna2Opcode);
-export const CDNA3DocumentationProvider = makeAmdGpuProvider('amd_cdna3', getCdna3Opcode);
-export const CDNA4DocumentationProvider = makeAmdGpuProvider('amd_cdna4', getCdna4Opcode);
-export const CDNA5DocumentationProvider = makeAmdGpuProvider('amd_cdna5', getCdna5Opcode);
-export const RDNA1DocumentationProvider = makeAmdGpuProvider('amd_rdna1', getRdna1Opcode);
-export const RDNA2DocumentationProvider = makeAmdGpuProvider('amd_rdna2', getRdna2Opcode);
-export const RDNA3DocumentationProvider = makeAmdGpuProvider('amd_rdna3', getRdna3Opcode);
-export const RDNA35DocumentationProvider = makeAmdGpuProvider('amd_rdna3_5', getRdna35Opcode);
-export const RDNA4DocumentationProvider = makeAmdGpuProvider('amd_rdna4', getRdna4Opcode);
+export const CDNA1DocumentationProvider = makeDocumentationProvider('amd_cdna1', getCdna1Opcode);
+export const CDNA2DocumentationProvider = makeDocumentationProvider('amd_cdna2', getCdna2Opcode);
+export const CDNA3DocumentationProvider = makeDocumentationProvider('amd_cdna3', getCdna3Opcode);
+export const CDNA4DocumentationProvider = makeDocumentationProvider('amd_cdna4', getCdna4Opcode);
+export const CDNA5DocumentationProvider = makeDocumentationProvider('amd_cdna5', getCdna5Opcode);
+export const RDNA1DocumentationProvider = makeDocumentationProvider('amd_rdna1', getRdna1Opcode);
+export const RDNA2DocumentationProvider = makeDocumentationProvider('amd_rdna2', getRdna2Opcode);
+export const RDNA3DocumentationProvider = makeDocumentationProvider('amd_rdna3', getRdna3Opcode);
+export const RDNA35DocumentationProvider = makeDocumentationProvider('amd_rdna3_5', getRdna35Opcode);
+export const RDNA4DocumentationProvider = makeDocumentationProvider('amd_rdna4', getRdna4Opcode);
