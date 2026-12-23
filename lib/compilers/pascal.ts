@@ -328,6 +328,8 @@ export class FPCCompiler extends BaseCompiler {
                 if (!files[ref]) {
                     currentFileId = Math.max(0, ...Object.values(files)) + 1;
                     files[ref] = currentFileId;
+                } else {
+                    currentFileId = files[ref];
                 }
                 extraHint = `  .file ${currentFileId} "${ref}"`;
             } else {
