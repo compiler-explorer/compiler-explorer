@@ -299,6 +299,21 @@ describe('ClientState parsing', () => {
         const state = new ClientState(JSON.parse(jsonStr));
         expect(state.sessions[0].compilers.length).toEqual(1);
     });
+
+    it.each([
+        {name: 'one file', fileIds: [1], saved: undefined, expected: 2},
+        {name: 'several files', fileIds: [1, 2, 3], saved: undefined, expected: 4},
+        {name: 'files out of order', fileIds: [5, 2], saved: undefined, expected: 6},
+        {name: 'a saved id already in use', fileIds: [1, 2], saved: 2, expected: 3},
+        {name: 'a saved id beyond the last file', fileIds: [1, 2], saved: 7, expected: 7},
+    ])('Should give a tree with $name an unused newFileId', ({fileIds, saved, expected}) => {
+        const state = new ClientState({
+            sessions: [],
+            trees: [{id: 1, files: fileIds.map(fileId => ({fileId})), newFileId: saved}],
+        });
+
+        expect(state.trees[0].newFileId).toEqual(expected);
+    });
 });
 
 describe('Special output panes', () => {
