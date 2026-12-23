@@ -250,7 +250,7 @@ export class KotlinCompiler extends JavaCompiler implements SimpleOutputFilename
                 }
 
                 executeParameters.args = [
-                    // Still small, but Java's 136K overflows in the nested class loading that the first use of the
+                    // Still small, but 136K overflows in the nested class loading that the first use of the
                     // Kotlin standard library sets off
                     '-Xss512K',
                     '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum

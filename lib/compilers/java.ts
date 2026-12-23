@@ -205,7 +205,8 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
     }
 
     getExecutionThreadStackSize(): string {
-        return '136K';
+        // Small, but JDK 8 refuses to start with less than 228K
+        return '256K';
     }
 
     async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {

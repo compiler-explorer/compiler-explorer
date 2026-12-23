@@ -648,6 +648,6 @@
           - 'lib/compilers/slang.ts'
           - 'lib/compilers/spirv*.ts'
           - 'lib/parsers/asm-parser-{amdgpu,ptx,sass,spirv}.ts'
-          - 'lib/asm-docs/{amdgpu,amdgpu-render,ptx,sass}.ts'
+          - 'lib/asm-docs/{amdgpu,amdgpu-render}.ts'
           - 'lib/asm-docs/generated/asm-docs-{ptx,sass}.ts'
           - 'static/panes/device-view*.ts'
