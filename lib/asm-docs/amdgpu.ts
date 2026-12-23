@@ -35,102 +35,27 @@ import {getAsmOpcode as getRdna3Opcode} from './generated/asm-docs-amd_rdna3.js'
 import {getAsmOpcode as getRdna35Opcode} from './generated/asm-docs-amd_rdna3_5.js';
 import {getAsmOpcode as getRdna4Opcode} from './generated/asm-docs-amd_rdna4.js';
 
-export class CDNA1DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_cdna1';
-    }
+type AsmOpcodeGetter = (opcode: string) => AssemblyInstructionInfo | undefined;
 
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getCdna1Opcode(instruction.toLowerCase()) || null;
-    }
+function makeAmdGpuProvider(key: string, getAsmOpcode: AsmOpcodeGetter) {
+    return class extends BaseAssemblyDocumentationProvider {
+        public static get key() {
+            return key;
+        }
+
+        public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
+            return getAsmOpcode(instruction.toLowerCase()) || null;
+        }
+    };
 }
 
-export class CDNA2DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_cdna2';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getCdna2Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class CDNA3DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_cdna3';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getCdna3Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class CDNA4DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_cdna4';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getCdna4Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class CDNA5DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_cdna5';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getCdna5Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class RDNA1DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_rdna1';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getRdna1Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class RDNA2DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_rdna2';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getRdna2Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class RDNA3DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_rdna3';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getRdna3Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class RDNA35DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_rdna3_5';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getRdna35Opcode(instruction.toLowerCase()) || null;
-    }
-}
-
-export class RDNA4DocumentationProvider extends BaseAssemblyDocumentationProvider {
-    public static get key() {
-        return 'amd_rdna4';
-    }
-
-    public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-        return getRdna4Opcode(instruction.toLowerCase()) || null;
-    }
-}
+export const CDNA1DocumentationProvider = makeAmdGpuProvider('amd_cdna1', getCdna1Opcode);
+export const CDNA2DocumentationProvider = makeAmdGpuProvider('amd_cdna2', getCdna2Opcode);
+export const CDNA3DocumentationProvider = makeAmdGpuProvider('amd_cdna3', getCdna3Opcode);
+export const CDNA4DocumentationProvider = makeAmdGpuProvider('amd_cdna4', getCdna4Opcode);
+export const CDNA5DocumentationProvider = makeAmdGpuProvider('amd_cdna5', getCdna5Opcode);
+export const RDNA1DocumentationProvider = makeAmdGpuProvider('amd_rdna1', getRdna1Opcode);
+export const RDNA2DocumentationProvider = makeAmdGpuProvider('amd_rdna2', getRdna2Opcode);
+export const RDNA3DocumentationProvider = makeAmdGpuProvider('amd_rdna3', getRdna3Opcode);
+export const RDNA35DocumentationProvider = makeAmdGpuProvider('amd_rdna3_5', getRdna35Opcode);
+export const RDNA4DocumentationProvider = makeAmdGpuProvider('amd_rdna4', getRdna4Opcode);
