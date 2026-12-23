@@ -70,9 +70,6 @@ export class NorcroftCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptions & {env: Record<string, string>},
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         if (!execOptions.customCwd) {
             // ncc resolves relative paths against its cwd; without this it
             // runs in the server's cwd and can't find the source file.

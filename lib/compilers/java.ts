@@ -78,24 +78,11 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = path.dirname(inputFilename);
-        }
-
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
         const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
         const javaOptions = _.compact([...userOptions, inputFilename]);
-        const result = await this.exec(compiler, javaOptions, execOptions);
-        return {
-            ...this.transformToCompilationResult(result, inputFilename),
-            languageId: this.getCompilerResultLanguageId(filters),
-            instructionSet: this.getInstructionSetFromCompilerArgs(options),
-        };
+        return super.runCompiler(compiler, javaOptions, inputFilename, execOptions, filters);
     }
 
     async readdir(dirPath: string): Promise<string[]> {

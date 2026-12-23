@@ -253,10 +253,6 @@ export class FPCCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const alreadyHasDPR = path.extname(inputFilename).toLowerCase() === '.dpr';
         const dirPath = path.dirname(inputFilename);
 

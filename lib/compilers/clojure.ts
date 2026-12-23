@@ -136,9 +136,6 @@ export class ClojureCompiler extends JavaCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
