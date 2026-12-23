@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {keys} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {
@@ -57,8 +58,8 @@ type OutputView = {
     output: keyof CompilationResult;
     /** What the view's state calls that output, if not the same. */
     stateKey?: string;
-    /** Whether an opening view asks for a compile itself, once it knows its options. */
-    requestsCompile?: boolean;
+    /** Whether opening the view leaves the compiler pane as it is, rather than making it compile again. */
+    opensWithoutCompile?: boolean;
 };
 
 const views = {
@@ -80,7 +81,7 @@ const views = {
         button: 'view-pp',
         supportedBy: 'supportsPpView',
         output: 'ppOutput',
-        requestsCompile: true,
+        opensWithoutCompile: true,
     },
     ast: {
         component: AST_VIEW_COMPONENT_NAME,
@@ -165,14 +166,14 @@ const views = {
         button: 'view-jvmBytecode',
         supportedBy: 'supportsJvmBytecodeView',
         output: 'jvmBytecodeOutput',
-        requestsCompile: true,
+        opensWithoutCompile: true,
     },
     leanC: {
         component: LEAN_C_VIEW_COMPONENT_NAME,
         button: 'view-leanC',
         supportedBy: 'supportsLeanCView',
         output: 'leanCOutput',
-        requestsCompile: true,
+        opensWithoutCompile: true,
     },
     clojureMacroExp: {
         component: CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME,
@@ -194,4 +195,4 @@ export type OutputViewName = keyof typeof views;
  * the view is open. A view called `x` says that it opens and closes with the events `xViewOpened` and `xViewClosed`.
  */
 export const outputViews: Record<OutputViewName, OutputView> = views;
-export const outputViewNames = Object.keys(views) as OutputViewName[];
+export const outputViewNames = keys(views);

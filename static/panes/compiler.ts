@@ -1584,8 +1584,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             const lang = unwrap(compiler.handoffLanguage);
             return getPane(this.openOutputEditor(lang), lang, handoffPaneStart(compiler));
         };
-        button.on('click', () => this.hub.addToParentRowOrColumn(this.container, pane()));
-        createDragSource(this.container.layoutManager, button, pane);
+        this.addNewPaneButton(button, pane);
     }
 
     /** The id of the editor that shows this compiler's output, which opens behind this pane if it isn't open. */
@@ -1707,7 +1706,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         if (view === 'opt') this.wantOptInfo = open;
         if (view === 'ir') this.updateDebugCallsFilter();
         if (view === 'device') this.updateState();
-        if (open && !outputViews[view].requestsCompile) this.compile();
+        if (open && !outputViews[view].opensWithoutCompile) this.compile();
     }
 
     onPpViewOptionsUpdated(id: number, options: PPOptions, reqCompile?: boolean): void {

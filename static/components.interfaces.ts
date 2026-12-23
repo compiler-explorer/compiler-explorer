@@ -24,11 +24,9 @@
 
 import GoldenLayout from 'golden-layout';
 
-import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js';
 import {CompilerOutputOptions} from '../types/features/filters.interfaces.js';
-import {ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {CfgState} from './panes/cfg-view.interfaces.js';
 import {GccDumpViewState} from './panes/gccdump-view.interfaces.js';
 import {OptPipelineViewState} from './panes/opt-pipeline.interfaces.js';
@@ -192,12 +190,12 @@ export type PopulatedDiffViewState = {
 };
 
 /** A pane showing one of a compiler's outputs, which is in the state only if the compiler had it already. */
-export type OutputViewState<K extends string, T = unknown> = StateWithId & {
+export type OutputViewState<K extends string> = StateWithId & {
     source: string;
     compilerName: string;
     editorid: number;
     treeid: number;
-} & {[key in K]?: T};
+} & {[key in K]?: unknown};
 
 export type EmptyFlagsViewState = EmptyState;
 export type PopulatedFlagsViewState = StateWithId & {
@@ -275,9 +273,9 @@ export interface ComponentStateMap {
     [HASKELL_CORE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellCoreOutput'>;
     [HASKELL_STG_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellStgOutput'>;
     [HASKELL_CMM_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellCmmOutput'>;
-    [MACH_IR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'machIrOutput', ParsedAsmResultLine[]>;
-    [JVM_BYTECODE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'jvmBytecodeOutput', ParsedAsmResultLine[]>;
-    [LEAN_C_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'leanCOutput', ResultLine[]>;
+    [MACH_IR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'machIrOutput'>;
+    [JVM_BYTECODE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'jvmBytecodeOutput'>;
+    [LEAN_C_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'leanCOutput'>;
     [GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'gnatDebugTreeOutput'>;
     [GNAT_DEBUG_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'gnatDebugOutput'>;
     [RUST_MACRO_EXP_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'rustMacroExpOutput'>;

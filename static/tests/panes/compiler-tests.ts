@@ -669,7 +669,7 @@ describe('Compiler output views', () => {
         expect(buttons[view].prop('disabled')).toBe(false);
         callbacks[`${view}ViewOpened`](5);
         expect(buttons[view].prop('disabled')).toBe(true);
-        expect(compile).toHaveBeenCalledTimes(outputViews[view].requestsCompile ? 0 : 1);
+        expect(compile).toHaveBeenCalledTimes(outputViews[view].opensWithoutCompile ? 0 : 1);
 
         compile.mockClear();
         callbacks[`${view}ViewClosed`](5);
