@@ -203,4 +203,44 @@ describe('mlir-pass-dump-parser', () => {
         expect(result['add_kernel'][0].irChanged).toBe(false);
         expect(result['add_kernel'][1].irChanged).toBe(true);
     });
+
+    it('should put the passes of every function in one entry when showing the full module', () => {
+        const output = [
+            {text: "// -----// IR Dump Before CSE (cse) ('func.func' operation: @first) //----- //"},
+            {text: 'func.func @first() {'},
+            {text: "// -----// IR Dump After CSE (cse) ('func.func' operation: @first) //----- //"},
+            {text: 'func.func @first() {'},
+            {text: "// -----// IR Dump Before CSE (cse) ('func.func' operation: @second) //----- //"},
+            {text: 'func.func @second() {'},
+            {text: "// -----// IR Dump After CSE (cse) ('func.func' operation: @second) //----- //"},
+            {text: 'func.func private @second() {'},
+        ];
+        const result = mlirPassDumpParser.process(output, {
+            fullModule: true,
+            filterDebugInfo: false,
+            filterIRMetadata: false,
+            noDiscardValueNames: true,
+            demangle: true,
+            libraryFunctions: false,
+        });
+
+        expect(result).toEqual({
+            '<Full Module>': [
+                {
+                    name: "CSE (cse) ('func.func' operation: @first)",
+                    machine: false,
+                    before: [{text: 'func.func @first() {'}],
+                    after: [{text: 'func.func @first() {'}],
+                    irChanged: false,
+                },
+                {
+                    name: "CSE (cse) ('func.func' operation: @second)",
+                    machine: false,
+                    before: [{text: 'func.func @second() {'}],
+                    after: [{text: 'func.func private @second() {'}],
+                    irChanged: true,
+                },
+            ],
+        });
+    });
 });
