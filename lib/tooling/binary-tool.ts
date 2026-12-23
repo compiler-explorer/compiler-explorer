@@ -1,4 +1,4 @@
-// Copyright (c) 2023, Compiler Explorer Authors
+// Copyright (c) 2026, Compiler Explorer Authors
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -26,18 +26,19 @@ import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js
 import {fileExists} from '../utils.js';
 import {BaseTool} from './base-tool.js';
 
-export class StringsTool extends BaseTool {
+/** A tool that inspects the executable, or the object file if the compilation didn't link one. */
+export class BinaryTool extends BaseTool {
     static get key() {
-        return 'strings-tool';
+        return ['bloaty-tool', 'llvm-dwarfdump-tool', 'nm-tool', 'pahole-tool', 'readelf-tool', 'strings-tool'];
     }
 
     override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
         if (!compilationInfo.filters.binary && !compilationInfo.filters.binaryObject) {
-            return this.createErrorResponse(`${this.tool.name ?? 'Strings'} requires an executable or binary object`);
+            return this.createErrorResponse(`${this.tool.name ?? this.id} requires an executable or binary object`);
         }
-        if (await fileExists(compilationInfo.executableFilename)) {
-            return super.runTool(compilationInfo, compilationInfo.executableFilename, args);
-        }
-        return super.runTool(compilationInfo, compilationInfo.outputFilename, args);
+
+        const {executableFilename, outputFilename} = compilationInfo;
+        const binary = (await fileExists(executableFilename)) ? executableFilename : outputFilename;
+        return super.runTool(compilationInfo, binary, args);
     }
 }
