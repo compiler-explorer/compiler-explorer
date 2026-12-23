@@ -37,7 +37,7 @@ import {IAsmParser} from './asm-parser.interfaces.js';
 import {AsmRegex} from './asmregex.js';
 import {LabelContext, LabelProcessor} from './label-processor.js';
 import {ParsingState} from './parsing-state.js';
-import {SourceHandlerContext, SourceLineHandler} from './source-line-handler.js';
+import {SourceLineHandler} from './source-line-handler.js';
 
 function maybeAddBlank(asm: ParsedAsmResultLine[]) {
     const lastBlank = asm.length === 0 || asm[asm.length - 1].text === '';
@@ -48,7 +48,7 @@ export function truncatedLine(): ParsedAsmResultLine {
     return {text: '[truncated; too many lines]', source: null, labels: []};
 }
 
-export type ParsingContext = {
+type ParsingContext = {
     files: Record<number, string>;
     source: AsmResultSource | undefined | null;
     dontMaskFilenames: boolean;
@@ -103,12 +103,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected instOpcodeRe: RegExp;
     protected commentOnly: RegExp;
     protected commentOnlyNvcc: RegExp;
-    protected sourceTag: RegExp;
-    protected sourceD2Tag: RegExp;
-    protected sourceCVTag: RegExp;
-    protected source6502Dbg: RegExp;
-    protected source6502DbgEnd: RegExp;
-    protected sourceStab: RegExp;
     protected stdInLooking: RegExp;
     protected startBlock: RegExp;
     protected endBlock: RegExp;
@@ -126,8 +120,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
 
         this.handleSource(context, line);
-        this.handleStabs(context, line);
-        this.handle6502(context, line);
 
         this.parsingState.updateSource(context.source);
 
@@ -443,12 +435,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         // - starts with ';;' and the first non-whitespace before end of line is not #
         this.commentOnly = /^\s*(((#|@|\/\/).*)|(\/\*.*\*\/)|(;\s*)|(;[^;].*)|(;;\s*[^\s#].*))$/;
         this.commentOnlyNvcc = /^\s*(((#|;|\/\/).*)|(\/\*.*\*\/))$/;
-        this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;
-        this.sourceD2Tag = /^\s*\.d2line\s+(\d+),?\s*(\d*).*/;
-        this.sourceCVTag = /^\s*\.cv_loc\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+).*/;
-        this.source6502Dbg = /^\s*\.dbg\s+line,\s*"([^"]+)",\s*(\d+)/;
-        this.source6502DbgEnd = /^\s*\.dbg\s+line[^,]/;
-        this.sourceStab = /^\s*\.stabn\s+(\d+),0,(\d+),.*/;
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
         this.startBlock = /\.cfi_startproc\b/;
         this.endBlock = /\.(cfi_endproc|data|text|section)\b/;
@@ -555,7 +541,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return this.labelProcessor.getUsedLabelsInLine(line, this.createLabelContext());
     }
 
-    protected isUserFunctionByLookingAhead(context: ParsingContext, asmLines: string[], idxFrom: number): boolean {
+    private isUserFunctionByLookingAhead(context: ParsingContext, asmLines: string[], idxFrom: number): boolean {
         const funcContext: ParsingContext = {
             files: context.files,
             source: undefined,
@@ -571,44 +557,20 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             if (endprocMatch) return false;
 
             this.handleSource(funcContext, line);
-            this.handleStabs(funcContext, line);
-            this.handle6502(funcContext, line);
 
-            if (funcContext.source?.mainsource) return true;
+            if (this.marksUserFunction(funcContext.source)) return true;
         }
 
         return false;
     }
 
-    protected handleSource(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
-        if (result.source !== undefined) context.source = result.source;
-        if (result.resetPrevLabel) context.prevLabel = '';
+    // Whether a line from this source, seen when looking ahead, makes the whole function the user's
+    protected marksUserFunction(source: AsmResultSource | undefined | null): boolean {
+        return !!source?.mainsource;
     }
 
-    protected handleStabs(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
-        if (result.source !== undefined) context.source = result.source;
-        if (result.resetPrevLabel) context.prevLabel = '';
-    }
-
-    protected handle6502(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
+    private handleSource(context: ParsingContext, line: string) {
+        const result = this.sourceLineHandler.processSourceLine(line, context);
         if (result.source !== undefined) context.source = result.source;
         if (result.resetPrevLabel) context.prevLabel = '';
     }
