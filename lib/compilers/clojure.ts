@@ -98,15 +98,35 @@ export class ClojureCompiler extends JavaCompiler {
         return fs.readdir(dirPath, {recursive: true});
     }
 
+    // Clojure's own jars, as resolved by its command line tool
+    async getClojureRuntimeClasspath(compiler: string, execOptions: ExecutionOptionsWithEnv): Promise<string> {
+        const pathOption = ['-Sdeps', this.defaultDeps, '-Spath'];
+        const output = await this.exec(compiler, pathOption, execOptions);
+        return output.stdout.trim();
+    }
+
     async getClojureClasspathArgument(
         dirPath: string,
         compiler: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<string[]> {
-        const pathOption = ['-Sdeps', this.defaultDeps, '-Spath'];
-        const output = await this.exec(compiler, pathOption, execOptions);
-        const cp = dirPath + ':' + output.stdout.trim();
+        const cp = dirPath + ':' + (await this.getClojureRuntimeClasspath(compiler, execOptions));
         return ['-Scp', cp];
+    }
+
+    // The same as Scala and Kotlin: with Java's 256K, a plain recursive function overflows before 1000 calls
+    override getExecutionThreadStackSize(): string {
+        return '512K';
+    }
+
+    override async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
+        const execOptions = this.getDefaultExecOptions();
+        execOptions.customCwd = dirPath;
+        execOptions.env.CLJ_CACHE = dirPath;
+        const runtimeClasspath = await this.getClojureRuntimeClasspath(this.compiler.exe, execOptions);
+        // Clojure compiles into "classes" below dirPath, which is the program's working directory. A relative path
+        // also works when a sandbox remaps dirPath.
+        return ['-cp', `classes:${runtimeClasspath}`, await this.getMainClassName(dirPath), ...programArgs];
     }
 
     override async runCompiler(
