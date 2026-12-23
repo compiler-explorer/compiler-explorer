@@ -56,6 +56,11 @@ describe('Basic compiler setup', () => {
         new JavaCompiler(info, env);
     });
 
+    it('should give programs a big enough thread stack for JDK 8', () => {
+        // JDK 8 refuses to start with less than 228K
+        expect(new JavaCompiler(info, env).getExecutionThreadStackSize()).toBe('256K');
+    });
+
     it('should ignore second param for getOutputFilename', () => {
         // Because javac produces a class files based on user provided class names,
         // it's not possible to determine the main class file before compilation/parsing
