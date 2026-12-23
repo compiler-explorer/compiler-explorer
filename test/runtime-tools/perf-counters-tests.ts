@@ -55,6 +55,7 @@ const counters: PerfCounter[] = [
 const settings: PerfSettings = {
     recordPath: '/var/lib/ce-perf/perf',
     annotatePath: '/usr/bin/perf',
+    addr2linePath: '/usr/bin/addr2line',
     annotateTimeoutMs: 2000,
     counters,
     countersPeriodNs: 1000000,

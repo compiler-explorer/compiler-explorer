@@ -24,6 +24,7 @@
 
 import type {
     BenchmarkFunctions,
+    LineSamples,
     PerfFunctionRow,
     PerfFunctionsBlock,
 } from '../types/execution/perf-functions.interfaces.js';
@@ -39,6 +40,20 @@ function isRow(row: any): row is PerfFunctionRow {
         row.samples > 0 &&
         typeof row.own === 'boolean'
     );
+}
+
+function linesOf(lines: any): {lines?: LineSamples[]} {
+    if (!Array.isArray(lines)) return {};
+    const valid = lines.filter(
+        entry =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            Number.isInteger(entry.line) &&
+            entry.line > 0 &&
+            Number.isInteger(entry.samples) &&
+            entry.samples > 0,
+    );
+    return valid.length > 0 ? {lines: valid} : {};
 }
 
 /** The server's table of where a run's samples were taken (see PerfFunctionsBlock), or nothing if it isn't one. */
@@ -58,13 +73,15 @@ export function parsePerfFunctions(text: string): PerfFunctionsBlock | undefined
             if (typeof entry !== 'object' || entry === null || typeof entry.name !== 'string') return [];
             if (!Number.isInteger(entry.samples) || entry.samples <= 0 || !Array.isArray(entry.functions)) return [];
             const rows: PerfFunctionRow[] = entry.functions.filter(isRow);
-            return rows.length > 0 ? [{name: entry.name, samples: entry.samples, functions: rows}] : [];
+            if (rows.length === 0) return [];
+            return [{name: entry.name, samples: entry.samples, functions: rows, ...linesOf(entry.lines)}];
         },
     );
     return {
         event: block.event,
         samples: block.samples,
         functions,
+        ...linesOf(block.lines),
         ...(benchmarks.length > 0 && {benchmarks}),
     };
 }
@@ -155,6 +172,51 @@ export function functionTableRows(
         });
     }
     return rows;
+}
+
+export type SourceLineCost = {
+    line: number;
+    // Of the samples of the run or the benchmark.
+    percent: number;
+    // Time per iteration for a benchmark whose CPU time is known, the share otherwise.
+    amount: string;
+    // How much of that is not in calls, if there are any.
+    detail: string;
+    title: string;
+};
+
+export type SourceLineCosts = {
+    lines: SourceLineCost[];
+    // How much of the whole is on these lines.
+    summary: string;
+};
+
+// A line with less than this share of the samples has too few to say anything about.
+const MIN_LINE_PERCENT = 0.5;
+
+/** What each line of the source cost, in the whole run or in one benchmark. Nothing if the server couldn't tell. */
+export function sourceLineCosts(block: PerfFunctionsBlock, scope?: FunctionTableScope): SourceLineCosts | undefined {
+    const benchmark = scope && block.benchmarks?.find(entry => entry.name === scope.name);
+    if (!block.lines) return undefined;
+    // A benchmark can have none of its samples on the source's lines, when the rest of the run has some.
+    const {samples, lines = []} = benchmark ?? block;
+    const cpuNs = benchmark ? scope?.cpuNs : undefined;
+    const amount = (count: number) =>
+        cpuNs === undefined ? shareOf(count, samples) : formatNs((count / samples) * cpuNs);
+    const of = benchmark ? benchmark.name : 'the whole run';
+    const onLines = lines.reduce((sum, entry) => sum + entry.samples, 0);
+    return {
+        lines: lines.flatMap(({line, samples: count}) => {
+            const percent = (100 * count) / samples;
+            if (percent < MIN_LINE_PERCENT) return [];
+            const time = cpuNs === undefined ? '' : `, about ${amount(count)} per iteration`;
+            const title = `${shareOf(count, samples)} of the samples of ${of}${time}. Functions called from here are not included.`;
+            return [{line, percent, amount: amount(count), detail: '', title}];
+        }),
+        summary:
+            `The lines of the source account for ${shareOf(onLines, samples)} of ${of}.` +
+            (onLines < samples * 0.995 ? ' The rest was in functions that were called rather than inlined.' : ''),
+    };
 }
 
 export const COMPARE_NONE_LABEL = 'Compare with...';

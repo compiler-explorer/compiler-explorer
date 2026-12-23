@@ -35,6 +35,7 @@ import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PerfDataFilename, PerfSettings} from './perf.js';
 import {parseTimeNs, TimedSpan, TimedSpans} from './perf-counters.js';
+import {lineSamples, sourceLinesOf} from './perf-lines.js';
 
 const MAX_REPORT_OUTPUT = 2 * 1024 * 1024;
 // A line for each sample, with the function's whole name on it. More than this and the run goes without the split.
@@ -108,14 +109,16 @@ export function parsePerfReports(byObject: string, byFunction: string, ownDso: s
     };
 }
 
-export type FunctionSample = {tid: string; timeNs: number; dso: string; name: string};
+// With the sample's offset in the object's file, if perf knows it.
+export type FunctionSample = {tid: string; timeNs: number; dso: string; name: string; offset?: number};
 
-// `  12345 4018452.613080724:      7360a6997de5 mix(double) (/tmp/home/bench)`: the thread, the time, the address, the
-// function ([unknown] if it has no name) and, in the last brackets, the object.
-const SAMPLE = /^\s*(\d+)\s+(\d+\.\d+):\s+[0-9a-f]+\s+(.*) \(([^()]*)\)$/;
+// `  12345 4018452.613080724:      7360a6997de5 mix(double) (/tmp/home/bench+0x5de5)`: the thread, the time, the
+// address, the function ([unknown] if it has no name) and, in the last brackets, the object and the offset in it.
+// A path can have brackets itself: that of a file which is gone, as a JIT compiler's can be, has ` (deleted)` after it.
+const SAMPLE = /^\s*(\d+)\s+(\d+\.\d+):\s+[0-9a-f]+\s+(.*) \((\/.*?|[^()]*?)(?:\+0x([0-9a-f]+))?\)$/;
 
 /**
- * Reads the output of `perf script --ns -F tid,time,ip,sym,dso`. The object is named as the report names it: by its
+ * Reads the output of `perf script --ns -F tid,time,ip,sym,dso,dsoff`. The object is named as the report names it: by its
  * file name. Returns undefined if a line is not in that form.
  */
 export function parseFunctionSamples(text: string): FunctionSample[] | undefined {
@@ -125,15 +128,26 @@ export function parseFunctionSamples(text: string): FunctionSample[] | undefined
         // The end is looked at first, since the pattern is slow on a very long line that has another.
         const match = line.endsWith(')') ? SAMPLE.exec(line) : null;
         if (!match) return undefined;
-        const [, tid, time, symbol, object] = match;
+        const [, tid, time, symbol, object, offset] = match;
         samples.push({
             tid,
             timeNs: parseTimeNs(time),
             dso: object.startsWith('/') ? path.basename(object) : object,
             name: symbol === '[unknown]' ? '' : symbol,
+            ...(offset !== undefined && {offset: Number.parseInt(offset, 16)}),
         });
     }
     return samples;
+}
+
+function countLine<K>(lines: Map<K, Map<number, number>>, key: K, line: number | undefined): void {
+    if (line === undefined) return;
+    let counts = lines.get(key);
+    if (!counts) {
+        counts = new Map();
+        lines.set(key, counts);
+    }
+    counts.set(line, (counts.get(line) ?? 0) + 1);
 }
 
 /**
@@ -141,7 +155,12 @@ export function parseFunctionSamples(text: string): FunctionSample[] | undefined
  * was in one of the benchmark's timed spans when it was taken, so set-up, calibration's own set-up and anything
  * between benchmarks belong to none. Benchmarks are in the order their spans were given, which is the order they ran.
  */
-export function splitByBenchmark(samples: FunctionSample[], spans: TimedSpans, ownDso: string): BenchmarkFunctions[] {
+export function splitByBenchmark(
+    samples: FunctionSample[],
+    spans: TimedSpans,
+    ownDso: string,
+    lineOf: (sample: FunctionSample) => number | undefined = () => undefined,
+): BenchmarkFunctions[] {
     type Owned = TimedSpan & {benchmark: string};
     const byThread = new Map<number, Owned[]>();
     for (const [benchmark, list] of spans.benchmarks) {
@@ -155,6 +174,7 @@ export function splitByBenchmark(samples: FunctionSample[], spans: TimedSpans, o
     for (const thread of byThread.values()) thread.sort((a, b) => a.startNs - b.startNs);
 
     const counts = new Map<string, Map<string, PerfFunctionRow>>();
+    const lines = new Map<string, Map<number, number>>();
     for (const sample of samples) {
         const index = spans.threads.get(sample.tid);
         const thread = index === undefined ? undefined : byThread.get(index);
@@ -179,6 +199,7 @@ export function splitByBenchmark(samples: FunctionSample[], spans: TimedSpans, o
         const row = rows.get(key);
         if (row) row.samples++;
         else rows.set(key, {dso: sample.dso, name: sample.name, samples: 1, own: sample.dso === ownDso});
+        countLine(lines, span.benchmark, lineOf(sample));
     }
 
     const benchmarks: BenchmarkFunctions[] = [];
@@ -191,18 +212,17 @@ export function splitByBenchmark(samples: FunctionSample[], spans: TimedSpans, o
             name,
             samples: total,
             functions: listedRows(rows, total, MAX_BENCHMARK_ROWS),
+            ...(lines.has(name) && {lines: lineSamples(lines.get(name)!)}),
         });
     }
     return benchmarks;
 }
 
-// The split by benchmark, or nothing if perf's list of samples could not be had. The table goes back without it.
-async function benchmarksOf(
+// Every sample, or nothing if perf's list of them could not be had. The table goes back without the split.
+async function samplesFrom(
     script: Promise<Awaited<ReturnType<typeof exec.execute>>>,
-    spans: TimedSpans,
-    ownDso: string,
     result: CompilationResult,
-): Promise<BenchmarkFunctions[] | undefined> {
+): Promise<FunctionSample[] | undefined> {
     let listed: Awaited<ReturnType<typeof exec.execute>>;
     try {
         listed = await script;
@@ -226,14 +246,14 @@ async function benchmarksOf(
         logger.warn('Could not read the output of perf script');
         return undefined;
     }
-    return splitByBenchmark(samples, spans, ownDso);
+    return samples;
 }
 
 /**
  * Adds where the run's samples were taken, by function, in the program's own binary and in the libraries it called:
  * the annotation shows only the program's own code, and a benchmark can spend most of its time outside it. Where the
  * hardware counters found when each benchmark's timing loops ran (`spans`), the samples are also told apart by
- * benchmark.
+ * benchmark, and with perf's annotation, by line of the source.
  */
 export async function addPerfFunctions(
     result: CompilationResult,
@@ -242,6 +262,7 @@ export async function addPerfFunctions(
     perf: PerfSettings,
     timeoutMs: number,
     spans?: Promise<TimedSpans | undefined>,
+    annotation?: Promise<string | undefined>,
 ): Promise<void> {
     const report = (sort: string, fields: string, ...more: string[]) =>
         exec.execute(
@@ -278,7 +299,7 @@ export async function addPerfFunctions(
     const data = path.join(homeDir, PerfDataFilename);
     // Started along with the reports, though it is only of use if the counters turn out to have the spans.
     const script = spans
-        ? exec.execute(perf.annotatePath, ['script', '-i', data, '--ns', '-F', 'tid,time,ip,sym,dso'], options)
+        ? exec.execute(perf.annotatePath, ['script', '-i', data, '--ns', '-F', 'tid,time,ip,sym,dso,dsoff'], options)
         : undefined;
     // Its failure is dealt with where it is awaited, which a failed report never gets to.
     script?.catch(() => {});
@@ -307,8 +328,21 @@ export async function addPerfFunctions(
     if (!block) return;
     const timed = await spans;
     if (script && timed && timed.benchmarks.size > 0) {
-        const benchmarks = await benchmarksOf(script, timed, path.basename(executable), result);
-        if (benchmarks && benchmarks.length > 0) block.benchmarks = benchmarks;
+        const ownDso = path.basename(executable);
+        const samples = (await samplesFrom(script, result)) ?? [];
+        const offsets = samples.flatMap(({dso, offset}) => (dso === ownDso && offset !== undefined ? [offset] : []));
+        const annotated = await annotation;
+        const lines =
+            annotated && offsets.length > 0
+                ? await sourceLinesOf(offsets, annotated, executable, homeDir, perf, timeoutMs)
+                : undefined;
+        const lineOf = (sample: FunctionSample) =>
+            sample.dso === ownDso && sample.offset !== undefined ? lines?.get(sample.offset) : undefined;
+        const wholeRun = new Map<string, Map<number, number>>();
+        for (const sample of samples) countLine(wholeRun, ownDso, lineOf(sample));
+        if (wholeRun.size > 0) block.lines = lineSamples(wholeRun.get(ownDso)!);
+        const benchmarks = splitByBenchmark(samples, timed, ownDso, lineOf);
+        if (benchmarks.length > 0) block.benchmarks = benchmarks;
     }
     if (!result.artifacts) result.artifacts = [];
     result.artifacts.push({

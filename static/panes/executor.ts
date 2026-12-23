@@ -76,7 +76,7 @@ function makeAnsiToHtml(color?: string): AnsiToHtml {
 
 export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
-    private sourceEditorId: number | null;
+    protected sourceEditorId: number | null;
     private sourceTreeId: number | null;
     protected id: number;
     private deferCompiles: boolean;

@@ -41,6 +41,9 @@ import {PPOptions} from './panes/pp-view.interfaces.js';
 import {SiteSettings} from './settings.js';
 import {Theme} from './themes.js';
 
+/** One line's share of the time: a heat level from 1 to 5, or 0 for next to none, the amount and what to say about it. */
+export type SourceCostLine = {line: number; heat: number; amount: string; detail: string; title: string};
+
 // This list comes from executing
 // grep -rPo "eventHub\.(on|emit)\('.*'," static/ | cut -d "'" -f2 | sort | uniq
 export type EventMap = {
@@ -89,6 +92,8 @@ export type EventMap = {
     displaySharingPopover: () => void;
     editor: (editorId: number, source: string, name: string) => void;
     editorChange: (editorId: number, source: string, langId: string, compilerId?: number) => void;
+    /** What the lines of an editor's source cost, as a benchmark pane measured it; none takes that pane's away. */
+    sourceCosts: (editorId: number, executorId: number, lines: SourceCostLine[]) => void;
     editorClose: (editorId: number) => void;
     editorDisplayFlow: (editorId: number, flow: MessageWithLocation[]) => void;
     editorLinkLine: (editorId: number, lineNumber: number, colBegin: number, colEnd: number, reveal: boolean) => void;

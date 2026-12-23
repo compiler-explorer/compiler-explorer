@@ -108,6 +108,9 @@ mixin chartOption(attr, value, text, title)
         label.benchmark-perf-compare-label.d-none
           span Compare with
           select.form-select.form-select-sm.benchmark-perf-compare
+        label.benchmark-source-costs-label.d-none(title="Color the lines of the editor by the time spent in them, with library code inlined into a line counted on it. A sample is counted on the instruction that ran before the one perf names, which is the one the program was waiting for")
+          input.form-check-input.benchmark-source-costs(type="checkbox")
+          span Show in source
       .benchmark-perf-functions.d-none
         table.table.table-sm.benchmark-perf-function-table
           thead

@@ -392,9 +392,10 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             // The counters find when each benchmark's timing loops ran, which the functions are told apart by.
             const counted =
                 perf.counters.length > 0 ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs) : undefined;
+            const annotated = addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs);
             await Promise.all([
-                addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                addPerfFunctions(processed, executable, homeDir, perf, annotateTimeoutMs, counted),
+                annotated,
+                addPerfFunctions(processed, executable, homeDir, perf, annotateTimeoutMs, counted, annotated),
                 counted,
             ]);
         }

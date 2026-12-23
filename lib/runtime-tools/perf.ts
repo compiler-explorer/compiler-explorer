@@ -42,6 +42,8 @@ export type PerfSettings = {
     recordPath: string;
     // The perf that annotates. Reading the recording needs no privileges, and this one runs in a jail.
     annotatePath: string;
+    // Finds the source lines of the samples, and what is inlined there. It runs in the same jail.
+    addr2linePath: string;
     annotateTimeoutMs: number;
     // Hardware events to count per benchmark; none leaves the run as it was.
     counters: PerfCounter[];
@@ -62,6 +64,7 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
     return {
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
+        addr2linePath: ceProps<string>('perfAddr2linePath', '/usr/bin/addr2line'),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
         counters: getPerfCounters(ceProps),
         countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
@@ -122,6 +125,7 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
  * Adds perf's annotation of the hottest functions in the program's own binary (each with at least 1% of the samples),
  * as `perf annotate --stdio` prints them. Each function's header names the event that was sampled: the host can ask
  * for one other than cycles, and perf counts task-clock instead of cycles where the machine has no hardware counters.
+ * Returns the annotation, if there is one.
  */
 export async function addPerfAnnotation(
     result: CompilationResult,
@@ -129,7 +133,7 @@ export async function addPerfAnnotation(
     homeDir: string,
     perf: PerfSettings,
     timeoutMs: number,
-): Promise<void> {
+): Promise<string | undefined> {
     const args = [
         'annotate',
         '-i',
@@ -158,16 +162,16 @@ export async function addPerfAnnotation(
         // The benchmark's own results are still good, so they go back without the annotation.
         logger.error('Could not run perf annotate:', e);
         result.okToCache = false;
-        return;
+        return undefined;
     }
     if (annotated.code !== 0) {
         logger.warn(`perf annotate failed with code ${annotated.code}: ${annotated.stderr.trim()}`);
         // A rerun might well annotate, so don't let the cache keep this result without one.
         result.okToCache = false;
-        return;
+        return undefined;
     }
     // Nothing in the program's own binary took 1% of the samples, e.g. because it stopped before it got going.
-    if (!annotated.stdout.trim()) return;
+    if (!annotated.stdout.trim()) return undefined;
     if (!result.artifacts) result.artifacts = [];
     result.artifacts.push({
         content: Buffer.from(annotated.stdout).toString('base64'),
@@ -175,4 +179,5 @@ export async function addPerfAnnotation(
         name: 'perf-annotate.txt',
         title: 'perf annotation',
     });
+    return annotated.stdout;
 }

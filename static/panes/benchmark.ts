@@ -40,6 +40,7 @@ import {
     parsePerfFunctions,
     SHARE_TITLE_BENCHMARK,
     SHARE_TITLE_RUN,
+    sourceLineCosts,
     TIME_TITLE,
     UNLISTED_TIME,
     UNLISTED_TITLE,
@@ -90,6 +91,7 @@ import type {PerfFunctionsBlock} from '../../types/execution/perf-functions.inte
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
 import type {StatusWording} from '../compiler-service.js';
+import type {SourceCostLine} from '../event-map.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
@@ -119,6 +121,8 @@ export type BenchmarkState = ExecutorState & {
     perfEvent?: string;
     // The benchmark pane these results are shown beside, by its id.
     comparePane?: number;
+    // Whether the editor's lines are coloured by their time while the annotation is on show.
+    showSourceCosts?: boolean;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -259,6 +263,10 @@ export class Benchmark extends Executor {
     // The other panes that run programs, by id. Only those with benchmark results can be compared with.
     private otherPanes = new Map<number, OtherPane>();
     private comparePane?: number;
+    private showSourceCosts = true;
+    // The code of the latest run, whose lines the costs are of, and what the editor was last told.
+    private ranSource?: string;
+    private sentCosts = '[]';
     private perfFunction = 0;
     // The name of the function that the user picked, if any, which is then the one on show in every run that has it.
     private perfPicked?: string;
@@ -283,6 +291,7 @@ export class Benchmark extends Executor {
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.perfEvent = offeredPerfEvent(state.perfEvent, options.benchmarkPerfEvents);
         this.comparePane = state.comparePane;
+        this.showSourceCosts = state.showSourceCosts ?? true;
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -484,6 +493,10 @@ export class Benchmark extends Executor {
             this.perfCompare = undefined;
             this.onUserChange();
         });
+        this.resultsRoot.find('.benchmark-source-costs').on('click', () => {
+            this.showSourceCosts = !this.showSourceCosts;
+            this.onUserChange();
+        });
         this.resultsRoot.find('.benchmark-perf-compare').on('change', e => {
             const choice = String($(e.target).val());
             // The same benchmark in the other pane is what is shown anyway, and then follows the benchmark picked.
@@ -589,6 +602,7 @@ export class Benchmark extends Executor {
         // The pane can close while its run is still going.
         if (this.closed) return;
         super.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
+        this.ranSource = this.madeFrom.get(request)?.source ?? request.source;
         const exec = Benchmark.executionOf(result);
         const run = Benchmark.readRun(exec);
         this.parsed = run.parsed;
@@ -631,6 +645,7 @@ export class Benchmark extends Executor {
             timeMetric: this.timeMetric,
             perfEvent: this.perfEvent,
             comparePane: this.comparePane,
+            showSourceCosts: this.showSourceCosts,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -684,6 +699,7 @@ export class Benchmark extends Executor {
 
     override close(): void {
         this.closed = true;
+        this.sendSourceCosts([]);
         this.chart?.destroy();
         this.chart = undefined;
         this.perfEditor?.dispose();
@@ -705,6 +721,8 @@ export class Benchmark extends Executor {
 
     override onEditorChange(editor: number, source: string, langId: string, compilerId?: number): void {
         super.onEditorChange(editor, source, langId, compilerId);
+        // The costs are of the code that ran, so an edit takes them away until it runs again or is undone.
+        this.renderSourceCosts();
         if (!this.archived) return;
         // The editor's first broadcast is the code the link converted to.
         if (this.archiveSource === undefined && this.source) {
@@ -883,6 +901,7 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
         const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
         this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
+        if (!perf) this.renderSourceCosts();
         if (rows.length === 0 || perf) {
             this.chart?.destroy();
             this.chart = undefined;
@@ -976,8 +995,8 @@ export class Benchmark extends Executor {
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
         this.perfFunction = functionOnShow(functions, this.perfFunction, this.perfPicked);
         this.renderPerfFunctions(this.showingArchive() ? undefined : this.liveFunctions, functions);
-        const warning = this.functionCompareWarning();
-        if (warning) root.find('.benchmark-perf-status').text(`${status} ${warning}`);
+        const notes = [status, this.renderSourceCosts(), this.functionCompareWarning()].filter(Boolean);
+        root.find('.benchmark-perf-status').text(notes.join(' '));
         if (functions.length === 0) return;
 
         if (this.perfListed !== functions) {
@@ -1021,6 +1040,42 @@ export class Benchmark extends Executor {
         this.perfEditor.setValue(fn.lines.map(line => line.text).join('\n'));
         this.perfDecorations?.set(Benchmark.perfDecorations(fn));
         if (fn.hottest !== undefined) this.perfEditor.revealLineInCenter(fn.hottest + 1);
+    }
+
+    private sendSourceCosts(lines: SourceCostLine[]): void {
+        const sent = JSON.stringify(lines);
+        if (this.sourceEditorId === null || sent === this.sentCosts) return;
+        this.sentCosts = sent;
+        this.eventHub.emit('sourceCosts', this.sourceEditorId, this.id, lines);
+    }
+
+    // Colours the editor's lines by their time while this pane's annotation is on show. Returns what to say about them.
+    private renderSourceCosts(): string | undefined {
+        const showing = this.showingPerf() && !this.showingArchive() && this.sourceEditorId !== null;
+        const block = showing ? this.liveFunctions : undefined;
+        const cpuNs = this.perfScope === undefined ? undefined : this.cpuNsOf(this.perfScope);
+        const costs = block && sourceLineCosts(block, this.perfScope ? {name: this.perfScope, cpuNs} : undefined);
+        this.resultsRoot
+            .find('.benchmark-source-costs')
+            .toggleClass('d-none', !costs)
+            .toggleClass('active', this.showSourceCosts)
+            .attr('aria-pressed', String(this.showSourceCosts));
+        const current = this.ranSource !== undefined && sameSource(this.source, this.ranSource);
+        if (!costs || !this.showSourceCosts || !current) {
+            this.sendSourceCosts([]);
+            return undefined;
+        }
+        this.sendSourceCosts(
+            costs.lines.map(({line, percent, amount, detail, title}) => ({
+                line,
+                heat: heatLevel(percent),
+                amount,
+                detail,
+                // Another pane's costs can take their place.
+                title: this.otherPanes.size > 0 ? `${title} (${this.paneLabel(this.id)})` : title,
+            })),
+        );
+        return costs.summary;
     }
 
     // What a profile opens on. In the shares of a whole run the benchmarks count by how long each was run for.

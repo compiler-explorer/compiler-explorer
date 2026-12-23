@@ -169,3 +169,9 @@ export function* zip<T>(a: T[], b: T[]) {
 export function returnCodeText(label: string, result: {code: number; timedOut?: boolean}) {
     return `${label}: ${result.code}${result.timedOut ? ' (timed out)' : ''}`;
 }
+
+/** Text for where Monaco takes Markdown, such as a hover message, which shows it as it is. */
+export function escapeMarkdown(text: string): string {
+    // Also what makes a bare address or email a link.
+    return text.replace(/[!-/:-@[-`{-~]/g, '\\$&');
+}

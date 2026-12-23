@@ -49,6 +49,7 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 const settings: PerfSettings = {
     recordPath: '/var/lib/ce-perf/perf',
     annotatePath: '/usr/bin/perf',
+    addr2linePath: '/usr/bin/addr2line',
     annotateTimeoutMs: 2000,
     counters: [],
     countersPeriodNs: 1000000,
@@ -289,6 +290,9 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             scriptLine(4321, '4018452.613330001', 'mix(double)', '/tmp/home/bench'),
             scriptLine(4322, '4018452.613580000', `${SORT_LOOP}`, '/tmp/home/bench'),
             scriptLine(4321, '4018452.613830000', '[unknown]', '[unknown]'),
+            // A path with brackets, and what a JIT compiler made, in a file that is gone.
+            scriptLine(4321, '4018452.613835000', 'f(int)', '/tmp/home/lib (1).so+0x10'),
+            scriptLine(4321, '4018452.613840000', '[unknown]', '/memfd:jit (deleted)+0x7'),
             '',
         ].join('\n');
         expect(parseFunctionSamples(text)).toEqual([
@@ -296,6 +300,8 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             {tid: '4321', timeNs: 4018452613330001, dso: 'bench', name: 'mix(double)'},
             {tid: '4322', timeNs: 4018452613580000, dso: 'bench', name: SORT_LOOP},
             {tid: '4321', timeNs: 4018452613830000, dso: '[unknown]', name: ''},
+            {tid: '4321', timeNs: 4018452613835000, dso: 'lib (1).so', name: 'f(int)', offset: 16},
+            {tid: '4321', timeNs: 4018452613840000, dso: 'memfd:jit (deleted)', name: '', offset: 7},
         ]);
         expect(parseFunctionSamples('')).toEqual([]);
         expect(parseFunctionSamples('not a sample\n')).toBeUndefined();
@@ -404,7 +410,7 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             path.join('/tmp/home', 'perf.data'),
             '--ns',
             '-F',
-            'tid,time,ip,sym,dso',
+            'tid,time,ip,sym,dso,dsoff',
         ]);
         expect(script[2]).toMatchObject({customCwd: '/tmp/home', appHome: '/tmp/home', timeoutMs: 1500});
         expect(script[2]?.env).toMatchObject({PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'});

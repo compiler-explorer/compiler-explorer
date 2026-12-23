@@ -33,6 +33,9 @@ export type PerfFunctionRow = {
     own: boolean;
 };
 
+/** The samples taken in code from one line of the editor's source, including library code inlined into it. */
+export type LineSamples = {line: number; samples: number};
+
 /** Where a benchmark run's samples were taken, by function: the content of a perffunctions artifact. */
 export type PerfFunctionsBlock = {
     // The event perf sampled, as it names it, e.g. cycles:u.
@@ -41,6 +44,9 @@ export type PerfFunctionsBlock = {
     samples: number;
     // The biggest rows first.
     functions: PerfFunctionRow[];
+    // By line of the source, where that is known. Code called from a line is not counted on it, so these add up to less
+    // than all the samples.
+    lines?: LineSamples[];
     // The same for each benchmark the samples could be told apart for, in the order they ran; absent if none could.
     benchmarks?: BenchmarkFunctions[];
 };
@@ -51,4 +57,5 @@ export type BenchmarkFunctions = {
     name: string;
     samples: number;
     functions: PerfFunctionRow[];
+    lines?: LineSamples[];
 };
