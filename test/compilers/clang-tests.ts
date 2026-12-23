@@ -27,6 +27,7 @@ import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
+import {cmakeBuildSystem} from '../../lib/build-systems/index.js';
 import {ClangCompiler, ClangCudaCompiler} from '../../lib/compilers/index.js';
 import {splitArguments} from '../../shared/common-utils.js';
 import {makeCompilationEnvironment} from '../utils.js';
@@ -282,6 +283,8 @@ describe('clang-cuda tests', () => {
                 remote: true,
                 lang: 'cuda',
                 ldPath: [],
+                libPath: [],
+                envVars: [],
                 options,
             } as any,
             makeCompilationEnvironment({languages}),
@@ -290,9 +293,9 @@ describe('clang-cuda tests', () => {
 
     it('names the cuda toolkit root from the compiler options', () => {
         const compiler = makeCompiler('--cuda-path=/opt/compiler-explorer/cuda/12.5.1 --cuda-gpu-arch=sm_90');
-        expect(compiler.getExtraCMakeArgs(request())).toEqual([
+        expect(compiler.getExtraCMakeArgs(request())).toContain(
             '-DCUDAToolkit_ROOT=/opt/compiler-explorer/cuda/12.5.1',
-        ]);
+        );
     });
 
     it("prefers the user's cuda path over the compiler's", () => {
@@ -303,7 +306,29 @@ describe('clang-cuda tests', () => {
     });
 
     it('adds nothing when no cuda path is given', () => {
-        expect(makeCompiler('--cuda-gpu-arch=sm_90').getExtraCMakeArgs(request())).toEqual([]);
+        expect(makeCompiler('').getExtraCMakeArgs(request())).toEqual([]);
+    });
+
+    it.each([
+        ['', '90'],
+        ['--offload-arch=sm_75', '75'],
+        ['--cuda-gpu-arch=sm_120a', '120a'],
+        ['--offload-arch=sm_75,sm_80 --offload-arch=sm_90', '75;80;90'],
+    ])('gives CMake, and not the flags, the GPU architecture: "%s"', async (userOptions, expected) => {
+        const env = makeCompilationEnvironment({languages, props: {cmake: 'cmake'}});
+        const compiler = makeCompiler('--cuda-gpu-arch=sm_90 --cuda-device-only');
+        const options = [...splitArguments(userOptions), '-O2'];
+        const plan = await cmakeBuildSystem.getBuildPlan({
+            compiler,
+            env,
+            dirPath: '/tmp/project',
+            buildPath: '/tmp/project/build',
+            parsedRequest: {options, backendOptions: {}},
+            libsAndOptions: {libraries: [], options},
+            buildSystemArgs: ['-DUSER=1'],
+        } as any);
+        expect(plan.steps[0].args).toEqual([`-DCMAKE_CUDA_ARCHITECTURES=${expected}`, '-DUSER=1', '..']);
+        for (const step of plan.steps) expect(step.execParams.env.CUDAFLAGS).toEqual('--cuda-device-only -O2');
     });
 
     it.each([
