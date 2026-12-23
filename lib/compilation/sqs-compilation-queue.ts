@@ -40,7 +40,7 @@ import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
-import {asRequestId, logger, withRequestId} from '../logger.js';
+import {asRequestId, logger, quoteRequestId, withRequestId} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -484,7 +484,7 @@ export async function sendCompilationResultViaWebsocket(
                 );
                 webResult = {
                     code: -1,
-                    stderr: [{text: 'The compilation result was too large to return'}],
+                    stderr: [{text: quoteRequestId('The compilation result was too large to return')}],
                     stdout: [],
                     okToCache: false,
                     timedOut: false,
@@ -588,6 +588,7 @@ async function compileRequest(
         if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
     };
 
+    let understood = false;
     try {
         // Inside the try: an unknown build system is reported to the user like any other failed compilation.
         const buildSystem = getRequestedBuildSystem(msg);
@@ -606,6 +607,7 @@ async function compileRequest(
             compiler,
             buildSystem,
         );
+        understood = true;
 
         let result: CompilationResult;
         const files = (msg.files || []) as FiledataPair[];
@@ -689,7 +691,7 @@ async function compileRequest(
 
         const errorResult: CompilationResult = {
             code: -1,
-            stderr: [{text: errorMessage}],
+            stderr: [{text: understood ? quoteRequestId(errorMessage) : errorMessage}],
             stdout: [],
             okToCache: false,
             timedOut: false,

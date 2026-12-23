@@ -128,7 +128,7 @@ import {InstructionSets} from './instructionsets.js';
 import {languages} from './languages.js';
 import {LlvmAstParser} from './llvm-ast.js';
 import {LlvmIrParser} from './llvm-ir.js';
-import {logger} from './logger.js';
+import {logger, quoteRequestId} from './logger.js';
 import {BaseObjdumper, getObjdumperTypeByKey} from './objdumper/index.js';
 import {LlvmObjdumper} from './objdumper/llvm.js';
 import {ClientOptionsType, OptionsHandlerLibrary, VersionInfo} from './options-handler.js';
@@ -249,7 +249,7 @@ export type UpstreamCompile = {extraUnits?: FiledataPair[]};
 
 // The machine that runs it fetches the build from the executable cache, so without it there is nothing to send.
 function packageNotStoredMessage(execTriple: BaseExecutionTriple): string {
-    return `Could not prepare the program to run on ${execTriple.toString()}.`;
+    return quoteRequestId(`Could not prepare the program to run on ${execTriple.toString()}.`);
 }
 
 export function completedExecution(result: CompilationResult): StartedExecution {

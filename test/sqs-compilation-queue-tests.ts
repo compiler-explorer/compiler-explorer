@@ -425,4 +425,26 @@ describe('A compilation worker logging a request', () => {
         expect(await idWhileCompiling({guid: 'a-guid'})).toEqual('a-guid');
         expect(await idWhileCompiling({guid: 'a-guid', requestId: 'not an id'})).toEqual('a-guid');
     });
+
+    it('quotes the id in an error of ours, but not for a request it could not use', async () => {
+        const errorFor = async (env: any) => {
+            const send = vi.fn();
+            const sender = {isReadyForNewMessages: () => true, send} as any;
+            const queue = {pop: async () => ({guid: 'g', requestId: 'an-id', headers: {}, compilerId: 'x', lang: 'y'})};
+            await doOneCompilation(queue as any, env, sender, () => {});
+            return send.mock.calls[0][1].stderr[0].text;
+        };
+        vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, backendOptions: {}} as any);
+        const failing = {
+            findCompiler: () => ({lang: {id: 'c++'}, getInfo: () => ({id: 'x'}), getDefaultFilters: () => ({})}),
+            statsNoter: {
+                noteCompilation: () => {
+                    throw new Error('broken');
+                },
+            },
+        };
+
+        expect(await errorFor(failing)).toEqual('broken (request id an-id)');
+        expect(await errorFor({findCompiler: () => undefined})).toEqual('Compiler with ID x not found for language y');
+    });
 });

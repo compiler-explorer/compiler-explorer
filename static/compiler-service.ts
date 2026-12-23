@@ -242,6 +242,9 @@ export class CompilerService {
                     break;
             }
         }
+        // The router names the request in its errors, so that we can look into one that is reported to us.
+        const requestId = xhr.responseJSON?.requestId;
+        if (requestId) error += ` (request id ${requestId})`;
         const requestError = new Error(error);
         // Attach request context to the error for debugging
         (requestError as any).request = request;

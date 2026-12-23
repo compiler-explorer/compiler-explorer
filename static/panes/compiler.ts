@@ -1535,7 +1535,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 if (typeof x === 'string' || x instanceof String) {
                     message = x.toString();
                 } else if (x) {
-                    message = x.error || x.code || message;
+                    message = x.error || x.code || x.message || message;
                 }
                 const result: CompilationResult = isNetworkError
                     ? {

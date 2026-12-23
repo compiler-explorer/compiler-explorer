@@ -30,7 +30,7 @@ import {ExecutionParams, WEBSOCKET_SIZE_THRESHOLD} from '../../types/compilation
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import {awsCredentials} from '../aws.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {asRequestId, logger, withRequestId} from '../logger.js';
+import {asRequestId, logger, quoteRequestId, withRequestId} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -229,7 +229,10 @@ export async function resultToSend(
     // as it is, so it says what happened rather than looking like a run that printed nothing.
     if (s3Key)
         return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was stored as ${s3Key}`}], s3Key};
-    return {...stub, stderr: [{text: `The execution's output (${bytes} bytes) was too large to return`}]};
+    return {
+        ...stub,
+        stderr: [{text: quoteRequestId(`The execution's output (${bytes} bytes) was too large to return`)}],
+    };
 }
 
 async function sendResultViaWebsocket(
@@ -331,10 +334,11 @@ async function runExecution(
                 code: -1,
                 stderr: [
                     {
-                        text:
+                        text: quoteRequestId(
                             e instanceof ExecutablePackageCacheMiss
                                 ? 'The program to run was not found in storage'
                                 : 'Internal error when remotely executing',
+                        ),
                     },
                 ],
                 stdout: [],

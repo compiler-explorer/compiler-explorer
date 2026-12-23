@@ -64,9 +64,15 @@ export function withoutRequestId<T>(fn: () => T): T {
     return requestIds.run(undefined, fn);
 }
 
-/** The id of the request being worked on, if it has one. Only for logs: never use it to find or store anything. */
+/** The id of the request being worked on, if it has one. Only for logs and error messages: never use it to find or store anything. */
 export function currentRequestId(): string | undefined {
     return requestIds.getStore();
+}
+
+/** Adds the request id, if there is one, to an error message that a user may report to us. */
+export function quoteRequestId(message: string): string {
+    const requestId = currentRequestId();
+    return requestId ? `${message} (request id ${requestId})` : message;
 }
 
 // A symbol, so that it can't clash with a field of something being logged.

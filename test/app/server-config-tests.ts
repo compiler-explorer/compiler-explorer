@@ -163,7 +163,10 @@ describe('Server Config Module', () => {
 
             // Test with status code 500 (server error)
             const serverError = {message: 'Internal Error'};
-            errorHandler(serverError, mockReq, mockRes, mockNext);
+            logger.withRequestId('an-id', () => errorHandler(serverError, mockReq, mockRes, mockNext));
+            expect(mockRenderConfig).toHaveBeenLastCalledWith({
+                error: {code: 500, message: 'Internal Error (request id an-id)'},
+            });
 
             expect(mockRes.status).toHaveBeenCalledWith(500);
             expect(mockRes.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
