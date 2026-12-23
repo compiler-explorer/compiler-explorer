@@ -40,7 +40,7 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
@@ -580,7 +580,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             );
         };
         const createExecutor = () => createExecutorLike(Components.getExecutorWith);
-        const createDerivedEditor = () => Components.getDerivedEditor(this.id, this.compiler?.handoffLanguage ?? '');
+        const createDerivedEditor = () =>
+            Components.getDerivedEditor(this.id, this.compiler?.handoffLanguage ?? this.compiler?.lang ?? '');
         const createBenchmark = () => createExecutorLike(Components.getBenchmarkWith);
 
         // Note that the .d.ts file lies in more than 1 way!
@@ -1581,7 +1582,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     ): void {
         const pane = () => {
             const compiler = unwrap(this.compiler);
-            const lang = unwrap(compiler.handoffLanguage);
+            // A compiler whose options pick the language hands on its own, or else the editor changes language when the
+            // hand-off arrives, and so its compilers do.
+            const lang = compiler.handoffLanguage ?? compiler.lang;
             return getPane(this.openOutputEditor(lang), lang, handoffPaneStart(compiler));
         };
         this.addNewPaneButton(button, pane);
@@ -2247,9 +2250,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.cfgButton.toggle(!!this.compiler.supportsCfg);
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
-        this.domRoot
-            .find('.compile-output, .execute-output, .create-derived-editor')
-            .toggle(!!this.compiler.handoffLanguage);
+        this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,

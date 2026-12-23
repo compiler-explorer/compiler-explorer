@@ -195,7 +195,9 @@ otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` (experimental: this and the `handoff` it gives may change) to get the
 compiler's intermediate output, for another compiler to take as its input. Only a compiler with a `handoffLanguage`
-(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffLibraries,handoffOptions`) has one. The
+(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffFromOptions,handoffLibraries,handoffOptions`)
+has one, or one with `handoffFromOptions` given options that pick its language (gcc's and clang's `-E`, clang's
+`-emit-llvm`). The
 result then has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's
 `handoffMaxSize`), or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...",
 "lines": [...]}}`. `files` holds the intermediate as the compiler wrote it, with its working directory taken out of

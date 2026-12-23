@@ -31,7 +31,7 @@ import {
     CompilationResult,
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
@@ -229,7 +229,7 @@ export class DerivedEditor extends Editor {
         // checkUpstream has said so.
         if (this.unsupportedOutput()) return;
         const handoff = result.handoff;
-        if (!compiler.handoffLanguage) {
+        if (!canHandOn(compiler)) {
             this.showError(`${compiler.name} can't hand on its output`);
         } else if (!handoff) {
             // A successful result without one is from a request sent before this editor opened: the one it asked for
