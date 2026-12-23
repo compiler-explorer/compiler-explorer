@@ -23,10 +23,12 @@ drifts behind the Linux libraries. Infra's generator copies them across as `pack
    run status lies. The builder reads infra's `libraries.yaml`, so builds don't wait for the PR to merge.
    A build tries every version of the library, and older versions often fail on Windows, so the "N packages built
    OK" line doesn't say which version built. Check the new version with
-   `curl -s https://conan.compiler-explorer.com/failedbuilds/<lib>/<version>`: no `vcpp_v19_latest_x64` record means
+   `curl -s https://conan.compiler-explorer.com/failures/<lib>/<version>`: no `vcpp_v19_latest_x64` record means
    it built. The run log doesn't show why a build failed, but
-   `.../getlogging_forcommit/<lib>/<ver>/<ver>/vcpp_v19_latest_x64/x86_64/libstdc%2B%2B` returns the full build log. `No binaries found to export` means the MSVC library isn't named
+   `.../getlogging/<lib>/<version>/x86_64/<build_dt>`, with the `build_dt` from that record, returns the full build
+   log. Both are copies that can be a few minutes old. `No binaries found to export` means the MSVC library isn't named
    `<staticliblink>.lib`; fix it with an `after_stage_script_pwsh` line in `libraries.yaml` that patches the
    library's CMake (see xad). The builder skips builds that failed before, so clear the records before a rebuild:
-   `bin/ce_install build-status clear-for-library <lib> --version <ver>` (from infra).
+   `bin/ce_install build-status clear-for-library <lib> --version <ver>` (from infra, on the
+   admin node).
 6. Report the build results and list the remaining new entries that still need a build.
