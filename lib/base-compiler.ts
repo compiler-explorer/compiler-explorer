@@ -1545,7 +1545,7 @@ export class BaseCompiler {
     protected withExtraUnits(
         args: string[],
         inputFilename: string,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
     ): string[] {
         const units: string[] = backendOptions.extraUnits ?? [];

@@ -28,6 +28,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {ZigCompiler} from '../lib/compilers/zig.js';
+import {CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
@@ -107,7 +108,7 @@ describe('Zig C output', () => {
     it('shows C, but builds machine code to run', () => {
         const zig = makeZig('0.15.2');
         const filters = {binary: true, binaryObject: true};
-        const backendOptions = {produceCfg: {asm: true}};
+        const backendOptions: CompilerBackendOptions = {produceCfg: {asm: true, ir: false}};
         zig.fixFiltersForCompiler(filters, ['-ofmt=c'], [], backendOptions);
         expect(filters).toEqual({binary: false, binaryObject: false});
         expect(backendOptions).toEqual({});

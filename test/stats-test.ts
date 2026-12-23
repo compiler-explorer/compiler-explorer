@@ -110,7 +110,20 @@ describe('Stats', () => {
                 {
                     source: '',
                     options: [],
-                    backendOptions: {upstream: {compiler: 'cppfront', source: upstreamSource, options: {}}},
+                    backendOptions: {
+                        upstream: {
+                            compiler: 'cppfront',
+                            source: upstreamSource,
+                            options: {
+                                userArguments: '',
+                                compilerOptions: {},
+                                executeParameters: {},
+                                filters: {},
+                                tools: [],
+                                libraries: [],
+                            },
+                        },
+                    },
                     filters: {} as ParseFiltersAndOutputOptions,
                     bypassCache: 0,
                     tools: [],
