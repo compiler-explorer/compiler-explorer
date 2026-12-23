@@ -210,7 +210,8 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
     }
 
     async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
-        return [await this.getMainClassName(dirPath), '-cp', dirPath, ...programArgs];
+        // No -cp: the program runs in dirPath, and java looks in the working directory by default
+        return [await this.getMainClassName(dirPath), ...programArgs];
     }
 
     async getMainClassName(dirPath: string) {
