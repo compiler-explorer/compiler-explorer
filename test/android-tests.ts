@@ -85,6 +85,15 @@ describe('classes in a package', () => {
         const result = await compiler.objdump(path.join(dir, 'example.dex'), {}, 1000);
         expect(result.asm[0].text).toContain('smali text');
     });
+
+    it("are in dex2oat's default profile", async () => {
+        const compiler = new Dex2OatCompiler(androidJavaInfo, env) as any;
+        const smali = '.class public Lcom/example/Square;\n.method static sq(I)I\n';
+        await fsp.writeFile(path.join(dir, 'com/example/Square.smali'), smali);
+        await compiler.generateDefaultProfile(dir, path.join(dir, 'profile.txt'));
+        const profile = await fsp.readFile(path.join(dir, 'profile.txt'), 'utf8');
+        expect(profile).toEqual('Lcom/example/Square;\nHSLcom/example/Square;->sq(I)I\n');
+    });
 });
 
 describe('dex2oat', () => {
