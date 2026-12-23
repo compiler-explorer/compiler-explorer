@@ -163,16 +163,14 @@ export class OatCFGParser extends BaseCFGParser {
         while (first < last) {
             const inst = asmArr[first].text;
             const opcode = this.getOpcode(inst);
-            if (this.isBasicBlockEnd(inst, asmArr[first - 1] ? asmArr[first - 1].text : '')) {
-                rangeBb.end = first;
-                result.push(_.clone(rangeBb));
-                rangeBb = newRangeWith(rangeBb, this.extractJmpTargetName(inst), first + 1);
-            } else if (this.instructionSetInfo.isJmpInstruction(opcode)) {
-                rangeBb.actionPos.push(first);
-            } else if (this.isJmpTarget(inst, jmpAddrs)) {
+            const startsBlock = this.isBasicBlockEnd(inst, asmArr[first - 1].text) || this.isJmpTarget(inst, jmpAddrs);
+            if (startsBlock && first > rangeBb.start) {
                 rangeBb.end = first;
                 result.push(_.clone(rangeBb));
                 rangeBb = newRangeWith(rangeBb, this.extractJmpTargetName(inst), first);
+            }
+            if (this.instructionSetInfo.isJmpInstruction(opcode)) {
+                rangeBb.actionPos.push(first);
             }
             ++first;
         }
