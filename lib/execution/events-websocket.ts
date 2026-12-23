@@ -431,7 +431,7 @@ export class PersistentEventsSender extends EventsWsBase {
         expiresAtMs?: number,
     ): void {
         if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
-            reject(new Error('WebSocket not connected'));
+            // The result stays in pendingAcks: reconnecting sends it again, and failing to reconnect or closing rejects it
             return;
         }
 
