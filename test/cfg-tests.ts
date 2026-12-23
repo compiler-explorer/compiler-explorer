@@ -97,6 +97,39 @@ describe('Cfg test cases', () => {
         }
     });
 
+    describe('dex2oat', () => {
+        it('names every block after its first address, including those split off after a branch', async () => {
+            const compilerInfo = makeFakeCompilerInfo({
+                version: '',
+                group: 'dex2oat',
+                instructionSet: 'aarch64',
+                compilerType: '',
+            });
+            const asm = [
+                {text: 'Instruction set:          Arm64'},
+                {text: ''},
+                {text: 'int Square.f(int) [24 bytes]'},
+                {text: '    0x00004010    mov w0, #0x0'},
+                {text: '    0x00004014    cbz w1, #+0x10 (addr 0x00004024)'},
+                {text: '    0x00004018    cmp w0, w1'},
+                {text: '    0x0000401c    b.ge #+0x8 (addr 0x00004024)'},
+                {text: '    0x00004020    b #+0x4 (addr 0x00004024)'},
+                {text: '    0x00004024    ret'},
+                {text: ''},
+            ];
+            const structure = await generateStructure(compilerInfo, asm, false);
+            const {nodes, edges} = structure['int Square.f(int) [24 bytes]'];
+            expect(nodes.map(node => node.id)).toEqual(['0x4010', '0x4018', '0x4020', '0x4024']);
+            expect(edges.map(({from, to, color}) => `${from} ${color} ${to}`)).toEqual([
+                '0x4010 green 0x4024',
+                '0x4010 red 0x4018',
+                '0x4018 green 0x4024',
+                '0x4018 red 0x4020',
+                '0x4020 blue 0x4024',
+            ]);
+        });
+    });
+
     describe('disassembled binaries', () => {
         const compilerInfo = makeFakeCompilerInfo({version: 'g++', compilerType: ''});
 
