@@ -47,7 +47,7 @@ describe('WASI SDK clang hand-off', () => {
             outputFilename,
             {},
         );
-        const module = path.join(dir, 'handoff.wasm');
+        const module = path.join(dir, 'handoff', 'handoff.wasm');
         expect(exec.mock.calls.map(call => [call[0], call[1]])).toEqual([
             [
                 '/opt/wasi/bin/clang',
@@ -63,7 +63,7 @@ describe('WASI SDK clang hand-off', () => {
                     '-Wl,--strip-debug',
                 ],
             ],
-            ['/opt/wasm-tools', ['print', module, '-o', path.join(dir, 'handoff.wat')]],
+            ['/opt/wasm-tools', ['print', module, '-o', path.join(dir, 'handoff', 'handoff.wat')]],
         ]);
         expect(handoff.lang).toEqual('wasm');
         expect(handoff.files).toEqual([{filename: 'handoff.wat', contents: '(module)'}]);

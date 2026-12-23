@@ -22,12 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
+import {UNREADABLE_HANDOFF} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {ClangCompiler} from './clang.js';
 
@@ -64,19 +66,26 @@ export class WasiClangCompiler extends ClangCompiler {
         filters: ParseFiltersAndOutputOptions,
     ) {
         const options = unwrap(result.compilationOptions);
-        if (this.getHandoffLanguage(options) !== 'wasm')
+        if (filters.binary || filters.binaryObject || this.getHandoffLanguage(options) !== 'wasm') {
             return super.getHandoffOutputs(result, outputFilename, filters);
-        const dirPath = path.dirname(outputFilename);
+        }
+        // Apart from the user's files, which could have any name.
+        const dirPath = path.join(path.dirname(outputFilename), 'handoff');
+        try {
+            await fs.mkdir(dirPath, {recursive: true});
+        } catch {
+            return {error: `a file named ${path.basename(dirPath)} is in the way of the module`};
+        }
         const module = path.join(dirPath, 'handoff.wasm');
         const main = path.join(dirPath, 'handoff.wat');
         const output = this.filename(outputFilename);
         const execOptions = this.getDefaultExecOptions();
-        execOptions.customCwd = dirPath;
+        execOptions.customCwd = path.dirname(outputFilename);
         const linked = await this.exec(
             this.compiler.exe,
             [
                 ...options
-                    .filter(option => option !== '-S')
+                    .filter(option => option !== '-S' && option !== '-c')
                     .map(option => (option === output ? this.filename(module) : option)),
                 '-nostdlib',
                 '-Wl,--no-entry',
@@ -86,13 +95,19 @@ export class WasiClangCompiler extends ClangCompiler {
             ],
             execOptions,
         );
-        if (linked.code !== 0) return {error: `wasm-ld couldn't link a module: ${linked.stderr.trim()}`};
+        // Another try may well work, so this isn't cached.
+        if (linked.timedOut) return {error: UNREADABLE_HANDOFF};
+        if (linked.code !== 0) {
+            return {
+                error: `clang couldn't link a module: ${this.maskTempDir(linked.stderr, unwrap(result.dirPath), '')}`,
+            };
+        }
         const printed = await this.exec(
             unwrap(this.wasmTools),
             ['print', this.filename(module), '-o', this.filename(main)],
             execOptions,
         );
-        if (printed.code !== 0) return {error: `wasm-tools couldn't print the module: ${printed.stderr.trim()}`};
+        if (printed.code !== 0) return {error: "wasm-tools couldn't print the module"};
         return {main, extraUnits: []};
     }
 }

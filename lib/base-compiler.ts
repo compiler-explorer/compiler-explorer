@@ -194,7 +194,7 @@ const executionQueueTimeHistogram = new PromClient.Histogram({
     buckets: [0.1, 0.5, 1, 5, 10, 20, 30],
 });
 
-const UNREADABLE_HANDOFF = "The compiler's output couldn't be read";
+export const UNREADABLE_HANDOFF = "The compiler's output couldn't be read";
 
 // The hand-off API is experimental: this counts the compilations that make one, for a chain's upstream or for the API.
 const handoffRequestCounter = new PromClient.Counter({
