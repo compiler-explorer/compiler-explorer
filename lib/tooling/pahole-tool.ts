@@ -22,23 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import * as utils from '../utils.js';
-import {BaseTool} from './base-tool.js';
+import {BinaryTool} from './binary-tool.js';
 
-export class PaholeTool extends BaseTool {
+export class PaholeTool extends BinaryTool {
     static get key() {
         return 'pahole-tool';
-    }
-
-    override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
-        if (!compilationInfo.filters.binary && !compilationInfo.filters.binaryObject) {
-            return this.createErrorResponse(`${this.tool.name ?? 'Pahole'} requires an executable or binary object`);
-        }
-
-        if (await utils.fileExists(compilationInfo.executableFilename)) {
-            return super.runTool(compilationInfo, compilationInfo.executableFilename, args);
-        }
-        return super.runTool(compilationInfo, compilationInfo.outputFilename, args);
     }
 }

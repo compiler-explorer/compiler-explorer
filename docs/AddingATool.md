@@ -40,6 +40,9 @@ _lib/tooling_ is used for these classes.
 Should you want to deviate from the standard behaviour of `base-tool`, which runs the tool on the sourcecode filename,
 you should add a new class that extends from `base-tool`.
 
+Extend `BinaryTool` for a tool that inspects the compiled executable or object file. A tool that needs the compilation's
+flags can get them from `getCompileFlags`, which includes those for the selected libraries.
+
 The `stdinHint` is there to show the user a hint as to what the stdin field is used for in the tool. To disable stdin
 you can use _disabled_ here.
 

@@ -24,7 +24,6 @@
 
 import path from 'node:path';
 
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {
@@ -35,10 +34,9 @@ import {
     type ResultLine,
     type ResultLineTag,
 } from '../../types/resultline/resultline.interfaces.js';
-import type {Artifact, ToolInfo, ToolResult} from '../../types/tool.interfaces.js';
+import type {Artifact, ToolResult} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
 import * as utils from '../utils.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 type SonarLang = 'c' | 'cpp';
@@ -49,14 +47,10 @@ type ParsedSonarOutput = {
 };
 
 export class SonarTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'sonar-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     static langFor(compilationInfo?: CompilationInfo): SonarLang {
@@ -197,25 +191,10 @@ export class SonarTool extends BaseTool {
         inputFilePath: string,
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
-        const cmd: any[] = [];
-        cmd.push(compilationInfo.compiler.exe);
-
-        // Collecting the flags of compilation
-
-        let compileFlags: string[] = splitArguments(compilationInfo.compiler.options);
-        const includeflags = super.getIncludeArguments(
-            compilationInfo.libraries,
-            supportedLibraries || {},
-            inputFilePath ? path.dirname(inputFilePath) : undefined,
-        );
-        compileFlags = compileFlags.concat(includeflags);
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, supportedLibraries || {});
-        compileFlags = compileFlags.concat(libOptions);
-        const manualCompileFlags = compilationInfo.options.filter(option => option !== inputFilePath);
-        compileFlags = compileFlags.concat(manualCompileFlags);
-        compileFlags = compileFlags.filter(f => f !== '');
-
-        return cmd.concat(compileFlags);
+        return [
+            compilationInfo.compiler.exe,
+            ...this.getCompileFlags(compilationInfo, inputFilePath, supportedLibraries).filter(flag => flag !== ''),
+        ];
     }
 
     override getDefaultExecOptions(): ExecutionOptions {

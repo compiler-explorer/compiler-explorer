@@ -24,24 +24,16 @@
 
 import path from 'node:path';
 
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {ToolInfo} from '../../types/tool.interfaces.js';
-import {unwrap} from '../assert.js';
 import {logger} from '../logger.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class MicrosoftAnalysisTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'microsoft-analysis-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     async runCompilerTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[], stdin?: string) {
@@ -49,7 +41,7 @@ export class MicrosoftAnalysisTool extends BaseTool {
         if (inputFilepath) execOptions.customCwd = path.dirname(inputFilepath);
         execOptions.input = stdin;
 
-        args = this.addOptionsToToolArgs ? this.tool.options.concat(args ?? []) : [...(args ?? [])];
+        args = [...(args ?? [])];
         if (inputFilepath) args.push(inputFilepath);
 
         const exeDir = path.dirname(compilationInfo.compiler.exe);
@@ -82,30 +74,17 @@ export class MicrosoftAnalysisTool extends BaseTool {
         stdin?: string,
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
-        const sourcefile = inputFilepath;
-        const options = compilationInfo.options;
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, unwrap(supportedLibraries));
-        const includeflags = super.getIncludeArguments(
-            compilationInfo.libraries,
-            unwrap(supportedLibraries),
-            inputFilepath ? path.dirname(inputFilepath) : undefined,
-        );
-
-        let compileFlags = splitArguments(compilationInfo.compiler.options);
-        compileFlags = compileFlags.concat(includeflags, libOptions);
-
-        const manualCompileFlags = options.filter((option: string) => option !== sourcefile);
-        compileFlags = compileFlags.concat(
-            manualCompileFlags,
+        const compileFlags = [
+            ...this.getCompileFlags(compilationInfo, inputFilepath, supportedLibraries),
             '/nologo',
             '/analyze:plugin',
             'EspXEngine.dll',
             '/analyze:external-',
             '/external:env:INCLUDE',
             '/external:W0',
-            this.tool.options,
-        );
+            ...this.tool.options,
+        ];
 
-        return await this.runCompilerTool(compilationInfo, sourcefile, compileFlags, stdin);
+        return await this.runCompilerTool(compilationInfo, inputFilepath, compileFlags, stdin);
     }
 }

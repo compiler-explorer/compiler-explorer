@@ -28,6 +28,7 @@ import PromClient from '@prometheus-io/client';
 import {SemVer} from 'semver';
 import _ from 'underscore';
 
+import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -57,7 +58,6 @@ export class BaseTool implements ITool {
     constructor(toolInfo: ToolInfo, env: ToolEnv) {
         this.tool = toolInfo;
         this.env = env;
-        this.addOptionsToToolArgs = true;
         this.id = toolInfo.id;
         this.type = toolInfo.type || 'independent';
 
@@ -187,6 +187,32 @@ export class BaseTool implements ITool {
 
             return foundVersion.options;
         });
+    }
+
+    /** The include paths and options for the libraries the compilation used. */
+    protected getLibraryArguments(
+        compilationInfo: CompilationInfo,
+        inputFilepath?: string,
+        supportedLibraries: Record<string, OptionsHandlerLibrary> = {},
+    ): string[] {
+        const dirPath = inputFilepath ? path.dirname(inputFilepath) : undefined;
+        return [
+            ...this.getIncludeArguments(compilationInfo.libraries, supportedLibraries, dirPath),
+            ...this.getLibraryOptions(compilationInfo.libraries, supportedLibraries),
+        ];
+    }
+
+    /** The compiler's configured options, the libraries' arguments and the user's options, without the input file. */
+    protected getCompileFlags(
+        compilationInfo: CompilationInfo,
+        inputFilepath?: string,
+        supportedLibraries?: Record<string, OptionsHandlerLibrary>,
+    ): string[] {
+        return [
+            ...splitArguments(compilationInfo.compiler.options),
+            ...this.getLibraryArguments(compilationInfo, inputFilepath, supportedLibraries),
+            ...compilationInfo.options.filter(option => option !== inputFilepath),
+        ];
     }
 
     protected getToolExe(compilationInfo: CompilationInfo): string {

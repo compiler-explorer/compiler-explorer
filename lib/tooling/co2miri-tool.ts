@@ -22,16 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {parseRustOutput} from '../utils.js';
-import {BaseTool} from './base-tool.js';
+import {MiriTool} from './miri-tool.js';
 
-export class Co2MiriTool extends BaseTool {
-    static get key() {
+export class Co2MiriTool extends MiriTool {
+    static override get key() {
         return 'co2miri-tool';
-    }
-
-    override parseOutput(lines: string, inputFilename?: string, pathPrefix?: string): ResultLine[] {
-        return parseRustOutput(lines, inputFilename, pathPrefix);
     }
 }

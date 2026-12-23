@@ -22,23 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {fileExists} from '../utils.js';
-import {BaseTool} from './base-tool.js';
+import {BinaryTool} from './binary-tool.js';
 
-export class ReadElfTool extends BaseTool {
+export class ReadElfTool extends BinaryTool {
     static get key() {
         return 'readelf-tool';
-    }
-
-    override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
-        if (!compilationInfo.filters.binary && !compilationInfo.filters.binaryObject) {
-            return this.createErrorResponse(`${this.tool.name ?? 'readelf'} requires an executable or binary object`);
-        }
-
-        if (await fileExists(compilationInfo.executableFilename)) {
-            return super.runTool(compilationInfo, compilationInfo.executableFilename, args);
-        }
-        return super.runTool(compilationInfo, compilationInfo.outputFilename, args);
     }
 }
