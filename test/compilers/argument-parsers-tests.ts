@@ -136,6 +136,23 @@ describe('gcc parser', () => {
         const result = await parser.parse();
         expect(result.compiler.options).toEqual('-fdiagnostics-color=always');
     });
+    it('should prefer general help descriptions regardless of completion order', async () => {
+        const compiler = makeCompiler();
+        compiler.execCompilerCached = async (_exe: string, args: string[]) => {
+            const helpArg = args[args.length - 1];
+            await new Promise(resolve => setTimeout(resolve, helpArg === '--help' ? 0 : 10));
+            return {
+                code: 0,
+                stdout: `  -v  Description from ${helpArg}`,
+                stderr: '',
+            };
+        };
+
+        const parser = new GCCParser(compiler);
+        await parser.parse();
+
+        expect(compiler.possibleArguments.possibleArguments['-v'].description).toBe('Description from --help');
+    });
 });
 
 describe('clang parser', () => {

@@ -170,13 +170,23 @@ export class BaseParser {
 
 export class GCCParser extends BaseParser {
     override readonly helpArgs = [
-        '-fsyntax-only --help',
         '-fsyntax-only --target-help',
         '-fsyntax-only --help=common',
         '-fsyntax-only --help=warnings',
         '-fsyntax-only --help=optimizers',
         '-fsyntax-only --help=target',
+        '-fsyntax-only --help',
     ];
+
+    override async parse() {
+        const results = await Promise.all(
+            this.helpArgs.map(async helpArg => this.readOptions(await this.runHelp(helpArg), helpArg)),
+        );
+        const options = Object.assign({}, ...results);
+        this.compiler.possibleArguments.populateOptions(options);
+        await this.setCompilerSettingsFromOptions(options);
+        return this.compiler;
+    }
 
     async checkAndSetMasmIntelIfSupported() {
         // -masm= may be available but unsupported by the compiler.
