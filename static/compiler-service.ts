@@ -329,7 +329,11 @@ export class CompilerService {
                     poll(new URL(location, url).href, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
                     return;
                 }
-                if (result?.okToCache && options.doCache) {
+                // Like the server's cache, not when the run or its build failed in a way that may not happen again.
+                // An executor pane's answer is the run itself.
+                const run = result?.execResult ?? result;
+                const runOkToCache = run?.okToCache !== false && run?.buildResult?.okToCache !== false;
+                if (result?.okToCache && runOkToCache && options.doCache) {
                     this.cache.set(jsonRequest, result);
                 }
                 resolve({
