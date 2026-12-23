@@ -490,7 +490,6 @@ export class MavenBuildSystem extends BaseBuildSystem {
             // starts with -- reaching its standard library's collections overflows it before main. Still tiny.
             '-Xss512K',
             '-XX:CICompilerCount=2',
-            '-XX:-UseDynamicNumberOfCompilerThreads',
             '-XX:-UseDynamicNumberOfGCThreads',
             '-XX:+UseSerialGC',
             '-cp',
