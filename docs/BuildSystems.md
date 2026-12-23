@@ -59,7 +59,9 @@ The compiler to use is injected through environment variables rather than a comm
 
 - `getCmakeBaseEnv()` sets `CXX`/`CC` (C++), `FC` (Fortran), `CUDACXX` (CUDA), `AS` (assembly), `RUSTC` (Rust), `CC` otherwise.
 - `getCompilerEnvironmentVariables()` sets `CXXFLAGS`/`FFLAGS`/`CUDAFLAGS`/`CFLAGS`/`RUSTFLAGS`.
-- `createCmakeExecParams()` sets `LDFLAGS` and `ldPath`.
+- `createCmakeExecParams()` sets `LDFLAGS` and `ldPath`, and `LD`/`AR`/`AS` when the build uses another toolchain than the
+  compiler's default: `getBuildToolchainPath()` takes it from the user's options, or else the toolchain override. CMake
+  ignores those three, and finds the tools through `getCMakeExtToolchainParam()`.
 
 Compilers that need to deviate override `getExtraCMakeArgs()` (`win32-vc`, `llvm-mos`), `getCMakeExtToolchainParam()`
 (`llvm-mos`) or the environment (`cc65`). These hooks live on `BaseCompiler` and are called by `CMakeBuildSystem`.

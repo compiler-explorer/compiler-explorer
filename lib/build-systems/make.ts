@@ -52,7 +52,7 @@ export class MakeBuildSystem extends BaseBuildSystem {
 
         // The same environment CMake is handed, and for the same reason: a Makefile that says `$(CXX) $(CXXFLAGS)`
         // should get the compiler that was selected here, with the options and libraries that were chosen with it.
-        const makeExecParams = compiler.createCmakeExecParams(
+        const makeExecParams = await compiler.createCmakeExecParams(
             execParams,
             ctx.dirPath,
             ctx.libsAndOptions,

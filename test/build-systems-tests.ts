@@ -28,7 +28,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {CargoBuildSystem} from '../lib/build-systems/cargo.js';
@@ -58,6 +58,7 @@ import {
     isManifestLanguageId,
 } from '../shared/build-systems.js';
 import {BypassCache} from '../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -114,7 +115,10 @@ function makeContext(compiler: BaseCompiler, env: CompilationEnvironment, parsed
         parsedRequest,
         files: [],
         libsAndOptions: {libraries: [], options: []},
-        toolchainPath: undefined,
+        toolchainPath: compiler.getBuildToolchainPath(
+            parsedRequest.options,
+            parsedRequest.backendOptions.overrides || [],
+        ),
         buildSystemArgs: getBuildSystemArgs(parsedRequest.backendOptions),
     };
 }
@@ -1068,7 +1072,7 @@ describe('Make build system', () => {
             parsedRequest: req,
             files: [],
             libsAndOptions: {libraries: req.libraries, options: req.options},
-            toolchainPath: undefined,
+            toolchainPath: compiler.getBuildToolchainPath(req.options, req.backendOptions.overrides || []),
             buildSystemArgs: getBuildSystemArgs(req.backendOptions),
         };
     }
@@ -1493,4 +1497,78 @@ describe('Project build disassembly', () => {
             });
         }
     }
+});
+
+describe('Project build toolchain', () => {
+    const tools = process.platform === 'win32' ? ['ld.exe', 'ar.exe', 'as.exe'] : ['ld', 'ar', 'as'];
+    let root: string;
+    let env: CompilationEnvironment;
+    let compiler: BaseCompiler;
+
+    beforeEach(async () => {
+        root = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-toolchain-test-'));
+        for (const toolchain of ['default', 'other']) {
+            await fs.mkdir(path.join(root, toolchain, 'bin'), {recursive: true});
+            for (const tool of tools) await fs.writeFile(path.join(root, toolchain, 'bin', tool), '');
+        }
+        env = makeEnv({make: '/usr/bin/make'});
+        compiler = makeCompiler(env, {
+            exe: '/usr/bin/clang++',
+            options: `--gcc-toolchain=${root}/default`,
+            possibleOverrides: [
+                {
+                    type: 'options',
+                    name: CompilerOverrideType.toolchain,
+                    display_title: '',
+                    description: '',
+                    flags: ['--gcc-toolchain=<value>'],
+                    values: [],
+                },
+            ],
+        });
+        // As initialise() does
+        Reflect.set(compiler, 'cmakeBaseEnv', await compiler.getCmakeBaseEnv());
+    });
+
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        await fs.rm(root, {recursive: true, force: true});
+    });
+
+    function requestFor(override?: string, option?: string) {
+        const req = makeParsedRequest(
+            override ? {overrides: [{name: CompilerOverrideType.toolchain, value: `${root}/${override}`}]} : {},
+        );
+        if (option) req.options = [`--gcc-toolchain=${root}/${option}`];
+        return req;
+    }
+
+    it.each([
+        ['the default', undefined, undefined, 'default'],
+        ['an override', 'other', undefined, 'other'],
+        ['a --gcc-toolchain option', undefined, 'other', 'other'],
+        ['an option, which the compiler sees after an override', 'default', 'other', 'other'],
+    ])('uses the tools of %s', async (_name, override, option, expected) => {
+        const req = requestFor(override, option);
+        const ctx = {...makeContext(compiler, env, req), libsAndOptions: {libraries: [], options: req.options}};
+
+        const cmake = await cmakeBuildSystem.getBuildPlan(ctx);
+        expect(cmake.steps[0].args).toContain(`-DCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN=${root}/${expected}`);
+
+        const make = await makeBuildSystem.getBuildPlan(ctx);
+        const [LD, AR, AS] = tools.map(tool => `${root}/${expected}/bin/${tool}`);
+        expect(make.steps[0].execParams.env).toMatchObject({LD, AR, AS});
+    });
+
+    it("doesn't change the tools of later builds", async () => {
+        await makeBuildSystem.getBuildPlan(makeContext(compiler, env, requestFor('other')));
+        const plan = await makeBuildSystem.getBuildPlan(makeContext(compiler, env, requestFor()));
+        expect(plan.steps[0].execParams.env.AR).toEqual(`${root}/default/bin/${tools[1]}`);
+    });
+
+    it('tells the build system which toolchain was chosen', async () => {
+        const getBuildPlan = vi.spyOn(makeBuildSystem, 'getBuildPlan').mockRejectedValue(new Error('far enough'));
+        await compiler.buildProject(makeBuildSystem, [], requestFor(undefined, 'other'), BypassCache.Compilation);
+        expect(getBuildPlan.mock.calls[0][0].toolchainPath).toEqual(`${root}/other`);
+    });
 });

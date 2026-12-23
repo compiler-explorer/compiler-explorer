@@ -514,27 +514,18 @@ export class BaseCompiler {
             env.CC = this.compiler.exe;
         }
 
-        // TODO(#5051): support changing of toolchainPath per compile
-        if (this.toolchainPath) {
-            if (process.platform === 'win32') {
-                const ldPath = `${this.toolchainPath}/bin/ld.exe`;
-                const arPath = `${this.toolchainPath}/bin/ar.exe`;
-                const asPath = `${this.toolchainPath}/bin/as.exe`;
+        return {...env, ...(await this.getToolchainToolsEnv(this.toolchainPath))};
+    }
 
-                if (await utils.fileExists(ldPath)) env.LD = ldPath;
-                if (await utils.fileExists(arPath)) env.AR = arPath;
-                if (await utils.fileExists(asPath)) env.AS = asPath;
-            } else {
-                const ldPath = `${this.toolchainPath}/bin/ld`;
-                const arPath = `${this.toolchainPath}/bin/ar`;
-                const asPath = `${this.toolchainPath}/bin/as`;
+    private async getToolchainToolsEnv(toolchainPath: string | undefined): Promise<Record<string, string>> {
+        const env: Record<string, string> = {};
+        if (!toolchainPath) return env;
 
-                if (await utils.fileExists(ldPath)) env.LD = ldPath;
-                if (await utils.fileExists(arPath)) env.AR = arPath;
-                if (await utils.fileExists(asPath)) env.AS = asPath;
-            }
+        const exeSuffix = process.platform === 'win32' ? '.exe' : '';
+        for (const [variable, tool] of Object.entries({LD: 'ld', AR: 'ar', AS: 'as'})) {
+            const toolPath = `${toolchainPath}/bin/${tool}${exeSuffix}`;
+            if (await utils.fileExists(toolPath)) env[variable] = toolPath;
         }
-
         return env;
     }
 
@@ -1415,6 +1406,13 @@ export class BaseCompiler {
         }
 
         return undefined;
+    }
+
+    /** The toolchain a project build uses: one in the user's options wins, as they come last on the command line. */
+    getBuildToolchainPath(options: string[], overrides: ConfiguredOverrides): string | undefined {
+        const fromOptions = getToolchainPathWithOptionsArr(null, options);
+        if (fromOptions) return fromOptions;
+        return this.getDefaultOrOverridenToolchainPath(overrides);
     }
 
     changeOptionsBasedOnOverrides(options: string[], overrides: ConfiguredOverrides): string[] {
@@ -3481,12 +3479,12 @@ export class BaseCompiler {
         return stepResult;
     }
 
-    createCmakeExecParams(
+    async createCmakeExecParams(
         execParams: ExecutionOptionsWithEnv,
         dirPath: string,
         libsAndOptions: LibsAndOptions,
         toolchainPath: string | undefined,
-    ): ExecutionOptionsWithEnv {
+    ): Promise<ExecutionOptionsWithEnv> {
         const cmakeExecParams = Object.assign({}, execParams);
 
         const libIncludes = this.getIncludeArguments(libsAndOptions.libraries, dirPath);
@@ -3499,6 +3497,10 @@ export class BaseCompiler {
         options.push(...libsAndOptions.options, ...libIncludes);
 
         _.extend(cmakeExecParams.env, this.getCompilerEnvironmentVariables(this.joinFlagsForEnvironment(options)));
+        // The compiler's own variables already name the tools of its default toolchain.
+        if (toolchainPath !== this.toolchainPath) {
+            _.extend(cmakeExecParams.env, await this.getToolchainToolsEnv(toolchainPath));
+        }
 
         cmakeExecParams.ldPath = [dirPath];
 
@@ -3544,8 +3546,7 @@ export class BaseCompiler {
         return [];
     }
 
-    getCMakeExtToolchainParam(overrides: ConfiguredOverrides): string {
-        const toolchainPath = this.getDefaultOrOverridenToolchainPath(overrides);
+    getCMakeExtToolchainParam(toolchainPath: string | undefined): string {
         if (toolchainPath) {
             return `-DCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN=${toolchainPath}`;
         }
@@ -3625,7 +3626,10 @@ export class BaseCompiler {
 
         const libsAndOptions = this.createLibsAndOptions(parsedRequest);
 
-        const toolchainPath = this.getDefaultOrOverridenToolchainPath(parsedRequest.backendOptions.overrides || []);
+        const toolchainPath = this.getBuildToolchainPath(
+            libsAndOptions.options,
+            parsedRequest.backendOptions.overrides || [],
+        );
 
         // Read before the cache key is built: making one deletes `execute` from these very filters, which are the
         // request's own object rather than a copy of it.
