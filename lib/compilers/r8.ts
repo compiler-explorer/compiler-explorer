@@ -22,22 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
-import path from 'node:path';
-
-import _ from 'underscore';
-
-import {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {unwrap} from '../assert.js';
 import {SimpleOutputFilenameCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
 import * as utils from '../utils.js';
 import {D8Compiler} from './d8.js';
-import {JavaCompiler} from './java.js';
-import {KotlinCompiler} from './kotlin.js';
 
 export class R8Compiler extends D8Compiler implements SimpleOutputFilenameCompiler {
     static override get key() {
@@ -51,115 +40,16 @@ export class R8Compiler extends D8Compiler implements SimpleOutputFilenameCompil
         this.kotlinLibPath = this.compilerProps<string>(`group.${this.compiler.group}.kotlinLibPath`);
     }
 
-    override async runCompiler(
-        compiler: string,
-        options: string[],
-        inputFilename: string,
-        execOptions: ExecutionOptionsWithEnv,
-        filters?: ParseFiltersAndOutputOptions,
-    ): Promise<CompilationResult> {
-        const preliminaryCompilePath = path.dirname(inputFilename);
-        const libPaths = D8Compiler.getLibPathsFromOptions(options, inputFilename);
-        let outputFilename = '';
-        let initialResult: CompilationResult | null = null;
-
-        const javaCompiler = unwrap(this.env.findCompiler('java', this.javaId)) as JavaCompiler;
-
-        // Instantiate Java or Kotlin compiler based on the current language.
-        if (this.lang.id === 'android-java') {
-            outputFilename = javaCompiler.getOutputFilename(preliminaryCompilePath);
-            const javaOptions = _.compact(
-                javaCompiler.prepareArguments(
-                    D8Compiler.getClasspathArgument(libPaths),
-                    javaCompiler.getDefaultFilters(),
-                    {}, // backendOptions
-                    inputFilename,
-                    outputFilename,
-                    [], // libraries
-                    [], // overrides
-                ),
-            );
-            initialResult = await javaCompiler.runCompiler(
-                javaCompiler.getInfo().exe,
-                javaOptions,
-                this.filename(inputFilename),
-                javaCompiler.getDefaultExecOptions(),
-            );
-        } else if (this.lang.id === 'android-kotlin') {
-            const kotlinCompiler = unwrap(this.env.findCompiler('kotlin', this.kotlinId)) as KotlinCompiler;
-            outputFilename = kotlinCompiler.getOutputFilename(preliminaryCompilePath);
-            const kotlinOptions = _.compact(
-                kotlinCompiler.prepareArguments(
-                    D8Compiler.getClasspathArgument(libPaths),
-                    kotlinCompiler.getDefaultFilters(),
-                    {}, // backendOptions
-                    inputFilename,
-                    outputFilename,
-                    [], // libraries
-                    [], // overrides
-                ),
-            );
-            initialResult = await kotlinCompiler.runCompiler(
-                kotlinCompiler.getInfo().exe,
-                kotlinOptions,
-                this.filename(inputFilename),
-                kotlinCompiler.getDefaultExecOptions(),
-            );
-        } else {
-            logger.error('Language is neither android-java nor android-kotlin.');
-        }
-
-        // R8 should not run if initial compile stage failed, the JavaCompiler
-        // result can be returned instead.
-        if (initialResult && initialResult.code !== 0) {
-            return initialResult;
-        }
-
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = path.dirname(inputFilename);
-        }
-
-        let useDefaultMinApi = true;
-
-        // The items in 'options' before the source file are user inputs.
-        const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
-        let userOptions = options.slice(0, sourceFileOptionIndex);
-        const syspropOptions: string[] = [];
-        for (const option of userOptions) {
-            if (this.minApiArgRegex.test(option)) {
-                useDefaultMinApi = false;
-            } else if (this.jvmSyspropArgRegex.test(option)) {
-                syspropOptions.push(option.replace('-J', '-'));
-            } else if (this.syspropArgRegex.test(option)) {
-                syspropOptions.push(option);
-            }
-        }
-        userOptions = userOptions.filter(
-            option => !this.jvmSyspropArgRegex.test(option) && !this.syspropArgRegex.test(option),
-        );
-
-        const files = await fs.readdir(preliminaryCompilePath);
-        const classFiles = files.filter(f => f.endsWith('.class'));
-        const r8Options = [
-            '-Dcom.android.tools.r8.enableKeepAnnotations=1',
-            ...syspropOptions,
-            '-cp',
-            this.compiler.exe, // R8 jar.
+    protected override async getMainClassArguments(libPaths: string[], dirPath: string): Promise<string[]> {
+        return [
             'com.android.tools.r8.R8',
-            ...(await this.getProguardConfigArguments(execOptions.customCwd)),
+            ...(await this.getProguardConfigArguments(dirPath)),
             ...this.getR8LibArguments(libPaths),
-            ...userOptions,
-            ...this.getMinApiArgument(useDefaultMinApi),
-            ...classFiles,
         ];
-        const result = await this.exec(javaCompiler.javaRuntime, r8Options, execOptions);
-        return {
-            ...this.transformToCompilationResult(result, outputFilename),
-            languageId: this.getCompilerResultLanguageId(filters),
-        };
+    }
+
+    protected override getJvmArguments(): string[] {
+        return ['-Dcom.android.tools.r8.enableKeepAnnotations=1'];
     }
 
     getR8LibArguments(libPaths: string[]): string[] {

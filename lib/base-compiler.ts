@@ -751,10 +751,6 @@ export class BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -773,10 +769,6 @@ export class BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -3021,14 +3013,16 @@ export class BaseCompiler {
 
                 this.cleanupResult(result);
 
-                // Not when the build or the run failed in a way that may not happen again, timeouts included: a
-                // busy host can cause one. Nor when a requested library version did not resolve: the key holds the
-                // version asked for, not the one used.
+                // The key holds the library version asked for, not the one used, so don't cache a run without one,
+                // here or in the browser.
+                if (this.hasUnresolvedLibraries(key.libraries)) result.okToCache = false;
+
+                // Nor when the build or the run failed in a way that may not happen again, timeouts included: a
+                // busy host can cause one.
                 if (
                     !bypassExecutionCache(bypassCache) &&
                     result.buildResult?.okToCache !== false &&
-                    result.okToCache !== false &&
-                    !this.hasUnresolvedLibraries(key.libraries)
+                    result.okToCache !== false
                 ) {
                     await this.env.cachePut(execKey, result, undefined);
                 }

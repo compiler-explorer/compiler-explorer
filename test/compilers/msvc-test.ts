@@ -26,7 +26,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {ClangCLCompiler, Win32VcCompiler} from '../../lib/compilers/index.js';
 import {makeCompilationEnvironment} from '../utils.js';
@@ -197,6 +197,24 @@ describe('msvc tests', () => {
             compiler.supportsMapFile = false;
             expect(compiler.getExtraCMakeArgs({})).not.toContain('-DCMAKE_EXE_LINKER_FLAGS_INIT=/MAP');
         });
+    });
+
+    it('should link every shared library of a library', () => {
+        const msvc = new Win32VcCompiler(info as any, makeCompilationEnvironment({languages}));
+        const versions: Record<string, object> = {
+            hpx: {liblink: ['hpx_wrap', 'hpx_init', 'hpx'], libpath: []},
+            headeronly: {liblink: [], libpath: []},
+            curl: {liblink: ['curl-d'], libpath: []},
+        };
+        vi.spyOn(msvc, 'findLibVersion').mockImplementation(lib => versions[lib.id] as any);
+        const libraries = Object.keys(versions).map(id => ({id, version: '1'}));
+
+        expect(msvc.getSharedLibraryLinks(libraries)).toEqual([
+            '"hpx_wrap.lib"',
+            '"hpx_init.lib"',
+            '"hpx.lib"',
+            '"curl-d.lib"',
+        ]);
     });
 
     describe('binary mode', () => {
