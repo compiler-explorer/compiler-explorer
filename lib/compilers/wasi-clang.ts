@@ -95,7 +95,7 @@ export class WasiClangCompiler extends ClangCompiler {
             ],
             execOptions,
         );
-        // Another try may well work, so this isn't cached.
+        // Another try may well work, so a timeout isn't cached.
         if (linked.timedOut) return {error: UNREADABLE_HANDOFF};
         if (linked.code !== 0) {
             return {
@@ -107,6 +107,7 @@ export class WasiClangCompiler extends ClangCompiler {
             ['print', this.filename(module), '-o', this.filename(main)],
             execOptions,
         );
+        if (printed.timedOut) return {error: UNREADABLE_HANDOFF};
         if (printed.code !== 0) return {error: "wasm-tools couldn't print the module"};
         return {main, extraUnits: []};
     }
