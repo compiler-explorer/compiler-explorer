@@ -215,7 +215,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
 
     async getMainClassName(dirPath: string) {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-        const classFiles = (await fs.readdir(dirPath)).filter(f => f.endsWith('.class'));
+        const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
         if (classFiles.length > 0) {
             const objResult = await this.exec(this.compiler.objdumper, classFiles, {
                 maxOutput: maxSize,
