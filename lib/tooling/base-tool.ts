@@ -29,10 +29,18 @@ import {SemVer} from 'semver';
 import _ from 'underscore';
 
 import {CompilationInfo, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
+import type {Diagnostic} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolInfo, ToolResult} from '../../types/tool.interfaces.js';
+import {
+    DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
+    type DiagnosticExtractorSpec,
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+    remapDiagnosticFiles,
+} from '../diagnostics/index.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
@@ -123,6 +131,10 @@ export class BaseTool implements ITool {
     // By default calls utils.parseOutput, but lets subclasses override their output processing
     protected parseOutput(lines: string, inputFilename?: string, pathPrefix?: string): ResultLine[] {
         return parseOutput(lines, inputFilename, pathPrefix);
+    }
+
+    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
+        return DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC;
     }
 
     createErrorResponse(message: string): ToolResult {
@@ -218,8 +230,46 @@ export class BaseTool implements ITool {
         const toolExe = this.getToolExe(compilationInfo);
         const exeDir = path.dirname(toolExe);
 
+        const spec = this.getDiagnosticExtractor();
+        const streamContext = {
+            inputFilename: inputFilepath,
+            pathPrefix: exeDir,
+            sourceName: this.tool.name ?? this.tool.id,
+        };
+        const stderrExtractor = spec ? new DiagnosticStream(spec, streamContext).createExtractor() : undefined;
+        const parseStdout = !this.tool.languageId;
+        const stdoutExtractor =
+            spec && parseStdout ? new DiagnosticStream(spec, streamContext).createExtractor() : undefined;
+        const streamedStderr: Diagnostic[] = [];
+        const streamedStdout: Diagnostic[] = [];
+
+        const prevOnStderr = execOptions.onStderrChunk;
+        const prevOnStdout = execOptions.onStdoutChunk;
+        const streamingExecOptions =
+            stderrExtractor || stdoutExtractor
+                ? {
+                      ...execOptions,
+                      onStderrChunk: (chunk: string) => {
+                          if (stderrExtractor) streamedStderr.push(...stderrExtractor.push(chunk));
+                          prevOnStderr?.(chunk);
+                      },
+                      onStdoutChunk: (chunk: string) => {
+                          if (stdoutExtractor) streamedStdout.push(...stdoutExtractor.push(chunk));
+                          prevOnStdout?.(chunk);
+                      },
+                  }
+                : execOptions;
+
         try {
-            const result = await this.exec(toolExe, args, execOptions);
+            const result = await this.exec(toolExe, args, streamingExecOptions);
+            if (stderrExtractor) streamedStderr.push(...stderrExtractor.flush());
+            if (stdoutExtractor) streamedStdout.push(...stdoutExtractor.flush());
+            if (streamedStderr.length > 0 || streamedStdout.length > 0) {
+                result.streamedDiagnostics = {
+                    stderr: streamedStderr,
+                    stdout: streamedStdout,
+                };
+            }
             return this.convertResult(result, inputFilepath, exeDir, compilationInfo);
         } catch (e) {
             logger.error('Error while running tool: ', e);
@@ -234,13 +284,57 @@ export class BaseTool implements ITool {
         compilationInfo?: CompilationInfo,
     ): ToolResult {
         const transformedFilepath = inputFilepath ? result.filenameTransform(inputFilepath) : undefined;
+        let stderr = this.parseOutput(result.stderr, transformedFilepath, exeDir);
+        let stdout = this.parseOutput(result.stdout, transformedFilepath, exeDir);
+
+        const context = {
+            inputFilename: transformedFilepath,
+            pathPrefix: exeDir,
+            sourceName: this.tool.name ?? this.tool.id,
+        };
+        let diagnostics: ToolResult['diagnostics'];
+        if (result.streamedDiagnostics) {
+            const stderrDiags = remapDiagnosticFiles(result.streamedDiagnostics.stderr, context);
+            const stdoutDiags = remapDiagnosticFiles(result.streamedDiagnostics.stdout, context);
+            if (stderrDiags.length > 0) {
+                stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+            }
+            const combined = [...stderrDiags, ...stdoutDiags];
+            if (combined.length > 0) {
+                diagnostics = combined;
+            }
+        } else {
+            const spec = this.getDiagnosticExtractor();
+            if (spec) {
+                const stream = new DiagnosticStream(spec, context);
+                const stderrDiags = stream.parseText(result.stderr);
+                const parseStdout = !this.tool.languageId;
+                const stdoutDiags = parseStdout ? stream.parseText(result.stdout) : [];
+
+                if (stderrDiags.length > 0) {
+                    stderr = enrichResultLinesWithDiagnostics(stderr, stderrDiags);
+                }
+                if (stdoutDiags.length > 0) {
+                    stdout = enrichResultLinesWithDiagnostics(stdout, stdoutDiags);
+                }
+                const combined = [...stderrDiags, ...stdoutDiags];
+                if (combined.length > 0) {
+                    diagnostics = combined;
+                }
+            }
+        }
+
         return {
             id: this.tool.id,
             name: this.tool.name,
             code: result.code,
             languageId: this.tool.languageId,
-            stderr: this.parseOutput(result.stderr, transformedFilepath, exeDir),
-            stdout: this.parseOutput(result.stdout, transformedFilepath, exeDir),
+            stderr,
+            stdout,
+            ...(diagnostics && {diagnostics}),
         };
     }
 }

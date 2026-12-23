@@ -84,6 +84,7 @@ mixin newPaneButton(classId, text, title, icon)
         span.hideable Add tool...
       .dropdown-menu.dropdown-menu-end.new-tool-dropdown
   .monaco-placeholder
+  .diagnostics-outline.d-none(data-cy="diagnostics-outline-panel" role="region" aria-label="Diagnostics outline")
   .bottom-bar.bg-light
     if !embedded
       .btn-group.btn-group-sm
@@ -101,6 +102,18 @@ mixin newPaneButton(classId, text, title, icon)
               span.err-count
                 | 0
               | )
+          button.btn.btn-sm.btn-light.diagnostics-outline-btn(type="button" data-cy="diagnostics-outline-btn" aria-expanded="false" title="Diagnostics: 0 errors, 0 warnings (click to toggle outline)" aria-label="Diagnostics: 0 errors, 0 warnings")
+            span.diag-count-group.diag-count-errors
+              span.fas.fa-times-circle(aria-hidden="true")
+              span.diag-err-count 0
+            span.diag-count-sep /
+            span.diag-count-group.diag-count-warnings
+              span.fas.fa-triangle-exclamation(aria-hidden="true")
+              span.diag-warn-count 0
+            span.diag-count-group.diag-count-notes.d-none
+              span.diag-count-sep /
+              span.fas.fa-info-circle(aria-hidden="true")
+              span.diag-note-count 0
       span.short-compiler-name.me-1(aria-hidden="true")
       button.btn.btn-sm.btn-light.full-compiler-name(data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
         span.fas.fa-info

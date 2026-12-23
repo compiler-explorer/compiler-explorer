@@ -31,6 +31,7 @@ import {suCodeEntry} from '../../static/panes/stack-usage-view.interfaces.js';
 import {ParsedAsmResultLine} from '../asmresult/asmresult.interfaces.js';
 import {CompilerInfo} from '../compiler.interfaces.js';
 import {PossibleArguments} from '../compiler-arguments.interfaces.js';
+import {Diagnostic} from '../diagnostics/diagnostics.interfaces.js';
 import {BasicExecutionResult, ConfiguredRuntimeTools} from '../execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../features/filters.interfaces.js';
 import {InstructionSet} from '../instructionsets.js';
@@ -228,6 +229,7 @@ export type CompilationResult = {
     devices?: Record<string, CompilationResult>;
     stdout: ResultLine[];
     stderr: ResultLine[];
+    diagnostics?: Diagnostic[];
     truncated?: boolean;
     didExecute?: boolean;
     validatorTool?: boolean;
@@ -327,6 +329,9 @@ export type ExecutionOptions = {
     // Stdin
     input?: any;
     killChild?: () => void;
+    /** Optional live streaming callbacks invoked as UTF-8 chunks arrive from the child process. */
+    onStdoutChunk?: (chunk: string) => void;
+    onStderrChunk?: (chunk: string) => void;
 };
 
 export type ExecutionOptionsWithEnv = ExecutionOptions & {env: Record<string, string>};

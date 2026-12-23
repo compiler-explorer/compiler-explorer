@@ -181,6 +181,54 @@ describe('Editor diagnostics', () => {
             [6, monaco.MarkerSeverity.Error],
         ]);
     });
+
+    it('maps structured diagnostics into Monaco markers with code links, relatedInformation, and quickfixes', () => {
+        const view = pane(1);
+        Object.assign(view, {
+            editor: {getModel: () => ({uri: monaco.Uri.parse('inmemory://example.cpp')})},
+        });
+        const {widgets, fixes} = view.collectDiagnosticWidgets(
+            [
+                {
+                    severity: DiagnosticSeverity.Warning,
+                    message: "unused variable 'x'",
+                    location: {file: 'example.cpp', line: 4, column: 5, endLine: 4, endColumn: 6},
+                    code: {value: '-Wunused-variable', url: 'https://gcc.gnu.org/onlinedocs/'},
+                    source: 'GNU C++',
+                    origin: 'sarif',
+                    related: [{file: 'example.cpp', line: 2, column: 1, message: 'in function foo'}],
+                    fixes: [
+                        {
+                            title: 'Remove variable',
+                            edits: [
+                                {file: 'example.cpp', line: 4, column: 1, endLine: 4, endColumn: 10, replacement: ''},
+                            ],
+                        },
+                    ],
+                },
+            ],
+            'g++ #1',
+        );
+
+        expect(widgets).toHaveLength(1);
+        expect(widgets[0]).toMatchObject({
+            severity: monaco.MarkerSeverity.Warning,
+            message: "unused variable 'x'",
+            startLineNumber: 4,
+            startColumn: 5,
+            endLineNumber: 4,
+            endColumn: 6,
+            code: {value: '-Wunused-variable', target: 'https://gcc.gnu.org/onlinedocs/'},
+        });
+        expect(widgets[0].relatedInformation).toHaveLength(1);
+        expect(widgets[0].relatedInformation?.[0]).toMatchObject({
+            startLineNumber: 2,
+            startColumn: 1,
+            message: 'example.cpp: in function foo',
+        });
+        expect(fixes).toHaveLength(1);
+        expect(fixes[0].title).toBe('Remove variable');
+    });
 });
 
 describe('vim indentation', () => {
