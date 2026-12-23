@@ -33,16 +33,13 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {unwrap} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
-import {SPIRVAsmParser} from '../parsers/asm-parser-spirv.js';
 import * as utils from '../utils.js';
+import {BaseSPIRVCompiler} from './spirv-base.js';
 
-// If you want to output SPIR-V, most likely you want SPIRVAsmParser
-export class SPIRVCompiler extends BaseCompiler {
+export class SPIRVCompiler extends BaseSPIRVCompiler {
     protected translatorPath: string;
-    protected disassemblerPath: string;
 
     static get key() {
         return 'spirv';
@@ -51,10 +48,7 @@ export class SPIRVCompiler extends BaseCompiler {
     constructor(compilerInfo: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(compilerInfo, env);
 
-        this.asm = new SPIRVAsmParser(this.compilerProps);
-
         this.translatorPath = this.compilerProps<string>('translatorPath');
-        this.disassemblerPath = this.compilerProps<string>('disassemblerPath');
     }
 
     override prepareArguments(
@@ -112,14 +106,6 @@ export class SPIRVCompiler extends BaseCompiler {
         return ['-cc1', '-debug-info-kind=limited', '-dwarf-version=5', '-debugger-tuning=gdb', '-o', bitcodeFilename];
     }
 
-    getPrimaryOutputFilename(dirPath: string, outputFilebase: string) {
-        return path.join(dirPath, `${outputFilebase}.bc`);
-    }
-
-    override getOutputFilename(dirPath: string, outputFilebase: string) {
-        return path.join(dirPath, `${outputFilebase}.spvasm`);
-    }
-
     override async runCompiler(
         compiler: string,
         options: string[],
@@ -129,10 +115,7 @@ export class SPIRVCompiler extends BaseCompiler {
         const sourceDir = path.dirname(inputFilename);
         const bitcodeFilename = path.join(sourceDir, this.outputFilebase + '.bc');
 
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-        execOptions.customCwd = path.dirname(inputFilename);
+        execOptions.customCwd = sourceDir;
 
         const newOptions = [...options, '-emit-llvm-bc'];
 
@@ -142,8 +125,7 @@ export class SPIRVCompiler extends BaseCompiler {
             return result;
         }
 
-        const spvBinFilename = path.join(sourceDir, this.outputFilebase + '.spv');
-        const translatorFlags = ['-spirv-debug', bitcodeFilename, '-o', spvBinFilename];
+        const translatorFlags = ['-spirv-debug', bitcodeFilename, '-o', this.getSpirvFilename(sourceDir)];
 
         const spvBin = await this.exec(this.translatorPath, translatorFlags, execOptions);
         result.stdout = result.stdout.concat(utils.parseOutput(spvBin.stdout));
@@ -153,18 +135,7 @@ export class SPIRVCompiler extends BaseCompiler {
             return result;
         }
 
-        const spvasmFilename = path.join(sourceDir, this.outputFilebase + '.spvasm');
-        const disassemblerFlags = [spvBinFilename, '-o', spvasmFilename, '--comment'];
-
-        const spvasmOutput = await this.exec(this.disassemblerPath, disassemblerFlags, execOptions);
-        if (spvasmOutput.code !== 0) {
-            logger.error('SPIR-V binary to text failed', spvasmOutput);
-        }
-
-        result.stdout = result.stdout.concat(utils.parseOutput(spvasmOutput.stdout));
-        result.stderr = result.stderr.concat(utils.parseOutput(spvasmOutput.stderr));
-        result.languageId = 'spirv';
-        return result;
+        return this.addDisassembly(result, sourceDir, execOptions);
     }
 
     async runCompilerForASTOrIR(
@@ -189,7 +160,8 @@ export class SPIRVCompiler extends BaseCompiler {
             newOptions[index] = utils.changeExtension(inputFilename, '.ll');
         }
 
-        return super.runCompiler(compiler, newOptions, inputFilename, execOptions);
+        // Not super.runCompiler(), which would look for a SPIR-V binary to disassemble
+        return this.transformToCompilationResult(await this.exec(compiler, newOptions, execOptions), inputFilename);
     }
 
     override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
