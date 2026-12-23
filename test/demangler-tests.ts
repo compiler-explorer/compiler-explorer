@@ -123,6 +123,30 @@ describe('Basic demangling', () => {
         ]);
     });
 
+    it('Demangles names with a relocation suffix when the demangler only knows bare names', async () => {
+        // As llvm-cxxfilt does up to LLVM 8
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_command, _args, options) => {
+            const stdout = options.input.replaceAll(/^_Z3hhhi$/gm, 'hhh(int)').replaceAll(/^_ZN1AD1Ev$/gm, 'A::~A()');
+            return {code: 0, stdout, stderr: ''} as any;
+        });
+        const result = {
+            asm: [
+                {text: '        jmp     _Z3hhhi@PLT             # TAILCALL'},
+                {text: '        mov     rax, qword ptr [rip + _Z3hhhi@GOTPCREL]'},
+                {text: '        call    _ZN1AD1Ev@PLT'},
+            ],
+        };
+
+        const output = await new DummyCppDemangler('llvm-cxxfilt', compiler).process(result);
+
+        expect(output.asm.map(line => line.text)).toEqual([
+            '        jmp     hhh(int)@PLT             # TAILCALL',
+            '        mov     rax, qword ptr [rip + hhh(int)@GOTPCREL]',
+            '        call    A::~A()@PLT',
+        ]);
+    });
+
     it('One label and use of a label', () => {
         const result = {asm: [{text: '_Z6squarei:'}, {text: '  mov eax, $_Z6squarei'}]};
 
