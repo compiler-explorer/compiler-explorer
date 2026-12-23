@@ -37,9 +37,11 @@ import {
     PerfScript,
     parsePerfScript,
     TimedStretches,
+    timedSpansOf,
 } from '../../lib/runtime-tools/perf-counters.js';
 import {CompilationResult, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import type {PerfCountersBlock} from '../../types/execution/perf-counters.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 
 // The fixtures below are synthetic, in the layout of `perf script -F tid,time,period,event` output: one line per
@@ -356,6 +358,88 @@ describe('counting each benchmark', () => {
     });
 });
 
+describe("when each benchmark's timing loops ran", () => {
+    const stretches = (run_name: string, list: [number, number][], thread = 0, short_ns = 0): TimedStretches => ({
+        run_name,
+        thread,
+        short_ns,
+        stretches: list.map(([from, to]) => [at(from), at(to)]),
+    });
+    const spansOf = (text: string, ...timed: TimedStretches[]) => {
+        const recorded = parsePerfScript(text, counters)!;
+        return timedSpansOf(recorded, timed, countBenchmarks(recorded, timed, counters));
+    };
+    const main = named(1, 'ce-timer-0');
+
+    it('gives each counted benchmark its stretches, the one that ran first at the front', () => {
+        // The library lists the benchmarks by name.
+        const spans = spansOf(
+            main + script(1, 0, slices(100)),
+            stretches('BM_A', [[60, 95]]),
+            stretches('BM_B', [
+                [5, 30],
+                [32, 55],
+            ]),
+        );
+        expect([...spans.threads]).toEqual([['1', 0]]);
+        expect([...spans.benchmarks]).toEqual([
+            [
+                'BM_B',
+                [
+                    {thread: 0, startNs: at(5), endNs: at(30)},
+                    {thread: 0, startNs: at(32), endNs: at(55)},
+                ],
+            ],
+            ['BM_A', [{thread: 0, startNs: at(60), endNs: at(95)}]],
+        ]);
+    });
+
+    it('knows every thread that had an index, also one that was too idle for a count', () => {
+        const spans = spansOf(
+            main +
+                named(2, 'ce-timer-1') +
+                named(3, 'ce-timer-1') +
+                script(1, 0, slices(100)) +
+                script(2, 5, slices(40)),
+            stretches('BM_A', [[5, 45]]),
+            stretches('BM_A', [[6, 44]], 1),
+            stretches('BM_B', [[55, 95]]),
+            stretches('BM_B', [[56, 94]], 1),
+        );
+        expect([...spans.threads]).toEqual([
+            ['1', 0],
+            ['2', 1],
+            ['3', 1],
+        ]);
+        expect([...spans.benchmarks.values()].map(list => list.map(({thread}) => thread))).toEqual([
+            [0, 1],
+            [0, 1],
+        ]);
+    });
+
+    it('takes no more room for more threads, as a program chooses how many have an index', () => {
+        const timedThreads = new Map(Array.from({length: 1000}, (_, i) => [String(i), 0]));
+        const timed = stretches('BM_A', Array(1000).fill([0, 1e6]));
+        const block: PerfCountersBlock = {
+            counters: [],
+            benchmarks: {BM_A: {cpuNs: 1, activeFraction: 1, approximate: false, counts: {}}},
+        };
+        const {benchmarks} = timedSpansOf({samples: [], timedThreads}, [timed], block);
+        expect(benchmarks.get('BM_A')).toHaveLength(1000);
+    });
+
+    it('has none for a benchmark without counts, or for a run without any', () => {
+        const spans = spansOf(
+            main + script(1, 0, slices(100)),
+            stretches('BM_Short', [[1, 6]]),
+            stretches('BM_Paused', [[10, 40]], 0, 500 * MS),
+            stretches('BM_Long', [[50, 90]]),
+        );
+        expect([...spans.benchmarks.keys()]).toEqual(['BM_Long']);
+        expect(spansOf('', stretches('BM_Long', [[50, 90]])).benchmarks.size).toBe(0);
+    });
+});
+
 describe('perf counters in the run', () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -441,7 +525,9 @@ describe('perf counters in the run', () => {
         it('reads the recording jailed, in parallel limits, and puts the counts in the results', async () => {
             const execute = vi.spyOn(exec, 'execute').mockResolvedValue({...ran, stdout: output});
             const result = newResult();
-            await addPerfCounters(result, '/tmp/home', settings, 1200);
+            const spans = await addPerfCounters(result, '/tmp/home', settings, 1200);
+            expect([...spans!.benchmarks.keys()]).toEqual(['BM_A', 'BM_B']);
+            expect(spans!.threads.size).toBeGreaterThan(0);
 
             const [command, args, options] = execute.mock.calls[0];
             expect(command).toEqual('/usr/bin/perf');

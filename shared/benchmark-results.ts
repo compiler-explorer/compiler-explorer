@@ -54,6 +54,8 @@ export type BenchmarkRow = {
     cpuStddev?: number;
     realStddev?: number;
     counters: Record<string, number>;
+    // Set if several benchmarks have this name. The figures are then of the last one.
+    sharedName?: true;
     // What the hardware counted over this benchmark's timed loops, or why it couldn't, if the server counted at all.
     hardware?: RowHardware;
 };
@@ -252,7 +254,12 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     const order: string[] = [];
     const byRun = new Map<
         string,
-        {iterations: Record<string, unknown>[]; aggregates: Map<string, Record<string, unknown>>}
+        {
+            iterations: Record<string, unknown>[];
+            aggregates: Map<string, Record<string, unknown>>;
+            instances: Set<string>;
+            sharedName?: true;
+        }
     >();
     for (const entry of json.benchmarks) {
         if (typeof entry !== 'object' || entry === null) continue;
@@ -261,12 +268,16 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
         if (runName === undefined) continue;
         let run = byRun.get(runName);
         if (!run) {
-            run = {iterations: [], aggregates: new Map()};
+            run = {iterations: [], aggregates: new Map(), instances: new Set()};
             byRun.set(runName, run);
             order.push(runName);
         }
+        run.instances.add(`${entry.family_index} ${entry.per_family_instance_index}`);
+        if (run.instances.size > 1) run.sharedName = true;
         if (entry.run_type === 'aggregate') {
             const agg = asString(entry.aggregate_name);
+            // Older results don't number the benchmarks.
+            if (agg && run.aggregates.has(agg)) run.sharedName = true;
             if (agg) run.aggregates.set(agg, entry);
         } else {
             run.iterations.push(entry);
@@ -297,6 +308,7 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
             cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, stddevUnit),
             realStddev: stddevReal === undefined ? undefined : toNs(stddevReal, stddevUnit),
             counters: countersOf(source),
+            ...(run.sharedName && {sharedName: true}),
         });
     }
     const hardware = parseHardware(json.ce_perf_counters, rows);

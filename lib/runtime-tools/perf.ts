@@ -102,6 +102,9 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         '-q',
         '-e',
         `${perf.sampledEvent}:u`,
+        // The clock the counting perf stamps its samples with, so that these samples can be told apart by benchmark.
+        '-k',
+        'CLOCK_MONOTONIC',
         '--no-buildid',
         '--no-buildid-cache',
         '-o',

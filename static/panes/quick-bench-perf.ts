@@ -127,3 +127,16 @@ export function formatPercent(percent: number | undefined, width = 7): string {
 export function describePerfFunction(fn: PerfFunction): string {
     return fn.samples === undefined ? fn.name : `${fn.name} (${fn.samples.toLocaleString('en-US')} samples)`;
 }
+
+/**
+ * Which function to show: the one that was picked, if it has samples, or else the one with the most. Two functions can
+ * have the same name, so the one at the index it had stays if that is what it is called.
+ */
+export function functionOnShow(functions: PerfFunction[], index: number, picked: string | undefined): number {
+    const isPicked = (fn?: PerfFunction) => picked !== undefined && fn?.name === picked && fn.samples !== 0;
+    if (isPicked(functions[index])) return index;
+    const at = functions.findIndex(isPicked);
+    if (at >= 0) return at;
+    const samplesOf = (i: number) => functions[i].samples ?? 0;
+    return functions.reduce((best, _, i) => (samplesOf(i) > samplesOf(best) ? i : best), 0);
+}

@@ -63,6 +63,7 @@ export enum ArtifactType {
     gbrom = 'gbrom',
     googlebenchmarkjson = 'googlebenchmarkjson',
     perfannotation = 'perfannotation',
+    perffunctions = 'perffunctions',
 }
 
 export type Artifact = {

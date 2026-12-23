@@ -24,7 +24,13 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {describePerfFunction, formatPercent, heatLevel, parsePerfAnnotation} from '../../panes/quick-bench-perf.js';
+import {
+    describePerfFunction,
+    formatPercent,
+    functionOnShow,
+    heatLevel,
+    parsePerfAnnotation,
+} from '../../panes/quick-bench-perf.js';
 
 // Trimmed from the stored annotation of quick-bench.com/q/_FdZTABI5oHQ4a1sHHVtEd15SPE.
 const MEYERS = `----------- BM_LocalStatic
@@ -173,5 +179,31 @@ describe('parsePerfAnnotation on a newer perf', () => {
         expect(functions.map(f => f.name)).toEqual(['StrCat(benchmark::State&)']);
         expect(functions[0].lines[0].text).toEqual('0x409370 <StrCat(benchmark::State&)>:');
         expect(functions[0].hottest).toBe(2);
+    });
+});
+
+describe('functionOnShow', () => {
+    const named = (...names: string[]) => names.map(name => ({...parsePerfAnnotation(MEYERS)[0], name}));
+
+    it('is the first, which took the most time, until another is picked', () => {
+        expect(functionOnShow(named('hot', 'count'), 1, undefined)).toBe(0);
+    });
+
+    it('is the one that was picked, wherever each run has it', () => {
+        let index = functionOnShow(named('hot', 'count'), 1, 'count');
+        expect(index).toBe(1);
+        index = functionOnShow(named('count', 'hot'), index, 'count');
+        expect(index).toBe(0);
+        // Having been the hottest makes no difference.
+        expect(functionOnShow(named('hot', 'split', 'count'), index, 'count')).toBe(2);
+    });
+
+    it('is the first in a run without the one that was picked', () => {
+        expect(functionOnShow(named('hot', 'split'), 1, 'count')).toBe(0);
+        expect(functionOnShow([], 1, 'count')).toBe(0);
+    });
+
+    it('is the one picked of two with the same name', () => {
+        expect(functionOnShow(named('hot', 'cmp', 'cmp'), 2, 'cmp')).toBe(2);
     });
 });

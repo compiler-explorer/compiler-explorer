@@ -1811,6 +1811,13 @@ span.lib-info {
     // The toolbar's labels give way to their icons as the pane narrows, as the pane's own top bar does.
     container: benchmark-results / inline-size;
 
+    // The themes take the browser's own mark away.
+    .btn:focus-visible,
+    select:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: -2px;
+    }
+
     .benchmark-toolbar {
         min-height: 2rem;
 
@@ -1937,6 +1944,89 @@ span.lib-info {
 
     .benchmark-warning {
         color: var(--bs-warning, #c90);
+    }
+
+    .benchmark-perf-scope-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.25rem;
+        white-space: nowrap;
+
+        select {
+            width: auto;
+            min-width: 0;
+        }
+    }
+
+    // The run's functions, a few at a time: the disassembly below is what the view is for.
+    .benchmark-perf-functions {
+        max-height: 13rem;
+        overflow-y: auto;
+
+        // The functions stay in sight beside the columns that a narrow pane scrolls to.
+        tr > :first-child {
+            position: sticky;
+            left: 0;
+            z-index: 1;
+            background-color: var(--benchmark-behind);
+        }
+
+        thead tr > :first-child {
+            z-index: 2;
+        }
+        margin-bottom: 0.5rem;
+    }
+
+    .benchmark-perf-function-table {
+        color: inherit;
+        margin-bottom: 0;
+        --bs-table-bg: transparent;
+        --bs-table-color: inherit;
+
+        td,
+        th {
+            white-space: nowrap;
+        }
+
+        .benchmark-perf-number {
+            text-align: right;
+            width: 1%;
+        }
+
+        th:first-child span {
+            display: inline-block;
+            min-width: 9rem;
+        }
+
+        tr:has(button) {
+            cursor: pointer;
+        }
+
+        // Takes the width that is left, and cuts a long C++ name short rather than widening the table.
+        td:first-child {
+            width: 100%;
+            max-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .btn-link {
+            padding: 0;
+            border: 0;
+            font-size: inherit;
+            vertical-align: baseline;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        // The function whose disassembly is shown below. Bootstrap's own row states set a text colour for a light page.
+        .benchmark-perf-function-shown td {
+            // Not the color, which covers what scrolls under the first cell.
+            background-image: linear-gradient(rgba(128, 128, 128, 0.2), rgba(128, 128, 128, 0.2));
+            font-weight: 600;
+        }
     }
 
     .benchmark-perf-editor {
