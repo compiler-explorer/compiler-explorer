@@ -102,6 +102,21 @@ describe('Retrying an acknowledgement across reconnections', () => {
         expect(sender.pendingAcks.get('guid').retryCount).toBe(1);
     });
 
+    it('drops a result that cannot be resent, so the worker can take work again', () => {
+        const {sender, rejected} = makeSenderWithPending('guid');
+        const error = new Error('cannot send');
+        sender.ws.send = () => {
+            throw error;
+        };
+        sender.awaitAck('guid', sender.pendingAcks.get('guid'));
+        vi.advanceTimersByTime(3000);
+        expect(rejected).toEqual([error]);
+        expect(sender.pendingAcks.size).toBe(0);
+
+        vi.advanceTimersByTime(30_000);
+        expect(rejected).toHaveLength(1);
+    });
+
     it('gives up on a result whose requester has stopped waiting, rather than resending it', () => {
         const {sender, sent, rejected} = makeSenderWithPending('guid');
         sender.pendingAcks.get('guid').expiresAtMs = Date.now() - 1;
