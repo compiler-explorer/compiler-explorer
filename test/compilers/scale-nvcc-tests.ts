@@ -88,7 +88,7 @@ describe('SCALE nvcc', () => {
     });
 
     it('still shows the rest when one AMD device file cannot be read', async () => {
-        await fs.mkdir(Path.join(dirPath, `${amdDevice}.s`));
+        await fs.symlink('missing', Path.join(dirPath, `${amdDevice}.s`));
         await write(`${amdDevice}.bc`, '');
         await write('example-cuda-amdgcn-amd-amdhsa-scale-gfx90a.s', 's_endpgm\n');
         const devices = await devicesOf(make(ScaleNvccAMDCompiler));
