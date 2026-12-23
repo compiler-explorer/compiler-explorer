@@ -153,9 +153,8 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
         if (dirPath) {
             const files = await fs.readdir(dirPath);
             // Assembly goes before LLVM IR, as the device view starts with the first thing listed.
-            const deviceFiles = _.sortBy(
-                files.filter(name => this.deviceFileRe.test(name)),
-                name => name.endsWith('.bc'),
+            const deviceFiles = _.sortBy(files.filter(name => this.deviceFileRe.test(name)).sort(), name =>
+                name.endsWith('.bc'),
             );
             const devices = await allSettledOrThrow(
                 deviceFiles.map(name => {

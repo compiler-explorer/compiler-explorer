@@ -82,7 +82,7 @@ describe('SCALE nvcc', () => {
         await write(`${nvidiaDevice}.s`, '.version 7.0\n');
         await write(`${nvidiaDevice}.bc`, '');
         const devices = await devicesOf(make(ScaleNvccNvidiaCompiler));
-        expect(Object.keys(devices).sort()).toEqual(['Device LLVM IR (sm_75)', 'PTX (sm_75)', 'SASS (sm_75)']);
+        expect(Object.keys(devices)).toEqual(['PTX (sm_75)', 'SASS (sm_75)', 'Device LLVM IR (sm_75)']);
         expect(devices['PTX (sm_75)']).toContain('.version 7.0');
         expect(devices['Device LLVM IR (sm_75)']).toContain('@kernel');
     });
@@ -92,6 +92,6 @@ describe('SCALE nvcc', () => {
         await write(`${amdDevice}.bc`, '');
         await write('example-cuda-amdgcn-amd-amdhsa-scale-gfx90a.s', 's_endpgm\n');
         const devices = await devicesOf(make(ScaleNvccAMDCompiler));
-        expect(Object.keys(devices).sort()).toEqual(['AMDGPU (gfx90a)', 'Device LLVM IR (gfx1100)']);
+        expect(Object.keys(devices)).toEqual(['AMDGPU (gfx90a)', 'Device LLVM IR (gfx1100)']);
     });
 });
