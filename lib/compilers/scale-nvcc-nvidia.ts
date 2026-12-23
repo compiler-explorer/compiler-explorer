@@ -24,12 +24,11 @@
 
 import Path from 'node:path';
 
-import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
 import {logger} from '../logger.js';
-import {ScaleNvccCompiler} from './scale-nvcc.js';
+import {type DeviceAsm, ScaleNvccCompiler} from './scale-nvcc.js';
 
 export class ScaleNvccNvidiaCompiler extends ScaleNvccCompiler {
     static override get key() {
@@ -47,11 +46,11 @@ export class ScaleNvccNvidiaCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>> {
+    ): Promise<DeviceAsm> {
         const {ptxas, nvdisasm} = this.compiler;
         const ptx = await this.readOutputText(Path.join(dirPath, name), 'PTX');
         const ptxFilters = {...filters, binary: false};
-        const devices: Record<string, ParsedAsmResult> = {
+        const devices: DeviceAsm = {
             [`PTX (${arch.toLowerCase()})`]: await this.demangleDeviceAsm(
                 this.ptxParser.process(ptx, ptxFilters),
                 ptxFilters,

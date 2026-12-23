@@ -24,12 +24,11 @@
 
 import Path from 'node:path';
 
-import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {getAmdGpuInstructionSet} from '../instructionsets.js';
 import {logger} from '../logger.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
-import {ScaleNvccCompiler} from './scale-nvcc.js';
+import {type DeviceAsm, ScaleNvccCompiler} from './scale-nvcc.js';
 
 export class ScaleNvccAMDCompiler extends ScaleNvccCompiler {
     static override get key() {
@@ -44,7 +43,7 @@ export class ScaleNvccAMDCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>> {
+    ): Promise<DeviceAsm> {
         try {
             return await super.processDeviceFile(name, arch, dirPath, filters);
         } catch (err) {
@@ -59,7 +58,7 @@ export class ScaleNvccAMDCompiler extends ScaleNvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>> {
+    ): Promise<DeviceAsm> {
         const asm = await this.readOutputText(Path.join(dirPath, name), 'AMDGPU assembly');
         const asmFilters = {...filters, binary: false};
         const processed = await this.demangleDeviceAsm(this.amdgpuAsmParser.process(asm, asmFilters), asmFilters);

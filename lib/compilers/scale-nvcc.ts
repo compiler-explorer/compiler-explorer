@@ -34,6 +34,9 @@ import {unwrap} from '../assert.js';
 import {allSettledOrThrow} from '../utils.js';
 import {NvccCompiler} from './nvcc.js';
 
+/** What to show for a device file, by the name to show it under. */
+export type DeviceAsm = Record<string, ParsedAsmResult & Pick<CompilationResult, 'instructionSet'>>;
+
 /**
  * SCALE's nvcc: takes the same options as NVIDIA's, but names the files it keeps the way clang does. Each kind of GPU
  * it can target has its own subclass.
@@ -42,13 +45,12 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
     /** Matches the files kept for a GPU, assembly (`.s`) or LLVM bitcode (`.bc`), and captures the GPU's name. */
     protected abstract readonly deviceFileRe: RegExp;
 
-    /** What to show for a GPU's assembly file, by the name to show it under. */
     protected abstract processDeviceAsmFile(
         name: string,
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>>;
+    ): Promise<DeviceAsm>;
 
     // TEMP: no `-o`, as scale can't combine it with `-Xcompiler=-S`. It then names its output after the source file
     // instead of a predictable `output.s`, so postProcess() has to go looking for it.
@@ -118,7 +120,7 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>> {
+    ): Promise<DeviceAsm> {
         //Tune the display of llvmir here !
         const ir = await this.llvmIr.process(await this.disassembleBitcode(name, dirPath), {
             demangle: !!filters.demangle,
@@ -137,7 +139,7 @@ export abstract class ScaleNvccCompiler extends NvccCompiler {
         arch: string,
         dirPath: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<Record<string, ParsedAsmResult>> {
+    ): Promise<DeviceAsm> {
         if (name.endsWith('.s')) return this.processDeviceAsmFile(name, arch, dirPath, filters);
         return this.processDeviceBitcodeFile(name, arch, dirPath, filters);
     }
