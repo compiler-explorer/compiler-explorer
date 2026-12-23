@@ -126,6 +126,20 @@ mixin chartOption(attr, value, text, title)
               label.benchmark-graph-only.d-none(title="Show calls within libraries, and each level of recursion")
                 input.form-check-input.benchmark-graph-internals(type="checkbox")
                 span Show library internals
+          .btn-group.btn-group-sm.benchmark-stacks-only(role="group")
+            button.btn.btn-sm.btn-light.dropdown-toggle(type="button" aria-label="Export" title="Open or save these call stacks" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false")
+              span.fas.fa-download(aria-hidden="true")
+              span.benchmark-label Export
+            .dropdown-menu.dropdown-menu-end
+              button.dropdown-item.benchmark-speedscope(type="button" title="The whole run and each benchmark, in a new tab")
+                span.dropdown-icon.fas.fa-arrow-up-right-from-square(aria-hidden="true")
+                | Open in Speedscope
+              button.dropdown-item.benchmark-perfetto(type="button" title="What is shown here, as a flame graph on ui.perfetto.dev, in a new tab")
+                span.dropdown-icon.fas.fa-arrow-up-right-from-square(aria-hidden="true")
+                | Open in Perfetto
+              button.dropdown-item.benchmark-pprof(type="button" title="What is shown here, as a file for pprof and other tools that read its format")
+                span.dropdown-icon.fas.fa-download(aria-hidden="true")
+                | Download pprof file
       .benchmark-perf-filtered.small.d-none
         span.fas.fa-filter(aria-hidden="true")
         span.benchmark-perf-filtered-text

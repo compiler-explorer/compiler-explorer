@@ -99,7 +99,7 @@ export class Executor extends Pane<ExecutorState> {
     // What each request was made from: the compiler by name, and the editor's text, where the request has the local names
     // of included files in place of any addresses.
     protected madeFrom = new WeakMap<CompilationRequest, {compiler?: string; source: string}>();
-    private alertSystem: Alert;
+    protected alertSystem: Alert;
     private normalAnsiToHtml: AnsiToHtml;
     private errorAnsiToHtml: AnsiToHtml;
     protected fontScale: FontScale;

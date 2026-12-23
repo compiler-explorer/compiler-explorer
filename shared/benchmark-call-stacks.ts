@@ -379,6 +379,43 @@ export type FlameBox = {
     outside?: boolean;
 };
 
+type MergedCalls = {
+    fn: number;
+    samples: number;
+    self: number;
+    children: CallNode[];
+    folded: boolean;
+    code: Map<number, number>;
+    at: Map<number, number>;
+};
+
+/** The calls with those of one function from different lines of its caller together, the biggest first. */
+export function mergeCalls(nodes: CallNode[]): MergedCalls[] {
+    const byFunction = new Map<number, MergedCalls>();
+    for (const {fn, samples, self, children, folded = false, code, at} of nodes) {
+        const same = byFunction.get(fn);
+        if (same) {
+            same.samples += samples;
+            same.self += self;
+            same.children.push(...children);
+            same.folded ||= folded;
+            addAll(same.code, code);
+            addAll(same.at, at);
+        } else {
+            byFunction.set(fn, {
+                fn,
+                samples,
+                self,
+                children: [...children],
+                folded,
+                code: addAll(new Map(), code),
+                at: addAll(new Map(), at),
+            });
+        }
+    }
+    return [...byFunction.values()].sort((a, b) => b.samples - a.samples || a.fn - b.fn);
+}
+
 // Narrower than this can't be seen or pointed at.
 const MIN_BOX_PERCENT = 0.2;
 
@@ -387,41 +424,7 @@ const MIN_BOX_PERCENT = 0.2;
  * from different lines of its caller share a box. With `zoom`, the path of a box, that box takes the whole width.
  */
 export function flameBoxes(roots: CallNode[], zoom = ''): FlameBox[] {
-    type Merged = {
-        fn: number;
-        samples: number;
-        self: number;
-        children: CallNode[];
-        folded: boolean;
-        code: Map<number, number>;
-        at: Map<number, number>;
-    };
-    const merge = (nodes: CallNode[]): Merged[] => {
-        const byFunction = new Map<number, Merged>();
-        for (const {fn, samples, self, children, folded = false, code, at} of nodes) {
-            const same = byFunction.get(fn);
-            if (same) {
-                same.samples += samples;
-                same.self += self;
-                same.children.push(...children);
-                same.folded ||= folded;
-                addAll(same.code, code);
-                addAll(same.at, at);
-            } else {
-                byFunction.set(fn, {
-                    fn,
-                    samples,
-                    self,
-                    children: [...children],
-                    folded,
-                    code: addAll(new Map(), code),
-                    at: addAll(new Map(), at),
-                });
-            }
-        }
-        return [...byFunction.values()].sort((a, b) => b.samples - a.samples || a.fn - b.fn);
-    };
-    const boxOf = ({fn, samples, self, folded, code, at}: Merged) => ({
+    const boxOf = ({fn, samples, self, folded, code, at}: MergedCalls) => ({
         fn,
         samples,
         self,
@@ -432,7 +435,7 @@ export function flameBoxes(roots: CallNode[], zoom = ''): FlameBox[] {
     const boxes: FlameBox[] = [];
     const lay = (nodes: CallNode[], depth: number, above: string, start: number, whole: number) => {
         let left = start;
-        for (const merged of merge(nodes)) {
+        for (const merged of mergeCalls(nodes)) {
             const {fn, samples, children} = merged;
             const width = (100 * samples) / whole;
             const path = above ? `${above}/${fn}` : String(fn);
@@ -447,7 +450,7 @@ export function flameBoxes(roots: CallNode[], zoom = ''): FlameBox[] {
         let nodes = roots;
         const outside: FlameBox[] = [];
         for (const [depth, step] of zoom.split('/').entries()) {
-            const found = merge(nodes).find(({fn}) => fn === Number(step));
+            const found = mergeCalls(nodes).find(({fn}) => fn === Number(step));
             // The filter took it out, or it is from another run.
             if (!found) return flameBoxes(roots);
             const path = zoom.split('/', depth + 1).join('/');

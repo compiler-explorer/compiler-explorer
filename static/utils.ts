@@ -175,3 +175,7 @@ export function escapeMarkdown(text: string): string {
     // Also what makes a bare address or email a link.
     return text.replace(/[!-/:-@[-`{-~]/g, '\\$&');
 }
+
+export function gzipped(content: Uint8Array<ArrayBuffer>): Promise<Blob> {
+    return new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+}

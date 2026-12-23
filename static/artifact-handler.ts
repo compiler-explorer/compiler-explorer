@@ -30,6 +30,8 @@ import {assert, unwrap} from '../shared/assert.js';
 import {CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {Artifact, ArtifactType} from '../types/tool.interfaces.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
+import {openInPerfetto} from './perfetto.js';
+import {speedscopeUrl} from './speedscope.js';
 import {Alert} from './widgets/alert.js';
 
 export class ArtifactHandler {
@@ -92,17 +94,7 @@ export class ArtifactHandler {
                 dismissTime: 10000,
                 onBeforeShow: elem => {
                     elem.find('#download_link').on('click', () => {
-                        const tmstr = Date.now();
-                        const live_url = 'https://static.ce-cdn.net/speedscope/index.html';
-                        const speedscope_url =
-                            live_url +
-                            '?' +
-                            tmstr +
-                            '#customFilename=' +
-                            encodeURIComponent(artifact.name) +
-                            '&b64data=' +
-                            encodeURIComponent(artifact.content);
-                        window.open(speedscope_url);
+                        window.open(speedscopeUrl(artifact.name, artifact.content));
                     });
                 },
             },
@@ -122,26 +114,7 @@ export class ArtifactHandler {
                 dismissTime: 10000,
                 onBeforeShow: elem => {
                     elem.find('#download_link').on('click', () => {
-                        const perfetto_url = 'https://ui.perfetto.dev';
-                        const win = window.open(perfetto_url);
-                        if (win) {
-                            const timer = setInterval(() => win.postMessage('PING', perfetto_url), 50);
-
-                            const onMessageHandler = (evt: MessageEvent) => {
-                                if (evt.data !== 'PONG') return;
-                                clearInterval(timer);
-
-                                const data = {
-                                    perfetto: {
-                                        buffer: Buffer.from(artifact.content, 'base64'),
-                                        title: artifact.name,
-                                        filename: artifact.name,
-                                    },
-                                };
-                                win.postMessage(data, perfetto_url);
-                            };
-                            window.addEventListener('message', onMessageHandler);
-                        }
+                        openInPerfetto(artifact.name, new Uint8Array(Buffer.from(artifact.content, 'base64')));
                     });
                 },
             },

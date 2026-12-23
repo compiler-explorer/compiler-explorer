@@ -27,6 +27,7 @@ import {Chart, ChartConfiguration, ChartDataset, Plugin} from 'chart.js';
 import type {Language} from '../../types/languages.interfaces.js';
 import 'chart.js/auto';
 
+import fileSaver from 'file-saver';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
@@ -63,6 +64,7 @@ import {
     UNLISTED_TITLE,
     unclearNote,
 } from '../../shared/benchmark-perf-functions.js';
+import {pprofFile} from '../../shared/benchmark-pprof.js';
 import {
     ArchivedBenchmarks,
     BenchmarkRow,
@@ -98,6 +100,7 @@ import {
     timeOf,
     useLogArgAxis,
 } from '../../shared/benchmark-results.js';
+import {speedscopeFile} from '../../shared/benchmark-speedscope.js';
 import {
     CompilationRequest,
     CompilationRequestOptions,
@@ -112,8 +115,11 @@ import type {StatusWording} from '../compiler-service.js';
 import type {SourceCostLine} from '../event-map.js';
 import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
+import {openInPerfetto} from '../perfetto.js';
 import type {SiteSettings} from '../settings.js';
+import {speedscopeJsonUrl} from '../speedscope.js';
 import type {Theme} from '../themes.js';
+import {gzipped} from '../utils.js';
 import {
     backgroundBehind,
     type CallGraphScale,
@@ -610,6 +616,18 @@ export class Benchmark extends Executor {
             });
         this.setUpGraphSize();
         this.setUpBlocks();
+        this.resultsRoot.find('.benchmark-speedscope').on('click', () => this.openInSpeedscope());
+        this.resultsRoot.find('.benchmark-perfetto').on('click', () =>
+            this.withPprof((name, content) => {
+                if (!openInPerfetto(name, content)) this.exportFailed('The browser blocked the new tab for Perfetto.');
+            }),
+        );
+        this.resultsRoot.find('.benchmark-pprof').on('click', () =>
+            this.withPprof(async (name, content) => {
+                // The format is compressed when it is in a file.
+                fileSaver.saveAs(await gzipped(content), `${name}.gz`);
+            }),
+        );
         this.resultsRoot.find('.benchmark-flame-reset').on('click', () => {
             this.flameZoom = '';
             this.renderPerf();
@@ -1397,7 +1415,7 @@ export class Benchmark extends Executor {
         }
         const options = {
             stacks,
-            cpuNs: this.perfScope ? this.parsed?.rows.find(row => row.name === this.perfScope)?.cpuTime : undefined,
+            cpuNs: this.perfScope ? this.cpuNsOf(this.perfScope) : undefined,
             shown: annotated[this.perfFunction]?.name,
             internals: this.perfInternals,
             // In step with the pane's font size, of which 14 is the default.
@@ -1476,6 +1494,32 @@ export class Benchmark extends Executor {
         if (this.showingArchive() || !this.liveFunctions || this.perfScope === undefined) return undefined;
         if (!this.parsed?.rows.some(row => row.name === this.perfScope && row.sharedName)) return undefined;
         return `Several benchmarks are called ${this.perfScope}. Their samples are counted together, so there is no time per iteration.`;
+    }
+
+    // Opens the stacks of the run on the benchmark that is shown, or only that one's if there are too many.
+    private openInSpeedscope(): void {
+        const block = this.liveFunctions;
+        if (!block) return;
+        for (const alone of [false, true]) {
+            const file = speedscopeFile(block, this.perfScope, this.perfFilter, name => this.cpuNsOf(name), alone);
+            if (!file) return;
+            const url = speedscopeJsonUrl('benchmark.speedscope.json', file);
+            if (url) {
+                if (!window.open(url)) this.exportFailed('The browser blocked the new tab for Speedscope.');
+                return;
+            }
+        }
+        this.exportFailed('These call stacks are too big to open in Speedscope.');
+    }
+
+    // Hands over what is shown as a pprof file, with a name for it.
+    private withPprof(use: (name: string, content: Uint8Array<ArrayBuffer>) => void): void {
+        const content = this.liveFunctions && pprofFile(this.liveFunctions, this.perfScope, this.perfFilter);
+        if (content) use(`${(this.perfScope ?? 'benchmark').replace(/[^\w.-]+/g, '_').slice(0, 100)}.pb`, content);
+    }
+
+    private exportFailed(message: string): void {
+        this.alertSystem.notify(message, {group: 'benchmark-export', dismissTime: 5000});
     }
 
     // Marks a line of the source in its editor, if that still has the code that ran.
