@@ -162,6 +162,25 @@ mixin chartOption(attr, value, text, title)
               th(title="This program, or the library the code is in") In
           tbody
       .benchmark-graph-divider.d-none(role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the table or graph" title="Drag to resize, double-click to reset")
-      .benchmark-perf-asm-heading.small.d-none
+      .benchmark-perf-asm-row.small.d-none
+        .btn-group.btn-group-sm.benchmark-asm-view(role="group" aria-label="How to show the assembly")
+          button.btn.btn-light(type="button" data-asm-view="listing") Listing
+          button.btn.btn-light(type="button" data-asm-view="blocks" title="The runs of instructions between jumps, and where each can go next") Blocks
+        .benchmark-perf-asm-heading
+        .benchmark-blocks-tools.d-none
+          label.benchmark-blocks-all-label(title="Show the blocks that hardly run too")
+            input.form-check-input.benchmark-blocks-all(type="checkbox")
+            span Cold blocks
+          .benchmark-jump-legend
+            span.benchmark-jump-taken Taken
+            span.benchmark-jump-not-taken Not taken
+            span.benchmark-jump-always Always
+          .btn-group.btn-group-sm.benchmark-blocks-zoom(role="group" aria-label="Zoom the blocks")
+            button.btn.btn-light(type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out")
+              span.fas.fa-minus(aria-hidden="true")
+            button.btn.btn-light(type="button" data-zoom="fit" title="Show the whole graph") Fit
+            button.btn.btn-light(type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in")
+              span.fas.fa-plus(aria-hidden="true")
       .benchmark-perf-editor.d-none
+      .benchmark-blocks.d-none
       .benchmark-footer.small.opacity-75.benchmark-perf-status(aria-live="polite")

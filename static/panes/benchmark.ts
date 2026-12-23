@@ -119,7 +119,10 @@ import {
     type CallGraphScale,
     type CallGraphView,
     dragToScroll,
+    focusBox,
+    focusFolded,
     namedText,
+    renderBlockGraph,
     renderCallGraph,
     renderFlameGraph,
 } from './benchmark-graphs.js';
@@ -159,6 +162,8 @@ export type BenchmarkState = ExecutorState & {
     perfFilter?: StackFilter;
     // Whether the graphs show what a library calls within itself.
     perfInternals?: boolean;
+    // Whether the assembly is shown as a graph of its blocks.
+    perfBlocks?: boolean;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -347,6 +352,16 @@ export class Benchmark extends Executor {
     private perfShown?: PerfFunction;
     private perfListed?: PerfFunction[];
     private perfListedOf = '';
+    // Whether the assembly is a graph of the function's blocks, all of them or without most of the cold ones.
+    private perfBlocks = false;
+    private allBlocks = false;
+    // The cold blocks that the user asked for, by address, in the function whose blocks were last drawn.
+    private openedBlocks = new Set<string>();
+    private blocksOf?: PerfFunction;
+    // What was last drawn, so that a redraw of the pane leaves it as it is.
+    private blocksDrawnFor = '';
+    private blocksScale?: CallGraphScale;
+    private blocksView?: CallGraphView;
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -367,6 +382,7 @@ export class Benchmark extends Executor {
         this.perfView = state.perfView === 'flame' || state.perfView === 'graph' ? state.perfView : 'table';
         this.perfFilter = savedFilter(state.perfFilter);
         this.perfInternals = state.perfInternals === true;
+        this.perfBlocks = state.perfBlocks === true;
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -593,6 +609,7 @@ export class Benchmark extends Executor {
                 this.onUserChange();
             });
         this.setUpGraphSize();
+        this.setUpBlocks();
         this.resultsRoot.find('.benchmark-flame-reset').on('click', () => {
             this.flameZoom = '';
             this.renderPerf();
@@ -761,6 +778,7 @@ export class Benchmark extends Executor {
             perfView: this.perfView,
             perfFilter: this.perfFilter,
             perfInternals: this.perfInternals,
+            perfBlocks: this.perfBlocks,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -796,6 +814,7 @@ export class Benchmark extends Executor {
         super.onFontScale();
         this.perfEditor?.updateOptions({fontSize: this.fontScale.scale});
         this.redrawGraph();
+        this.redrawBlocks();
     }
 
     override onSettingsChange(newSettings: SiteSettings): void {
@@ -812,6 +831,7 @@ export class Benchmark extends Executor {
         this.chart?.resize();
         if (this.showingPerf()) this.perfEditor?.layout();
         this.redrawGraph();
+        this.redrawBlocks();
     }
 
     override close(): void {
@@ -1121,7 +1141,9 @@ export class Benchmark extends Executor {
         }
         root.find('.benchmark-perf-status').text(status);
         const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
-        const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
+        const editorRoot = root
+            .find('.benchmark-perf-editor')
+            .toggleClass('d-none', functions.length === 0 || this.perfBlocks);
         this.perfFunction =
             functions.length === 0
                 ? -1
@@ -1170,6 +1192,8 @@ export class Benchmark extends Executor {
         select.attr('title', describePerfFunction(functions[this.perfFunction], undefined, of));
 
         const fn = functions[this.perfFunction];
+        this.renderBlocks(fn);
+        if (this.perfBlocks) return;
         if (!this.perfEditor) {
             this.perfEditor = monaco.editor.create(
                 editorRoot[0],
@@ -1208,9 +1232,92 @@ export class Benchmark extends Executor {
         if (!sameCode) this.perfEditor.render(true);
     }
 
+    private setUpBlocks(): void {
+        const root = this.resultsRoot.find('.benchmark-blocks');
+        dragToScroll(root, factor => {
+            this.blocksView?.zoomBy(factor);
+            return this.blocksView !== undefined;
+        });
+        this.resultsRoot.find('.benchmark-asm-view button').on('click', e => {
+            this.perfBlocks = $(e.currentTarget).data('asm-view') === 'blocks';
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-blocks-all').on('change', e => {
+            this.allBlocks = $(e.target).prop('checked') === true;
+            this.openedBlocks.clear();
+            this.renderPerf();
+        });
+        this.resultsRoot.find('.benchmark-blocks-zoom button').on('click', e => {
+            const zoom = $(e.currentTarget).data('zoom');
+            if (zoom === 'fit') this.blocksView?.fit();
+            else this.blocksView?.zoomBy(zoom === 'in' ? 1.25 : 0.8);
+        });
+    }
+
     private static sameCode(a: PerfFunction | undefined, b: PerfFunction): boolean {
         const same = (i: number) => a?.lines[i].address === b.lines[i].address && a?.lines[i].text === b.lines[i].text;
         return a?.lines.length === b.lines.length && b.lines.every((_, i) => same(i));
+    }
+
+    /** Draws the function's blocks in place of the listing, if that is what is picked. */
+    private renderBlocks(fn: PerfFunction): void {
+        this.resultsRoot.find('.benchmark-asm-view button').each((_, button) => {
+            const on = ($(button).data('asm-view') === 'blocks') === this.perfBlocks;
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot.find('.benchmark-blocks-tools').toggleClass('d-none', !this.perfBlocks);
+        const root = this.resultsRoot.find('.benchmark-blocks').toggleClass('d-none', !this.perfBlocks);
+        if (!this.perfBlocks) return;
+        if (this.blocksOf !== fn) {
+            // What was opened of the same code stays open for another benchmark.
+            if (!Benchmark.sameCode(this.blocksOf, fn)) this.openedBlocks.clear();
+            this.blocksOf = fn;
+            this.blocksDrawnFor = '';
+        }
+        const key = `${this.fontScale.scale} ${this.settings.editorsFFont} ${this.allBlocks} ${[...this.openedBlocks].join()}`;
+        // Without a size, as when another tab hides the pane, there is nothing to lay out by.
+        if (root[0].clientWidth === 0 || this.blocksDrawnFor === key) return;
+        this.blocksDrawnFor = key;
+        const {view, foldable} = renderBlockGraph(root, {
+            fn,
+            all: this.allBlocks,
+            opened: this.openedBlocks,
+            fontSize: Math.max(9, Math.round((this.fontScale.scale * 12) / 14)),
+            fontFamily: this.settings.editorsFFont,
+            room: () => root[0].clientHeight,
+            scale: this.blocksScale,
+            onScale: scale => {
+                this.blocksScale = scale;
+            },
+            onOpen: ids => {
+                for (const id of ids) this.openedBlocks.add(id);
+                this.renderPerf();
+                focusBox(root, ids[0]);
+            },
+            onFold: () => {
+                this.allBlocks = false;
+                this.openedBlocks.clear();
+                this.renderPerf();
+                focusFolded(root);
+            },
+            onBlock: (first, last) => {
+                this.perfBlocks = false;
+                this.onUserChange();
+                const end = this.perfEditor?.getModel()?.getLineMaxColumn(last + 1) ?? 1;
+                this.perfEditor?.setSelection(new monaco.Range(first + 1, 1, last + 1, end));
+                this.perfEditor?.revealLinesInCenterIfOutsideViewport(first + 1, last + 1);
+                this.perfEditor?.focus();
+            },
+        });
+        this.blocksView = view;
+        this.resultsRoot.find('.benchmark-blocks-all-label').toggleClass('d-none', !foldable);
+        this.resultsRoot.find('.benchmark-blocks-all').prop('checked', this.allBlocks);
+    }
+
+    // Draws the blocks again at another font size, or for the first time if the pane was hidden until now.
+    private redrawBlocks(): void {
+        // The base class can call this before the pane's own fields are set up.
+        if (this.blocksOf && this.perfBlocks && this.showingPerf()) this.renderBlocks(this.blocksOf);
     }
 
     private sendSourceCosts(lines: SourceCostLine[]): void {
@@ -1413,8 +1520,14 @@ export class Benchmark extends Executor {
     // Says whose assembly is below, which can be another function's than the box that was clicked.
     private renderAssemblyHeading(functions: PerfFunction[]): void {
         const heading = this.resultsRoot.find('.benchmark-perf-asm-heading').empty();
-        heading.toggleClass('d-none', functions.length === 0);
-        if (functions.length === 0) return;
+        this.resultsRoot.find('.benchmark-perf-asm-row').toggleClass('d-none', functions.length === 0);
+        if (functions.length === 0) {
+            // A change of the pane's size would draw them again.
+            this.blocksOf = undefined;
+            this.blocksView = undefined;
+            this.resultsRoot.find('.benchmark-blocks').addClass('d-none').empty();
+            return;
+        }
         const {name, samples} = functions[this.perfFunction];
         const sampled = samples !== 0;
         const live = this.showingArchive() ? undefined : this.liveFunctions;
@@ -1878,7 +1991,7 @@ export class Benchmark extends Executor {
             }
             config = {
                 type: 'line',
-                data: {datasets},
+                data: {datasets: datasets as ChartDataset[]},
                 options: {
                     animation: false,
                     maintainAspectRatio: false,

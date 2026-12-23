@@ -2103,7 +2103,8 @@ span.lib-info {
     }
 
     // The pane sets the height.
-    .benchmark-graph {
+    .benchmark-graph,
+    .benchmark-blocks {
         overflow: auto;
 
         button:not(.btn) {
@@ -2153,8 +2154,9 @@ span.lib-info {
 
     // The graph has the whole pane.
     .benchmark-graph-full {
-        .benchmark-perf-asm-heading,
+        .benchmark-perf-asm-row,
         .benchmark-perf-editor,
+        .benchmark-blocks,
         .benchmark-graph-divider {
             display: none;
         }
@@ -2195,10 +2197,13 @@ span.lib-info {
         }
     }
 
-    .benchmark-call-graph-fit {
+    .benchmark-graph-fit {
         // Stays in the middle of a wider pane.
         margin: 0 auto;
+        overflow: hidden;
+    }
 
+    .benchmark-graph .benchmark-graph-fit {
         // The more of the time a function takes, the stronger its color.
         button {
             background-color: rgba(var(--benchmark-kind), var(--benchmark-strength));
@@ -2221,7 +2226,8 @@ span.lib-info {
         overflow: hidden;
     }
 
-    .benchmark-call-graph {
+    .benchmark-call-graph,
+    .benchmark-block-graph {
         position: relative;
         transform-origin: top left;
 
@@ -2351,9 +2357,137 @@ span.lib-info {
         }
     }
 
-    .benchmark-perf-asm-heading {
+    .benchmark-perf-asm-row,
+    .benchmark-blocks-tools,
+    .benchmark-jump-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem 1rem;
+    }
+
+    .benchmark-perf-asm-row {
         margin: 0.25rem 0;
+    }
+
+    .benchmark-perf-asm-heading {
+        flex: 1;
+        min-width: 12rem;
         overflow-wrap: anywhere;
+    }
+
+    .benchmark-blocks-all-label {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+
+        input {
+            margin: 0;
+        }
+    }
+
+    // As in the control flow graph pane: jumps that are taken, that are not, and what always happens.
+    .benchmark-jump-taken {
+        --benchmark-jump: 46, 160, 67;
+    }
+
+    .benchmark-jump-not-taken {
+        --benchmark-jump: 218, 84, 84;
+    }
+
+    .benchmark-jump-always {
+        --benchmark-jump: 128, 128, 128;
+    }
+
+    .benchmark-jump-legend span::before {
+        content: '';
+        display: inline-block;
+        width: 1rem;
+        margin-right: 0.3rem;
+        vertical-align: middle;
+        border-top: 2px solid rgb(var(--benchmark-jump));
+    }
+
+    // Told apart by more than the color.
+    .benchmark-jump-legend .benchmark-jump-not-taken::before {
+        border-top-style: dashed;
+    }
+
+    .benchmark-blocks-note {
+        padding: 0.75rem;
+    }
+
+    .benchmark-block-graph {
+        button {
+            padding: 0;
+            text-align: left;
+            overflow: hidden;
+            background-color: rgba(128, 128, 128, 0.08);
+            border-color: rgba(128, 128, 128, 0.7);
+
+            &:hover,
+            &:focus-visible {
+                background-color: rgba(128, 128, 128, 0.25);
+            }
+
+            div {
+                padding: 0 8px;
+                white-space: pre;
+            }
+        }
+
+        .benchmark-block-heading {
+            display: flex;
+            justify-content: space-between;
+            gap: 1.5em;
+            padding: 2px 8px;
+        }
+
+        .benchmark-block-hot {
+            border: 2px solid rgb(230, 120, 30);
+
+            .benchmark-block-heading {
+                font-weight: 600;
+                border-bottom: 1px solid rgba(128, 128, 128, 0.5);
+            }
+        }
+
+        .benchmark-block-cold,
+        .benchmark-block-skipped {
+            opacity: 0.8;
+        }
+
+        .benchmark-block-skipped {
+            padding-left: 9ch !important;
+            font-style: italic;
+        }
+
+        .benchmark-block-folded {
+            border-style: dashed;
+        }
+
+        .benchmark-perf-percent {
+            margin-right: 1ch;
+        }
+
+        svg polyline {
+            stroke: rgb(var(--benchmark-jump));
+            stroke-width: 1.5;
+        }
+
+        svg polyline.benchmark-jump-not-taken {
+            stroke-dasharray: 5 3;
+        }
+
+        svg polygon {
+            fill: rgb(var(--benchmark-jump));
+        }
+    }
+
+    .benchmark-blocks {
+        height: 60vh;
+        min-height: 240px;
+        border: 1px solid rgba(128, 128, 128, 0.3);
     }
 
     .benchmark-perf-editor {

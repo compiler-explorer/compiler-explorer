@@ -37,8 +37,10 @@ import {
 import {UNNAMED_LABEL, UNNAMED_TITLE} from '../../shared/benchmark-perf-functions.js';
 import {formatNs} from '../../shared/benchmark-results.js';
 import {GraphLayoutCore} from '../graph-layout-core.js';
+import {basicBlocks, blockRows, briefly, foldBlocks, type ShownBlock} from './benchmark-blocks.js';
+import {formatPercent, heatLevel, type PerfFunction} from './quick-bench-perf.js';
 
-// Draws the benchmark pane's flame graph and call graph.
+// Draws the benchmark pane's flame graph, call graph and block graph.
 
 type Stacks = NonNullable<ReturnType<typeof stacksOf>>;
 type Named = {dso: string; name: string; own: boolean; inlined?: boolean};
@@ -158,7 +160,13 @@ function onPointing(element: JQuery, start: () => void, end: () => void): void {
 /** Gives the keyboard's focus to a box, by its data-box. */
 export function focusBox(root: JQuery, id?: string): void {
     const box = root.find('button').filter((_, button) => $(button).attr('data-box') === id)[0];
-    box?.focus({preventScroll: true});
+    // With too many blocks to draw there is only the button to show fewer.
+    (box ?? root.find('.benchmark-blocks-note button')[0])?.focus({preventScroll: true});
+}
+
+/** Gives the keyboard's focus to the first box that stands for several. */
+export function focusFolded(root: JQuery): void {
+    root.find('button[data-box^="folded "]')[0]?.focus({preventScroll: true});
 }
 
 // Drawing again replaces the boxes, which should not take the keyboard's focus away. Returns what gives it back.
@@ -374,11 +382,7 @@ export function renderCallGraph(
     );
     const width = layout.getWidth();
     const height = layout.getHeight();
-    area.css({width: `${width}px`, height: `${height}px`});
-    const wrapper = area.wrap('<div class="benchmark-call-graph-fit"/>').parent();
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
+    const svg = svgOf({width, height});
     const callOf = new Map(edges.map(edge => [`${edge.from}\n${edge.to}`, edge]));
     const calls: {call: (typeof edges)[number]; parts: Element[]}[] = [];
     // Where the calls of each function come in, from left to right.
@@ -392,19 +396,8 @@ export function renderCallGraph(
             const call = callOf.get(`${block.data.id}\n${layout.blocks[edge.dest].data.id}`);
             if (edge.path.length === 0 || !call) continue;
             const end = edge.path[edge.path.length - 1].end;
-            const points = [
-                edge.path[0].start,
-                ...edge.path.slice(0, -1).map(segment => segment.end),
-                {x: end.x, y: end.y - ARROW + 1},
-            ];
-            const line = document.createElementNS(SVG, 'polyline');
-            line.setAttribute('points', points.map(({x, y}) => `${x},${y}`).join(' '));
+            const [line, arrow] = arrowAlong(edge.path);
             line.setAttribute('stroke-width', String(1 + (5 * call.samples) / samples));
-            const arrow = document.createElementNS(SVG, 'polygon');
-            arrow.setAttribute(
-                'points',
-                `${end.x - ARROW / 2 - 1},${end.y - ARROW} ${end.x + ARROW / 2 + 1},${end.y - ARROW} ${end.x},${end.y}`,
-            );
             const title = document.createElementNS(SVG, 'title');
             title.textContent = amounts(call.samples, graph).long;
             line.append(title);
@@ -428,16 +421,8 @@ export function renderCallGraph(
     if (isPinned) markPinned();
     else showDetail(graph.detail, GRAPH_HINT);
 
-    let scale = 1;
-    const show = (wanted: number) => {
-        scale = wanted;
-        area.css('transform', `scale(${scale})`);
-        wrapper.css({width: `${width * scale}px`, height: `${height * scale}px`});
-    };
-    const showingAll = () => Math.min(MAX_FIT, (root[0].clientWidth - 1) / width, (graph.room() - 2) / height);
-    const readable = () => Math.max(Math.min(1, MIN_FIT_FONT / graph.fontSize), showingAll());
     // Starts at the function everything else is called from, or as near to it as shows the biggest one that is called.
-    const goToTop = () => {
+    const goToTop = (scale: number) => {
         const first = layout.blocks.reduce((a, b) => (b.coordinates.y < a.coordinates.y ? b : a));
         const middle = first.coordinates.x + first.data.width / 2;
         const room = root[0].clientWidth;
@@ -451,10 +436,56 @@ export function renderCallGraph(
         }
         root.scrollTop(0).scrollLeft(at);
     };
-    show(graph.scale === 'all' ? showingAll() : (graph.scale ?? readable()));
-    if (before) root.scrollLeft(left).scrollTop(top);
-    else goToTop();
+    const view = zoomable(root, area, {width, height}, graph, before ? {left, top} : undefined, goToTop);
     giveFocusBack();
+    return view;
+}
+
+type Size = {width: number; height: number};
+type Point = {x: number; y: number};
+
+function svgOf({width, height}: Size): SVGSVGElement {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
+    return svg;
+}
+
+function arrowAlong(path: {start: Point; end: Point}[]): [SVGPolylineElement, SVGPolygonElement] {
+    const {end} = path[path.length - 1];
+    const points = [path[0].start, ...path.slice(0, -1).map(segment => segment.end), {x: end.x, y: end.y - ARROW + 1}];
+    const line = document.createElementNS(SVG, 'polyline');
+    line.setAttribute('points', points.map(({x, y}) => `${x},${y}`).join(' '));
+    const arrow = document.createElementNS(SVG, 'polygon');
+    arrow.setAttribute(
+        'points',
+        `${end.x - ARROW / 2 - 1},${end.y - ARROW} ${end.x + ARROW / 2 + 1},${end.y - ARROW} ${end.x},${end.y}`,
+    );
+    return [line, arrow];
+}
+
+// Lets a drawing be bigger or smaller than its own size, and scrolls to where it was or else to where it starts.
+function zoomable(
+    root: JQuery,
+    area: JQuery,
+    {width, height}: Size,
+    options: {fontSize: number; room: () => number; scale?: CallGraphScale; onScale: (scale: CallGraphScale) => void},
+    place: {left: number; top: number} | undefined,
+    goToStart: (scale: number) => void,
+): CallGraphView {
+    area.css({width: `${width}px`, height: `${height}px`});
+    const wrapper = area.wrap('<div class="benchmark-graph-fit"/>').parent();
+    let scale = 1;
+    const show = (wanted: number) => {
+        scale = wanted;
+        area.css('transform', `scale(${scale})`);
+        wrapper.css({width: `${width * scale}px`, height: `${height * scale}px`});
+    };
+    const showingAll = () => Math.min(MAX_FIT, (root[0].clientWidth - 1) / width, (options.room() - 2) / height);
+    const readable = () => Math.max(Math.min(1, MIN_FIT_FONT / options.fontSize), showingAll());
+    show(options.scale === 'all' ? showingAll() : (options.scale ?? readable()));
+    if (place) root.scrollLeft(place.left).scrollTop(place.top);
+    else goToStart(scale);
     return {
         zoomBy: factor => {
             const {clientWidth, clientHeight, scrollLeft, scrollTop} = root[0];
@@ -463,14 +494,169 @@ export function renderCallGraph(
             // What is in the middle stays there.
             root.scrollLeft(((scrollLeft + clientWidth / 2) * scale) / old - clientWidth / 2);
             root.scrollTop(((scrollTop + clientHeight / 2) * scale) / old - clientHeight / 2);
-            graph.onScale(scale);
+            options.onScale(scale);
         },
         fit: () => {
             show(showingAll());
-            goToTop();
-            graph.onScale('all');
+            goToStart(scale);
+            options.onScale('all');
         },
     };
+}
+
+// Text cut to fit a box: templates' arguments are what makes an operand long.
+const MOST_COLUMNS = 44;
+
+export type BlockGraphOptions = {
+    fn: PerfFunction;
+    // Whether to show every block, or else the ones to show whatever is folded.
+    all: boolean;
+    opened: ReadonlySet<string>;
+    fontSize: number;
+    fontFamily: string;
+    // The height there is, in pixels.
+    room: () => number;
+    scale?: CallGraphScale;
+    onScale: (scale: CallGraphScale) => void;
+    // Called with the lines of the listing that a block that is clicked on has, by index.
+    onBlock: (first: number, last: number) => void;
+    // Called with the blocks of a folded box that is clicked on.
+    onOpen: (ids: string[]) => void;
+    // Goes back to the graph without most of the cold blocks.
+    onFold: () => void;
+};
+
+function percentText(percent: number): string {
+    // perf rounds each instruction's, so the sum of many can be more than there is.
+    return percent > 0 && percent < 0.1 ? '<0.1%' : `${Math.min(100, percent).toFixed(1)}%`;
+}
+
+function countOf(count: number, thing: string): string {
+    return `${count} ${thing}${count === 1 ? '' : 's'}`;
+}
+
+function blockButton(node: ShownBlock): JQuery {
+    const button = $('<button type="button"/>').addClass(`benchmark-block-${node.kind}`).attr('data-box', node.id);
+    const heading = $('<div class="benchmark-block-heading"/>').appendTo(button);
+    if (node.kind === 'folded') {
+        const text = countOf(node.blocks.length, node.cold ? 'cold block' : 'smaller block');
+        heading.append(document.createTextNode(text), $('<span/>').text(percentText(node.percent)));
+        return button.attr({
+            title: 'Click to show them',
+            'aria-label': `${text}, ${percentText(node.percent)}. Show them`,
+        });
+    }
+    const {id, instructions, percent, computedJump} = node.block;
+    const size = countOf(instructions.length, 'instruction');
+    button.attr({title: 'Click to see it in the listing', 'aria-label': `${id}, ${percentText(percent)}, ${size}`});
+    heading.append(document.createTextNode(id));
+    if (node.kind === 'cold') {
+        heading.append($('<span/>').text(percent > 0 ? percentText(percent) : size));
+        return button;
+    }
+    heading.append($('<span/>').text(percentText(percent)));
+    for (const row of blockRows(node.block)) {
+        if ('skipped' in row) {
+            $('<div class="benchmark-block-skipped"/>').text(`${row.skipped} more at 0%`).appendTo(button);
+            continue;
+        }
+        const text = briefly(row.text);
+        $('<div/>')
+            .addClass(row.percent > 0 ? `benchmark-perf-heat-${heatLevel(row.percent)}` : '')
+            .append(
+                $('<span class="benchmark-perf-percent"/>').text(formatPercent(row.percent)),
+                document.createTextNode(text.length > MOST_COLUMNS ? `${text.slice(0, MOST_COLUMNS - 1)}…` : text),
+            )
+            .appendTo(button);
+    }
+    if (computedJump) $('<div class="benchmark-block-skipped"/>').text('jumps to a computed address').appendTo(button);
+    return button;
+}
+
+// The layout takes too long for more, and goes as deep as there are blocks one after another.
+export const MOST_BLOCKS = 500;
+
+/**
+ * Draws a function's blocks and the jumps between them, starting at the one with the most samples. `foldable` tells
+ * whether some of them can be left out.
+ */
+export function renderBlockGraph(root: JQuery, options: BlockGraphOptions): {view?: CallGraphView; foldable: boolean} {
+    const {nodes, edges, foldable} = foldBlocks(basicBlocks(options.fn), options.all, options.opened);
+    const drawing = JSON.stringify(nodes.map(({id}) => id));
+    const before = root.children().length > 0 && root.data('drawing') === drawing;
+    const giveFocusBack = keepFocus(root);
+    const [left, top] = [root.scrollLeft() ?? 0, root.scrollTop() ?? 0];
+    root.empty().data('drawing', drawing);
+    if (nodes.length === 0) return {foldable};
+    if (nodes.length > MOST_BLOCKS) {
+        const note = $('<div class="benchmark-blocks-note"/>')
+            .text(`${nodes.length} blocks are too many to draw. The listing has all of the function's code. `)
+            .appendTo(root);
+        if (options.all || options.opened.size > 0) {
+            $('<button type="button" class="btn btn-sm btn-light"/>')
+                .text('Show fewer')
+                .on('click', () => options.onFold())
+                .appendTo(note);
+        }
+        return {foldable};
+    }
+    const area = $('<div class="benchmark-block-graph"/>')
+        .css({fontSize: `${options.fontSize}px`, fontFamily: options.fontFamily})
+        .appendTo(root);
+    const elements = new Map<string, HTMLElement>();
+    for (const node of nodes) {
+        const button = blockButton(node).appendTo(area);
+        button.on('click', () => {
+            if (node.kind === 'folded') return options.onOpen(node.blocks.map(({id}) => id));
+            const {instructions} = node.block;
+            options.onBlock(instructions[0].index, instructions[instructions.length - 1].index);
+        });
+        elements.set(node.id, button[0]);
+    }
+    const layout = new GraphLayoutCore(
+        {
+            nodes: nodes.map(({id}) => {
+                const {offsetWidth, offsetHeight} = elements.get(id)!;
+                return {id, label: id, width: offsetWidth, height: offsetHeight};
+            }),
+            edges: edges.map(({from, to}) => ({from, to, arrows: 'to', color: 'grey'})),
+        },
+        true,
+        false,
+    );
+    const kinds = new Map(edges.map(({from, to, kind}) => [`${from}\n${to}`, kind]));
+    const size = {width: layout.getWidth(), height: layout.getHeight()};
+    const svg = svgOf(size);
+    for (const block of layout.blocks) {
+        const {x, y} = block.coordinates;
+        $(elements.get(block.data.id)!).css({left: `${x}px`, top: `${y}px`});
+        for (const edge of block.edges) {
+            if (edge.path.length === 0) continue;
+            const parts = arrowAlong(edge.path);
+            for (const part of parts) {
+                part.classList.add(
+                    `benchmark-jump-${kinds.get(`${block.data.id}\n${layout.blocks[edge.dest].data.id}`)}`,
+                );
+            }
+            svg.append(...parts);
+        }
+    }
+    area.prepend(svg);
+    const hottest = nodes.reduce((a, b) => (shareIn(b) > shareIn(a) ? b : a));
+    const {coordinates, data} = layout.blocks.find(block => block.data.id === hottest.id)!;
+    const goToHottest = (scale: number) => {
+        const {clientWidth, clientHeight} = root[0];
+        root.scrollLeft((coordinates.x + data.width / 2) * scale - clientWidth / 2);
+        // A block higher than the view starts at its top.
+        root.scrollTop(coordinates.y * scale - Math.max(16, (clientHeight - data.height * scale) / 2));
+    };
+    const view = zoomable(root, area, size, options, before ? {left, top} : undefined, goToHottest);
+    giveFocusBack();
+    return {view, foldable};
+}
+
+function shareIn(node: ShownBlock): number {
+    return node.kind === 'folded' ? 0 : node.block.percent;
 }
 
 /** The color behind an element, which each theme gives another of its ancestors. */
