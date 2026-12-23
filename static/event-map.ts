@@ -94,6 +94,7 @@ export type EventMap = {
     editorChange: (editorId: number, source: string, langId: string, compilerId?: number) => void;
     /** What the lines of an editor's source cost, as a benchmark pane measured it; none takes that pane's away. */
     sourceCosts: (editorId: number, executorId: number, lines: SourceCostLine[]) => void;
+    revealSourceLine: (editorId: number, line: number) => void;
     editorClose: (editorId: number) => void;
     editorDisplayFlow: (editorId: number, flow: MessageWithLocation[]) => void;
     editorLinkLine: (editorId: number, lineNumber: number, colBegin: number, colEnd: number, reveal: boolean) => void;

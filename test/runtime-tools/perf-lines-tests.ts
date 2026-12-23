@@ -26,36 +26,52 @@ import {describe, expect, it} from 'vitest';
 
 import {
     lineSamples,
+    parseInlinedFrames,
     parseSegments,
-    parseSourceLines,
     precedingInstructions,
+    sourceLineOf,
 } from '../../lib/runtime-tools/perf-lines.js';
 
 describe('The source lines of samples', () => {
     it('takes the first line in the source that the code was inlined into', () => {
         const text = [
             '0x000000000000ca3e',
+            'f<int>(int)',
             '/app/example.cpp:39 (discriminator 3)',
             '0x000000000000ca50',
+            'f<int>(int)',
             '/usr/include/c++/15/bits/stl_algobase.h:426',
+            'f<int>(int)',
             '/app/example.cpp:19',
+            'f<int>(int)',
             '/app/example.cpp:52',
             // Library code that was not inlined, a line that isn't known, and code of no line.
             '0x000000000000cb00',
+            'f<int>(int)',
             '/usr/include/c++/15/bits/stl_algo.h:1890 (discriminator 1)',
             '0x000000000000cc00',
+            'f<int>(int)',
             '??:?',
             '0x000000000000cd00',
+            'f<int>(int)',
             '/app/example.cpp:0',
             '0x000000000000ce00',
+            'f<int>(int)',
             '/app/myexample.cpp:7',
+            'f<int>(int)',
             '',
         ].join('\n');
-        expect([...parseSourceLines(text)]).toEqual([
+        const lines = [...parseInlinedFrames(text)].map(([address, frames]) => [address, sourceLineOf(frames)]);
+        expect(lines.filter(([, line]) => line !== undefined)).toEqual([
             [0xca3e, 39],
             [0xca50, 19],
         ]);
-        expect(parseSourceLines('not what addr2line prints').size).toBe(0);
+        expect(parseInlinedFrames(text).get(0xca50)).toEqual([
+            {name: 'f<int>(int)'},
+            {name: 'f<int>(int)', line: 19},
+            {name: 'f<int>(int)', line: 52},
+        ]);
+        expect(parseInlinedFrames('not what addr2line prints').size).toBe(0);
     });
 
     it('counts a sample on the instruction that ran before the one it names', () => {

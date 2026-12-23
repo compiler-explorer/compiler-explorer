@@ -22,9 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import * as exec from '../../lib/exec.js';
 import {PerfSettings, recordWithPerf} from '../../lib/runtime-tools/perf.js';
@@ -50,6 +52,8 @@ const settings: PerfSettings = {
     recordPath: '/var/lib/ce-perf/perf',
     annotatePath: '/usr/bin/perf',
     addr2linePath: '/usr/bin/addr2line',
+    cxxfiltPath: '/usr/bin/c++filt',
+    callGraph: '',
     annotateTimeoutMs: 2000,
     counters: [],
     countersPeriodNs: 1000000,
@@ -438,6 +442,7 @@ describe("the samples taken inside each benchmark's timing loops", () => {
                 Buffer.from(result.artifacts![0].content, 'base64').toString(),
             );
             expect(block.benchmarks).toBeUndefined();
+            expect(block.splitMissing).toBeUndefined();
             expect(block.functions.length).toBeGreaterThan(0);
             expect(result.okToCache).toBe(true);
         }
@@ -466,9 +471,237 @@ describe("the samples taken inside each benchmark's timing loops", () => {
                 Buffer.from(result.artifacts![0].content, 'base64').toString(),
             );
             expect(block.benchmarks).toBeUndefined();
+            expect(block.splitMissing).toBe(true);
             expect(block.functions[0]).toEqual({dso: 'libc.so.6', name: '', samples: 4274, own: false});
             expect(result.okToCache).toBe(cacheable);
             vi.restoreAllMocks();
         }
+    });
+
+    describe('with call stacks', () => {
+        // The file's contents are loaded where they are in it.
+        const program = Buffer.alloc(64 + 56);
+        Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]).copy(program);
+        program.writeBigUInt64LE(64n, 32);
+        program.writeUInt16LE(56, 54);
+        program.writeUInt16LE(1, 56);
+        program.writeUInt32LE(1, 64);
+        program.writeBigUInt64LE(0x10000n, 64 + 32);
+        let home: string;
+        beforeEach(async () => {
+            home = await fs.mkdtemp(path.join(os.tmpdir(), 'perf-functions-'));
+            await fs.writeFile(path.join(home, 'bench'), program);
+        });
+        afterEach(() => fs.rm(home, {recursive: true}));
+
+        const HARNESS = 'benchmark::internal::BenchmarkInstance::Run(long, int) const';
+        const stackOf = (i: number) =>
+            [
+                `      7 10.${String(i + 1).padStart(9, '0')}: `,
+                `\t            1100 inner() (/app/bench+0x1100)`,
+                `\t            1205 BM_One(benchmark::State&) (/app/bench+0x1205)`,
+                `\t            1305 ${HARNESS} (/app/bench+0x1305)`,
+                `\t            1405 main (/app/bench+0x1405)`,
+                '',
+            ].join('\n');
+        // Where the call in BM_One is, and in what: the next line is what runs once it has returned.
+        const LINES: Record<string, string[]> = {
+            '0x1100': ['_Z5innerv', '/app/example.cpp:5'],
+            '0x1204': ['_ZN3lib4callEv', '/usr/include/lib.h:7', '_Z6BM_OneRN9benchmark5StateE', '/app/example.cpp:12'],
+            '0x1205': ['_Z6BM_OneRN9benchmark5StateE', '/app/example.cpp:13'],
+        };
+        let lastResult: CompilationResult;
+        const run = async (
+            callGraph: string,
+            cxxfilt: Partial<UnprocessedExecResult> = {},
+            name = 'inner()',
+            annotation: string | undefined = 'an annotation',
+        ) => {
+            vi.spyOn(exec, 'execute').mockImplementation(async (command, args, options) => {
+                const input = String(options.input ?? '').trim();
+                if (command === settings.addr2linePath) {
+                    const rows = input.split('\n').flatMap(at => [at, ...(LINES[at] ?? ['??', '??:0'])]);
+                    return {...ran, stdout: rows.join('\n')};
+                }
+                if (command === settings.cxxfiltPath) {
+                    const names: Record<string, string> = {_Z5innerv: 'inner()', _ZN3lib4callEv: 'lib::call()'};
+                    return {
+                        ...ran,
+                        stdout: input.replace(/^_Z.*$/gm, mangled => names[mangled] ?? mangled),
+                        ...cxxfilt,
+                    };
+                }
+                if (args[0] === 'report') return reply(args);
+                const stacks = Array.from({length: 60}, (_, i) => stackOf(i)).join('\n');
+                const flat = Array.from({length: 60}, (_, i) =>
+                    scriptLine(7, `10.${String(i + 1).padStart(9, '0')}`, 'inner()', '/app/bench+0x1100'),
+                ).join('\n');
+                return {...ran, stdout: (args.includes('-G') ? flat : stacks).replaceAll('inner()', name)};
+            });
+            const result = {okToCache: true} as CompilationResult;
+            lastResult = result;
+            await addPerfFunctions(
+                result,
+                `${home}/bench`,
+                home,
+                {...settings, callGraph},
+                1500,
+                Promise.resolve(spansOf(['BM_One', [span(0, 10, 11)]])),
+                Promise.resolve(annotation || undefined),
+            );
+            return JSON.parse(Buffer.from(result.artifacts![0].content, 'base64').toString()) as PerfFunctionsBlock;
+        };
+        // The path to the biggest leaf of a benchmark, with the line that each function is at.
+        const pathOf = (block: PerfFunctionsBlock) =>
+            block.benchmarks![0].stacks!.map(([, fn, line]) => [block.stackFunctions![fn].name, line]);
+
+        it("follows a benchmark's calls by function, inlined ones included, and by line", async () => {
+            const block = await run('fp');
+            expect(pathOf(block)).toEqual([
+                ['BM_One(benchmark::State&)', 12],
+                ['lib::call()', 0],
+                ['inner()', 5],
+            ]);
+            expect(block.benchmarks![0].lines).toEqual([
+                {line: 5, samples: 60, total: 60},
+                {line: 12, samples: 0, total: 60},
+            ]);
+            const total = (name: string) => block.benchmarks![0].functions.find(row => row.name === name)?.total;
+            expect([total('inner()'), total('BM_One(benchmark::State&)')]).toEqual([60, 60]);
+        });
+
+        it("tells the samples at each of the annotation's instructions, and the line each is for", async () => {
+            const annotation = [
+                ' Percent | Source code & Disassembly of bench for cycles:u (60 samples, percent: local period)',
+                '    0.00 :   1100:   div    ecx',
+                '  100.00 :   1104:   mov    eax,ecx',
+                '    0.00 :   1204:   call   1100 <inner()>',
+                '    0.00 :   1205:   ret',
+            ].join('\n');
+            const block = await run('fp', {}, 'inner()', annotation);
+            expect(block.instructionLines).toEqual([
+                [0x1100, 5],
+                [0x1104, 0],
+                [0x1204, 12],
+                [0x1205, 13],
+            ]);
+            // Where perf saw them, not moved back to what ran before.
+            expect(block.benchmarks![0].instructions).toEqual([[0x1100, 60]]);
+            expect(parsePerfFunctions(JSON.stringify(block))).toMatchObject({
+                instructionLines: block.instructionLines,
+                benchmarks: [{instructions: [[0x1100, 60]]}],
+            });
+            // One past the most that are looked up isn't on the line of the one before it.
+            const filler = Array.from({length: 20_000}, (_, i) => `    0.00 :   ${(0x2000 + i).toString(16)}:   nop`);
+            LINES['0x6e1f'] = ['main', '/app/example.cpp:20'];
+            const last = await run('fp', {}, 'inner()', [...filler, '    0.00 :   6e20:   ret'].join('\n'));
+            expect(last.instructionLines).toEqual([
+                [0x6e1f, 20],
+                [0x6e20, 0],
+            ]);
+            delete LINES['0x6e1f'];
+            // Without an annotation there is nothing to put them beside.
+            const without = await run('fp');
+            expect(without.instructionLines).toBeUndefined();
+            expect(without.benchmarks![0].instructions).toBeUndefined();
+        });
+
+        it('takes the address of a call as it is, unless it is where the call returns to', async () => {
+            // Unwound with the debug information, the address is in the call already.
+            expect(pathOf(await run('dwarf,1024'))).toEqual([
+                ['BM_One(benchmark::State&)', 13],
+                ['inner()', 5],
+            ]);
+        });
+
+        it('knows the lines without an annotation, as of a run that spent its time in libraries', async () => {
+            expect(pathOf(await run('fp', {}, 'inner()', ''))).toEqual(pathOf(await run('fp')));
+        });
+
+        it('leaves what comes after the reports only the time that is left', async () => {
+            let now = 1000;
+            vi.spyOn(Date, 'now').mockImplementation(() => (now += 100));
+            await run('fp');
+            const limits = vi
+                .mocked(exec.execute)
+                .mock.calls.filter(([command]) => [settings.addr2linePath, settings.cxxfiltPath].includes(command))
+                .map(([, , options]) => options.timeoutMs!);
+            expect(limits).toHaveLength(2);
+            expect(limits[0]).toBeLessThan(1500);
+            expect(limits[1]).toBeLessThan(limits[0]);
+        });
+
+        it('does not have the cache keep a result that there was too little time for', async () => {
+            const caches = async (cxxfilt: Partial<UnprocessedExecResult>) => {
+                await run('fp', cxxfilt);
+                return lastResult.okToCache;
+            };
+            expect(await caches({})).toBe(true);
+            // Failing in another way, it would the next time too.
+            expect(await caches({code: 1})).toBe(true);
+            expect(await caches({code: -1, timedOut: true})).toBe(false);
+
+            // One that couldn't be started may well start the next time, unless it isn't there.
+            const whole = vi.mocked(exec.execute).getMockImplementation()!;
+            for (const tool of [settings.addr2linePath, settings.cxxfiltPath]) {
+                for (const [code, cached] of [
+                    ['EAGAIN', false],
+                    ['ENOENT', true],
+                ] as const) {
+                    vi.mocked(exec.execute).mockImplementation(async (command, args, options) => {
+                        if (command === tool) throw Object.assign(new Error('spawn'), {code});
+                        return whole(command, args, options);
+                    });
+                    const result = {okToCache: true} as CompilationResult;
+                    await addPerfFunctions(result, `${home}/bench`, home, {...settings, callGraph: 'fp'}, 1500);
+                    expect(result.okToCache).toBe(cached);
+                }
+            }
+
+            // Once the time is up, nothing more is started.
+            let now = 1000;
+            vi.spyOn(Date, 'now').mockImplementation(() => (now += 5000));
+            vi.mocked(exec.execute).mockClear();
+            expect(await caches({})).toBe(false);
+            const commands = vi.mocked(exec.execute).mock.calls.map(([command]) => command);
+            expect(commands).not.toContain(settings.addr2linePath);
+        });
+
+        it('keeps the stacks when the names cannot be demangled', async () => {
+            expect(pathOf(await run('fp', {code: 1}))[1]).toEqual(['_ZN3lib4callEv', 0]);
+        });
+
+        it('says so when the stacks are too big to read', async () => {
+            await run('fp');
+            const whole = vi.mocked(exec.execute).getMockImplementation()!;
+            vi.mocked(exec.execute).mockImplementation(async (command, args, options) => ({
+                ...(await whole(command, args, options)),
+                ...(args.includes('--no-inline') && args[0] === 'script' && {truncated: true}),
+            }));
+            const result = {okToCache: true} as CompilationResult;
+            await addPerfFunctions(
+                result,
+                '/tmp/home/bench',
+                '/tmp/home',
+                {...settings, callGraph: 'fp'},
+                1500,
+                Promise.resolve(spansOf(['BM_One', [span(0, 10, 11)]])),
+            );
+            const block: PerfFunctionsBlock = JSON.parse(
+                Buffer.from(result.artifacts![0].content, 'base64').toString(),
+            );
+            expect(block.stacksMissing).toBe(true);
+            expect(block.stackFunctions).toBeUndefined();
+            expect(block.splitMissing).toBeUndefined();
+        });
+
+        it('sends very long names without their middle', async () => {
+            const block = await run('fp', {}, `f<${'x'.repeat(100000)}>()`);
+            const names = [...block.stackFunctions!, ...block.functions, ...block.benchmarks![0].functions].map(
+                ({name}) => name,
+            );
+            expect(names.filter(name => name.startsWith('f<x') && name.endsWith('x>()')).length).toBeGreaterThan(1);
+            expect(Math.max(...names.map(name => name.length))).toBeLessThanOrEqual(1000);
+        });
     });
 });

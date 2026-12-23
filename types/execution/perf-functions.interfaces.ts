@@ -31,13 +31,46 @@ export type PerfFunctionRow = {
     samples: number;
     // Whether the code is in the program's own binary, which is all that the annotation covers.
     own: boolean;
+    // With what it called, where the stacks are known. A function that only calls others has no samples of its own.
+    total?: number;
 };
 
 /** The samples taken in code from one line of the editor's source, including library code inlined into it. */
-export type LineSamples = {line: number; samples: number};
+export type LineSamples = {
+    line: number;
+    samples: number;
+    // With the functions called from the line, where the stacks are known.
+    total?: number;
+};
+
+/** A function in the call stacks. With neither a name nor an object it stands for callers that aren't known. */
+export type StackFunction = {
+    dso: string;
+    name: string;
+    own: boolean;
+    // Inlined into its caller, so it is not a function of its own in the binary.
+    inlined?: boolean;
+};
+
+/**
+ * One node of a tree of call stacks, whose nodes are listed with each caller before what it calls: the index of the
+ * caller's node (-1 for none), the index of the function, the line of the editor's source its code is on (0 if on none),
+ * the samples with this node in their stack, and those of them in its own code. Nodes with few samples are left out, so
+ * a node can have more samples than it and those under it account for.
+ */
+export type StackNode = [caller: number, fn: number, line: number, samples: number, self: number];
+
+/** What the stacks add to a run or a benchmark. */
+type FromStacks = {
+    // Samples with a line of the source somewhere in their stack.
+    covered?: number;
+    // Samples that the user's filter keeps, if there is one, and those it can't look into.
+    kept?: number;
+    unclear?: number;
+};
 
 /** Where a benchmark run's samples were taken, by function: the content of a perffunctions artifact. */
-export type PerfFunctionsBlock = {
+export type PerfFunctionsBlock = FromStacks & {
     // The event perf sampled, as it names it, e.g. cycles:u.
     event: string;
     // Every sample of the run, including those in rows too small to list.
@@ -47,15 +80,27 @@ export type PerfFunctionsBlock = {
     // By line of the source, where that is known. Code called from a line is not counted on it, so these add up to less
     // than all the samples.
     lines?: LineSamples[];
+    // The line of each instruction in perf's annotation, or 0, only where it is another than that of the one before.
+    instructionLines?: [address: number, line: number][];
     // The same for each benchmark the samples could be told apart for, in the order they ran; absent if none could.
     benchmarks?: BenchmarkFunctions[];
+    // The call stacks, where the host records them, and the functions in them and in the benchmarks' stacks.
+    stacks?: StackNode[];
+    stackFunctions?: StackFunction[];
+    // The host records them, but this run's could not be read, most likely because it took too many samples.
+    stacksMissing?: boolean;
+    // The same for the samples one by one, without which there are no benchmarks and no lines.
+    splitMissing?: boolean;
 };
 
 /** Where the samples taken inside one benchmark's timing loops were, which leaves out its set-up. */
-export type BenchmarkFunctions = {
+export type BenchmarkFunctions = FromStacks & {
     // Google Benchmark's run_name.
     name: string;
     samples: number;
     functions: PerfFunctionRow[];
     lines?: LineSamples[];
+    // The samples at each instruction that is in perf's annotation, if there aren't too many of them.
+    instructions?: [address: number, samples: number][];
+    stacks?: StackNode[];
 };

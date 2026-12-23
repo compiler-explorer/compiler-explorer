@@ -54,7 +54,7 @@ mixin chartOption(attr, value, text, title)
         span.fas.fa-download(aria-hidden="true")
       select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
       select.form-select.form-select-sm.benchmark-perf-event.d-none(aria-label="Event perf samples on" title="The event perf samples to make the annotated assembly. Changing it reruns the benchmark. On a virtual machine, sampling a timer (cpu-clock) adds less overhead than sampling a hardware counter (cycles).")
-      select.form-select.form-select-sm.benchmark-compare-pane.d-none(aria-label="Compare with another benchmark pane" title="Put these results beside another benchmark pane's, such as the same code built by another compiler")
+      select.form-select.form-select-sm.benchmark-compare-pane.d-none(aria-label="Compare with another benchmark pane" title="Compare with another benchmark pane, such as another compiler's")
       .benchmark-cached.ms-auto.small.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
     .benchmark-notes
       .benchmark-note.benchmark-banner.d-none
@@ -101,28 +101,67 @@ mixin chartOption(attr, value, text, title)
         span.benchmark-run-advice
         |  Code that works on more data than the CPU caches hold can vary between runs by much more than its ± stddev.
     .benchmark-perf.d-none
-      .benchmark-perf-scope-row.small.d-none
-        label(title="Count the samples of the whole run, or only those taken inside one benchmark's timing loops.")
-          span Samples from
-          select.form-select.form-select-sm.benchmark-perf-scope
-        label.benchmark-perf-compare-label.d-none
-          span Compare with
-          select.form-select.form-select-sm.benchmark-perf-compare
-        label.benchmark-source-costs-label.d-none(title="Color the lines of the editor by the time spent in them, with library code inlined into a line counted on it. A sample is counted on the instruction that ran before the one perf names, which is the one the program was waiting for")
-          input.form-check-input.benchmark-source-costs(type="checkbox")
-          span Show in source
+      .benchmark-perf-controls.d-none
+        select.form-select.form-select-sm.benchmark-perf-scope(aria-label="Samples from")
+        .btn-group.btn-group-sm.benchmark-perf-view.benchmark-stacks-only(role="group" aria-label="How to show the functions")
+          button.btn.btn-light(type="button" data-perf-view="table") Table
+          button.btn.btn-light(type="button" data-perf-view="flame") Flame graph
+          button.btn.btn-light(type="button" data-perf-view="graph") Call graph
+        select.form-select.form-select-sm.benchmark-perf-compare.d-none(aria-label="Compare with")
+        .benchmark-perf-actions
+          button.btn.btn-sm.btn-light.benchmark-source-costs.d-none(type="button" aria-label="Show in source" title="Color the editor's lines by the time spent on them")
+            span.fas.fa-code(aria-hidden="true")
+            span.benchmark-label Show in source
+          .btn-group.btn-group-sm.benchmark-stacks-only(role="group")
+            button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-perf-filter-button(type="button" aria-label="Filter" title="Choose which functions to show" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-expanded="false")
+              span.fas.fa-filter(aria-hidden="true")
+              span.benchmark-label Filter
+            .dropdown-menu.dropdown-menu-end.benchmark-perf-filter-menu
+              label
+                span Focus
+                input.form-control.form-control-sm.benchmark-perf-focus(type="text" spellcheck="false" placeholder="e.g. std::sort")
+              label
+                span Ignore
+                input.form-control.form-control-sm.benchmark-perf-ignore(type="text" spellcheck="false")
+              label.benchmark-graph-only.d-none(title="Show calls within libraries, and each level of recursion")
+                input.form-check-input.benchmark-graph-internals(type="checkbox")
+                span Show library internals
+      .benchmark-perf-filtered.small.d-none
+        span.fas.fa-filter(aria-hidden="true")
+        span.benchmark-perf-filtered-text
+        button.btn.btn-link.btn-sm.benchmark-perf-clear-filter(type="button") Clear filter
+      .benchmark-graph-bar.small.benchmark-graph-only.d-none
+        .benchmark-graph-detail
+        .benchmark-graph-legend
+          span.benchmark-own This program
+          span.benchmark-own.benchmark-inlined.benchmark-legend-inlined Inlined
+          span.benchmark-library Library
+        .benchmark-graph-tools
+          button.btn.btn-sm.btn-light.benchmark-flame-reset.d-none(type="button" title="Show the whole graph again") Reset zoom
+          .btn-group.btn-group-sm.benchmark-graph-zoom(role="group" aria-label="Zoom")
+            button.btn.btn-light(type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out")
+              span.fas.fa-minus(aria-hidden="true")
+            button.btn.btn-light(type="button" data-zoom="fit" title="Show the whole graph") Fit
+            button.btn.btn-light(type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in")
+              span.fas.fa-plus(aria-hidden="true")
+          button.btn.btn-sm.btn-light.benchmark-graph-expand(type="button" aria-pressed="false" title="Give the graph the whole pane")
+            span.fas.fa-expand(aria-hidden="true")
+      .benchmark-graph.d-none
       .benchmark-perf-functions.d-none
         table.table.table-sm.benchmark-perf-function-table
           thead
             tr
               th
                 span Function
-              th.benchmark-perf-number.benchmark-perf-share Share
-              th.benchmark-perf-number.benchmark-perf-time.d-none Time
-              th.benchmark-perf-number.benchmark-perf-other.d-none Compared
-              th.benchmark-perf-number.benchmark-perf-change.d-none Change
+              th.benchmark-perf-number.benchmark-perf-share Self
+              th.benchmark-perf-number.benchmark-perf-time.d-none Self time
+              th.benchmark-perf-number.benchmark-perf-with-calls.d-none Total (with calls)
+              th.benchmark-perf-number.benchmark-perf-other.d-none
+              th.benchmark-perf-number.benchmark-perf-change.d-none
               th.benchmark-perf-number.benchmark-perf-samples Samples
-              th(title="The program's own binary, or the library the code is in.") In
+              th(title="This program, or the library the code is in") In
           tbody
+      .benchmark-graph-divider.d-none(role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the table or graph" title="Drag to resize, double-click to reset")
+      .benchmark-perf-asm-heading.small.d-none
       .benchmark-perf-editor.d-none
       .benchmark-footer.small.opacity-75.benchmark-perf-status(aria-live="polite")

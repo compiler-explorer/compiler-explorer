@@ -110,5 +110,49 @@ describe('The time of a benchmark', () => {
         // The parser makes them one row.
         pane.parsed = {rows: [{...row('dup', 30), sharedName: true}]};
         expect(pane.cpuNsOf('dup')).toBeUndefined();
+        Object.assign(pane, {liveFunctions: {}, perfScope: 'dup', showingArchive: () => false});
+        expect(pane.sharedNameNote()).toContain('Several benchmarks are called dup');
+    });
+});
+
+describe('What a profile opens on', () => {
+    const paneOf = (names: string[], times: Record<string, number>) => {
+        const pane = Object.create(Benchmark.prototype) as any;
+        pane.parsed = {rows: Object.entries(times).map(([name, cpuTime]) => ({name, cpuTime}))};
+        pane.liveFunctions = {benchmarks: names.map(name => ({name}))};
+        return pane;
+    };
+
+    it('is the benchmark that takes the longest, if any could be told apart', () => {
+        expect(paneOf(['fast', 'slow'], {fast: 1, slow: 5}).slowestBenchmark()).toBe('slow');
+        expect(paneOf(['first', 'second'], {}).slowestBenchmark()).toBe('first');
+        expect(paneOf([], {alone: 1}).slowestBenchmark()).toBeUndefined();
+    });
+
+    it("has that benchmark's samples at the instructions, where they are known", () => {
+        const pane = paneOf(['a', 'b'], {});
+        pane.livePerf = [{name: 'f', samples: 10, lines: [{address: 'c4', percent: 100, text: 'nop'}]}];
+        pane.liveFunctions.benchmarks[0].instructions = [[0xc4, 3]];
+        pane.perfScope = 'a';
+        const shown = pane.perfOnShow();
+        expect(shown[0].samples).toBe(3);
+        // The same list each time, as it is drawn again only when it is another.
+        expect(pane.perfOnShow()).toBe(shown);
+        pane.perfScope = 'b';
+        expect(pane.perfOnShow()).toBe(pane.livePerf);
+        pane.perfScope = undefined;
+        expect(pane.perfOnShow()).toBe(pane.livePerf);
+    });
+});
+
+describe('The code of a function', () => {
+    it('is the same whatever the shares are, unless an instruction or its address differs', () => {
+        const code = (address: string, text: string, percent: number) => ({lines: [{address, text, percent}]});
+        const same = (Benchmark as any).sameCode;
+        expect(same(code('c4', 'nop', 5), code('c4', 'nop', 90))).toBe(true);
+        expect(same(code('c4', 'nop', 5), code('c5', 'nop', 5))).toBe(false);
+        expect(same(code('c4', 'nop', 5), code('c4', 'ret', 5))).toBe(false);
+        expect(same(code('c4', 'nop', 5), {lines: []})).toBe(false);
+        expect(same(undefined, {lines: []})).toBe(false);
     });
 });

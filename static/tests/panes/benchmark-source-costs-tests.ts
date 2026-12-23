@@ -56,7 +56,7 @@ describe('What each line of the source cost', () => {
     it('is a time per iteration for one benchmark, and says how much is elsewhere', () => {
         const costs = sourceLineCosts(BLOCK, {name: 'BM_Count', cpuNs: 2000})!;
         expect(costs.lines.map(({line, amount}) => [line, amount])).toEqual([[39, '500 ns']]);
-        expect(costs.lines[0].title).toContain('25.0% of the samples of BM_Count, about 500 ns per iteration');
+        expect(costs.lines[0].title).toBe('25.0% of BM_Count, 500 ns per iteration, without calls');
         expect(costs.summary).toBe(
             'The lines of the source account for 25.0% of BM_Count. ' +
                 'The rest was in functions that were called rather than inlined.',

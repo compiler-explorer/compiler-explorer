@@ -44,6 +44,10 @@ export type PerfSettings = {
     annotatePath: string;
     // Finds the source lines of the samples, and what is inlined there. It runs in the same jail.
     addr2linePath: string;
+    // Demangles the names of what is inlined, as perf does the others.
+    cxxfiltPath: string;
+    // How to record each sample's call stack, as perf record's --call-graph takes it; empty for no stacks.
+    callGraph: string;
     annotateTimeoutMs: number;
     // Hardware events to count per benchmark; none leaves the run as it was.
     counters: PerfCounter[];
@@ -65,6 +69,8 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
         addr2linePath: ceProps<string>('perfAddr2linePath', '/usr/bin/addr2line'),
+        cxxfiltPath: ceProps<string>('perfCxxfiltPath', '/usr/bin/c++filt'),
+        callGraph: ceProps<string>('perfCallGraph', ''),
         annotateTimeoutMs: ceProps<number>('perfAnnotateTimeoutMs', 2000),
         counters: getPerfCounters(ceProps),
         countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
@@ -105,6 +111,7 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         '-q',
         '-e',
         `${perf.sampledEvent}:u`,
+        ...(perf.callGraph ? ['--call-graph', perf.callGraph] : []),
         // The clock the counting perf stamps its samples with, so that these samples can be told apart by benchmark.
         '-k',
         'CLOCK_MONOTONIC',

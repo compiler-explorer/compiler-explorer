@@ -70,6 +70,21 @@ describe('The table of where a benchmark run spent its samples', () => {
         expect(parsePerfFunctions('[]')).toBeUndefined();
         expect(parsePerfFunctions(JSON.stringify({...BLOCK, samples: 0}))).toBeUndefined();
         expect(parsePerfFunctions(JSON.stringify({...BLOCK, functions: []}))).toBeUndefined();
+        // Counts that can't all be read say nothing about shares.
+        const counted = (instructions: unknown) =>
+            parsePerfFunctions(
+                JSON.stringify({
+                    ...BLOCK,
+                    benchmarks: [{name: 'A', samples: 9, functions: BLOCK.functions, instructions}],
+                }),
+            )!.benchmarks![0].instructions;
+        expect(counted([[16, 80]])).toEqual([[16, 80]]);
+        expect(
+            counted([
+                [16, 80],
+                [17, null],
+            ]),
+        ).toBeUndefined();
         // Rows that aren't rows are dropped.
         const odd = {...BLOCK, functions: [...BLOCK.functions, {dso: 'x', name: 3, samples: 5, own: true}, null]};
         expect(parsePerfFunctions(JSON.stringify(odd))).toEqual(BLOCK);

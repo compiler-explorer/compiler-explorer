@@ -24,6 +24,7 @@
 
 import path from 'node:path';
 
+import {addStackCosts, cappedName} from '../../shared/benchmark-call-stacks.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {
     BenchmarkFunctions,
@@ -35,11 +36,14 @@ import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PerfDataFilename, PerfSettings} from './perf.js';
 import {parseTimeNs, TimedSpan, TimedSpans} from './perf-counters.js';
-import {lineSamples, sourceLinesOf} from './perf-lines.js';
+import {codeAtOffsets, lineSamples, sourceLineOf} from './perf-lines.js';
+import {type FoldedTree, foldStacks, parseStackSamples} from './perf-stacks.js';
 
 const MAX_REPORT_OUTPUT = 2 * 1024 * 1024;
 // A line for each sample, with the function's whole name on it. More than this and the run goes without the split.
 const MAX_SCRIPT_OUTPUT = 64 * 1024 * 1024;
+// With stacks it is over a kilobyte for each sample. A run too long for this goes without its stacks.
+const MAX_STACKS_OUTPUT = 64 * 1024 * 1024;
 
 // Rows with less than this share of the samples are left out, and so are all but the biggest rows.
 export const MIN_FUNCTION_SHARE = 0.005;
@@ -47,6 +51,8 @@ export const MAX_FUNCTION_ROWS = 50;
 // Each benchmark has a table of its own, so they are shorter, and one with too few samples to say much has none.
 export const MAX_BENCHMARK_ROWS = 25;
 export const MIN_BENCHMARK_SAMPLES = 50;
+// For all of the benchmarks together.
+const MAX_INSTRUCTIONS = 20_000;
 
 // perf pads its columns even when asked to separate them, and a C++ name can hold any other separator.
 const SEPARATOR = '\t';
@@ -150,6 +156,38 @@ function countLine<K>(lines: Map<K, Map<number, number>>, key: K, line: number |
     counts.set(line, (counts.get(line) ?? 0) + 1);
 }
 
+type Taken = Pick<FunctionSample, 'tid' | 'timeNs'>;
+
+/** Finds the benchmark whose timing loop a sample was taken in, if any. */
+export function benchmarkFinder({threads, benchmarks}: TimedSpans): (sample: Taken) => string | undefined {
+    type Owned = TimedSpan & {benchmark: string};
+    const byThread = new Map<number, Owned[]>();
+    for (const [benchmark, list] of benchmarks) {
+        for (const span of list) {
+            const owned = {...span, benchmark};
+            const thread = byThread.get(span.thread);
+            if (thread) thread.push(owned);
+            else byThread.set(span.thread, [owned]);
+        }
+    }
+    for (const thread of byThread.values()) thread.sort((a, b) => a.startNs - b.startNs);
+    return ({tid, timeNs}) => {
+        const index = threads.get(tid);
+        const thread = index === undefined ? undefined : byThread.get(index);
+        if (!thread) return undefined;
+        // The last span that started before the sample was taken.
+        let low = 0;
+        let high = thread.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (thread[middle].startNs < timeNs) low = middle + 1;
+            else high = middle;
+        }
+        const span = thread[low - 1];
+        return span && timeNs <= span.endNs ? span.benchmark : undefined;
+    };
+}
+
 /**
  * The samples taken inside each benchmark's timing loops, by function. A sample belongs to a benchmark if its thread
  * was in one of the benchmark's timed spans when it was taken, so set-up, calibration's own set-up and anything
@@ -160,46 +198,28 @@ export function splitByBenchmark(
     spans: TimedSpans,
     ownDso: string,
     lineOf: (sample: FunctionSample) => number | undefined = () => undefined,
+    // Of an instruction that is in perf's annotation.
+    addressOf: (sample: FunctionSample) => number | undefined = () => undefined,
 ): BenchmarkFunctions[] {
-    type Owned = TimedSpan & {benchmark: string};
-    const byThread = new Map<number, Owned[]>();
-    for (const [benchmark, list] of spans.benchmarks) {
-        for (const span of list) {
-            const owned = {...span, benchmark};
-            const thread = byThread.get(span.thread);
-            if (thread) thread.push(owned);
-            else byThread.set(span.thread, [owned]);
-        }
-    }
-    for (const thread of byThread.values()) thread.sort((a, b) => a.startNs - b.startNs);
-
+    const benchmarkOf = benchmarkFinder(spans);
     const counts = new Map<string, Map<string, PerfFunctionRow>>();
     const lines = new Map<string, Map<number, number>>();
+    const instructions = new Map<string, Map<number, number>>();
     for (const sample of samples) {
-        const index = spans.threads.get(sample.tid);
-        const thread = index === undefined ? undefined : byThread.get(index);
-        if (!thread) continue;
-        // The last span that started before the sample was taken.
-        let low = 0;
-        let high = thread.length;
-        while (low < high) {
-            const middle = (low + high) >> 1;
-            if (thread[middle].startNs < sample.timeNs) low = middle + 1;
-            else high = middle;
-        }
-        const span = thread[low - 1];
-        if (!span || sample.timeNs > span.endNs) continue;
-        let rows = counts.get(span.benchmark);
+        const benchmark = benchmarkOf(sample);
+        if (benchmark === undefined) continue;
+        let rows = counts.get(benchmark);
         if (!rows) {
             rows = new Map();
-            counts.set(span.benchmark, rows);
+            counts.set(benchmark, rows);
         }
         // No function's name holds a tab, so the two can't run together.
         const key = `${sample.dso}\t${sample.name}`;
         const row = rows.get(key);
         if (row) row.samples++;
         else rows.set(key, {dso: sample.dso, name: sample.name, samples: 1, own: sample.dso === ownDso});
-        countLine(lines, span.benchmark, lineOf(sample));
+        countLine(lines, benchmark, lineOf(sample));
+        countLine(instructions, benchmark, addressOf(sample));
     }
 
     const benchmarks: BenchmarkFunctions[] = [];
@@ -215,14 +235,20 @@ export function splitByBenchmark(
             ...(lines.has(name) && {lines: lineSamples(lines.get(name)!)}),
         });
     }
+    const listed = [...instructions.values()].reduce((sum, counted) => sum + counted.size, 0);
+    // With some of them left out, the shares of the rest would be wrong.
+    if (listed > 0 && listed <= MAX_INSTRUCTIONS) {
+        for (const benchmark of benchmarks) benchmark.instructions = [...(instructions.get(benchmark.name) ?? [])];
+    }
     return benchmarks;
 }
 
 // Every sample, or nothing if perf's list of them could not be had. The table goes back without the split.
-async function samplesFrom(
+async function samplesFrom<T>(
     script: Promise<Awaited<ReturnType<typeof exec.execute>>>,
+    parse: (text: string) => T[] | undefined,
     result: CompilationResult,
-): Promise<FunctionSample[] | undefined> {
+): Promise<T[] | undefined> {
     let listed: Awaited<ReturnType<typeof exec.execute>>;
     try {
         listed = await script;
@@ -241,12 +267,26 @@ async function samplesFrom(
         result.okToCache = false;
         return undefined;
     }
-    const samples = parseFunctionSamples(listed.stdout);
+    const samples = parse(listed.stdout);
     if (!samples) {
         logger.warn('Could not read the output of perf script');
         return undefined;
     }
     return samples;
+}
+
+// The names are capped only here, since two functions could have the same one after that.
+function withCappedNames(block: PerfFunctionsBlock): PerfFunctionsBlock {
+    const capped = <T extends {name: string}>(list: T[]): T[] =>
+        list.map(entry => ({...entry, name: cappedName(entry.name)}));
+    return {
+        ...block,
+        functions: capped(block.functions),
+        ...(block.benchmarks && {
+            benchmarks: block.benchmarks.map(entry => ({...entry, functions: capped(entry.functions)})),
+        }),
+        ...(block.stackFunctions && {stackFunctions: capped(block.stackFunctions)}),
+    };
 }
 
 /**
@@ -264,6 +304,8 @@ export async function addPerfFunctions(
     spans?: Promise<TimedSpans | undefined>,
     annotation?: Promise<string | undefined>,
 ): Promise<void> {
+    // Another run might make it in time, so the cache isn't to keep a result without what there was no time for.
+    const limit = {endsAt: Date.now() + timeoutMs, onTimeout: () => (result.okToCache = false)};
     const report = (sort: string, fields: string, ...more: string[]) =>
         exec.execute(
             perf.annotatePath,
@@ -278,6 +320,8 @@ export async function addPerfFunctions(
                 fields,
                 '-t',
                 SEPARATOR,
+                // Each function with its own samples only, and without its callers.
+                ...(perf.callGraph ? ['--no-children', '-g', 'none', '--no-inline'] : []),
                 ...more,
             ],
             {
@@ -289,20 +333,26 @@ export async function addPerfFunctions(
                 env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
             },
         );
-    const options = {
-        customCwd: homeDir,
-        appHome: homeDir,
-        timeoutMs,
-        maxOutput: MAX_SCRIPT_OUTPUT,
-        env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
-    };
-    const data = path.join(homeDir, PerfDataFilename);
-    // Started along with the reports, though it is only of use if the counters turn out to have the spans.
-    const script = spans
-        ? exec.execute(perf.annotatePath, ['script', '-i', data, '--ns', '-F', 'tid,time,ip,sym,dso,dsoff'], options)
-        : undefined;
-    // Its failure is dealt with where it is awaited, which a failed report never gets to.
+    const listSamples = (maxOutput: number, ...more: string[]) =>
+        exec.execute(
+            perf.annotatePath,
+            ['script', '-i', path.join(homeDir, PerfDataFilename), '--ns', ...more, '-F', 'tid,time,ip,sym,dso,dsoff'],
+            {
+                customCwd: homeDir,
+                appHome: homeDir,
+                timeoutMs,
+                maxOutput,
+                env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
+            },
+        );
+    // Started along with the reports. The stacks are listed on their own, so that when they are too much the rest is
+    // still there.
+    const script =
+        spans || perf.callGraph ? listSamples(MAX_SCRIPT_OUTPUT, ...(perf.callGraph ? ['-G'] : [])) : undefined;
+    const stackScript = perf.callGraph ? listSamples(MAX_STACKS_OUTPUT, '--no-inline') : undefined;
+    // Their failure is dealt with where they are awaited, which a failed report never gets to.
     script?.catch(() => {});
+    stackScript?.catch(() => {});
     let block: PerfFunctionsBlock | undefined;
     try {
         const [byObject, byFunction] = await Promise.all([
@@ -326,27 +376,65 @@ export async function addPerfFunctions(
     }
     // No samples, e.g. because the program stopped before it got going.
     if (!block) return;
-    const timed = await spans;
-    if (script && timed && timed.benchmarks.size > 0) {
+    if (script) {
+        const timed = (await spans) ?? {threads: new Map(), benchmarks: new Map()};
         const ownDso = path.basename(executable);
-        const samples = (await samplesFrom(script, result)) ?? [];
-        const offsets = samples.flatMap(({dso, offset}) => (dso === ownDso && offset !== undefined ? [offset] : []));
+        const listed = await samplesFrom(script, parseFunctionSamples, result);
+        const samples = listed ?? [];
+        if (!listed && timed.benchmarks.size > 0) block.splitMissing = true;
+        const stackSamples = stackScript && (await samplesFrom(stackScript, parseStackSamples, result));
+        const running = new Set<number>();
+        const calls = new Set<number>();
+        for (const {dso, offset} of samples) if (dso === ownDso && offset !== undefined) running.add(offset);
+        for (const {frames} of stackSamples ?? []) {
+            frames.forEach(({dso, offset}, i) => {
+                if (dso === ownDso && offset !== undefined) (i === 0 ? running : calls).add(offset);
+            });
+        }
         const annotated = await annotation;
-        const lines =
-            annotated && offsets.length > 0
-                ? await sourceLinesOf(offsets, annotated, executable, homeDir, perf, timeoutMs)
+        const code =
+            running.size + calls.size > 0
+                ? // Without an annotation, as when all the time went into libraries, the calls still have their lines.
+                  await codeAtOffsets({running, calls}, annotated ?? '', executable, homeDir, perf, limit)
                 : undefined;
         const lineOf = (sample: FunctionSample) =>
-            sample.dso === ownDso && sample.offset !== undefined ? lines?.get(sample.offset) : undefined;
+            sample.dso === ownDso && sample.offset !== undefined
+                ? sourceLineOf(code?.running.get(sample.offset))
+                : undefined;
         const wholeRun = new Map<string, Map<number, number>>();
         for (const sample of samples) countLine(wholeRun, ownDso, lineOf(sample));
         if (wholeRun.size > 0) block.lines = lineSamples(wholeRun.get(ownDso)!);
-        const benchmarks = splitByBenchmark(samples, timed, ownDso, lineOf);
+        const addressOf = ({dso, offset}: FunctionSample) =>
+            dso === ownDso && offset !== undefined ? code?.listed.get(offset) : undefined;
+        if (code && code.instructionLines.length > 0) block.instructionLines = code.instructionLines;
+        const benchmarks = splitByBenchmark(samples, timed, ownDso, lineOf, addressOf);
         if (benchmarks.length > 0) block.benchmarks = benchmarks;
+        const stacks =
+            stackSamples &&
+            foldStacks(
+                stackSamples,
+                ownDso,
+                ({offset}, isRunning) =>
+                    offset === undefined ? undefined : (isRunning ? code?.running : code?.calls)?.get(offset),
+                benchmarkFinder(timed),
+            );
+        if (stacks) {
+            // The totals are worked out here, from all of the tree, since only the biggest nodes are sent.
+            const withStacks = <T extends PerfFunctionsBlock | BenchmarkFunctions>(part: T, tree: FoldedTree): T => ({
+                ...addStackCosts(part, tree.roots, stacks.allFunctions),
+                stacks: tree.nodes,
+            });
+            block = withStacks(block, stacks.run);
+            block.stackFunctions = stacks.functions;
+            block.benchmarks = block.benchmarks?.map(benchmark => {
+                const tree = stacks.benchmarks.get(benchmark.name);
+                return tree ? withStacks(benchmark, tree) : benchmark;
+            });
+        } else if (stackScript) block.stacksMissing = true;
     }
     if (!result.artifacts) result.artifacts = [];
     result.artifacts.push({
-        content: Buffer.from(JSON.stringify(block)).toString('base64'),
+        content: Buffer.from(JSON.stringify(withCappedNames(block))).toString('base64'),
         type: ArtifactType.perffunctions,
         name: 'perf-functions.json',
         title: 'perf functions',

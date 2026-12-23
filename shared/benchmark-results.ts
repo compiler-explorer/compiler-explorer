@@ -228,15 +228,20 @@ export function sameSource(a: string, b: string): boolean {
     return withoutLayout(a) === withoutLayout(b);
 }
 
-/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
-export function sourceFingerprint(text: string): string {
-    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+/** FNV-1a, 32 bits, for telling texts apart where nothing depends on it. */
+export function fingerprint(text: Iterable<string>): string {
     let hash = 0x811c9dc5;
-    for (const ch of withoutLayout(text)) {
+    for (const ch of text) {
         hash ^= ch.codePointAt(0)!;
         hash = Math.imul(hash, 0x01000193) >>> 0;
     }
     return hash.toString(16).padStart(8, '0');
+}
+
+/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // Enough to tell edited code from the original, which is all it's for.
+    return fingerprint(withoutLayout(text));
 }
 
 function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {

@@ -33,7 +33,9 @@ import type {PerfSettings} from './perf.js';
 
 // Finds the source line each sample in the program's own binary belongs to, from the binary's debug information.
 
-const MAX_LINES_OUTPUT = 8 * 1024 * 1024;
+const MAX_LINES_OUTPUT = 32 * 1024 * 1024;
+// The instructions whose lines are looked up, those of the biggest functions first.
+const MAX_LISTED = 20_000;
 
 // The name Compiler Explorer gives the editor's source when it compiles it.
 const MAIN_SOURCE = /(?:^|\/)example\.[^/]+$/;
@@ -77,26 +79,33 @@ async function readSegments(executable: string): Promise<Segment[] | undefined> 
     }
 }
 
+/** A function inlined at an address, or the one the address is in, and its line if that is in the editor's source. */
+export type InlinedFrame = {name: string; line?: number};
+
 /**
- * Reads the output of `addr2line -a -i`: each address, then the line it is on, then the lines it was inlined into,
- * outwards. The line of an address is the first of those in the editor's source, so that the time spent in a library
- * template inlined into the program is the time of the line that used it.
+ * Reads the output of `addr2line -a -i -f`: each address, then a pair of rows, the function and the line, for each
+ * function inlined there, from the innermost out to the one the address is in.
  */
-export function parseSourceLines(text: string): Map<number, number> {
-    const lines = new Map<number, number>();
-    let address: number | undefined;
+export function parseInlinedFrames(text: string): Map<number, InlinedFrame[]> {
+    const found = new Map<number, InlinedFrame[]>();
+    let frames: InlinedFrame[] = [];
+    let name: string | undefined;
     for (const row of text.split(/\r?\n/)) {
         if (/^0x[0-9a-f]+$/.test(row)) {
-            address = Number(row);
-            continue;
+            frames = [];
+            name = undefined;
+            found.set(Number(row), frames);
+        } else if (name === undefined) {
+            name = row;
+        } else {
+            // `/app/example.cpp:29 (discriminator 3)`, with ? for a line that isn't known and 0 for code of no line.
+            const match = /^(.*):(\d+)(?: \(discriminator \d+\))?$/.exec(row);
+            const known = match && MAIN_SOURCE.test(match[1]) && match[2] !== '0';
+            frames.push({name, ...(known && {line: Number(match[2])})});
+            name = undefined;
         }
-        // `/app/example.cpp:29 (discriminator 3)`, with ? for a line that isn't known and 0 for code of no line.
-        const match = /^(.*):(\d+)(?: \(discriminator \d+\))?$/.exec(row);
-        if (address === undefined || !match || !MAIN_SOURCE.test(match[1]) || match[2] === '0') continue;
-        lines.set(address, Number(match[2]));
-        address = undefined;
     }
-    return lines;
+    return found;
 }
 
 // `   71.20 :   caa0:   add    rsi,0x4`, and the address a jump goes to: `jne    ca80 <f()+0x120>`.
@@ -154,49 +163,149 @@ export function precedingInstructions(annotation: string): Map<number, number> {
     return preceding;
 }
 
-/** The line of the editor's source for each of these offsets in the program's binary that has one. */
-export async function sourceLinesOf(
-    offsets: Iterable<number>,
+function listedAddresses(annotation: string): number[] {
+    return annotation.split(/\r?\n/).flatMap(row => {
+        const match = INSTRUCTION.exec(row);
+        return match ? [Number.parseInt(match[2], 16)] : [];
+    });
+}
+
+/** The line of the editor's source that the code at an address is for: the innermost, so library code counts for its user. */
+export function sourceLineOf(frames: InlinedFrame[] | undefined): number | undefined {
+    return frames?.find(frame => frame.line !== undefined)?.line;
+}
+
+export type CodeAtOffsets = {
+    // For offsets that samples were taken at, which are moved back to the instruction that ran before.
+    running: Map<number, InlinedFrame[]>;
+    // For offsets of calls.
+    calls: Map<number, InlinedFrame[]>;
+    // The addresses of the offsets that samples were taken at, of instructions in perf's annotation.
+    listed: Map<number, number>;
+    // The line of each instruction there, by address, only where it is another than that of the one before.
+    instructionLines: [address: number, line: number][];
+};
+
+/** When the time for all of it runs out, as Date.now() tells it, and what to do if it does. */
+export type TimeLimit = {endsAt: number; onTimeout: () => void};
+
+/** Demangles the frames' names. They stay as they are if that fails. */
+async function demangle(
+    frames: Iterable<InlinedFrame[]>,
+    homeDir: string,
+    perf: PerfSettings,
+    limit: TimeLimit,
+): Promise<void> {
+    const named = [...frames].flat();
+    const mangled = [...new Set(named.map(({name}) => name))].filter(name => name.startsWith('_Z'));
+    if (mangled.length === 0) return;
+    const timeoutMs = limit.endsAt - Date.now();
+    if (timeoutMs <= 0) return limit.onTimeout();
+    try {
+        const found = await exec.execute(perf.cxxfiltPath, [], {
+            customCwd: homeDir,
+            appHome: homeDir,
+            timeoutMs,
+            maxOutput: MAX_LINES_OUTPUT,
+            input: mangled.map(name => `${name}\n`).join(''),
+        });
+        const names = found.stdout.split(/\r?\n/);
+        if (found.code !== 0 || found.timedOut || found.truncated || names.length < mangled.length) {
+            logger.warn(`c++filt failed with code ${found.code}: ${found.stderr.trim()}`);
+            if (found.timedOut) limit.onTimeout();
+            return;
+        }
+        const nameOf = new Map(mangled.map((name, i) => [name, names[i]]));
+        for (const frame of named) frame.name = nameOf.get(frame.name) ?? frame.name;
+    } catch (e) {
+        logger.warn('Could not demangle the names of inlined functions:', e);
+        if (couldStartLater(e)) limit.onTimeout();
+    }
+}
+
+// A tool that can't be started may well start the next time, unless it isn't there.
+function couldStartLater(error: unknown): boolean {
+    return (error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
+}
+
+/** What the debug information says about offsets in the program's own binary, or undefined if that can't be read. */
+export async function codeAtOffsets(
+    offsets: {running: Iterable<number>; calls: Iterable<number>},
     annotation: string,
     executable: string,
     homeDir: string,
     perf: PerfSettings,
-    timeoutMs: number,
-): Promise<Map<number, number> | undefined> {
+    limit: TimeLimit,
+): Promise<CodeAtOffsets | undefined> {
     try {
         const segments = await readSegments(executable);
         if (!segments) return undefined;
         const preceding = precedingInstructions(annotation);
-        const addresses = new Map<number, number>();
-        for (const offset of new Set(offsets)) {
-            const segment = segments.find(s => offset >= s.offset && offset < s.offset + s.size);
-            if (!segment) continue;
-            const address = segment.address + offset - segment.offset;
-            addresses.set(offset, preceding.get(address) ?? address);
+        const addressesOf = (from: Iterable<number>, addressFor: (address: number) => number) => {
+            const addresses = new Map<number, number>();
+            for (const offset of new Set(from)) {
+                const segment = segments.find(s => offset >= s.offset && offset < s.offset + s.size);
+                if (segment) addresses.set(offset, addressFor(segment.address + offset - segment.offset));
+            }
+            return addresses;
+        };
+        const running = addressesOf(offsets.running, address => preceding.get(address) ?? address);
+        const listing = new Set(listedAddresses(annotation));
+        const listed = new Map(
+            [...addressesOf(offsets.running, address => address)].filter(([, address]) => listing.has(address)),
+        );
+        // Unwinding with the debug information, perf gives an address inside the call. From frame pointers it gives where
+        // the call returns to, which can be on another line or in other inlined code.
+        const returns = perf.callGraph.startsWith('fp');
+        const calls = addressesOf(offsets.calls, address => (returns ? address - 1 : address));
+        const wanted = new Set([...running.values(), ...calls.values()]);
+        if (wanted.size === 0) return undefined;
+        for (const address of [...listing].slice(0, MAX_LISTED)) wanted.add(address);
+        // The instructions can be told apart by address without any of what follows.
+        const withoutLines = {running: new Map(), calls: new Map(), listed, instructionLines: []};
+        const timeoutMs = limit.endsAt - Date.now();
+        if (timeoutMs <= 0) {
+            limit.onTimeout();
+            return withoutLines;
         }
-        if (addresses.size === 0) return undefined;
-        const found = await exec.execute(
+        const looksUp = exec.execute(
             perf.addr2linePath,
-            ['-a', '-i', '-e', path.join(homeDir, path.basename(executable))],
+            ['-a', '-i', '-f', '-e', path.join(homeDir, path.basename(executable))],
             {
                 customCwd: homeDir,
                 appHome: homeDir,
                 timeoutMs,
                 maxOutput: MAX_LINES_OUTPUT,
-                input: [...addresses.values()].map(address => `0x${address.toString(16)}\n`).join(''),
+                input: [...wanted].map(address => `0x${address.toString(16)}\n`).join(''),
             },
         );
+        const found = await looksUp.catch(e => {
+            logger.warn('Could not run addr2line:', e);
+            if (couldStartLater(e)) limit.onTimeout();
+        });
+        if (!found) return withoutLines;
         if (found.code !== 0 || found.timedOut || found.truncated) {
             logger.warn(`addr2line failed with code ${found.code}: ${found.stderr.trim()}`);
-            return undefined;
+            if (found.timedOut) limit.onTimeout();
+            return withoutLines;
         }
-        const lines = parseSourceLines(found.stdout);
-        const byOffset = new Map<number, number>();
-        for (const [offset, address] of addresses) {
-            const line = lines.get(address);
-            if (line !== undefined) byOffset.set(offset, line);
+        const frames = parseInlinedFrames(found.stdout);
+        // Not by addr2line itself: LLVM's can't demangle all of GCC's names, and spells the rest unlike perf.
+        await demangle(frames.values(), homeDir, perf, limit);
+        const byOffset = (addresses: Map<number, number>) =>
+            new Map(
+                [...addresses].flatMap(([offset, address]) => {
+                    const at = frames.get(address);
+                    return at ? [[offset, at] as const] : [];
+                }),
+            );
+        const instructionLines: CodeAtOffsets['instructionLines'] = [];
+        // All that are listed, as one that wasn't looked up isn't on the line of the one before.
+        for (const address of [...listing].sort((a, b) => a - b)) {
+            const line = sourceLineOf(frames.get(address)) ?? 0;
+            if (line !== (instructionLines.at(-1)?.[1] ?? 0)) instructionLines.push([address, line]);
         }
-        return byOffset;
+        return {running: byOffset(running), calls: byOffset(calls), listed, instructionLines};
     } catch (e) {
         // The functions are still good, so they go back without the lines.
         logger.warn('Could not find the source lines of the samples:', e);

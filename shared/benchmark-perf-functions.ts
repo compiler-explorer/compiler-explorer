@@ -27,7 +27,10 @@ import type {
     LineSamples,
     PerfFunctionRow,
     PerfFunctionsBlock,
+    StackFunction,
+    StackNode,
 } from '../types/execution/perf-functions.interfaces.js';
+import {MIN_UNCLEAR_SHARE} from './benchmark-call-stacks.js';
 import {formatNs} from './benchmark-results.js';
 
 function isRow(row: any): row is PerfFunctionRow {
@@ -37,12 +40,13 @@ function isRow(row: any): row is PerfFunctionRow {
         typeof row.dso === 'string' &&
         typeof row.name === 'string' &&
         Number.isInteger(row.samples) &&
-        row.samples > 0 &&
+        (row.samples > 0 || (row.samples === 0 && row.total > 0)) &&
+        (row.total === undefined || Number.isInteger(row.total)) &&
         typeof row.own === 'boolean'
     );
 }
 
-function linesOf(lines: any): {lines?: LineSamples[]} {
+function linesOf(lines: any, covered?: any): {lines?: LineSamples[]; covered?: number} {
     if (!Array.isArray(lines)) return {};
     const valid = lines.filter(
         entry =>
@@ -51,12 +55,37 @@ function linesOf(lines: any): {lines?: LineSamples[]} {
             Number.isInteger(entry.line) &&
             entry.line > 0 &&
             Number.isInteger(entry.samples) &&
-            entry.samples > 0,
+            (entry.samples > 0 || (entry.samples === 0 && entry.total > 0)) &&
+            (entry.total === undefined || Number.isInteger(entry.total)),
     );
-    return valid.length > 0 ? {lines: valid} : {};
+    return valid.length > 0 ? {lines: valid, ...(Number.isInteger(covered) && {covered})} : {};
 }
 
 /** The server's table of where a run's samples were taken (see PerfFunctionsBlock), or nothing if it isn't one. */
+function stacksIn(stacks: any): {stacks?: StackNode[]} {
+    if (!Array.isArray(stacks) || stacks.length === 0) return {};
+    const valid = stacks.every(
+        node => Array.isArray(node) && node.length === 5 && node.every(Number.isInteger) && node[3] > 0 && node[4] >= 0,
+    );
+    return valid ? {stacks} : {};
+}
+
+function stackFunctionsIn(functions: any): StackFunction[] | undefined {
+    const valid =
+        Array.isArray(functions) &&
+        functions.every(
+            fn => typeof fn?.dso === 'string' && typeof fn.name === 'string' && typeof fn.own === 'boolean',
+        );
+    return valid ? functions : undefined;
+}
+
+// All or nothing: with some of them left out, the shares of the rest would be wrong.
+function arePairs(entries: any): entries is [number, number][] {
+    const isPair = (entry: any) =>
+        Array.isArray(entry) && entry.length === 2 && entry.every(n => Number.isInteger(n) && n >= 0);
+    return Array.isArray(entries) && entries.every(isPair);
+}
+
 export function parsePerfFunctions(text: string): PerfFunctionsBlock | undefined {
     let block: any;
     try {
@@ -68,40 +97,53 @@ export function parsePerfFunctions(text: string): PerfFunctionsBlock | undefined
     if (!Number.isInteger(block.samples) || block.samples <= 0 || !Array.isArray(block.functions)) return undefined;
     const functions: PerfFunctionRow[] = block.functions.filter(isRow);
     if (functions.length === 0) return undefined;
+    const stackFunctions = stackFunctionsIn(block.stackFunctions);
     const benchmarks: BenchmarkFunctions[] = (Array.isArray(block.benchmarks) ? block.benchmarks : []).flatMap(
         (entry: any): BenchmarkFunctions[] => {
             if (typeof entry !== 'object' || entry === null || typeof entry.name !== 'string') return [];
             if (!Number.isInteger(entry.samples) || entry.samples <= 0 || !Array.isArray(entry.functions)) return [];
             const rows: PerfFunctionRow[] = entry.functions.filter(isRow);
             if (rows.length === 0) return [];
-            return [{name: entry.name, samples: entry.samples, functions: rows, ...linesOf(entry.lines)}];
+            return [
+                {
+                    name: entry.name,
+                    samples: entry.samples,
+                    functions: rows,
+                    ...linesOf(entry.lines, entry.covered),
+                    ...(arePairs(entry.instructions) && {instructions: entry.instructions}),
+                    ...(stackFunctions && stacksIn(entry.stacks)),
+                },
+            ];
         },
     );
     return {
         event: block.event,
         samples: block.samples,
         functions,
-        ...linesOf(block.lines),
+        ...linesOf(block.lines, block.covered),
+        ...(arePairs(block.instructionLines) && {instructionLines: block.instructionLines}),
+        ...(block.stacksMissing === true && {stacksMissing: true}),
+        ...(block.splitMissing === true && {splitMissing: true}),
+        ...(stackFunctions && {stackFunctions, ...stacksIn(block.stacks)}),
         ...(benchmarks.length > 0 && {benchmarks}),
     };
 }
 
 export const UNNAMED_LABEL = '(code with no symbol names)';
-export const UNNAMED_TITLE =
-    'perf has no function names for this code, so all of it is counted together. Libraries often come without ' +
-    'their symbol tables.';
+export const UNNAMED_TITLE = 'perf found no function names for this code, so it is counted together.';
 export const OWN_LABEL = 'this program';
 export const REST_LABEL = '(everything else)';
 export const REST_TITLE = 'Functions with too few samples to list.';
+export const FILTERED_LABEL = '(left out by Focus or Ignore)';
+export const FILTERED_TITLE = 'Left out by the filters, or too few samples to list.';
 
-export const SHARE_TITLE_RUN =
-    'Share of every sample perf took over the whole run: all of its benchmarks, their calibration runs and ' +
-    'their set-up.';
-export const SHARE_TITLE_BENCHMARK =
-    "Share of the samples perf took inside this benchmark's timing loops, which leaves out its set-up.";
-export const TIME_TITLE =
-    "An estimate of the time per iteration spent in the function: its share of the samples times the benchmark's " +
-    'CPU time per iteration.';
+export const SCOPE_NOTE = 'Shares depend on how long each benchmark ran. Pick one for its time per iteration.';
+
+export const SHARE_TITLE_RUN = 'Share of all samples, calibration and set-up included. Without calls.';
+export const SHARE_TITLE_BENCHMARK = "Share of the samples in this benchmark's timing loops. Without calls.";
+export const TOTAL_COST_TITLE = 'With the functions it calls, so the rows overlap.';
+export const TOTAL_COST_TITLE_RUN = `${TOTAL_COST_TITLE} What runs the benchmarks, such as main, is without them.`;
+export const TIME_TITLE = 'Estimated time per iteration, without calls.';
 
 // One benchmark's samples instead of the whole run's, with its CPU time per iteration (in ns) if the results have it.
 export type FunctionTableScope = {name: string; cpuNs?: number};
@@ -110,6 +152,8 @@ export type FunctionTableRow = {
     share: string;
     // Per iteration, for one benchmark whose CPU time is known.
     time?: string;
+    // With the functions it calls: a time where there is one, or else a share. Only where the stacks are known.
+    total?: string;
     samples: string;
     // The program itself, or the library the code is in.
     where: string;
@@ -139,6 +183,18 @@ function annotatedIndex(
     return wholeRun ? named.find(fn => fn.samples === row.samples)?.index : undefined;
 }
 
+// What the row for all the other samples is called.
+function restOf(part: {kept?: number}): {label: string; title: string} {
+    return part.kept === undefined
+        ? {label: REST_LABEL, title: REST_TITLE}
+        : {label: FILTERED_LABEL, title: FILTERED_TITLE};
+}
+
+/**
+ * The rows of the table, biggest first, with a last row for the samples the server left out as too small to list:
+ * the whole run's, or one benchmark's if the block tells the samples apart for it. A function the annotation has is
+ * linked to its disassembly.
+ */
 export function functionTableRows(
     block: PerfFunctionsBlock,
     annotated: {name: string; samples?: number}[],
@@ -153,6 +209,7 @@ export function functionTableRows(
         return {
             share: shareOf(row.samples, samples),
             ...timeOf(row.samples),
+            ...(row.total !== undefined && {total: timeOf(row.total).time ?? shareOf(row.total, samples)}),
             samples: row.samples.toLocaleString('en-US'),
             where: row.own ? OWN_LABEL : row.dso,
             label: row.name || UNNAMED_LABEL,
@@ -167,11 +224,36 @@ export function functionTableRows(
             ...timeOf(rest),
             samples: rest.toLocaleString('en-US'),
             where: '',
-            label: REST_LABEL,
-            title: REST_TITLE,
+            ...restOf(benchmark ?? block),
         });
     }
     return rows;
+}
+
+/** What to say about the stacks: what the filter keeps, and what is missing. */
+export function stacksNote(block: PerfFunctionsBlock, benchmark?: string): string | undefined {
+    const missing = [
+        block.splitMissing &&
+            `This run's samples could not be read one by one, so each benchmark's time${block.lines ? '' : ' and that of the source lines'} is missing.`,
+        block.stacksMissing && "This run's call stacks could not be read, so there are no totals or graphs.",
+    ].filter(Boolean);
+    if (missing.length > 0) return `${missing.join(' ')} A shorter run may have them.`;
+    const part = block.benchmarks?.find(entry => entry.name === benchmark) ?? block;
+    if (part.kept === undefined) return undefined;
+    const {samples, kept} = part;
+    const keeps = `The filter keeps ${shareOf(kept, samples)} of ${part === block ? 'the whole run' : benchmark}.`;
+    const unclear = unclearNote(part, 'It');
+    return unclear ? `${keeps} ${unclear}` : keeps;
+}
+
+/** What to say about the samples that the filter can't look into, if there are enough of them to matter. */
+export function unclearNote(
+    {samples, unclear = 0}: {samples: number; unclear?: number},
+    filter: string,
+    of = '',
+): string | undefined {
+    if (unclear < samples * MIN_UNCLEAR_SHARE) return undefined;
+    return `${filter} can't look into ${shareOf(unclear, samples)}${of}, whose call stacks are too rare to be listed.`;
 }
 
 export type SourceLineCost = {
@@ -199,37 +281,49 @@ export function sourceLineCosts(block: PerfFunctionsBlock, scope?: FunctionTable
     const benchmark = scope && block.benchmarks?.find(entry => entry.name === scope.name);
     if (!block.lines) return undefined;
     // A benchmark can have none of its samples on the source's lines, when the rest of the run has some.
-    const {samples, lines = []} = benchmark ?? block;
+    const {samples, lines = [], covered} = benchmark ?? block;
     const cpuNs = benchmark ? scope?.cpuNs : undefined;
     const amount = (count: number) =>
         cpuNs === undefined ? shareOf(count, samples) : formatNs((count / samples) * cpuNs);
     const of = benchmark ? benchmark.name : 'the whole run';
-    const onLines = lines.reduce((sum, entry) => sum + entry.samples, 0);
+    // With stacks, what a line calls is known too, and is counted for it.
+    const calls = covered !== undefined;
+    const onLines = covered ?? lines.reduce((sum, entry) => sum + entry.samples, 0);
+    const shown = (count: number) => (100 * count) / samples >= MIN_LINE_PERCENT;
+    const costs = lines.flatMap(({line, samples: own, total = own}): SourceLineCost[] => {
+        if (!shown(total)) return [];
+        const time = cpuNs === undefined ? '' : `, ${amount(total)} per iteration`;
+        const split = !shown(total - own) ? '' : shown(own) ? `${amount(own)} self` : 'in calls';
+        const included = calls
+            ? `: ${shareOf(own, samples)} self, ${shareOf(total - own, samples)} in calls`
+            : ', without calls';
+        return [
+            {
+                line,
+                percent: (100 * total) / samples,
+                amount: amount(total),
+                detail: split,
+                title: `${shareOf(total, samples)} of ${of}${time}${included}`,
+            },
+        ];
+    });
+    const all = onLines >= samples * 0.995;
+    const rest = calls
+        ? ' The rest was not called from any of them.'
+        : ' The rest was in functions that were called rather than inlined.';
     return {
-        lines: lines.flatMap(({line, samples: count}) => {
-            const percent = (100 * count) / samples;
-            if (percent < MIN_LINE_PERCENT) return [];
-            const time = cpuNs === undefined ? '' : `, about ${amount(count)} per iteration`;
-            const title = `${shareOf(count, samples)} of the samples of ${of}${time}. Functions called from here are not included.`;
-            return [{line, percent, amount: amount(count), detail: '', title}];
-        }),
+        lines: costs,
         summary:
-            `The lines of the source account for ${shareOf(onLines, samples)} of ${of}.` +
-            (onLines < samples * 0.995 ? ' The rest was in functions that were called rather than inlined.' : ''),
+            `The lines of the source${calls ? ', with what they call,' : ''} account for ${shareOf(onLines, samples)} of ${of}.` +
+            (all || (benchmark ?? block).kept !== undefined ? '' : rest),
     };
 }
 
 export const COMPARE_NONE_LABEL = 'Compare with...';
-export const COMPARE_TITLE =
-    'Put the time per iteration of each function in this benchmark beside its time in another one, biggest ' +
-    'difference first. It says where the difference between two benchmarks that do the same work comes from.';
-export const CHANGE_TITLE =
-    "This benchmark's time per iteration in the function less the other benchmark's. The rows add up to the " +
-    "difference between the two benchmarks' CPU times.";
+export const COMPARE_TITLE = 'Compare with another benchmark, function by function.';
+export const CHANGE_TITLE = 'The rows add up to the difference in CPU time.';
 export const UNLISTED_TIME = '–';
-export const UNLISTED_TITLE =
-    'Not among the functions listed for this benchmark: it had too few of its samples, or none. It counts as no ' +
-    'time here, and whatever it had is in the last row.';
+export const UNLISTED_TITLE = 'Too few samples to list. Any time is in the last row.';
 export const TOTAL_LABEL = '(total)';
 export const TOTAL_TITLE = "Each benchmark's CPU time per iteration.";
 
@@ -287,8 +381,11 @@ export function functionCompareRows(
     const pairs = new Map<string, Pair>();
     // The program's own code is matched whatever each run called the binary.
     const keyOf = (row: PerfFunctionRow) => `${row.own ? '' : row.dso}\0${row.name}`;
-    for (const row of shown.functions) pairs.set(keyOf(row), {row, ns: (row.samples / shown.samples) * shownNs});
-    for (const row of base.functions) {
+    // One with only a total has no time of its own to compare.
+    const timed = (row: PerfFunctionRow) => row.samples > 0;
+    for (const row of shown.functions.filter(timed))
+        pairs.set(keyOf(row), {row, ns: (row.samples / shown.samples) * shownNs});
+    for (const row of base.functions.filter(timed)) {
         const otherNs = (row.samples / base.samples) * baseNs;
         const pair = pairs.get(keyOf(row));
         if (pair) pair.otherNs = otherNs;
@@ -337,8 +434,7 @@ export function functionCompareRows(
             otherTime: formatNs(Math.max(0, otherRestNs)),
             change: signedNs(restNs - otherRestNs),
             where: '',
-            label: REST_LABEL,
-            title: REST_TITLE,
+            ...restOf(shown),
         });
     }
     // First, though it is no function: it is the figure the other rows account for, and the table scrolls.

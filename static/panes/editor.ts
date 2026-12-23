@@ -450,6 +450,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.on('coloursForEditor', this.onColoursForEditor, this);
         this.eventHub.on('diagnosticsForEditor', this.onDiagnosticsForEditor, this);
         this.eventHub.on('sourceCosts', this.onSourceCosts, this);
+        this.eventHub.on('revealSourceLine', this.onRevealSourceLine, this);
         this.eventHub.on('compilerOpen', this.onCompilerOpen, this);
         this.eventHub.on('executorOpen', this.onExecutorOpen, this);
         this.eventHub.on('executorClose', this.onExecutorClose, this);
@@ -1913,6 +1914,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             }
             this.updateDecorations();
         }
+    }
+
+    // Unlike editorLinkLine's reveal, leaves the cursor and the keyboard's focus where they are.
+    onRevealSourceLine(editorId: number, line: number): void {
+        if (editorId === this.id) this.editor.revealLineInCenterIfOutsideViewport(line);
     }
 
     onSourceCosts(editorId: number, executorId: number, lines: SourceCostLine[]): void {

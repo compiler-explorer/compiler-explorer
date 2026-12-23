@@ -1954,30 +1954,320 @@ span.lib-info {
         color: var(--bs-warning, #c90);
     }
 
-    .benchmark-perf-scope-row {
+    .benchmark-perf-controls {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.25rem 1rem;
+        align-items: center;
+        gap: 0.25rem;
         margin-bottom: 0.25rem;
-        white-space: nowrap;
+
+        .btn {
+            white-space: nowrap;
+        }
+
+        .btn .fas + .benchmark-label {
+            margin-left: 0.35em;
+        }
+
+        // A long name is cut short before the row wraps.
+        select {
+            width: auto;
+            min-width: 0;
+            max-width: max-content;
+            flex: 1 1 7rem;
+            text-overflow: ellipsis;
+        }
+    }
+
+    .benchmark-perf-actions {
+        display: flex;
+        gap: 0.25rem;
+        margin-left: auto;
+    }
+
+    .benchmark-perf-filter-menu {
+        padding: 0.5rem 0.75rem;
+        font-size: 0.875rem;
 
         label {
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            min-width: 0;
+            margin: 0.25rem 0;
+            white-space: nowrap;
         }
 
-        select {
-            width: auto;
-            min-width: 0;
+        .form-control {
+            width: 14rem;
+            margin-left: auto;
+        }
+
+        .form-check-input {
+            margin-top: 0;
         }
     }
 
-    // The run's functions, a few at a time: the disassembly below is what the view is for.
+    // The two kinds are told apart by the text in the tooltip too. See-through, so that they suit every theme.
+    .benchmark-own {
+        --benchmark-kind: 42, 120, 214;
+    }
+
+    .benchmark-library {
+        --benchmark-kind: 217, 100, 26;
+    }
+
+    .benchmark-unknown {
+        --benchmark-kind: 128, 128, 128;
+    }
+
+    .benchmark-graph-legend {
+        display: flex;
+        line-height: 1.5;
+        white-space: nowrap;
+        gap: 0.75rem;
+
+        span::before {
+            content: '';
+            display: inline-block;
+            width: 0.8em;
+            height: 0.8em;
+            margin-right: 0.35em;
+            background-color: rgba(var(--benchmark-kind), 0.55);
+            border: 1px solid rgb(var(--benchmark-kind));
+            vertical-align: -0.05em;
+        }
+
+        .benchmark-inlined::before {
+            background-color: rgba(var(--benchmark-kind), 0.2);
+        }
+    }
+
+    .benchmark-graph-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .benchmark-graph-tools {
+        display: flex;
+        gap: 0.5rem;
+        align-self: flex-start;
+    }
+
+    // Always as high, so that the graph stays where it is while the mouse moves over it.
+    .benchmark-graph-detail {
+        flex: 1;
+        min-width: min(12rem, 100%);
+        height: 4.5em;
+        line-height: 1.5;
+        overflow: hidden;
+
+        div {
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        div:first-child {
+            white-space: normal;
+        }
+
+        .benchmark-graph-hint,
+        .benchmark-graph-full-name {
+            opacity: 0.75;
+        }
+
+        button {
+            padding: 0 0.5rem;
+            font-size: inherit;
+            line-height: inherit;
+        }
+
+        // A clicked box's: it can be read and copied.
+        &.benchmark-graph-pinned-detail {
+            overflow-y: auto;
+            user-select: text;
+        }
+    }
+
+    .benchmark-perf-filtered {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin-bottom: 0.25rem;
+
+        button {
+            padding: 0;
+        }
+    }
+
+    // The pane sets the height.
+    .benchmark-graph {
+        overflow: auto;
+
+        button:not(.btn) {
+            position: absolute;
+            padding: 0 4px;
+            color: inherit;
+            font-size: inherit;
+            text-align: left;
+            background-color: rgba(var(--benchmark-kind), 0.45);
+            border: 1px solid rgb(var(--benchmark-kind));
+            border-radius: 2px;
+
+            &:hover,
+            &:focus-visible {
+                background-color: rgba(var(--benchmark-kind), 0.75);
+            }
+        }
+
+        .benchmark-inlined {
+            background-color: rgba(var(--benchmark-kind), 0.15);
+        }
+
+        .benchmark-graph-shown {
+            font-weight: 600;
+        }
+    }
+
+    .benchmark-graph-dragging,
+    .benchmark-graph-dragging button {
+        cursor: grabbing;
+        user-select: none;
+    }
+
+    .benchmark-graph-divider {
+        height: 9px;
+        margin-bottom: 0.25rem;
+        cursor: row-resize;
+        touch-action: none;
+        // A line in the middle.
+        background: linear-gradient(rgba(128, 128, 128, 0.5), rgba(128, 128, 128, 0.5)) center / 100% 1px no-repeat;
+
+        &:hover,
+        &:focus-visible {
+            background-color: rgba(128, 128, 128, 0.35);
+        }
+    }
+
+    // The graph has the whole pane.
+    .benchmark-graph-full {
+        .benchmark-perf-asm-heading,
+        .benchmark-perf-editor,
+        .benchmark-graph-divider {
+            display: none;
+        }
+    }
+
+    .benchmark-graph-empty {
+        opacity: 0.75;
+    }
+
+    .benchmark-flame {
+        position: relative;
+        width: 100%;
+        // Each box is at least as wide as its borders, which can be more than there is at the right edge.
+        overflow-x: clip;
+
+        button {
+            height: var(--benchmark-row);
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: clip;
+        }
+
+        .benchmark-flame-narrow {
+            padding: 0;
+        }
+
+        .benchmark-flame-outside {
+            opacity: 0.55;
+        }
+
+        .benchmark-graph-pinned {
+            box-shadow: inset 0 0 0 1px currentcolor;
+        }
+
+        // The same function, wherever else it is called.
+        .benchmark-graph-same {
+            background-color: rgba(var(--benchmark-kind), 0.75);
+        }
+    }
+
+    .benchmark-call-graph-fit {
+        // Stays in the middle of a wider pane.
+        margin: 0 auto;
+
+        // The more of the time a function takes, the stronger its color.
+        button {
+            background-color: rgba(var(--benchmark-kind), var(--benchmark-strength));
+        }
+
+        .benchmark-graph-pointing {
+            button,
+            polyline,
+            polygon,
+            text {
+                opacity: 0.25;
+            }
+
+            .benchmark-graph-linked {
+                opacity: 1;
+            }
+        }
+
+        margin: 0 auto;
+        overflow: hidden;
+    }
+
+    .benchmark-call-graph {
+        position: relative;
+        transform-origin: top left;
+
+        button {
+            padding: 4px 8px;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .benchmark-graph-name {
+            max-width: 22rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            fill: none;
+            stroke: rgb(128, 128, 128);
+
+            polygon {
+                fill: rgb(128, 128, 128);
+                stroke: none;
+            }
+
+            text {
+                fill: currentColor;
+                stroke: none;
+                font-size: inherit;
+            }
+        }
+    }
+
     .benchmark-perf-functions {
         max-height: 13rem;
         overflow-y: auto;
+
+        thead th {
+            position: sticky;
+            top: 0;
+            // The table's own lines would scroll away from under it.
+            box-shadow: inset 0 -1px rgba(128, 128, 128, 0.5);
+            background-color: var(--benchmark-behind);
+        }
 
         // The functions stay in sight beside the columns that a narrow pane scrolls to.
         tr > :first-child {
@@ -1990,7 +2280,12 @@ span.lib-info {
         thead tr > :first-child {
             z-index: 2;
         }
-        margin-bottom: 0.5rem;
+    }
+
+    // In the text's color: the themes don't adapt the one of links.
+    .benchmark-perf .btn-link {
+        color: inherit;
+        text-decoration: underline;
     }
 
     .benchmark-perf-function-table {
@@ -2007,6 +2302,13 @@ span.lib-info {
         .benchmark-perf-number {
             text-align: right;
             width: 1%;
+        }
+
+        // Can be a benchmark's name.
+        th.benchmark-perf-number {
+            max-width: 14rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         th:first-child span {
@@ -2049,6 +2351,11 @@ span.lib-info {
         }
     }
 
+    .benchmark-perf-asm-heading {
+        margin: 0.25rem 0;
+        overflow-wrap: anywhere;
+    }
+
     .benchmark-perf-editor {
         height: 60vh;
         min-height: 240px;
@@ -2058,6 +2365,13 @@ span.lib-info {
 
 @container benchmark-results (max-width: 720px) {
     .benchmark-results .benchmark-label {
+        display: none;
+    }
+}
+
+// With a second picker in the row there is room for fewer labels.
+@container benchmark-results (max-width: 900px) {
+    .benchmark-perf-compare:not(.d-none) ~ .benchmark-perf-actions .benchmark-label {
         display: none;
     }
 }

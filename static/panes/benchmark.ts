@@ -30,6 +30,19 @@ import 'chart.js/auto';
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
+import {
+    applyFilter,
+    distinctLabels,
+    FOCUS_TITLE,
+    filteredAlike,
+    filterSees,
+    IGNORE_TITLE,
+    isFiltering,
+    type StackFilter,
+    savedFilter,
+    shortName,
+    stacksOf,
+} from '../../shared/benchmark-call-stacks.js';
 import {hostWarning, type PaneDescription, pairRows, paneLabels} from '../../shared/benchmark-compare.js';
 import {
     CHANGE_TITLE,
@@ -38,12 +51,17 @@ import {
     functionCompareRows,
     functionTableRows,
     parsePerfFunctions,
+    SCOPE_NOTE,
     SHARE_TITLE_BENCHMARK,
     SHARE_TITLE_RUN,
     sourceLineCosts,
+    stacksNote,
     TIME_TITLE,
+    TOTAL_COST_TITLE,
+    TOTAL_COST_TITLE_RUN,
     UNLISTED_TIME,
     UNLISTED_TITLE,
+    unclearNote,
 } from '../../shared/benchmark-perf-functions.js';
 import {
     ArchivedBenchmarks,
@@ -96,6 +114,15 @@ import {extendConfig} from '../monaco-config.js';
 import {options} from '../options.js';
 import type {SiteSettings} from '../settings.js';
 import type {Theme} from '../themes.js';
+import {
+    backgroundBehind,
+    type CallGraphScale,
+    type CallGraphView,
+    dragToScroll,
+    namedText,
+    renderCallGraph,
+    renderFlameGraph,
+} from './benchmark-graphs.js';
 import {ExecutorState} from './executor.interfaces.js';
 import {Executor} from './executor.js';
 import {PaneState} from './pane.interfaces.js';
@@ -104,11 +131,15 @@ import {
     formatPercent,
     functionOnShow,
     heatLevel,
+    inBenchmark,
+    lineOfInstruction,
     PerfFunction,
     parsePerfAnnotation,
 } from './quick-bench-perf.js';
 
 export type ChartMode = 'auto' | 'bar';
+
+type PerfView = 'table' | 'flame' | 'graph';
 
 export type BenchmarkState = ExecutorState & {
     chartMode?: ChartMode;
@@ -123,6 +154,11 @@ export type BenchmarkState = ExecutorState & {
     comparePane?: number;
     // Whether the editor's lines are coloured by their time while the annotation is on show.
     showSourceCosts?: boolean;
+    // How the functions are shown, where the call stacks are known, and which stacks are left out.
+    perfView?: PerfView;
+    perfFilter?: StackFilter;
+    // Whether the graphs show what a library calls within itself.
+    perfInternals?: boolean;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -218,6 +254,8 @@ function logTickLabel(value: number): string {
     return [1, 2, 5].includes(mantissa) ? formatNumber(value) : '';
 }
 
+const NO_FILTER: StackFilter = {focus: '', ignore: ''};
+
 export class Benchmark extends Executor {
     private chartMode: ChartMode = 'auto';
     private normalisation: Normalisation = 'absolute';
@@ -254,27 +292,61 @@ export class Benchmark extends Executor {
     private perfScope?: string;
     // Whether the whole run was picked, rather than nothing yet.
     private perfWholeRun = false;
+    // The line that the box pointed at or pinned in a graph is for.
+    private graphLine?: number;
+    private scopedPerf?: {all: PerfFunction[]; instructions: [number, number][]; functions: PerfFunction[]};
     // What the benchmark in perfScope is compared with, function by function: another benchmark of the run, with
     // THIS_RUN before its name, one of the compared pane's, with OTHER_RUN, or '' for nothing. If not set, the same benchmark in the
     // compared pane, if there is one.
     private perfCompare?: string;
+    // Why some benchmarks aren't offered to compare with, if a filter is the reason.
+    private unseenNote?: string;
     private static readonly THIS_RUN = 'run:';
     private static readonly OTHER_RUN = 'pane:';
     // The other panes that run programs, by id. Only those with benchmark results can be compared with.
     private otherPanes = new Map<number, OtherPane>();
     private comparePane?: number;
     private showSourceCosts = true;
+    private perfView: PerfView = 'table';
+    private perfFilter: StackFilter = {focus: '', ignore: ''};
+    // The box of the flame graph that takes the whole width, if any.
+    private flameZoom = '';
+    private perfInternals = false;
+    // The box of the graph whose details stay on show, if any.
+    private graphPin?: string;
+    // What that box is called, and the function that has its assembly, if any.
+    private pinnedCode?: {label: string; symbol?: string};
+    // What is on show, which is the table when there are no stacks to draw.
+    private perfViewShown: PerfView = 'table';
+    // How big the user made the call graph; it fits the pane if not set.
+    private callGraphScale?: CallGraphScale;
+    private callGraphView?: CallGraphView;
+    // The part of the pane's height that the user gave the graph; it takes what it needs, up to a limit, if not set.
+    private graphShare?: number;
+    // The same for the table of functions.
+    private tableShare?: number;
+    // Whether the graph has the whole pane, without the disassembly.
+    private graphExpanded = false;
+    // The line of the editor that is marked for what is pointed at in the graph, or -1.
+    private linkedLine = -1;
+    // The size that the graph was last drawn for.
+    private graphDrawnFor = '';
     // The code of the latest run, whose lines the costs are of, and what the editor was last told.
     private ranSource?: string;
     private sentCosts = '[]';
     private perfFunction = 0;
     // The name of the function that the user picked, if any, which is then the one on show in every run that has it.
     private perfPicked?: string;
+    // The benchmark it was picked in, which shows it even without samples.
+    private perfPickedIn?: string;
+    // The functions that the table and the graphs number.
+    private perfChoices: PerfFunction[] = [];
     private perfEditor?: monaco.editor.IStandaloneCodeEditor;
     private perfDecorations?: monaco.editor.IEditorDecorationsCollection;
     // What the editor holds, so a redraw only replaces it when the function to show has changed.
     private perfShown?: PerfFunction;
     private perfListed?: PerfFunction[];
+    private perfListedOf = '';
 
     override initialize(state: PaneState & BenchmarkState): void {
         // A new pane links Google Benchmark and runs repetitions; a restored one keeps whatever the user chose.
@@ -292,6 +364,9 @@ export class Benchmark extends Executor {
         this.perfEvent = offeredPerfEvent(state.perfEvent, options.benchmarkPerfEvents);
         this.comparePane = state.comparePane;
         this.showSourceCosts = state.showSourceCosts ?? true;
+        this.perfView = state.perfView === 'flame' || state.perfView === 'graph' ? state.perfView : 'table';
+        this.perfFilter = savedFilter(state.perfFilter);
+        this.perfInternals = state.perfInternals === true;
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -485,12 +560,46 @@ export class Benchmark extends Executor {
             if (before && this.perfCompare === `${Benchmark.THIS_RUN}${this.perfScope}`) {
                 this.perfCompare = `${Benchmark.THIS_RUN}${before}`;
             }
+            this.flameZoom = '';
             this.renderPerf();
         });
         this.resultsRoot.find('.benchmark-compare-pane').on('change', e => {
             const id = String($(e.target).val());
             this.comparePane = id ? Number(id) : undefined;
             this.perfCompare = undefined;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-perf-view button').on('click', e => {
+            this.perfView = $(e.currentTarget).data('perf-view') as PerfView;
+            this.onUserChange();
+        });
+        for (const which of ['focus', 'ignore'] as const) {
+            const input = this.resultsRoot.find(`.benchmark-perf-${which}`);
+            input.val(this.perfFilter[which]);
+            input.closest('label').attr('title', which === 'focus' ? FOCUS_TITLE : IGNORE_TITLE);
+            input.on('input', () => {
+                this.perfFilter = {...this.perfFilter, [which]: String(input.val())};
+                this.renderPerf();
+            });
+            // Saved once the text is finished.
+            input.on('change', () => this.onUserChange());
+        }
+        this.resultsRoot
+            .find('.benchmark-graph-internals')
+            .prop('checked', this.perfInternals)
+            .on('change', e => {
+                this.perfInternals = $(e.target).prop('checked') === true;
+                this.flameZoom = '';
+                this.onUserChange();
+            });
+        this.setUpGraphSize();
+        this.resultsRoot.find('.benchmark-flame-reset').on('click', () => {
+            this.flameZoom = '';
+            this.renderPerf();
+        });
+        this.resultsRoot.find('.benchmark-perf-clear-filter').on('click', () => {
+            this.perfFilter = {focus: '', ignore: ''};
+            this.resultsRoot.find('.benchmark-perf-focus, .benchmark-perf-ignore').val('');
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-source-costs').on('click', () => {
@@ -608,6 +717,9 @@ export class Benchmark extends Executor {
         this.parsed = run.parsed;
         this.livePerf = run.perf;
         this.liveFunctions = run.functions;
+        // Boxes are known by their functions' numbers, which are others in each run.
+        this.flameZoom = '';
+        this.graphPin = undefined;
         // A run that failed says nothing about what to show of the next.
         if (this.liveFunctions && !this.liveFunctions.benchmarks?.some(entry => entry.name === this.perfScope)) {
             this.perfScope = this.perfWholeRun ? undefined : this.slowestBenchmark();
@@ -646,6 +758,9 @@ export class Benchmark extends Executor {
             perfEvent: this.perfEvent,
             comparePane: this.comparePane,
             showSourceCosts: this.showSourceCosts,
+            perfView: this.perfView,
+            perfFilter: this.perfFilter,
+            perfInternals: this.perfInternals,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -680,6 +795,7 @@ export class Benchmark extends Executor {
     override onFontScale(): void {
         super.onFontScale();
         this.perfEditor?.updateOptions({fontSize: this.fontScale.scale});
+        this.redrawGraph();
     }
 
     override onSettingsChange(newSettings: SiteSettings): void {
@@ -695,11 +811,13 @@ export class Benchmark extends Executor {
         super.resize();
         this.chart?.resize();
         if (this.showingPerf()) this.perfEditor?.layout();
+        this.redrawGraph();
     }
 
     override close(): void {
         this.closed = true;
         this.sendSourceCosts([]);
+        this.linkSourceLine();
         this.chart?.destroy();
         this.chart = undefined;
         this.perfEditor?.dispose();
@@ -901,7 +1019,10 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-cached').toggleClass('d-none', !this.cached || !live || rows.length === 0);
         const empty = rows.length > 0 || notice ? '' : this.emptyLiveText();
         this.resultsRoot.find('.benchmark-empty').toggleClass('d-none', !empty).text(empty);
-        if (!perf) this.renderSourceCosts();
+        if (!perf) {
+            this.renderSourceCosts();
+            this.linkSourceLine();
+        }
         if (rows.length === 0 || perf) {
             this.chart?.destroy();
             this.chart = undefined;
@@ -961,8 +1082,8 @@ export class Benchmark extends Executor {
     }
 
     private pickFunction(index: number): void {
-        this.perfPicked = this.perfListed?.[index]?.name;
-        if (index === this.perfFunction) return;
+        this.perfPicked = this.perfChoices[index]?.name;
+        this.perfPickedIn = this.perfScope;
         this.perfFunction = index;
         this.renderPerf();
     }
@@ -974,13 +1095,19 @@ export class Benchmark extends Executor {
         if (this.showingArchive()) {
             const perf = this.perf?.id === this.archived ? this.perf : undefined;
             functions = perf?.state === 'loaded' ? perf.functions : [];
+            this.perfChoices = functions;
             status = {
                 loading: 'Loading the annotation...',
                 error: "Couldn't load Quick Bench's annotation of this run.",
                 loaded: "Sample percentages are of the samples taken in each function, from Quick Bench's own run.",
             }[perf?.state ?? 'loading'];
         } else {
-            functions = this.livePerf ?? [];
+            const onShow = this.perfOnShow();
+            // As when all of a benchmark's time went into libraries.
+            const pickedHere = this.perfPickedIn === this.perfScope && onShow.some(fn => fn.name === this.perfPicked);
+            const unsampled = !pickedHere && onShow !== this.livePerf && onShow.every(fn => fn.samples === 0);
+            this.perfChoices = onShow;
+            functions = unsampled ? [] : onShow;
             // The host chooses the event, and perf samples task-clock rather than cycles on a machine without hardware
             // counters, so say which it was.
             const event = functions[0]?.event ?? this.liveFunctions?.event;
@@ -988,25 +1115,59 @@ export class Benchmark extends Executor {
             status =
                 functions.length > 0
                     ? `Sample percentages are of the samples taken in each function, from this run${sampled}`
-                    : `No disassembly for this run${sampled}`;
+                    : unsampled
+                      ? `No samples of ${this.perfScope} are in functions with a disassembly${sampled}`
+                      : `No disassembly for this run${sampled}`;
         }
         root.find('.benchmark-perf-status').text(status);
         const select = this.resultsRoot.find('.benchmark-perf-function').toggleClass('d-none', functions.length === 0);
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
-        this.perfFunction = functionOnShow(functions, this.perfFunction, this.perfPicked);
-        this.renderPerfFunctions(this.showingArchive() ? undefined : this.liveFunctions, functions);
-        const notes = [status, this.renderSourceCosts(), this.functionCompareWarning()].filter(Boolean);
+        this.perfFunction =
+            functions.length === 0
+                ? -1
+                : functionOnShow(functions, this.perfFunction, this.perfPicked, this.perfPickedIn === this.perfScope);
+        const live = this.showingArchive() ? undefined : this.liveFunctions;
+        const keepPlace = this.tablePlace();
+        this.renderPerfFunctions(live && applyFilter(live, this.perfFilter), this.perfChoices);
+        keepPlace();
+        const ofSeveral = !this.perfScope && (live?.benchmarks?.length ?? 0) > 1;
+        const notes = [
+            status,
+            ofSeveral && SCOPE_NOTE,
+            this.stacksNote(),
+            this.renderSourceCosts(),
+            this.functionCompareWarning(),
+            this.unseenNote,
+            this.sharedNameNote(),
+        ].filter(Boolean);
         root.find('.benchmark-perf-status').text(notes.join(' '));
+        const labels = distinctLabels(functions.map(fn => fn.name));
+        this.renderAssemblyHeading(functions);
         if (functions.length === 0) return;
 
-        if (this.perfListed !== functions) {
+        // Where the benchmark's own aren't known, the assembly's samples are the whole run's.
+        const of = live && this.perfScope && functions === this.livePerf ? ' in the whole run' : '';
+        const isListed = () => select.find('option').is((_, option) => $(option).val() === String(this.perfFunction));
+        if (this.perfListed !== functions || this.perfListedOf !== of || !isListed()) {
             select.empty();
-            select.append(functions.map((fn, i) => $('<option/>').val(String(i)).text(describePerfFunction(fn))));
+            select.append(
+                functions.flatMap((fn, i) =>
+                    fn.samples === 0 && i !== this.perfFunction
+                        ? []
+                        : [
+                              $('<option/>')
+                                  .val(String(i))
+                                  .attr('title', fn.name)
+                                  .text(describePerfFunction(fn, labels.get(fn.name), of)),
+                          ],
+                ),
+            );
             this.perfListed = functions;
+            this.perfListedOf = of;
         }
         select.val(String(this.perfFunction));
         // The picker shrinks with the pane, cutting its text short.
-        select.attr('title', describePerfFunction(functions[this.perfFunction]));
+        select.attr('title', describePerfFunction(functions[this.perfFunction], undefined, of));
 
         const fn = functions[this.perfFunction];
         if (!this.perfEditor) {
@@ -1032,14 +1193,24 @@ export class Benchmark extends Executor {
                 ),
             );
             this.perfDecorations = this.perfEditor.createDecorationsCollection();
+            this.linkListing(this.perfEditor);
         }
         // The editor was hidden until now, or the pane changed size while it was.
         this.perfEditor.layout();
         if (this.perfShown === fn) return;
+        // Another benchmark's shares of the same code can be compared best if it stays where it is.
+        const sameCode = Benchmark.sameCode(this.perfShown, fn);
         this.perfShown = fn;
-        this.perfEditor.setValue(fn.lines.map(line => line.text).join('\n'));
+        if (!sameCode) this.perfEditor.setValue(fn.lines.map(line => line.text).join('\n'));
         this.perfDecorations?.set(Benchmark.perfDecorations(fn));
-        if (fn.hottest !== undefined) this.perfEditor.revealLineInCenter(fn.hottest + 1);
+        if (!sameCode && fn.hottest !== undefined) this.perfEditor.revealLineInCenter(fn.hottest + 1);
+        // Monaco can leave the column of addresses where it was, some pixels off the text.
+        if (!sameCode) this.perfEditor.render(true);
+    }
+
+    private static sameCode(a: PerfFunction | undefined, b: PerfFunction): boolean {
+        const same = (i: number) => a?.lines[i].address === b.lines[i].address && a?.lines[i].text === b.lines[i].text;
+        return a?.lines.length === b.lines.length && b.lines.every((_, i) => same(i));
     }
 
     private sendSourceCosts(lines: SourceCostLine[]): void {
@@ -1054,7 +1225,12 @@ export class Benchmark extends Executor {
         const showing = this.showingPerf() && !this.showingArchive() && this.sourceEditorId !== null;
         const block = showing ? this.liveFunctions : undefined;
         const cpuNs = this.perfScope === undefined ? undefined : this.cpuNsOf(this.perfScope);
-        const costs = block && sourceLineCosts(block, this.perfScope ? {name: this.perfScope, cpuNs} : undefined);
+        const costs =
+            block &&
+            sourceLineCosts(
+                applyFilter(block, this.perfFilter),
+                this.perfScope ? {name: this.perfScope, cpuNs} : undefined,
+            );
         this.resultsRoot
             .find('.benchmark-source-costs')
             .toggleClass('d-none', !costs)
@@ -1078,11 +1254,109 @@ export class Benchmark extends Executor {
         return costs.summary;
     }
 
+    /** Draws the flame graph or the call graph in place of the table, if that is what is picked and there are stacks. */
+    private renderPerfGraph(annotated: PerfFunction[]): void {
+        const block = this.showingArchive() ? undefined : this.liveFunctions;
+        const stacks = block && stacksOf(block, this.perfScope, this.perfFilter);
+        const view = stacks ? this.perfView : 'table';
+        this.perfViewShown = view;
+        this.pinnedCode = undefined;
+        this.resultsRoot.find('.benchmark-perf-view button').each((_, button) => {
+            const on = $(button).data('perf-view') === view;
+            $(button).toggleClass('active', on).attr('aria-pressed', String(on));
+        });
+        this.resultsRoot.find('.benchmark-perf-function-table').toggleClass('d-none', view !== 'table');
+        this.resultsRoot.find('.benchmark-graph-only').toggleClass('d-none', view === 'table');
+        this.resultsRoot.find('.benchmark-graph-zoom').toggleClass('d-none', view !== 'graph');
+        this.resultsRoot.find('.benchmark-flame-reset').addClass('d-none');
+        this.resultsRoot
+            .find('.benchmark-perf')
+            .toggleClass('benchmark-graph-full', this.graphExpanded && view !== 'table');
+        this.callGraphView = undefined;
+        this.graphDrawnFor = '';
+        // What was pointed at is about to go.
+        this.graphLine = undefined;
+        this.linkSourceLine();
+        this.resultsRoot.find('.benchmark-legend-inlined').toggleClass('d-none', view !== 'flame');
+        this.resultsRoot.find('.benchmark-graph-divider').toggleClass('d-none', !block);
+        const root = this.resultsRoot.find('.benchmark-graph').toggleClass('d-none', view === 'table');
+        if (!stacks || view === 'table') {
+            root.empty();
+            if (block) {
+                this.sizeTable();
+                this.graphDrawnFor = this.graphSizeKey();
+            }
+            return;
+        }
+        const options = {
+            stacks,
+            cpuNs: this.perfScope ? this.parsed?.rows.find(row => row.name === this.perfScope)?.cpuTime : undefined,
+            shown: annotated[this.perfFunction]?.name,
+            internals: this.perfInternals,
+            // In step with the pane's font size, of which 14 is the default.
+            fontSize: Math.max(9, Math.round((this.fontScale.scale * 12) / 14)),
+            detail: this.resultsRoot.find('.benchmark-graph-detail'),
+            onLine: (line?: number) => {
+                this.graphLine = line;
+                this.linkSourceLine(line);
+            },
+            pinned: this.graphPin,
+            onPin: (box?: string) => {
+                this.graphPin = box;
+                this.renderPerf();
+                if (box !== undefined) this.revealLinkedLine();
+            },
+            onPinned: (label: string, symbol?: string) => {
+                this.pinnedCode = {label, symbol};
+            },
+            onFunction: (name: string) => {
+                const index = annotated.findIndex(fn => fn.name === name && fn.samples !== 0);
+                const any = index >= 0 ? index : annotated.findIndex(fn => fn.name === name);
+                if (any >= 0) this.pickFunction(any);
+            },
+        };
+        this.sizeGraph();
+        if (view === 'graph') {
+            const onScale = (scale: CallGraphScale) => {
+                this.callGraphScale = scale;
+            };
+            this.callGraphView = renderCallGraph(root, {
+                ...options,
+                room: () => this.sizeGraph(),
+                scale: this.callGraphScale,
+                onScale,
+            });
+        } else {
+            const onZoom = (path: string, pinned?: string) => {
+                this.flameZoom = path;
+                this.graphPin = pinned;
+                this.renderPerf();
+                if (pinned !== undefined) this.revealLinkedLine();
+            };
+            const {zoomed} = renderFlameGraph(root, {...options, zoom: this.flameZoom, onZoom});
+            this.resultsRoot.find('.benchmark-flame-reset').toggleClass('d-none', !zoomed);
+        }
+        // Details that stay take more room.
+        if (this.graphExpanded) this.sizeGraph();
+        this.graphDrawnFor = this.graphSizeKey();
+    }
+
     // What a profile opens on. In the shares of a whole run the benchmarks count by how long each was run for.
     private slowestBenchmark(): string | undefined {
         const names = (this.liveFunctions?.benchmarks ?? []).map(({name}) => name);
         const timeOf = (name: string) => this.cpuNsOf(name) ?? 0;
         return names.length === 0 ? undefined : names.reduce((a, b) => (timeOf(b) > timeOf(a) ? b : a));
+    }
+
+    // The run's annotated functions, with only the samples of the benchmark that is shown if those are known.
+    private perfOnShow(): PerfFunction[] {
+        const all = this.livePerf ?? [];
+        const instructions = this.liveFunctions?.benchmarks?.find(({name}) => name === this.perfScope)?.instructions;
+        if (!instructions) return all;
+        if (this.scopedPerf?.all !== all || this.scopedPerf.instructions !== instructions) {
+            this.scopedPerf = {all, instructions, functions: inBenchmark(all, instructions)};
+        }
+        return this.scopedPerf.functions;
     }
 
     // The samples of two benchmarks with one name can't be told apart, so no one time is that of them all.
@@ -1091,12 +1365,222 @@ export class Benchmark extends Executor {
         return named.length === 1 && !named[0].sharedName ? named[0].cpuTime : undefined;
     }
 
+    private sharedNameNote(): string | undefined {
+        if (this.showingArchive() || !this.liveFunctions || this.perfScope === undefined) return undefined;
+        if (!this.parsed?.rows.some(row => row.name === this.perfScope && row.sharedName)) return undefined;
+        return `Several benchmarks are called ${this.perfScope}. Their samples are counted together, so there is no time per iteration.`;
+    }
+
+    // Marks a line of the source in its editor, if that still has the code that ran.
+    private linkSourceLine(line?: number): void {
+        if (this.sourceEditorId === null) return;
+        const current = this.ranSource !== undefined && sameSource(this.source, this.ranSource);
+        const linked = current && line ? line : -1;
+        // The editor may have dropped a mark since, so only taking it away twice is for nothing.
+        if (linked === -1 && this.linkedLine === -1) return;
+        this.linkedLine = linked;
+        this.eventHub.emit('editorLinkLine', this.sourceEditorId, linked, -1, -1, false);
+    }
+
+    // Marks the line of the source that the instruction under the mouse, or the one the cursor is put on, is for.
+    private linkListing(editor: monaco.editor.IStandaloneCodeEditor): void {
+        const sourceLineAt = (row: number) => {
+            const address = this.perfShown?.lines[row - 1]?.address;
+            const lines = this.showingArchive() ? undefined : this.liveFunctions?.instructionLines;
+            return address === undefined || !lines ? undefined : lineOfInstruction(lines, address);
+        };
+        editor.onMouseMove(e =>
+            this.linkSourceLine(
+                e.target.position && this.settings.hoverShowSource
+                    ? sourceLineAt(e.target.position.lineNumber)
+                    : this.graphLine,
+            ),
+        );
+        editor.onMouseLeave(() => this.linkSourceLine(this.graphLine));
+        editor.onDidChangeCursorPosition(e => {
+            // Not when the text was replaced.
+            if (e.reason !== monaco.editor.CursorChangeReason.Explicit) return;
+            this.linkSourceLine(sourceLineAt(e.position.lineNumber));
+            this.revealLinkedLine();
+        });
+    }
+
+    private revealLinkedLine(): void {
+        if (this.sourceEditorId === null || this.linkedLine < 1) return;
+        this.eventHub.emit('revealSourceLine', this.sourceEditorId, this.linkedLine);
+    }
+
+    // Says whose assembly is below, which can be another function's than the box that was clicked.
+    private renderAssemblyHeading(functions: PerfFunction[]): void {
+        const heading = this.resultsRoot.find('.benchmark-perf-asm-heading').empty();
+        heading.toggleClass('d-none', functions.length === 0);
+        if (functions.length === 0) return;
+        const {name, samples} = functions[this.perfFunction];
+        const sampled = samples !== 0;
+        const live = this.showingArchive() ? undefined : this.liveFunctions;
+        const scoped = live && functions !== this.livePerf;
+        const where = scoped ? ` in ${this.perfScope}` : live ? ' in the whole run' : '';
+        const parts = [sampled ? ` · % of its own samples${where}` : ` · no samples of its own${where}`];
+        const scope = live && applyFilter(live, NO_FILTER).benchmarks?.find(entry => entry.name === this.perfScope);
+        if (scope && !scoped && !scope.functions.some(row => row.own && row.name === name)) {
+            parts.push(`few or none of them in ${scope.name}`);
+        }
+        if (this.pinnedCode) {
+            const {label, symbol} = this.pinnedCode;
+            if (symbol === undefined || !functions.some(fn => fn.name === symbol)) {
+                parts.push(`no assembly for ${label} in this run`);
+            } else if (sampled && symbol === name && label !== shortName(name)) {
+                parts.push(`the largest share of ${label}'s own time is here`);
+            }
+        }
+        if (sampled) parts.push("a slow instruction's time often shows on the next one");
+        heading.attr('title', name).append(...namedText(shortName(name), parts.join(' · ')));
+    }
+
+    private graphSizeKey(): string {
+        const root = this.resultsRoot.find('.benchmark-graph')[0];
+        return `${root.clientWidth} ${this.paneHeight()} ${this.fontScale.scale}`;
+    }
+
+    private paneHeight(): number {
+        return this.resultsRoot.parent()[0].clientHeight;
+    }
+
+    // Draws the graph again if the pane has another size than it was drawn for.
+    private redrawGraph(): void {
+        // The base class can call this before the pane's own fields are set up.
+        if (!this.graphDrawnFor || !this.showingPerf() || this.graphDrawnFor === this.graphSizeKey()) return;
+        // Hidden behind another tab.
+        if (this.paneHeight() === 0) return;
+        this.renderPerfGraph(this.perfOnShow());
+    }
+
+    // Sets how high the graph is, or can be, and returns it.
+    private sizeGraph(): number {
+        const height = this.graphHeight();
+        this.tellHeight(height);
+        return height;
+    }
+
+    // Tells a screen reader where the divider is, as a percentage of the pane's height.
+    private tellHeight(height: number): void {
+        const percent = Math.round((100 * height) / Math.max(1, this.paneHeight()));
+        this.resultsRoot.find('.benchmark-graph-divider').attr('aria-valuenow', Math.min(100, percent));
+    }
+
+    private graphHeight(): number {
+        const root = this.resultsRoot.find('.benchmark-graph');
+        const pane = this.paneHeight();
+        if (this.graphExpanded) {
+            const above = root[0].getBoundingClientRect().top - this.resultsRoot[0].getBoundingClientRect().top;
+            const height = Math.max(200, pane - above - 24);
+            root.css({height: `${height}px`, maxHeight: ''});
+            return height;
+        }
+        if (this.graphShare !== undefined) {
+            const height = Math.round(this.graphShare * pane);
+            root.css({height: `${height}px`, maxHeight: ''});
+            return height;
+        }
+        const height = Math.max(200, Math.round(0.45 * pane));
+        root.css({height: '', maxHeight: `${height}px`});
+        return height;
+    }
+
+    // Sets how high the table can be. One with fewer rows is as high as they are.
+    private sizeTable(): void {
+        const pane = this.paneHeight();
+        const height = this.tableShare === undefined ? Math.max(200, 0.4 * pane) : this.tableShare * pane;
+        this.resultsRoot.find('.benchmark-perf-functions').css('max-height', `${Math.round(height)}px`);
+        this.tellHeight(height);
+    }
+
+    private setUpGraphSize(): void {
+        const root = this.resultsRoot.find('.benchmark-graph');
+        const table = this.resultsRoot.find('.benchmark-perf-functions');
+        // The headings stay while the rows scroll under them, so they need the theme's own background.
+        table.on('scroll', () => {
+            table.css('--benchmark-behind', backgroundBehind(table[0]));
+        });
+        const heightNow = () => (this.perfViewShown === 'table' ? table : root)[0].offsetHeight;
+        dragToScroll(root, factor => {
+            this.callGraphView?.zoomBy(factor);
+            return this.callGraphView !== undefined;
+        });
+        this.resultsRoot.find('.benchmark-graph-zoom button').on('click', e => {
+            const zoom = $(e.currentTarget).data('zoom');
+            if (zoom === 'fit') this.callGraphView?.fit();
+            else this.callGraphView?.zoomBy(zoom === 'in' ? 1.25 : 0.8);
+        });
+        const expand = this.resultsRoot.find('.benchmark-graph-expand').on('click', () => {
+            this.graphExpanded = !this.graphExpanded;
+            expand.toggleClass('active', this.graphExpanded).attr('aria-pressed', String(this.graphExpanded));
+            this.renderPerf();
+            if (this.graphExpanded) this.resultsRoot.parent().scrollTop(0);
+        });
+        const setHeight = (height?: number) => {
+            const pane = this.paneHeight();
+            // Leaves some of the disassembly to be seen.
+            const shareOf = (most: number) =>
+                height === undefined ? undefined : Math.min(0.85, Math.max(100, Math.min(most, height)) / pane);
+            if (this.perfViewShown === 'table') {
+                this.tableShare = shareOf(table[0].scrollHeight);
+                this.sizeTable();
+            } else {
+                this.graphShare = shareOf(Number.POSITIVE_INFINITY);
+                this.sizeGraph();
+            }
+        };
+        const divider = this.resultsRoot.find('.benchmark-graph-divider');
+        divider.on('dblclick', () => {
+            setHeight();
+            this.renderPerf();
+        });
+        divider.on('keydown', e => {
+            const step = {ArrowUp: -24, ArrowDown: 24}[e.key];
+            if (step === undefined) return;
+            e.preventDefault();
+            setHeight(heightNow() + step);
+        });
+        divider[0].addEventListener('pointerdown', e => {
+            if (e.button !== 0) return;
+            const from = heightNow() - e.clientY;
+            const move = (moved: PointerEvent) => setHeight(from + moved.clientY);
+            const stop = () => {
+                divider[0].removeEventListener('pointermove', move);
+                // A call graph that fits the pane fits its new height.
+                this.renderPerf();
+            };
+            divider[0].setPointerCapture(e.pointerId);
+            divider[0].addEventListener('pointermove', move);
+            divider[0].addEventListener('lostpointercapture', stop, {once: true});
+        });
+    }
+
+    /** The filter, if this run has the stacks that it needs. Without them its controls aren't there. */
+    private stackFilter(): StackFilter {
+        return this.liveFunctions?.stackFunctions ? this.perfFilter : NO_FILTER;
+    }
+
+    // A filter that only one side of a comparison goes through would show differences that aren't there.
+    private onlyThisFiltered(other: PerfFunctionsBlock | undefined): boolean {
+        return !!other && !other.stackFunctions && isFiltering(this.stackFilter());
+    }
+
+    private stacksNote(): string | undefined {
+        if (this.showingArchive() || !this.liveFunctions) return undefined;
+        return stacksNote(applyFilter(this.liveFunctions, this.perfFilter), this.perfScope);
+    }
+
     // Why the compared pane's functions are missing or are not quite like for like, if they are.
     private functionCompareWarning(): string | undefined {
         const comparison = this.comparison();
-        if (!comparison || !this.liveFunctions) return undefined;
+        if (!comparison || !this.liveFunctions || this.perfViewShown !== 'table') return undefined;
         if (!comparison.functions?.benchmarks) {
             return `The samples of ${comparison.label} couldn't be told apart by benchmark, so its functions can't be compared.`;
+        }
+        if (this.onlyThisFiltered(comparison.functions)) {
+            return `The call stacks of ${comparison.label} aren't known, so it can't be compared with a filter on.`;
         }
         if (!this.perfScope)
             return `Pick a benchmark in place of the whole run to compare its functions with ${comparison.label}.`;
@@ -1105,49 +1589,97 @@ export class Benchmark extends Executor {
         return `${comparison.label} sampled ${event}, which can share the time out differently.`;
     }
 
+    // The table is made again at every change. Returns what scrolls it back to where it was and gives the keyboard's focus
+    // back to the function that had it.
+    private tablePlace(): () => void {
+        const table = this.resultsRoot.find('.benchmark-perf-functions');
+        const {scrollLeft, scrollTop} = table[0];
+        const focused = table[0].contains(document.activeElement)
+            ? $(document.activeElement!).attr('data-function')
+            : undefined;
+        return () => {
+            table.scrollLeft(scrollLeft).scrollTop(scrollTop);
+            if (focused === undefined) return;
+            table.find(`button[data-function="${focused}"]`)[0]?.focus({preventScroll: true});
+        };
+    }
+
     // The table of where the samples were taken. A function the annotation has is a button that shows its disassembly.
     private renderPerfFunctions(block: PerfFunctionsBlock | undefined, annotated: PerfFunction[]): void {
         const root = this.resultsRoot.find('.benchmark-perf-functions').toggleClass('d-none', !block);
         const body = root.find('tbody').empty();
+        this.renderPerfGraph(annotated);
+        this.unseenNote = undefined;
         // Offered only when the server could tell the samples apart for some benchmark.
         const benchmarks = block?.benchmarks ?? [];
-        this.resultsRoot.find('.benchmark-perf-scope-row').toggleClass('d-none', benchmarks.length === 0);
+        this.resultsRoot
+            .find('.benchmark-perf-controls')
+            .toggleClass('d-none', benchmarks.length === 0 && !block?.lines && !block?.stacks);
+        const scope = benchmarks.find(entry => entry.name === this.perfScope);
+        const shown = scope ?? block;
+        this.resultsRoot.find('.benchmark-stacks-only').toggleClass('d-none', !shown?.stacks);
+        this.resultsRoot.find('.benchmark-perf-filtered').toggleClass('d-none', shown?.kept === undefined);
         if (!block) return;
         this.resultsRoot
             .find('.benchmark-perf-scope')
+            .toggleClass('d-none', benchmarks.length === 0)
+            .attr('title', `The whole run, or one benchmark's timing loops. ${SCOPE_NOTE}`)
             .empty()
             .append($('<option/>').val('').text('Whole run'))
             .append(benchmarks.map(entry => $('<option/>').val(entry.name).text(entry.name)))
             .val(this.perfScope ?? '');
-        const cpuNsOf = (name: string) => this.cpuNsOf(name);
-        const scope = benchmarks.find(entry => entry.name === this.perfScope);
-        const cpuNs = scope && cpuNsOf(scope.name);
+        const cpuNs = scope && this.cpuNsOf(scope.name);
+        const {kept, samples} = scope ?? block;
+        this.resultsRoot
+            .find('.benchmark-perf-filtered-text')
+            .text(`Showing ${((100 * (kept ?? 0)) / samples).toFixed(1)}% of ${scope?.name ?? 'the run'}`);
         // One benchmark's times can be put beside another's, of this run or of the compared pane's: any whose samples and
         // CPU time are known too.
         type Choice = {value: string; name: string; cpuNs: number; block: PerfFunctionsBlock; title: string};
         const comparison = this.comparison();
+        const unseen: string[] = scope && !filterSees(scope) ? [scope.name] : [];
         const choicesOf = (from: PerfFunctionsBlock | undefined, rows: BenchmarkRow[], label?: string): Choice[] =>
-            (from?.benchmarks ?? []).flatMap(({name}) => {
+            (from?.benchmarks ?? []).flatMap(entry => {
+                const {name} = entry;
                 const time = this.cpuNsOf(name, rows);
                 if (!from || time === undefined || (!label && name === scope?.name)) return [];
+                if (!scope || !filteredAlike(scope, entry)) {
+                    if (entry.kept !== undefined && scope?.kept !== undefined) unseen.push(name);
+                    return [];
+                }
                 const value = `${label ? Benchmark.OTHER_RUN : Benchmark.THIS_RUN}${name}`;
                 return [{value, name, cpuNs: time, block: from, title: label ? `${name} in ${label}` : name}];
             });
         const canCompare = scope && cpuNs !== undefined;
         const inThisRun = canCompare ? choicesOf(block, this.parsed?.rows ?? []) : [];
         const inOtherRun =
-            canCompare && comparison ? choicesOf(comparison.functions, comparison.parsed.rows, comparison.label) : [];
+            canCompare && comparison && !this.onlyThisFiltered(comparison.functions)
+                ? choicesOf(
+                      comparison.functions && applyFilter(comparison.functions, this.stackFilter()),
+                      comparison.parsed.rows,
+                      comparison.label,
+                  )
+                : [];
         const comparable = [...inThisRun, ...inOtherRun];
+        this.unseenNote =
+            canCompare && unseen.length > 0 && this.perfViewShown === 'table'
+                ? `With this filter on, ${[...new Set(unseen)].join(', ')} can't be compared: too many of the call stacks are too rare to be listed.`
+                : undefined;
         const chosen = (value: string) => comparable.find(choice => choice.value === value);
         const other =
             this.perfCompare === ''
                 ? undefined
                 : (chosen(this.perfCompare ?? '') ?? chosen(`${Benchmark.OTHER_RUN}${scope?.name}`));
+        const otherPart = other?.block.benchmarks?.find(entry => entry.name === other.name);
+        if (other && otherPart?.kept !== undefined && this.perfViewShown === 'table') {
+            this.unseenNote ??= unclearNote(otherPart, 'The filter', ` of ${other.title}`);
+        }
         const optionsOf = (choices: Choice[]) =>
             choices.map(choice => $('<option/>').val(choice.value).text(`vs ${choice.name}`));
         this.resultsRoot
             .find('.benchmark-perf-compare')
-            .toggleClass('d-none', comparable.length === 0)
+            // Only the table can show it.
+            .toggleClass('d-none', comparable.length === 0 || this.perfViewShown !== 'table')
             .attr('title', COMPARE_TITLE)
             .empty()
             .append($('<option/>').val('').text(COMPARE_NONE_LABEL))
@@ -1174,40 +1706,56 @@ export class Benchmark extends Executor {
                       other.block,
                   )
                 : undefined;
+        const hasTotals = (scope ?? block).functions.some(row => row.total !== undefined);
         root.find('.benchmark-perf-share')
             .toggleClass('d-none', !!compared)
             .attr('title', scope ? SHARE_TITLE_BENCHMARK : SHARE_TITLE_RUN);
         root.find('.benchmark-perf-samples').toggleClass('d-none', !!compared);
         root.find('.benchmark-perf-time')
             .toggleClass('d-none', cpuNs === undefined)
-            .attr('title', compared && scope ? `${TIME_TITLE} Here: ${scope.name}.` : TIME_TITLE);
+            .text(compared && scope ? scope.name : 'Self time')
+            .attr('title', compared && scope ? `${scope.name}: ${TIME_TITLE}` : TIME_TITLE);
+        root.find('.benchmark-perf-with-calls')
+            .toggleClass('d-none', !!compared || !hasTotals)
+            .attr('title', scope ? TOTAL_COST_TITLE : TOTAL_COST_TITLE_RUN);
         root.find('.benchmark-perf-other')
             .toggleClass('d-none', !compared)
-            .attr('title', other ? `The same estimate for ${other.title}.` : '');
-        root.find('.benchmark-perf-change').toggleClass('d-none', !compared).attr('title', CHANGE_TITLE);
+            .text(other?.title ?? '')
+            .attr('title', other ? `${other.title}: ${TIME_TITLE}` : '');
+        root.find('.benchmark-perf-change')
+            .toggleClass('d-none', !compared)
+            .text('Change in self time')
+            .attr('title', other ? `Change from ${other.title}: ${CHANGE_TITLE}` : '');
         const number = (text: string) => $('<td class="benchmark-perf-number"/>').text(text);
+        let labels = new Map<string, string>();
+        // The rows with nothing in the column before are totals and the rest, not functions.
+        const labelFunctions = (rows: {where: string; label: string}[]) => {
+            labels = distinctLabels(rows.filter(row => row.where !== '').map(row => row.label));
+        };
         const nameCell = (row: {label: string; title: string; annotated?: number}) => {
-            // The name is cut short to fit, so the whole of it is in the tooltip.
+            // The name is cut short, so the whole of it is in the tooltip.
             const name = $('<td/>').attr('title', row.title);
-            if (row.annotated === undefined) return name.text(row.label);
+            const label = labels.get(row.label) ?? row.label;
+            if (row.annotated === undefined) return name.text(label);
             return name.append(
                 $('<button type="button" class="btn btn-link"/>')
                     .attr('data-function', String(row.annotated))
-                    .text(row.label),
+                    .text(label),
             );
         };
         const add = (
-            row: {where: string; label: string; title: string; annotated?: number; total?: true},
+            row: {where: string; label: string; title: string; annotated?: number; total?: true | string},
             numbers: JQuery[],
         ) => {
             const tr = $('<tr/>').append(nameCell(row), ...numbers, $('<td/>').text(row.where));
-            tr.toggleClass('benchmark-perf-total', !!row.total);
+            tr.toggleClass('benchmark-perf-total', row.total === true);
             if (row.annotated !== undefined && row.annotated === this.perfFunction) {
                 tr.addClass('benchmark-perf-function-shown');
             }
             body.append(tr);
         };
         if (compared) {
+            labelFunctions(compared);
             for (const row of compared) {
                 const unlisted = (text: string) =>
                     number(text).attr('title', text === UNLISTED_TIME ? UNLISTED_TITLE : '');
@@ -1215,8 +1763,12 @@ export class Benchmark extends Executor {
             }
             return;
         }
-        for (const row of functionTableRows(block, annotated, scope && {name: scope.name, cpuNs})) {
-            add(row, [number(row.share), ...(row.time === undefined ? [] : [number(row.time)]), number(row.samples)]);
+        const rows = functionTableRows(block, annotated, scope && {name: scope.name, cpuNs});
+        labelFunctions(rows);
+        for (const row of rows) {
+            const total = hasTotals ? [number(row.total ?? '')] : [];
+            const time = row.time === undefined ? [] : [number(row.time)];
+            add(row, [number(row.share), ...time, ...total, number(row.samples)]);
         }
     }
 
