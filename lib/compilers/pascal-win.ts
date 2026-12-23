@@ -151,10 +151,6 @@ export class PascalWinCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const alreadyHasDPR = path.basename(inputFilename) === this.dprFilename;
 
         const tempPath = path.dirname(inputFilename);

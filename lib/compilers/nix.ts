@@ -39,16 +39,7 @@ export class NixCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptions & {env: Record<string, string>},
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        execOptions.customCwd = path.dirname(inputFilename);
         const dirPath = path.dirname(inputFilename);
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = dirPath;
-        }
-
         const compilerExecResult = await super.runCompiler(compiler, options, inputFilename, execOptions);
         if (compilerExecResult.stdout.length > 0) {
             const outputFilename = this.getOutputFilename(dirPath, this.outputFilebase);

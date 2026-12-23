@@ -64,10 +64,6 @@ export class SailCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const tmpDir = path.dirname(inputFilename);
 
         if (!execOptions.customCwd) {

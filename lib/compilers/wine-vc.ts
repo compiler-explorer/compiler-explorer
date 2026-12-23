@@ -58,10 +58,6 @@ export class WineVcCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         execOptions.customCwd = path.dirname(inputFilename);
         if (inputFilename.startsWith('Z:')) {
             execOptions.customCwd = execOptions.customCwd.substring(2);

@@ -84,10 +84,6 @@ export class JuliaCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const dirPath = path.dirname(inputFilename);
 
         if (!execOptions.customCwd) {
