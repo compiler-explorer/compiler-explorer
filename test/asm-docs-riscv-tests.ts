@@ -24,8 +24,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {Riscv32DocumentationProvider} from '../lib/asm-docs/riscv32.js';
-import {Riscv64DocumentationProvider} from '../lib/asm-docs/riscv64.js';
+import {Riscv32DocumentationProvider, Riscv64DocumentationProvider} from '../lib/asm-docs/simple.js';
 
 describe('RISC-V asm docs', () => {
     const riscv32 = new Riscv32DocumentationProvider();
