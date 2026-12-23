@@ -36,6 +36,8 @@ import {AsmParser} from './asm-parser.js';
 import {AsmRegex} from './asmregex.js';
 
 export class AsmParserZ88dk extends AsmParser {
+    protected sourceTag: RegExp;
+
     constructor(compilerProps: PropertyGetter) {
         super(compilerProps);
 
