@@ -812,13 +812,14 @@ class GoldenLayoutComponents {
         toolId: number,
         args: string,
         stdin: string,
+        customTreeId?: number,
     ): GoldenLayoutComponentStruct {
         return {
             type: 'component',
             componentName: 'tool',
             componentState: {
-                tree: tree ? tree.id : undefined,
-                compiler: compilerIndex,
+                tree: customTreeId || tree.id,
+                id: compilerIndex,
                 toolId: toolId,
                 args: args,
                 stdin: stdin,
@@ -1052,6 +1053,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
                         tool.id,
                         tool.args,
                         tool.stdin,
+                        customTreeId,
                     ),
                 );
             }
@@ -1149,6 +1151,18 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             for (const specialOutput of compiler.specialoutputs) {
                 contentRow.content.push(
                     this.createSpecialOutputComponentForTreeCompiler(specialOutput, paneId(compiler, idxCompiler + 1)),
+                );
+            }
+
+            for (const tool of compiler.tools) {
+                contentRow.content.push(
+                    this.createToolComponentForTreeCompiler(
+                        firstTree,
+                        paneId(compiler, idxCompiler + 1),
+                        tool.id,
+                        tool.args,
+                        tool.stdin,
+                    ),
                 );
             }
 

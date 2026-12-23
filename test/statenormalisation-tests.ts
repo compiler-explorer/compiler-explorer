@@ -536,6 +536,51 @@ describe('Trees', () => {
         expect(golden.content[0].content.length).toEqual(2);
     });
 
+    describe('tools of a tree compiler', () => {
+        const readelf = {id: 'readelf', args: '-h', stdin: ''};
+
+        function treeStateWithTool() {
+            const data = JSON.parse(fs.readFileSync('test/state/tree.json', {encoding: 'utf8'}));
+            data.trees[0].id = 2;
+            data.trees[0].compilers[0].tools = [readelf];
+            return new ClientState(data);
+        }
+
+        function componentStatesOf(layout: any, componentName: string): any[] {
+            if (layout.componentName === componentName) return [layout.componentState];
+            return (layout.content ?? []).flatMap((item: any) => componentStatesOf(item, componentName));
+        }
+
+        it('have a pane in the desktop layout', () => {
+            const gl = new ClientStateGoldenifier();
+            gl.fromClientState(treeStateWithTool());
+
+            const [compiler] = componentStatesOf(gl.golden, 'compiler');
+            expect(componentStatesOf(gl.golden, 'tool')).toEqual([
+                {tree: 2, id: compiler.id, toolId: 'readelf', args: '-h', stdin: ''},
+            ]);
+        });
+
+        it('survive a round trip through the desktop layout', () => {
+            const gl = new ClientStateGoldenifier();
+            gl.fromClientState(treeStateWithTool());
+            const normalizer = new ClientStateNormalizer();
+            normalizer.fromGoldenLayout(gl.golden);
+
+            expect(normalizer.normalized.trees[0].compilers[0].tools).toEqual([readelf]);
+        });
+
+        it('name the tree of their mobile slide', () => {
+            const [slide] = new ClientStateGoldenifier().generatePresentationModeMobileViewerSlides(
+                treeStateWithTool(),
+            );
+
+            const [tree] = componentStatesOf(slide, 'tree');
+            const [tool] = componentStatesOf(slide, 'tool');
+            expect(tool.tree).toEqual(tree.id);
+        });
+    });
+
     it('ClientState to Mobile GL', () => {
         const jsonStr = fs.readFileSync('test/state/tree-mobile.json', {encoding: 'utf8'});
         const state = new ClientState(JSON.parse(jsonStr));
