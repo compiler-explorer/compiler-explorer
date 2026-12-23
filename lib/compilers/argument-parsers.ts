@@ -52,6 +52,8 @@ export class BaseParser {
     ];
     /** Set for a compiler that exits with an error even though it printed its help. */
     readonly helpExitsWithError: boolean = false;
+    /** Set for a compiler whose stderr must not be searched for options. */
+    readonly helpOnStdoutOnly: boolean = false;
 
     constructor(compiler: BaseCompiler) {
         this.compiler = compiler;
@@ -140,14 +142,21 @@ export class BaseParser {
         return [];
     }
 
-    readOptions(result: UnprocessedExecResult): Record<string, Argument> {
+    runHelp(helpArg: string): Promise<UnprocessedExecResult> {
+        return this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg));
+    }
+
+    parseHelp(help: string, helpArg: string): Record<string, Argument> {
+        return this.parseLines(help, ...this.optionRegexes);
+    }
+
+    readOptions(result: UnprocessedExecResult, helpArg: string): Record<string, Argument> {
         if (result.code !== 0 && !this.helpExitsWithError) return {};
-        return this.parseLines(result.stdout + result.stderr, ...this.optionRegexes);
+        return this.parseHelp(this.helpOnStdoutOnly ? result.stdout : result.stdout + result.stderr, helpArg);
     }
 
     async getOptions(helpArg: string) {
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg));
-        const options = this.readOptions(result);
+        const options = this.readOptions(await this.runHelp(helpArg), helpArg);
         this.compiler.possibleArguments.populateOptions(options);
         return options;
     }
@@ -257,6 +266,7 @@ export class GCCParser extends BaseParser {
 }
 
 export class ClangParser extends BaseParser {
+    override readonly helpArgs = ['--help'];
     override readonly optionRegexes: OptionRegexes = [
         /^ {2}?(--?[\d#+,<=>A-Z[\]a-z|-]*\s?[\d+,<=>A-Z[\]a-z|-]*)\s+([A-Z].*)/,
         /^ {2}?(--?[\d#+,<=>[\]a-z|-]*\s?[\d+,<=>[\]a-z|-]*)/i,
@@ -321,10 +331,6 @@ export class ClangParser extends BaseParser {
         if (this.hasSupportStartsWith(options, '--target ')) this.compiler.compiler.supportsTarget = true;
     }
 
-    getMainHelpOptions(): string[] {
-        return ['--help'];
-    }
-
     getHiddenHelpOptions(): string[] {
         return ['-mllvm', '--help-list-hidden', '-x', 'c++', '/dev/null', '-c'];
     }
@@ -339,7 +345,7 @@ export class ClangParser extends BaseParser {
 
     override async parse() {
         try {
-            const options = await this.getOptions(this.getMainHelpOptions().join(' '));
+            const options = await this.getOptions(this.helpArgs[0]);
 
             this.mllvmOptions = new Set(
                 _.keys(await this.getOptions(this.getHiddenHelpOptions().join(' '), false, true)),
@@ -449,7 +455,7 @@ export class ClangParser extends BaseParser {
             splitArguments(helpArg),
             execOptions,
         );
-        const options = this.readOptions(result);
+        const options = this.readOptions(result, helpArg);
         if (populate) this.compiler.possibleArguments.populateOptions(options);
         return options;
     }
@@ -489,17 +495,18 @@ export class ClangCParser extends ClangParser {
 
 export class ClangCLParser extends ClangCParser {
     // clang-cl ignores --help with a warning, then fails for lack of input files
-    override getMainHelpOptions(): string[] {
-        return ['-help'];
-    }
+    override readonly helpArgs = ['-help'];
 }
 
 export class CircleParser extends ClangParser {
+    override readonly helpOnStdoutOnly = true;
+    override readonly optionRegexes: OptionRegexes = [
+        /^ +(--?[\w#,.<=>[\]|-]*) {2,}- (.*)/i,
+        /^ +(--?[\w#,.<=>[\]|-]*)/i,
+    ];
+
     override async getOptions(helpArg: string) {
-        const optionFinder1 = /^ +(--?[\w#,.<=>[\]|-]*) {2,}- (.*)/i;
-        const optionFinder2 = /^ +(--?[\w#,.<=>[\]|-]*)/i;
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg));
-        const options = result.code === 0 ? this.parseLines(result.stdout, optionFinder1, optionFinder2) : {};
+        const options = this.readOptions(await this.runHelp(helpArg), helpArg);
         this.compiler.possibleArguments.populateOptions(options);
         return options;
     }
@@ -590,17 +597,14 @@ export class MojoParser extends BaseParser {
 
 export class MachParser extends BaseParser {
     override readonly helpArgs = ['help build'];
-
-    override readOptions(result: UnprocessedExecResult) {
-        return result.code === 0 ? this.parseHelp(result.stdout) : {};
-    }
+    override readonly helpOnStdoutOnly = true;
 
     /**
      * `mach help` lists an option as `  -s, --long <value>...  description`. The short form is optional, `--[no-]long`
      * stands for both spellings, a trailing `...` marks an option that repeats, and a description too long for the
      * line starts or continues on the lines after it.
      */
-    parseHelp(help: string) {
+    override parseHelp(help: string) {
         const optionLine = /^ {2}(?:(-\w), | {4})(--(?:\[no-])?[\w-]+)( <[^>]+>)?(?:\.\.\.)?(?: +(.*))?$/;
         const continuation = /^ {24}(\S.*)$/;
         const options: Record<string, Argument> = {};
@@ -721,11 +725,8 @@ export class ScalaParser extends BaseParser {
 
 export class VCParser extends BaseParser {
     override readonly helpArgs = ['/help'];
+    override readonly helpOnStdoutOnly = true;
     override readonly optionRegexes: OptionRegexes = [/^\s*(\/[\w#+,.:<=>[\]{|}-]*)\s*(.*)/i];
-
-    override readOptions(result: UnprocessedExecResult) {
-        return result.code === 0 ? this.parseLines(result.stdout, this.optionRegexes[0]) : {};
-    }
 
     override parseLines(stdout: string, optionRegex: RegExp) {
         let previousOption: string | false = false;
@@ -898,20 +899,9 @@ export class RustParser extends BaseParser {
         return options;
     }
 
-    override async getOptions(helpArg: string) {
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg));
-        let options = {};
-        if (result.code === 0) {
-            if (helpArg === '-C help') {
-                const optionFinder = /^\s*(-c\s*[\d=a-z-]*)\s--\s(.*)/i;
-
-                options = this.parseLines(result.stdout + result.stderr, optionFinder);
-            } else {
-                options = this.parseRustHelpLines(result.stdout + result.stderr);
-            }
-        }
-        this.compiler.possibleArguments.populateOptions(options);
-        return options;
+    override parseHelp(help: string, helpArg: string) {
+        if (helpArg === '-C help') return this.parseLines(help, /^\s*(-c\s*[\d=a-z-]*)\s--\s(.*)/i);
+        return this.parseRustHelpLines(help);
     }
 }
 
@@ -995,15 +985,12 @@ export class JuliaParser extends BaseParser {
     override readonly optionRegexes: OptionRegexes = [/^\s*(--?[\d+,<=>[\]a-z|-]*)\s*(.*)/i];
 
     // Get help line from wrapper not Julia runtime
-    override async getOptions(helpArg: string) {
+    override runHelp(helpArg: string) {
         const juliaCompiler = this.compiler as JuliaCompiler;
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, [
+        return this.compiler.execCompilerCached(this.compiler.compiler.exe, [
             juliaCompiler.compilerWrapperPath,
             helpArg,
         ]);
-        const options = this.readOptions(result);
-        this.compiler.possibleArguments.populateOptions(options);
-        return options;
     }
 }
 
@@ -1035,9 +1022,7 @@ export class ZigParser extends GCCParser {
 }
 
 export class ZigCxxParser extends ClangParser {
-    override getMainHelpOptions(): string[] {
-        return ['c++', '--help'];
-    }
+    override readonly helpArgs = ['c++ --help'];
 
     override getHiddenHelpOptions(): string[] {
         return ['c++', '-mllvm', '--help-list-hidden', '-x', 'c++', '/dev/null', '-S', '-o', '/tmp/output.s'];
@@ -1108,16 +1093,13 @@ export class FlangParser extends ClangParser {
 
 export class GHCParser extends GCCParser {
     override readonly helpArgs = ['--help'];
+    override readonly helpOnStdoutOnly = true;
     override readonly optionRegexes: OptionRegexes = [/^ {4}(-[\w[\]]+)\s+(.*)/i, /^ {4}(-[\w[\]]+)/];
-
-    override readOptions(result: UnprocessedExecResult) {
-        return result.code === 0 ? this.parseLines(result.stdout, ...this.optionRegexes) : {};
-    }
 }
 
 export class SwiftParser extends ClangParser {
     override async parse() {
-        await this.setCompilerSettingsFromOptions(await this.getOptions('--help'));
+        await this.setCompilerSettingsFromOptions(await this.getOptions(this.helpArgs[0]));
         return this.compiler;
     }
 
@@ -1157,14 +1139,11 @@ export class GolangParser extends GCCParser {
         /^\s*(--?[\d#+,<=>[\]a-z|-]* ?[\d+,<=>[\]a-z|-]*)/i,
     ];
 
-    override async getOptions(helpArg: string) {
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg), {
+    override runHelp(helpArg: string) {
+        return this.compiler.execCompilerCached(this.compiler.compiler.exe, splitArguments(helpArg), {
             ...this.compiler.getDefaultExecOptions(),
             createAndUseTempDir: true,
         });
-        const options = this.readOptions(result);
-        this.compiler.possibleArguments.populateOptions(options);
-        return options;
     }
 }
 
@@ -1239,14 +1218,15 @@ export class GlslangParser extends BaseParser {
 }
 
 export class DucklingParser extends BaseParser {
+    override readonly helpArgs = ['compile_module --help'];
+    override readonly optionRegexes: OptionRegexes = [
+        /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)\s{2,}(.*)$/,
+        /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)/,
+    ];
+
     override async parse() {
-        const optionWithDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)\s{2,}(.*)$/;
-        const optionWithoutDescription = /^ {2}(?:--?[A-Za-z0-9-]+,\s*)?(--?[A-Za-z0-9-]+(?:\s+<[^>]+>)?)/;
-        const result = await this.compiler.execCompilerCached(this.compiler.compiler.exe, ['compile_module', '--help']);
-        const discoveredOptions =
-            result.code === 0
-                ? this.parseLines(result.stdout + result.stderr, optionWithDescription, optionWithoutDescription)
-                : {};
+        const [helpArg] = this.helpArgs;
+        const discoveredOptions = this.readOptions(await this.runHelp(helpArg), helpArg);
         const options: PossibleArguments = {};
         if (discoveredOptions['--asm-syntax <dialect>']) {
             this.compiler.compiler.intelAsm = '--asm-syntax intel';
