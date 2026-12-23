@@ -48,7 +48,8 @@ Once your tool has generated the JavaScript file, you want to connect it to CE. 
 in the `/lib/asm-docs` directory which is adjacent to your newly generated JavaScript file.
 
 In most cases a provider only looks the opcode up in your generated file. For those, add one line to
-`/lib/asm-docs/simple.ts`, giving the instruction set name and the generated lookup function. That function should ignore the case of the opcode.
+`/lib/asm-docs/simple.ts`, giving the instruction set name and the generated lookup function. That function
+should ignore the case of the opcode.
 
 ```ts
 import {getAsmOpcode as getJavaOpcode} from './generated/asm-docs-java.js';
