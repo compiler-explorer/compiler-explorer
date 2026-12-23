@@ -507,6 +507,15 @@ export function formatNs(ns: number): string {
 // Faster reads as the bigger number, but "1.4x faster" alone is read as both 1.4 and 2.4 times the speed (#9900).
 // Showing the other benchmark's time beside it settles which. Three significant figures tell 1.38x from 1.44x.
 export function describeRatio(value: number, other: number, otherName: string): string {
+    const ratio = shortRatio(value, other);
+    if (!ratio) return '';
+    return `${ratio} ${ratio === SAME_TIME ? 'as' : 'than'} ${otherName} (${formatNs(other)})`;
+}
+
+const SAME_TIME = 'same time';
+
+/** The ratio alone, for where the other time is already beside it: `1.38x faster`, or `same time`. */
+export function shortRatio(value: number, other: number): string {
     if (!(value > 0) || !(other > 0)) return '';
     const ratio = Math.max(value, other) / Math.min(value, other);
     // toPrecision would switch to exponents (1.00e+3) for big ratios, which Noop comparisons easily reach.
@@ -515,9 +524,8 @@ export function describeRatio(value: number, other: number, otherName: string): 
         maximumSignificantDigits: 3,
         useGrouping: false,
     });
-    const otherTime = formatNs(other);
-    if (shown === '1.00') return `same time as ${otherName} (${otherTime})`;
-    return `${shown}x ${value < other ? 'faster' : 'slower'} than ${otherName} (${otherTime})`;
+    if (shown === '1.00') return SAME_TIME;
+    return `${shown}x ${value < other ? 'faster' : 'slower'}`;
 }
 
 // Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been

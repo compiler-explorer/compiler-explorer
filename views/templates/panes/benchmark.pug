@@ -54,6 +54,7 @@ mixin chartOption(attr, value, text, title)
         span.fas.fa-download(aria-hidden="true")
       select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
       select.form-select.form-select-sm.benchmark-perf-event.d-none(aria-label="Event perf samples on" title="The event perf samples to make the annotated assembly. Changing it reruns the benchmark. On a virtual machine, sampling a timer (cpu-clock) adds less overhead than sampling a hardware counter (cycles).")
+      select.form-select.form-select-sm.benchmark-compare-pane.d-none(aria-label="Compare with another benchmark pane" title="Put these results beside another benchmark pane's, such as the same code built by another compiler")
       .benchmark-cached.ms-auto.small.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
     .benchmark-notes
       .benchmark-note.benchmark-banner.d-none
@@ -83,6 +84,9 @@ mixin chartOption(attr, value, text, title)
       .benchmark-note.benchmark-note-info.benchmark-archive-hidden.d-none
         span.fas.fa-circle-info(aria-hidden="true")
         span.benchmark-note-text
+      .benchmark-note.benchmark-compare-note.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
     .benchmark-empty.small.opacity-75.d-none
     .benchmark-chart-view
       .benchmark-chart-container
@@ -93,12 +97,17 @@ mixin chartOption(attr, value, text, title)
           tbody
       .benchmark-footer.small.opacity-75
         span.benchmark-host
-        |  Compare results within one run, not across runs.
+        |  
+        span.benchmark-run-advice
         |  Code that works on more data than the CPU caches hold can vary between runs by much more than its ± stddev.
     .benchmark-perf.d-none
-      label.benchmark-perf-scope-row.small.d-none(title="Count the samples of the whole run, or only those taken inside one benchmark's timing loops.")
-        span Samples from
-        select.form-select.form-select-sm.benchmark-perf-scope
+      .benchmark-perf-scope-row.small.d-none
+        label(title="Count the samples of the whole run, or only those taken inside one benchmark's timing loops.")
+          span Samples from
+          select.form-select.form-select-sm.benchmark-perf-scope
+        label.benchmark-perf-compare-label.d-none
+          span Compare with
+          select.form-select.form-select-sm.benchmark-perf-compare
       .benchmark-perf-functions.d-none
         table.table.table-sm.benchmark-perf-function-table
           thead
@@ -107,7 +116,9 @@ mixin chartOption(attr, value, text, title)
                 span Function
               th.benchmark-perf-number.benchmark-perf-share Share
               th.benchmark-perf-number.benchmark-perf-time.d-none Time
-              th.benchmark-perf-number Samples
+              th.benchmark-perf-number.benchmark-perf-other.d-none Compared
+              th.benchmark-perf-number.benchmark-perf-change.d-none Change
+              th.benchmark-perf-number.benchmark-perf-samples Samples
               th(title="The program's own binary, or the library the code is in.") In
           tbody
       .benchmark-perf-editor.d-none

@@ -78,7 +78,7 @@ export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
     private sourceEditorId: number | null;
     private sourceTreeId: number | null;
-    private id: number;
+    protected id: number;
     private deferCompiles: boolean;
     private needsCompile: boolean;
     private darkBackgroundColours = false;
@@ -94,6 +94,11 @@ export class Executor extends Pane<ExecutorState> {
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     protected options: string;
     private lastResult: CompilationResult | null;
+    // The compiler and the options that the last result is of. The pane's own may have changed since.
+    protected ranWith?: {compiler: string; options: string};
+    // What each request was made from: the compiler by name, and the editor's text, where the request has the local names
+    // of included files in place of any addresses.
+    protected madeFrom = new WeakMap<CompilationRequest, {compiler?: string; source: string}>();
     private alertSystem: Alert;
     private normalAnsiToHtml: AnsiToHtml;
     private errorAnsiToHtml: AnsiToHtml;
@@ -363,8 +368,9 @@ export class Executor extends Pane<ExecutorState> {
             return;
         }
         const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        const written = this.source;
         this.hub.compilerService
-            .expandToFiles(this.source)
+            .expandToFiles(written)
             .then((sourceAndFiles: SourceAndFiles) => {
                 const request: CompilationRequest = {
                     source: sourceAndFiles.source || '',
@@ -373,6 +379,7 @@ export class Executor extends Pane<ExecutorState> {
                     lang: this.currentLangId,
                     files: sourceAndFiles.files,
                 };
+                this.madeFrom.set(request, {compiler: this.compiler?.name, source: written});
                 if (bypassCache) request.bypassCache = bypassCache;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
                 const upstreamError = sourceEditor?.getUpstreamError();
@@ -416,6 +423,7 @@ export class Executor extends Pane<ExecutorState> {
             lang: this.currentLangId,
             files: tree.multifileService.getFiles(),
         };
+        this.madeFrom.set(request, {compiler: this.compiler?.name, source: request.source});
 
         const fetches: Promise<void>[] = [];
         fetches.push(
@@ -726,6 +734,10 @@ export class Executor extends Pane<ExecutorState> {
         wasRealReply: boolean,
         timeTaken: number,
     ): void {
+        this.ranWith = {
+            compiler: this.madeFrom.get(request)?.compiler ?? request.compiler,
+            options: request.options.userArguments,
+        };
         this.clearPreviousOutput();
         const compileStdout = this.getBuildStdoutFromResult(result);
         const compileStderr = this.getBuildStderrFromResult(result);
@@ -797,7 +809,14 @@ export class Executor extends Pane<ExecutorState> {
 
         if (this.currentLangId) {
             const languages = languagesService.getLanguagesOrFail();
-            this.eventHub.emit('executeResult', this.id, this.compiler, result, languages[this.currentLangId]);
+            this.eventHub.emit(
+                'executeResult',
+                this.id,
+                this.compiler,
+                result,
+                languages[this.currentLangId],
+                this.ranWith,
+            );
         }
 
         this.offerFilesIfPossible(result);
@@ -822,7 +841,14 @@ export class Executor extends Pane<ExecutorState> {
     resendResult(): boolean {
         if (!$.isEmptyObject(this.lastResult)) {
             const languages = languagesService.getLanguagesOrFail();
-            this.eventHub.emit('executeResult', this.id, this.compiler, this.lastResult, languages[this.currentLangId]);
+            this.eventHub.emit(
+                'executeResult',
+                this.id,
+                this.compiler,
+                this.lastResult,
+                languages[this.currentLangId],
+                this.ranWith,
+            );
             return true;
         }
         return false;

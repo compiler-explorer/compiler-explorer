@@ -96,7 +96,14 @@ export type EventMap = {
     editorOpen: (editorId: number) => void;
     /** The panes of the first editor now belong to the second, which takes its place: the first closes next. */
     editorReplace: (editorId: number, newEditorId: number) => void;
-    executeResult: (executorId: number, compiler: any, result: any, language: Language) => void;
+    executeResult: (
+        executorId: number,
+        compiler: any,
+        result: any,
+        language: Language,
+        /** What the result is of, which the pane's compiler and options may have moved on from. */
+        ranWith?: {compiler: string; options: string},
+    ) => void;
     executor: (
         executorId: number,
         compiler: CompilerInfo | null,

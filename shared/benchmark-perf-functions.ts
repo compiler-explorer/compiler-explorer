@@ -156,3 +156,138 @@ export function functionTableRows(
     }
     return rows;
 }
+
+export const COMPARE_NONE_LABEL = 'Compare with...';
+export const COMPARE_TITLE =
+    'Put the time per iteration of each function in this benchmark beside its time in another one, biggest ' +
+    'difference first. It says where the difference between two benchmarks that do the same work comes from.';
+export const CHANGE_TITLE =
+    "This benchmark's time per iteration in the function less the other benchmark's. The rows add up to the " +
+    "difference between the two benchmarks' CPU times.";
+export const UNLISTED_TIME = '–';
+export const UNLISTED_TITLE =
+    'Not among the functions listed for this benchmark: it had too few of its samples, or none. It counts as no ' +
+    'time here, and whatever it had is in the last row.';
+export const TOTAL_LABEL = '(total)';
+export const TOTAL_TITLE = "Each benchmark's CPU time per iteration.";
+
+export type FunctionCompareRow = {
+    // Set on the row of the two benchmarks' totals.
+    total?: true;
+    // Per iteration, in the benchmark shown and in the one it is compared with; UNLISTED_TIME where not listed.
+    time: string;
+    otherTime: string;
+    // The first less the second, signed.
+    change: string;
+    where: string;
+    label: string;
+    title: string;
+    annotated?: number;
+};
+
+// Sums of shares of a time leave rounding errors far below anything shown.
+function settled(ns: number, ofNs: number): number {
+    return Math.abs(ns) < ofNs * 1e-9 ? 0 : ns;
+}
+
+// GCC marks the specialised copies it makes of a function, as in `sort() [clone .isra.0]`.
+function withoutClone(name: string): string {
+    return name.replace(/(?: \[clone [^\]]*\])+$/, '');
+}
+
+function signedNs(ns: number): string {
+    if (ns === 0) return formatNs(0);
+    return `${ns > 0 ? '+' : '\u2212'}${formatNs(Math.abs(ns))}`;
+}
+
+/**
+ * The rows of the table that compares two benchmarks, of one run or of two: each function either lists, with the time
+ * per iteration in each and the difference, biggest difference first. Before them the totals, and after them what
+ * neither lists by name.
+ * Nothing if the blocks don't tell the samples apart for both, or either has no CPU time.
+ */
+export function functionCompareRows(
+    block: PerfFunctionsBlock,
+    annotated: {name: string; samples?: number}[],
+    scope: FunctionTableScope,
+    other: FunctionTableScope,
+    // The other benchmark's run, if it isn't this one.
+    otherBlock: PerfFunctionsBlock = block,
+): FunctionCompareRow[] | undefined {
+    const shown = block.benchmarks?.find(entry => entry.name === scope.name);
+    const base = otherBlock.benchmarks?.find(entry => entry.name === other.name);
+    if (!shown || !base || shown === base || scope.cpuNs === undefined || other.cpuNs === undefined) return undefined;
+    const shownNs = scope.cpuNs;
+    const baseNs = other.cpuNs;
+
+    // With the other run's name for the function, where it isn't the same.
+    type Pair = {row: PerfFunctionRow; ns?: number; otherNs?: number; otherName?: string};
+    const pairs = new Map<string, Pair>();
+    // The program's own code is matched whatever each run called the binary.
+    const keyOf = (row: PerfFunctionRow) => `${row.own ? '' : row.dso}\0${row.name}`;
+    for (const row of shown.functions) pairs.set(keyOf(row), {row, ns: (row.samples / shown.samples) * shownNs});
+    for (const row of base.functions) {
+        const otherNs = (row.samples / base.samples) * baseNs;
+        const pair = pairs.get(keyOf(row));
+        if (pair) pair.otherNs = otherNs;
+        else pairs.set(keyOf(row), {row, otherNs});
+    }
+    // Two compilers can give one function different clone suffixes, so what is left on each side is matched without them,
+    // unless that would be a guess between several.
+    if (otherBlock !== block) {
+        const unmatched = new Map<string, {mine: string[]; theirs: string[]}>();
+        for (const [key, {ns, otherNs}] of pairs) {
+            if (ns !== undefined && otherNs !== undefined) continue;
+            const names = unmatched.get(withoutClone(key)) ?? {mine: [], theirs: []};
+            (ns === undefined ? names.theirs : names.mine).push(key);
+            unmatched.set(withoutClone(key), names);
+        }
+        for (const {mine, theirs} of unmatched.values()) {
+            if (mine.length !== 1 || theirs.length !== 1) continue;
+            const other = pairs.get(theirs[0])!;
+            Object.assign(pairs.get(mine[0])!, {otherNs: other.otherNs, otherName: other.row.name});
+            pairs.delete(theirs[0]);
+        }
+    }
+    const differenceOf = (pair: Pair) => (pair.ns ?? 0) - (pair.otherNs ?? 0);
+    const timeOf = (ns: number | undefined) => (ns === undefined ? UNLISTED_TIME : formatNs(ns));
+    const rows = [...pairs.values()]
+        .sort((a, b) => Math.abs(differenceOf(b)) - Math.abs(differenceOf(a)))
+        .map(({row, ns, otherNs, otherName}): FunctionCompareRow => {
+            const index = annotatedIndex(row, annotated, false);
+            return {
+                time: timeOf(ns),
+                otherTime: timeOf(otherNs),
+                change: signedNs(settled((ns ?? 0) - (otherNs ?? 0), shownNs + baseNs)),
+                where: row.own ? OWN_LABEL : row.dso,
+                label: row.name || UNNAMED_LABEL,
+                title: otherName ? `${row.name}\nIn the other run: ${otherName}` : row.name || UNNAMED_TITLE,
+                ...(index !== undefined && {annotated: index}),
+            };
+        });
+    // What is left of each benchmark's time once its listed functions are taken out.
+    const listed = [...pairs.values()];
+    const restNs = settled(shownNs - listed.reduce((sum, pair) => sum + (pair.ns ?? 0), 0), shownNs);
+    const otherRestNs = settled(baseNs - listed.reduce((sum, pair) => sum + (pair.otherNs ?? 0), 0), baseNs);
+    if (restNs > 0 || otherRestNs > 0) {
+        rows.push({
+            time: formatNs(Math.max(0, restNs)),
+            otherTime: formatNs(Math.max(0, otherRestNs)),
+            change: signedNs(restNs - otherRestNs),
+            where: '',
+            label: REST_LABEL,
+            title: REST_TITLE,
+        });
+    }
+    // First, though it is no function: it is the figure the other rows account for, and the table scrolls.
+    const total: FunctionCompareRow = {
+        time: formatNs(shownNs),
+        otherTime: formatNs(baseNs),
+        change: signedNs(shownNs - baseNs),
+        where: '',
+        total: true,
+        label: TOTAL_LABEL,
+        title: TOTAL_TITLE,
+    };
+    return [total, ...rows];
+}

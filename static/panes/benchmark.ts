@@ -23,17 +23,26 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {Chart, ChartConfiguration, ChartDataset, Plugin} from 'chart.js';
+
+import type {Language} from '../../types/languages.interfaces.js';
 import 'chart.js/auto';
 
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 
+import {hostWarning, type PaneDescription, pairRows, paneLabels} from '../../shared/benchmark-compare.js';
 import {
+    CHANGE_TITLE,
+    COMPARE_NONE_LABEL,
+    COMPARE_TITLE,
+    functionCompareRows,
     functionTableRows,
     parsePerfFunctions,
     SHARE_TITLE_BENCHMARK,
     SHARE_TITLE_RUN,
     TIME_TITLE,
+    UNLISTED_TIME,
+    UNLISTED_TITLE,
 } from '../../shared/benchmark-perf-functions.js';
 import {
     ArchivedBenchmarks,
@@ -62,6 +71,7 @@ import {
     pickTimeUnit,
     resultsNotice,
     sameSource,
+    shortRatio,
     sourceFingerprint,
     stddevOf,
     suitsLineChart,
@@ -74,6 +84,7 @@ import {
     CompilationRequestOptions,
     CompilationResult,
 } from '../../types/compilation/compilation.interfaces.js';
+import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {PerfEventOptionName, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
 import type {PerfFunctionsBlock} from '../../types/execution/perf-functions.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
@@ -106,6 +117,8 @@ export type BenchmarkState = ExecutorState & {
     timeMetric?: TimeMetric;
     // The event the perf annotation is sampled on, if the user picked one; the host's own event otherwise.
     perfEvent?: string;
+    // The benchmark pane these results are shown beside, by its id.
+    comparePane?: number;
     // A Quick Bench id whose original results the pane can show alongside its own runs. /qb/ links set it, and the pane
     // saves it only while the editor still holds that link's code, along with the compiler and options the link loaded
     // with, which is what Quick Bench ran.
@@ -125,6 +138,25 @@ type ArchivedPerf =
     | {id: string; state: 'loading'}
     | {id: string; state: 'loaded'; functions: PerfFunction[]}
     | {id: string; state: 'error'};
+
+// Another benchmark pane, as far as its events have told: what it is, and its latest run.
+type RanWith = {compiler: string; options: string};
+
+type OtherPane = PaneDescription & {result?: CompilationResult; ranWith?: RanWith; run?: LiveRun};
+
+// What a run on Compiler Explorer left behind.
+type LiveRun = {
+    parsed?: ParsedBenchmarks;
+    perf?: PerfFunction[];
+    functions?: PerfFunctionsBlock;
+};
+
+// The other pane's results, while they are shown beside this pane's.
+type Comparison = {label: string; parsed: ParsedBenchmarks; functions?: PerfFunctionsBlock};
+
+const RUN_ADVICE = 'Compare results within one run, not across runs.';
+const COMPARE_ADVICE =
+    'The two sets of results are separate runs, so a small difference may be no more than the variation between runs.';
 
 type TableColumn = {
     title: string;
@@ -218,6 +250,15 @@ export class Benchmark extends Executor {
     private perfScope?: string;
     // Whether the whole run was picked, rather than nothing yet.
     private perfWholeRun = false;
+    // What the benchmark in perfScope is compared with, function by function: another benchmark of the run, with
+    // THIS_RUN before its name, one of the compared pane's, with OTHER_RUN, or '' for nothing. If not set, the same benchmark in the
+    // compared pane, if there is one.
+    private perfCompare?: string;
+    private static readonly THIS_RUN = 'run:';
+    private static readonly OTHER_RUN = 'pane:';
+    // The other panes that run programs, by id. Only those with benchmark results can be compared with.
+    private otherPanes = new Map<number, OtherPane>();
+    private comparePane?: number;
     private perfFunction = 0;
     // The name of the function that the user picked, if any, which is then the one on show in every run that has it.
     private perfPicked?: string;
@@ -241,6 +282,7 @@ export class Benchmark extends Executor {
         this.showCounters = state.showCounters ?? true;
         this.timeMetric = state.timeMetric ?? 'cpu';
         this.perfEvent = offeredPerfEvent(state.perfEvent, options.benchmarkPerfEvents);
+        this.comparePane = state.comparePane;
         this.archived = state.archived;
         if (this.archived) {
             this.archiveSaved = true;
@@ -249,7 +291,116 @@ export class Benchmark extends Executor {
             this.archiveOptions = state.archivedOptions ?? state.options ?? '';
         }
         super.initialize(withDefaults);
+        this.eventHub.on('executor', this.onOtherPane, this);
+        this.eventHub.on('executeResult', this.onOtherResult, this);
+        this.eventHub.on('executorClose', this.onOtherClose, this);
+        // Which doesn't say what the new name is.
+        this.eventHub.on('renamePane', () => this.eventHub.emit('findExecutors'));
+        // Panes that were here first say who they are, and are then asked for their results.
+        this.eventHub.emit('findExecutors');
         if (this.archived) void this.loadArchive(this.archived);
+    }
+
+    private onOtherPane(
+        id: number,
+        compiler: CompilerInfo | null,
+        compilerOptions: string,
+        _editorId: number,
+        _treeId: number,
+        _sourceName?: string,
+        paneName?: string,
+    ): void {
+        if (id === this.id || this.closed) return;
+        const known = this.otherPanes.get(id);
+        const label = {compiler: compiler?.name, options: compilerOptions, paneName};
+        if (known) {
+            if (known.compiler === label.compiler && known.options === label.options && known.paneName === paneName) {
+                return;
+            }
+            Object.assign(known, label);
+        } else {
+            this.otherPanes.set(id, {id, ...label});
+            this.eventHub.emit('resendExecution', id);
+        }
+        if (this.otherPanes.get(id)?.result) this.redraw();
+    }
+
+    private onOtherResult(
+        id: number,
+        _compiler: CompilerInfo | null,
+        result: CompilationResult,
+        _language: Language,
+        ranWith?: RanWith,
+    ): void {
+        if (id === this.id || this.closed) return;
+        // One that isn't known has closed before its run finished, or is about to say what it is.
+        const pane = this.otherPanes.get(id);
+        // Panes that start later ask for results again, and everyone hears the answer.
+        if (!pane || pane.result === result) return;
+        const offered = Benchmark.hasResults(pane.result) || Benchmark.hasResults(result);
+        pane.result = result;
+        pane.ranWith = ranWith;
+        pane.run = undefined;
+        if (offered) this.redraw();
+    }
+
+    private onOtherClose(id: number): void {
+        if (id === this.id || this.closed || !this.otherPanes.delete(id)) return;
+        if (this.comparePane === id) {
+            this.comparePane = undefined;
+            this.updateState();
+        }
+        this.redraw();
+    }
+
+    private static executionOf(result: CompilationResult | undefined): CompilationResult | undefined {
+        // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither
+        // is there if the build failed.
+        return result?.execResult ?? (result?.didExecute ? result : undefined);
+    }
+
+    private static hasResults(result: CompilationResult | undefined): boolean {
+        return !!Benchmark.executionOf(result)?.artifacts?.some(a => a.type === ArtifactType.googlebenchmarkjson);
+    }
+
+    private static readRun(exec: CompilationResult | undefined): LiveRun {
+        const textOf = (type: ArtifactType) => {
+            const artifact = exec?.artifacts?.find(a => a.type === type);
+            return artifact && Benchmark.decode(artifact);
+        };
+        const json = textOf(ArtifactType.googlebenchmarkjson);
+        const annotation = textOf(ArtifactType.perfannotation);
+        const perf = annotation ? parsePerfAnnotation(annotation) : [];
+        const functions = textOf(ArtifactType.perffunctions);
+        return {
+            parsed: json === undefined ? undefined : parseBenchmarkJson(json),
+            perf: perf.length > 0 ? perf : undefined,
+            functions: functions === undefined ? undefined : parsePerfFunctions(functions),
+        };
+    }
+
+    // The results shown beside this pane's own. Quick Bench's archived ones are from other machines, so they stay alone.
+    private comparison(): Comparison | undefined {
+        if (this.comparePane === undefined || this.showingArchive() || !this.parsed?.rows.length) return undefined;
+        const pane = this.otherPanes.get(this.comparePane);
+        if (!pane?.result) return undefined;
+        pane.run ??= Benchmark.readRun(Benchmark.executionOf(pane.result));
+        const {parsed, functions} = pane.run;
+        if (!parsed?.rows.length) return undefined;
+        return {label: this.paneLabel(pane.id), parsed, functions};
+    }
+
+    // A pane with results is called by what they are of, not by what has been picked for its next run.
+    private paneLabel(id: number): string {
+        const self: PaneDescription = {
+            id: this.id,
+            compiler: this.compiler?.name,
+            options: this.options,
+            paneName: this.paneName,
+            ...this.ranWith,
+        };
+        const others = [...this.otherPanes.values()].map(pane => ({...pane, ...pane.ranWith}));
+        return paneLabels([self, ...others]).get(id) ?? `#${id}`;
     }
 
     private async loadArchive(id: string): Promise<void> {
@@ -318,8 +469,25 @@ export class Benchmark extends Executor {
             this.redraw();
         });
         this.resultsRoot.find('.benchmark-perf-scope').on('change', e => {
+            const before = this.perfScope;
             this.perfScope = String($(e.target).val()) || undefined;
             this.perfWholeRun = this.perfScope === undefined;
+            // Going over to the one it was compared with turns the comparison around.
+            if (before && this.perfCompare === `${Benchmark.THIS_RUN}${this.perfScope}`) {
+                this.perfCompare = `${Benchmark.THIS_RUN}${before}`;
+            }
+            this.renderPerf();
+        });
+        this.resultsRoot.find('.benchmark-compare-pane').on('change', e => {
+            const id = String($(e.target).val());
+            this.comparePane = id ? Number(id) : undefined;
+            this.perfCompare = undefined;
+            this.onUserChange();
+        });
+        this.resultsRoot.find('.benchmark-perf-compare').on('change', e => {
+            const choice = String($(e.target).val());
+            // The same benchmark in the other pane is what is shown anyway, and then follows the benchmark picked.
+            this.perfCompare = choice === `${Benchmark.OTHER_RUN}${this.perfScope}` ? undefined : choice;
             this.renderPerf();
         });
         // Anywhere in the row, unless that was to select its text. The button is for the keyboard.
@@ -418,23 +586,22 @@ export class Benchmark extends Executor {
         wasRealReply: boolean,
         timeTaken: number,
     ): void {
+        // The pane can close while its run is still going.
+        if (this.closed) return;
         super.handleCompileRequestAndResponse(request, result, cached, wasRealReply, timeTaken);
-        // A project build nests the execution under execResult; an execution-only compile returns it directly. Neither
-        // is there if the build failed.
-        const exec = result.execResult ?? (result.didExecute ? result : undefined);
-        const artifact = exec?.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
-        this.parsed = artifact ? parseBenchmarkJson(Benchmark.decode(artifact)) : undefined;
-        const perfArtifact = exec?.artifacts?.find(a => a.type === ArtifactType.perfannotation);
-        const livePerf = perfArtifact ? parsePerfAnnotation(Benchmark.decode(perfArtifact)) : [];
-        this.livePerf = livePerf.length > 0 ? livePerf : undefined;
-        const functionsArtifact = exec?.artifacts?.find(a => a.type === ArtifactType.perffunctions);
-        this.liveFunctions = functionsArtifact ? parsePerfFunctions(Benchmark.decode(functionsArtifact)) : undefined;
+        const exec = Benchmark.executionOf(result);
+        const run = Benchmark.readRun(exec);
+        this.parsed = run.parsed;
+        this.livePerf = run.perf;
+        this.liveFunctions = run.functions;
         // A run that failed says nothing about what to show of the next.
         if (this.liveFunctions && !this.liveFunctions.benchmarks?.some(entry => entry.name === this.perfScope)) {
             this.perfScope = this.perfWholeRun ? undefined : this.slowestBenchmark();
         }
         this.cached = cached || !!exec?.retreivedFromCache;
-        this.notice = exec ? resultsNotice(exec, !!artifact, this.parsed?.rows.length ?? 0) : undefined;
+        this.notice = exec
+            ? resultsNotice(exec, Benchmark.hasResults(result), this.parsed?.rows.length ?? 0)
+            : undefined;
         // A project build takes its optimisation from its build type (e.g. CMAKE_BUILD_TYPE), not the compiler options.
         const projectBuild = request.options.compilerOptions.cmakeArgs !== undefined;
         this.unoptimised = !!exec && !projectBuild && !looksOptimised(request.options.userArguments);
@@ -463,6 +630,7 @@ export class Benchmark extends Executor {
             showCounters: this.showCounters,
             timeMetric: this.timeMetric,
             perfEvent: this.perfEvent,
+            comparePane: this.comparePane,
             ...(this.archiveStillMatches()
                 ? {
                       archived: this.archived,
@@ -647,7 +815,10 @@ export class Benchmark extends Executor {
     }
 
     private visibleRows(): BenchmarkRow[] {
-        const rows = this.shown()?.rows ?? [];
+        return this.withoutHiddenNoop(this.shown()?.rows ?? []);
+    }
+
+    private withoutHiddenNoop(rows: BenchmarkRow[]): BenchmarkRow[] {
         return this.showNoop ? rows : rows.filter(r => !isNoop(r));
     }
 
@@ -705,6 +876,7 @@ export class Benchmark extends Executor {
         this.resultsRoot.find('.benchmark-chart-view').toggleClass('d-none', perf || rows.length === 0);
         this.resultsRoot.find('.benchmark-perf').toggleClass('d-none', !perf);
         if (!perf) this.resultsRoot.find('.benchmark-perf-function').addClass('d-none');
+        this.renderComparePicker(live && rows.length > 0);
         const hardware = this.shown()?.hardware;
         this.renderChartMenu(!!noop, !!hardware);
         this.note('.benchmark-counters-note', this.showCounters ? (hardwareNote(hardware) ?? '') : '');
@@ -724,6 +896,33 @@ export class Benchmark extends Executor {
         this.renderHost();
         this.renderChart();
         this.renderTable();
+    }
+
+    private renderComparePicker(live: boolean): void {
+        const offered = [...this.otherPanes.values()].filter(
+            pane => pane.id === this.comparePane || Benchmark.hasResults(pane.result),
+        );
+        const comparison = this.comparison();
+        const picker = this.resultsRoot
+            .find('.benchmark-compare-pane')
+            .toggleClass('d-none', !live || offered.length === 0)
+            .empty()
+            .append($('<option/>').val('').text('Compare with pane: none'))
+            .append(
+                offered.map(pane =>
+                    $('<option/>')
+                        .val(String(pane.id))
+                        .text(`vs ${this.paneLabel(pane.id)}`),
+                ),
+            );
+        picker.val(offered.some(pane => pane.id === this.comparePane) ? String(this.comparePane) : '');
+        let note = '';
+        if (live && comparison) note = hostWarning(this.parsed?.context ?? {}, comparison.parsed.context) ?? '';
+        else if (live && this.comparePane !== undefined && this.otherPanes.has(this.comparePane)) {
+            note = `${this.paneLabel(this.comparePane)} has no results to compare with yet.`;
+        }
+        this.note('.benchmark-compare-note', note);
+        this.resultsRoot.find('.benchmark-run-advice').text(comparison ? COMPARE_ADVICE : RUN_ADVICE);
     }
 
     private renderChartMenu(hasNoop: boolean, hasCounters: boolean): void {
@@ -777,6 +976,8 @@ export class Benchmark extends Executor {
         const editorRoot = root.find('.benchmark-perf-editor').toggleClass('d-none', functions.length === 0);
         this.perfFunction = functionOnShow(functions, this.perfFunction, this.perfPicked);
         this.renderPerfFunctions(this.showingArchive() ? undefined : this.liveFunctions, functions);
+        const warning = this.functionCompareWarning();
+        if (warning) root.find('.benchmark-perf-status').text(`${status} ${warning}`);
         if (functions.length === 0) return;
 
         if (this.perfListed !== functions) {
@@ -835,6 +1036,20 @@ export class Benchmark extends Executor {
         return named.length === 1 && !named[0].sharedName ? named[0].cpuTime : undefined;
     }
 
+    // Why the compared pane's functions are missing or are not quite like for like, if they are.
+    private functionCompareWarning(): string | undefined {
+        const comparison = this.comparison();
+        if (!comparison || !this.liveFunctions) return undefined;
+        if (!comparison.functions?.benchmarks) {
+            return `The samples of ${comparison.label} couldn't be told apart by benchmark, so its functions can't be compared.`;
+        }
+        if (!this.perfScope)
+            return `Pick a benchmark in place of the whole run to compare its functions with ${comparison.label}.`;
+        const {event} = comparison.functions;
+        if (event === this.liveFunctions.event) return undefined;
+        return `${comparison.label} sampled ${event}, which can share the time out differently.`;
+    }
+
     // The table of where the samples were taken. A function the annotation has is a button that shows its disassembly.
     private renderPerfFunctions(block: PerfFunctionsBlock | undefined, annotated: PerfFunction[]): void {
         const root = this.resultsRoot.find('.benchmark-perf-functions').toggleClass('d-none', !block);
@@ -849,36 +1064,104 @@ export class Benchmark extends Executor {
             .append($('<option/>').val('').text('Whole run'))
             .append(benchmarks.map(entry => $('<option/>').val(entry.name).text(entry.name)))
             .val(this.perfScope ?? '');
+        const cpuNsOf = (name: string) => this.cpuNsOf(name);
         const scope = benchmarks.find(entry => entry.name === this.perfScope);
-        const cpuNs = scope && this.cpuNsOf(scope.name);
-        root.find('.benchmark-perf-share').attr('title', scope ? SHARE_TITLE_BENCHMARK : SHARE_TITLE_RUN);
+        const cpuNs = scope && cpuNsOf(scope.name);
+        // One benchmark's times can be put beside another's, of this run or of the compared pane's: any whose samples and
+        // CPU time are known too.
+        type Choice = {value: string; name: string; cpuNs: number; block: PerfFunctionsBlock; title: string};
+        const comparison = this.comparison();
+        const choicesOf = (from: PerfFunctionsBlock | undefined, rows: BenchmarkRow[], label?: string): Choice[] =>
+            (from?.benchmarks ?? []).flatMap(({name}) => {
+                const time = this.cpuNsOf(name, rows);
+                if (!from || time === undefined || (!label && name === scope?.name)) return [];
+                const value = `${label ? Benchmark.OTHER_RUN : Benchmark.THIS_RUN}${name}`;
+                return [{value, name, cpuNs: time, block: from, title: label ? `${name} in ${label}` : name}];
+            });
+        const canCompare = scope && cpuNs !== undefined;
+        const inThisRun = canCompare ? choicesOf(block, this.parsed?.rows ?? []) : [];
+        const inOtherRun =
+            canCompare && comparison ? choicesOf(comparison.functions, comparison.parsed.rows, comparison.label) : [];
+        const comparable = [...inThisRun, ...inOtherRun];
+        const chosen = (value: string) => comparable.find(choice => choice.value === value);
+        const other =
+            this.perfCompare === ''
+                ? undefined
+                : (chosen(this.perfCompare ?? '') ?? chosen(`${Benchmark.OTHER_RUN}${scope?.name}`));
+        const optionsOf = (choices: Choice[]) =>
+            choices.map(choice => $('<option/>').val(choice.value).text(`vs ${choice.name}`));
+        this.resultsRoot
+            .find('.benchmark-perf-compare')
+            .toggleClass('d-none', comparable.length === 0)
+            .attr('title', COMPARE_TITLE)
+            .empty()
+            .append($('<option/>').val('').text(COMPARE_NONE_LABEL))
+            .append(
+                inOtherRun.length === 0
+                    ? optionsOf(inThisRun)
+                    : [
+                          ...(inThisRun.length > 0
+                              ? [$('<optgroup label="This run"/>').append(optionsOf(inThisRun))]
+                              : []),
+                          $('<optgroup/>')
+                              .attr('label', comparison?.label ?? '')
+                              .append(optionsOf(inOtherRun)),
+                      ],
+            )
+            .val(other?.value ?? '');
+        const compared =
+            scope && other
+                ? functionCompareRows(
+                      block,
+                      annotated,
+                      {name: scope.name, cpuNs},
+                      {name: other.name, cpuNs: other.cpuNs},
+                      other.block,
+                  )
+                : undefined;
+        root.find('.benchmark-perf-share')
+            .toggleClass('d-none', !!compared)
+            .attr('title', scope ? SHARE_TITLE_BENCHMARK : SHARE_TITLE_RUN);
+        root.find('.benchmark-perf-samples').toggleClass('d-none', !!compared);
         root.find('.benchmark-perf-time')
             .toggleClass('d-none', cpuNs === undefined)
-            .attr('title', TIME_TITLE);
-        for (const row of functionTableRows(block, annotated, scope && {name: scope.name, cpuNs})) {
+            .attr('title', compared && scope ? `${TIME_TITLE} Here: ${scope.name}.` : TIME_TITLE);
+        root.find('.benchmark-perf-other')
+            .toggleClass('d-none', !compared)
+            .attr('title', other ? `The same estimate for ${other.title}.` : '');
+        root.find('.benchmark-perf-change').toggleClass('d-none', !compared).attr('title', CHANGE_TITLE);
+        const number = (text: string) => $('<td class="benchmark-perf-number"/>').text(text);
+        const nameCell = (row: {label: string; title: string; annotated?: number}) => {
             // The name is cut short to fit, so the whole of it is in the tooltip.
             const name = $('<td/>').attr('title', row.title);
-            if (row.annotated === undefined) {
-                name.text(row.label);
-            } else {
-                name.append(
-                    $('<button type="button" class="btn btn-link"/>')
-                        .attr('data-function', String(row.annotated))
-                        .text(row.label),
-                );
-            }
-            const number = (text: string) => $('<td class="benchmark-perf-number"/>').text(text);
-            const tr = $('<tr/>').append(
-                name,
-                number(row.share),
-                ...(row.time === undefined ? [] : [number(row.time)]),
-                number(row.samples),
-                $('<td/>').text(row.where),
+            if (row.annotated === undefined) return name.text(row.label);
+            return name.append(
+                $('<button type="button" class="btn btn-link"/>')
+                    .attr('data-function', String(row.annotated))
+                    .text(row.label),
             );
+        };
+        const add = (
+            row: {where: string; label: string; title: string; annotated?: number; total?: true},
+            numbers: JQuery[],
+        ) => {
+            const tr = $('<tr/>').append(nameCell(row), ...numbers, $('<td/>').text(row.where));
+            tr.toggleClass('benchmark-perf-total', !!row.total);
             if (row.annotated !== undefined && row.annotated === this.perfFunction) {
                 tr.addClass('benchmark-perf-function-shown');
             }
             body.append(tr);
+        };
+        if (compared) {
+            for (const row of compared) {
+                const unlisted = (text: string) =>
+                    number(text).attr('title', text === UNLISTED_TIME ? UNLISTED_TITLE : '');
+                add(row, [unlisted(row.time), unlisted(row.otherTime), number(row.change)]);
+            }
+            return;
+        }
+        for (const row of functionTableRows(block, annotated, scope && {name: scope.name, cpuNs})) {
+            add(row, [number(row.share), ...(row.time === undefined ? [] : [number(row.time)]), number(row.samples)]);
         }
     }
 
@@ -931,11 +1214,15 @@ export class Benchmark extends Executor {
         const rows = this.visibleRows();
         const all = this.shown()?.rows ?? [];
         const metric = this.timeMetric;
+        const comparison = this.comparison();
+        const theirRows = comparison ? this.withoutHiddenNoop(comparison.parsed.rows) : [];
+        const pairs = pairRows(rows, theirRows);
         const time = (row: BenchmarkRow) => timeOf(row, metric);
         const norm = divisorFor(all, this.normalisation, this.baseline, metric);
-        const mode = this.effectiveChartMode(rows);
+        // Two runs of several families each would be too many lines to tell apart.
+        const mode = comparison ? 'bar' : this.effectiveChartMode(rows);
         const plotted = mode === 'line' ? rows.filter(r => r.arg !== undefined || isNoop(r)) : rows;
-        const maxNs = Math.max(...plotted.map(time));
+        const maxNs = Math.max(...[...plotted, ...theirRows].map(time));
         const {unit, scale} = norm.mode === 'absolute' ? pickTimeUnit(maxNs) : {unit: '', scale: norm.divisor};
         const label = metric === 'real' ? 'Real time' : 'CPU time';
         const yTitle =
@@ -1012,6 +1299,63 @@ export class Benchmark extends Executor {
                     plugins: {legend: {labels: {color: colour}}},
                 },
             };
+        } else if (comparison) {
+            const sides = [
+                {label: this.paneLabel(this.id), rows: pairs.map(pair => pair.mine)},
+                {label: comparison.label, rows: pairs.map(pair => pair.theirs)},
+            ];
+            for (const side of sides) stddevs.push(side.rows.map(row => row && spread(row)));
+            config = {
+                type: 'bar',
+                data: {
+                    labels: pairs.map(pair => pair.name),
+                    datasets: sides.map((side, i) => ({
+                        label: side.label,
+                        data: side.rows.map(row => (row ? time(row) / scale : null)),
+                        backgroundColor: PALETTE[i],
+                    })),
+                },
+                options: {
+                    animation: false,
+                    maintainAspectRatio: false,
+                    color: colour,
+                    onClick: (_event, elements) => {
+                        // The baseline is one of this pane's own benchmarks, which both runs are then divided by.
+                        const mine = elements.length > 0 ? pairs[elements[0].index].mine : undefined;
+                        if (!mine) return;
+                        this.baseline = mine.name;
+                        this.normalisation = 'baseline';
+                        this.onUserChange();
+                    },
+                    scales: {
+                        x: {ticks: {color: colour}, grid: {color: grid}},
+                        y: {
+                            beginAtZero: true,
+                            title: {display: true, text: yTitle, color: colour},
+                            ticks: {color: colour},
+                            grid: {color: grid},
+                        },
+                    },
+                    plugins: {
+                        legend: {labels: {color: colour}},
+                        tooltip: {
+                            callbacks: {
+                                label: item => {
+                                    const row = sides[item.datasetIndex].rows[item.dataIndex];
+                                    return row ? `${sides[item.datasetIndex].label}: ${formatNs(time(row))}` : '';
+                                },
+                                afterBody: items => {
+                                    const {datasetIndex, dataIndex} = items[0];
+                                    const row = sides[datasetIndex].rows[dataIndex];
+                                    const other = sides[1 - datasetIndex];
+                                    const otherRow = other.rows[dataIndex];
+                                    return row && otherRow ? describeRatio(time(row), time(otherRow), other.label) : '';
+                                },
+                            },
+                        },
+                    },
+                },
+            };
         } else {
             const colours = rows.map((r, i) => (isNoop(r) ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
             stddevs.push(rows.map(spread));
@@ -1064,7 +1408,63 @@ export class Benchmark extends Executor {
         this.chart = new Chart(canvas, config);
     }
 
+    // Both runs' times for each benchmark, and how they compare. The other columns are in each pane's own table.
+    private renderCompareTable(comparison: Comparison): void {
+        const metric = this.timeMetric;
+        const title = metric === 'real' ? 'Real time' : 'CPU time';
+        const table = this.resultsRoot.find('table.benchmark-table');
+        const group = (text: string) =>
+            $('<th colspan="2" class="benchmark-hw-first benchmark-hw-group"/>').text(text).attr('title', text);
+        const headings = () => [$('<th class="benchmark-hw-first"/>').text(title), $('<th/>').text('\u00b1 stddev')];
+        table
+            .find('thead')
+            .empty()
+            .append(
+                $('<tr/>').append(
+                    $('<th/>'),
+                    group(this.paneLabel(this.id)),
+                    group(comparison.label),
+                    $('<th class="benchmark-hw-first"/>'),
+                ),
+                $('<tr/>').append(
+                    $('<th/>').text('Benchmark'),
+                    ...headings(),
+                    ...headings(),
+                    $('<th class="benchmark-hw-first"/>')
+                        .text('This pane is')
+                        .attr('title', `${this.paneLabel(this.id)} against ${comparison.label}`),
+                ),
+            );
+        const cells = (row: BenchmarkRow | undefined) => {
+            const sd = row && stddevOf(row, metric);
+            return [
+                $('<td class="benchmark-hw-first"/>').text(row ? formatNs(timeOf(row, metric)) : '\u2013'),
+                $('<td/>').text(sd === undefined ? '' : formatNs(sd)),
+            ];
+        };
+        const body = table.find('tbody').empty();
+        for (const {name, mine, theirs} of pairRows(
+            this.visibleRows(),
+            this.withoutHiddenNoop(comparison.parsed.rows),
+        )) {
+            const ratio = mine && theirs ? shortRatio(timeOf(mine, metric), timeOf(theirs, metric)) : '';
+            body.append(
+                $('<tr/>').append(
+                    $('<td/>').text(name),
+                    ...cells(mine),
+                    ...cells(theirs),
+                    $('<td class="benchmark-hw-first"/>').text(ratio),
+                ),
+            );
+        }
+    }
+
     private renderTable(): void {
+        const comparison = this.comparison();
+        if (comparison) {
+            this.renderCompareTable(comparison);
+            return;
+        }
         const all = this.shown()?.rows ?? [];
         const rows = this.visibleRows();
         const metric = this.timeMetric;

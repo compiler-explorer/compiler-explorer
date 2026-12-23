@@ -1844,6 +1844,14 @@ span.lib-info {
         flex: 0 0 auto;
     }
 
+    .benchmark-compare-pane {
+        width: auto;
+        min-width: 0;
+        max-width: max-content;
+        flex: 0 1 auto;
+        text-overflow: ellipsis;
+    }
+
     .benchmark-chart-menu {
         font-size: 0.875rem;
         max-height: 80vh;
@@ -1948,10 +1956,17 @@ span.lib-info {
 
     .benchmark-perf-scope-row {
         display: flex;
-        align-items: center;
-        gap: 0.5rem;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
         margin-bottom: 0.25rem;
         white-space: nowrap;
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            min-width: 0;
+        }
 
         select {
             width: auto;
@@ -2025,6 +2040,11 @@ span.lib-info {
         .benchmark-perf-function-shown td {
             // Not the color, which covers what scrolls under the first cell.
             background-image: linear-gradient(rgba(128, 128, 128, 0.2), rgba(128, 128, 128, 0.2));
+            font-weight: 600;
+        }
+
+        // The two benchmarks' totals, which the rows under them account for.
+        .benchmark-perf-total td {
             font-weight: 600;
         }
     }

@@ -25,10 +25,15 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+    type FunctionCompareRow,
+    type FunctionTableScope,
+    functionCompareRows,
     functionTableRows,
     OWN_LABEL,
     parsePerfFunctions,
     REST_LABEL,
+    TOTAL_LABEL,
+    UNLISTED_TIME,
     UNNAMED_LABEL,
     UNNAMED_TITLE,
 } from '../../../shared/benchmark-perf-functions.js';
@@ -198,6 +203,96 @@ describe('The table of where a benchmark run spent its samples', () => {
         // Unless only one of them has samples there.
         const cold = twins.map((fn, i) => (i === 0 ? {...fn, samples: 0} : fn));
         expect(functionTableRows(SPLIT, cold, {name: 'BM_Sort'})[1].annotated).toBe(1);
+    });
+
+    describe('compared with another benchmark of the run', () => {
+        // Two ways to do the same work: one calls a helper and libc, the other does it all in its own loop.
+        const PAIR: PerfFunctionsBlock = {
+            ...BLOCK,
+            benchmarks: [
+                {
+                    name: 'BM_Old',
+                    samples: 1000,
+                    functions: [
+                        {dso: 'output.s', name: 'helper(int)', samples: 600, own: true},
+                        {dso: 'libc.so.6', name: '', samples: 300, own: false},
+                        {dso: 'output.s', name: 'BM_Old(benchmark::State&)', samples: 90, own: true},
+                    ],
+                },
+                {
+                    name: 'BM_New',
+                    samples: 2000,
+                    functions: [
+                        {dso: 'output.s', name: 'BM_New(benchmark::State&)', samples: 1600, own: true},
+                        {dso: 'output.s', name: 'helper(int)', samples: 400, own: true},
+                    ],
+                },
+            ],
+        };
+        const cells = (rows: FunctionCompareRow[]) =>
+            rows.map(row => [row.time, row.otherTime, row.change, row.where, row.label]);
+
+        it('puts the time per iteration in each beside the difference, biggest difference first', () => {
+            // 50 ns per iteration against 200 ns.
+            const rows = functionCompareRows(PAIR, [], {name: 'BM_New', cpuNs: 50}, {name: 'BM_Old', cpuNs: 200})!;
+            expect(cells(rows)).toEqual([
+                ['50 ns', '200 ns', '\u2212150 ns', '', TOTAL_LABEL],
+                ['10 ns', '120 ns', '\u2212110 ns', OWN_LABEL, 'helper(int)'],
+                [UNLISTED_TIME, '60 ns', '\u221260 ns', 'libc.so.6', UNNAMED_LABEL],
+                ['40 ns', UNLISTED_TIME, '+40 ns', OWN_LABEL, 'BM_New(benchmark::State&)'],
+                [UNLISTED_TIME, '18 ns', '\u221218 ns', OWN_LABEL, 'BM_Old(benchmark::State&)'],
+                ['0 ns', '2 ns', '\u22122 ns', '', REST_LABEL],
+            ]);
+            expect(rows.map(row => row.total)).toEqual([true, undefined, undefined, undefined, undefined, undefined]);
+        });
+
+        it('turns the signs around with the benchmarks', () => {
+            const rows = functionCompareRows(PAIR, [], {name: 'BM_Old', cpuNs: 200}, {name: 'BM_New', cpuNs: 50})!;
+            expect(cells(rows)[0]).toEqual(['200 ns', '50 ns', '+150 ns', '', TOTAL_LABEL]);
+            expect(cells(rows)[1]).toEqual(['120 ns', '10 ns', '+110 ns', OWN_LABEL, 'helper(int)']);
+        });
+
+        it('has no row for the rest when both list every sample, and shows no change as none', () => {
+            const same: PerfFunctionsBlock = {
+                ...BLOCK,
+                benchmarks: ['BM_A', 'BM_B'].map(name => ({
+                    name,
+                    samples: 3,
+                    functions: [
+                        {dso: 'output.s', name: 'f()', samples: 1, own: true},
+                        {dso: 'output.s', name: 'g()', samples: 2, own: true},
+                    ],
+                })),
+            };
+            const rows = functionCompareRows(same, [], {name: 'BM_A', cpuNs: 0.7}, {name: 'BM_B', cpuNs: 0.7})!;
+            expect(rows.map(row => [row.change, row.label])).toEqual([
+                ['0 ns', TOTAL_LABEL],
+                ['0 ns', 'f()'],
+                ['0 ns', 'g()'],
+            ]);
+        });
+
+        it('links a function to its disassembly when the annotation has just one of that name', () => {
+            const annotated = [{name: 'BM_Old(benchmark::State&)'}, {name: 'helper(int)'}];
+            const rows = functionCompareRows(
+                PAIR,
+                annotated,
+                {name: 'BM_New', cpuNs: 50},
+                {name: 'BM_Old', cpuNs: 200},
+            )!;
+            expect(rows.map(row => row.annotated)).toEqual([undefined, 1, undefined, undefined, 0, undefined]);
+        });
+
+        it('is nothing without the samples and the CPU time of both', () => {
+            const pair = (a: FunctionTableScope, b: FunctionTableScope) => functionCompareRows(PAIR, [], a, b);
+            expect(pair({name: 'BM_New', cpuNs: 50}, {name: 'BM_Old'})).toBeUndefined();
+            expect(pair({name: 'BM_New'}, {name: 'BM_Old', cpuNs: 200})).toBeUndefined();
+            expect(pair({name: 'BM_New', cpuNs: 50}, {name: 'BM_Gone', cpuNs: 200})).toBeUndefined();
+            expect(pair({name: 'BM_New', cpuNs: 50}, {name: 'BM_New', cpuNs: 50})).toBeUndefined();
+            expect(
+                functionCompareRows(BLOCK, [], {name: 'BM_New', cpuNs: 50}, {name: 'BM_Old', cpuNs: 200}),
+            ).toBeUndefined();
+        });
     });
 
     it('shows the whole run for a benchmark the block has no split for', () => {
