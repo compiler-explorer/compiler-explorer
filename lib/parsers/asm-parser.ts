@@ -426,7 +426,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         // labelRe is made very greedy as it's also used with demangled objdump output (eg. it can have c++ template with <>).
         this.labelRe = /^([\da-f]+)\s+<(.+)>:$/;
-        this.destRe = /\s(?:0x)?([\da-f]+)\s+<([^+>]+)(\+0x[\da-f]+)?>$/;
+        this.destRe = /\s(?:0x)?([\da-f]+)\s+<(.+?)(\+0x[\da-f]+)?>$/;
         this.commentRe = /[#;]/;
         this.instOpcodeRe = /(\.inst\.?\w?)\s*(.*)/;
 
