@@ -30,6 +30,7 @@ import {describe, expect, it} from 'vitest';
 
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {generateStructure} from '../lib/cfg/cfg.js';
+import type {AssemblyLine} from '../lib/cfg/cfg-parsers/index.js';
 import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
     InstructionType,
@@ -37,7 +38,10 @@ import {
     MipsInstructionSetInfo,
     RiscvInstructionSetInfo,
 } from '../lib/cfg/instruction-sets/index.js';
+import {findJumpTables, resolveIndirectJumps} from '../lib/cfg/jump-tables.js';
+import {AsmParser} from '../lib/parsers/asm-parser.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {InstructionSet} from '../types/instructionsets.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
 
@@ -253,6 +257,279 @@ describe('Cfg test cases', () => {
                 ['f():', 'b', 'green'],
                 ['f():', '7', 'red'],
             ]);
+        });
+    });
+
+    describe('jump tables', () => {
+        function parseAsm(asm: string, filters: ParseFiltersAndOutputOptions) {
+            return new AsmParser().processAsm(asm, filters).asm as AssemblyLine[];
+        }
+
+        // Where each block that ends in an unconditional jump goes
+        async function getJumps(asmText: string, version = 'g++', instructionSet: InstructionSet = 'amd64') {
+            const asm = parseAsm(asmText, {directives: true});
+            const compilerInfo = makeFakeCompilerInfo({version, instructionSet, compilerType: ''});
+            const jumps: Record<string, string[]> = {};
+            for (const {edges} of Object.values(await generateStructure(compilerInfo, asm, false))) {
+                for (const {from, to, color} of edges) if (color === 'blue') (jumps[from] ??= []).push(to);
+            }
+            return jumps;
+        }
+
+        it('tells two tables apart whose addresses are loaded ahead of a loop', async () => {
+            // `mul cl` writes ax only
+            const jumps = await getJumps(`
+f:
+        lea     rdx, .L4[rip]
+        lea     r13, .L9[rip]
+.L2:
+        mul     cl
+        movsx   rax, DWORD PTR [rdx+rdi*4]
+        add     rax, rdx
+        jmp     rax
+.L4:
+        .long   .L5-.L4
+        .long   .L6-.L4
+.L5:
+        inc     edi
+.L6:
+        movsx   rax, DWORD PTR [r13+rsi*4]
+        add     rax, r13
+        jmp     rax
+.L9:
+        .long   .L2-.L9
+        .long   .L10-.L9
+.L10:
+        ret`);
+            expect(jumps).toEqual({'.L2:': ['.L5:', '.L6:'], '.L6:': ['.L2:', '.L10:']});
+        });
+
+        it('leaves tail calls alone', async () => {
+            const jumps = await getJumps(`
+f:
+        test    edi, edi
+        je      .L11
+        lea     rdx, .L4[rip]
+        mov     r8, rdx
+        movsx   rax, DWORD PTR [rdx+rdi*4]
+        add     rax, rdx
+        jmp     rax
+.L4:
+        .long   .L5-.L4
+        .long   .L6-.L4
+        .long   .L7-.L4
+        .long   .L8-.L4
+        .long   .L9-.L4
+.L5:
+        call    get_function
+        jmp     rax
+.L6:
+        mov     eax, esi
+        jmp     [QWORD PTR [rcx+rax*8]]
+.L7:
+        mov     r8d, esi
+        jmp     [QWORD PTR [rcx+r8*8]]
+.L8:
+        xor     eax, eax
+        jmp     [QWORD PTR [rcx+rax*8]]
+.L9:
+        mov     eax, esi
+        cdq
+        idiv    ecx
+        jmp     [QWORD PTR [rcx+rdx*8]]
+.L11:
+        jmp     rdx`);
+            expect(jumps).toEqual({
+                'f:@3': ['.L5:', '.L6:', '.L7:', '.L8:', '.L9:'],
+                '.L5:': ['null:'],
+                '.L6:': ['null:'],
+                '.L7:': ['null:'],
+                '.L8:': ['null:'],
+                '.L9:': ['null:'],
+                '.L11:': ['null:'],
+            });
+        });
+
+        it('follows an address through the stack, as computed gotos need without optimisation', async () => {
+            const jumps = await getJumps(`
+f:
+        movq    ops.0(,%rdi,8), %rax
+        movq    %rax, -8(%rbp)
+        jmp     .L3
+.L4:
+        decl    %edi
+        jmp     *-8(%rbp)
+.L5:
+        ret
+.L3:
+        movq    -8(%rbp), %rax
+        jmp     *%rax
+ops.0:
+        .quad   .L4
+        .quad   .L5`);
+            expect(jumps).toEqual({'f:': ['.L3:'], '.L4:': ['.L4:', '.L5:'], '.L3:': ['.L4:', '.L5:']});
+        });
+
+        it('adds the offset in a table to the address of the GOT in 32-bit code, with comments', async () => {
+            const jumps = await getJumps(`
+f:
+        movl    .L4@GOTOFF(%ebx,%eax,4), %eax   #* n, tmp87
+        addl    %ebx, %eax      # tmp82, tmp88
+        jmp     *%eax   # tmp88
+.L4:
+        .long   .L5@GOTOFF
+        .long   .L6@GOTOFF
+.L5:
+        incl    %edx
+.L6:
+        ret`);
+            expect(jumps).toEqual({'f:': ['.L5:', '.L6:']});
+        });
+
+        it('finds the table of a switch that only a jump it cannot resolve leads to', async () => {
+            const jumps = await getJumps(`
+f:
+        jmp     [QWORD PTR [rsp+rdi*8]]
+.L2:
+        jmp     [QWORD PTR .L4[0+rsi*8]]
+.L4:
+        .quad   .L5
+        .quad   .L6
+.L5:
+        inc     eax
+.L6:
+        ret`);
+            expect(jumps).toEqual({'f:': ['null:'], '.L2:': ['.L5:', '.L6:']});
+        });
+
+        it('reads RISC-V code', async () => {
+            const asm = `
+f:
+        lla     a5,.L4
+        sd      a5,8(sp)
+        call    g
+        ld      a4,8(sp)
+        slli    a0,a0,2
+        add     a0,a0,a4
+        lw      a0,0(a0)
+        add     a0,a0,a4
+        jr      a0
+.L4:
+        .word   .L5-.L4
+        .word   .L6-.L4
+.L5:
+        call    get_function
+        jr      a0
+.L6:
+        ret`;
+            expect(await getJumps(asm, 'gcc', 'riscv64')).toEqual({'f:': ['.L5:', '.L6:'], '.L5:': ['null:']});
+        });
+
+        it('reads MIPS code, where a delay slot follows the jump', async () => {
+            const asm = `
+        .file 1 "example.c"
+f:
+        .loc 1 4 5
+        lui     $3,%hi($L4)
+        sll     $4,$4,2
+        addiu   $3,$3,%lo($L4)
+        addu    $4,$3,$4
+        lw      $2,0($4)
+        jr      $2
+        nop
+$L4:
+        .word   $L5
+        .word   $L6
+$L5:
+1:      jalr    $25
+        nop
+        jr      $2
+        nop
+$L6:
+        jr      $31
+        nop`;
+            expect(await getJumps(asm, 'gcc', 'mips')).toEqual({'f:': ['$L5:', '$L6:'], '$L5:': ['null:']});
+        });
+
+        it('leaves a tail call in 32-bit Arm code alone', async () => {
+            const asm = `
+f:
+        adr     r2, .LJTI0_0
+        ldr     r0, [r2, r0, lsl #2]
+        add     pc, r2, r0
+.LJTI0_0:
+        .long   .LBB0_1-.LJTI0_0
+        .long   .LBB0_2-.LJTI0_0
+.LBB0_1:
+        bl      get_function
+        bx      r0
+.LBB0_2:
+        bx      lr`;
+            expect(await getJumps(asm, 'clang', 'arm32')).toMatchObject({'.LBB0_1:': ['null:']});
+        });
+
+        it('follows an address through AArch64 code', () => {
+            const asm = parseAsm(
+                `
+f:
+        adrp    x9, .LJTI0_0
+        add     x9, x9, :lo12:.LJTI0_0
+        str     x9, [sp, #8]
+        bl      g
+        ldr     x9, [sp, #8]
+        adr     x10, .LBB0_1
+        ldrb    w0, [x9, x8]
+        add     x10, x10, x0, lsl #2
+        br      x10
+.LBB0_1:
+        bl      get_function
+        br      x0
+.LBB0_2:
+        ret
+.LJTI0_0:
+        .byte   (.LBB0_1-.LBB0_1)>>2
+        .byte   (.LBB0_2-.LBB0_1)>>2`,
+                {directives: true},
+            );
+            const blocks = [
+                {nameId: 'f:', start: 1, end: 10, jump: 9},
+                {nameId: '.LBB0_1:', start: 11, end: 13, jump: 12},
+                {nameId: '.LBB0_2:', start: 14, end: 15, jump: 14},
+            ];
+            const edges = ['f:', '.LBB0_1:'].map(from => ({from, to: 'null:', arrows: 'to', color: 'blue' as const}));
+            const jumps = resolveIndirectJumps(asm, blocks, edges, findJumpTables(asm, ['.']));
+            expect([...jumps].map(([block, {targets}]) => [block, targets])).toEqual([['f:', ['.LBB0_1', '.LBB0_2']]]);
+        });
+
+        it('takes no other data for a table', async () => {
+            // A function descriptor in PowerPC's ELFv1 ABI, an array of strings, and debug info
+            const asm = `
+f:
+        .quad   .Lfunc_begin0
+        .quad   .TOC.@tocbase
+        .quad   0
+.Lfunc_begin0:
+        bl      f
+.Ltmp0:
+        nop
+.Ltmp1:
+        blr
+names:
+        .quad   .L.str
+        .quad   .L.str.1
+.L.str:
+        .asciz  "zero"
+.L.str.1:
+        .asciz  "one"
+g:
+        ld      3, names@toc(2)
+        blr
+.Ldebug_loc0:
+        .quad   .Ltmp0
+        .quad   .Ltmp1`;
+            const compilerInfo = makeFakeCompilerInfo({version: 'clang', compilerType: ''});
+            const structure = await generateStructure(compilerInfo, parseAsm(asm, {}), false);
+            expect(Object.values(structure).map(({nodes}) => nodes.map(node => node.id))).toEqual([['f:'], ['g:']]);
         });
     });
 

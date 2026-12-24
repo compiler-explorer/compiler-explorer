@@ -24,11 +24,13 @@
 
 import _ from 'underscore';
 
+import type {AsmResultLabel} from '../../../types/asmresult/asmresult.interfaces.js';
 import {EdgeColor} from '../../../types/compilation/cfg.interfaces.js';
 import {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {ResultLineSource} from '../../../types/resultline/resultline.interfaces.js';
 import {logger} from '../../logger.js';
 import {BaseInstructionSetInfo, InstructionType} from '../instruction-sets/base.js';
+import {findJumpTables, JumpTable, resolveIndirectJumps} from '../jump-tables.js';
 
 export type Range = {
     start: number;
@@ -65,6 +67,7 @@ export type AssemblyLine = {
     source?: ResultLineSource | undefined;
     // Only disassembled binaries have addresses
     address?: number;
+    labels?: AsmResultLabel[];
 };
 
 type BinaryLine = AssemblyLine & {address: number};
@@ -88,6 +91,9 @@ const binaryPadding = /^\s*(?:(?:data16|addr32|[c-gs]s|rex\.?\w*)\s+)*(?:c\.)?no
 const binaryRelocation = /^\s*R_[\dA-Z_]+\b/;
 
 export class BaseCFGParser {
+    // By the label of each block they list
+    private readonly jumpTables = new Map<string, JumpTable[]>();
+
     static get key() {
         return 'base';
     }
@@ -99,6 +105,27 @@ export class BaseCFGParser {
         const isCode = (x: AssemblyLine) =>
             x?.text && (x.source !== null || jmpLabelRegex.test(x.text) || this.isFunctionName(x));
         return this.filterTextSection(assembly).map(_.clone).filter(isCode);
+    }
+
+    // Leaves out the jump tables, which aren't code, and keeps every label they list
+    public extractJumpTables(asm: AssemblyLine[]): AssemblyLine[] {
+        const tableLines = new Set<number>();
+        for (const table of findJumpTables(asm, this.instructionSetInfo.localLabelPrefixes)) {
+            for (let line = table.start; line < table.end; line++) tableLines.add(line);
+            for (const target of table.targets) {
+                const tables = this.jumpTables.get(`${target}:`);
+                if (tables) tables.push(table);
+                else this.jumpTables.set(`${target}:`, [table]);
+            }
+        }
+        if (tableLines.size === 0) return asm;
+        return asm
+            .filter((_line, i) => !tableLines.has(i))
+            .map(line => {
+                const label = line.text.split(/\s/, 1)[0];
+                // Without a null source, filterData keeps even the labels it doesn't know, e.g. clang's `.Ltmp4`
+                return this.jumpTables.has(label) ? {text: label} : line;
+            });
     }
 
     public splitToFunctions(asmArr: AssemblyLine[]): Range[] {
@@ -448,9 +475,17 @@ export class BaseCFGParser {
         const basicBlocks = this.splitToBasicBlocks(code, fn);
         // Split further, as a jump also ends a block
         const arrOfCanonicalBasicBlock = basicBlocks.flatMap(bb => this.splitToCanonicalBasicBlock(code, bb));
+        const nodes = this.makeNodes(code, arrOfCanonicalBasicBlock);
+        const edges = this.makeEdges(code, arrOfCanonicalBasicBlock);
+        const tables = new Set(nodes.flatMap(node => this.jumpTables.get(node.id) ?? []));
+        if (tables.size === 0) return {nodes, edges};
+        const blocks = arrOfCanonicalBasicBlock.map(bb => ({...bb, jump: this.getBlockTerminatorIndex(code, bb)}));
+        const jumps = resolveIndirectJumps(code, blocks, edges, [...tables]);
         return {
-            nodes: this.makeNodes(code, arrOfCanonicalBasicBlock),
-            edges: this.makeEdges(code, arrOfCanonicalBasicBlock),
+            nodes,
+            edges: edges.flatMap(
+                edge => jumps.get(edge.from)?.targets.map(target => ({...edge, to: `${target}:`})) ?? edge,
+            ),
         };
     }
 

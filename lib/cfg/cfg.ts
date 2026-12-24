@@ -76,7 +76,7 @@ export async function generateStructure(
         parser = new GolangCFGParser(new GolangInstructionSetInfo(isa));
     else parser = new (getParserByKey(compilerGroup))(instructionSet);
 
-    let code = parser.filterData(asmArr);
+    let code = parser.filterData(parser.extractJumpTables(asmArr));
     code = await parser.processFuncNames(code, fullRes);
     const functions = parser.splitToFunctions(code);
     const result: Record<string, CFG> = {};

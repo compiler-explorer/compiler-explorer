@@ -1,0 +1,463 @@
+{
+    "asm": [
+        {
+            "text": "threaded(unsigned char const*, int):",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        push    r14",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push    rbx",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push    rax",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     eax, esi",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rbx, rdi",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rdi]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        inc     rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 18
+            },
+            "labels": []
+        },
+        {
+            "text": "        lea     r14, [rip + threaded(unsigned char const*, int)::ops]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": [
+                {
+                    "name": "threaded(unsigned char const*, int)::ops",
+                    "range": {
+                        "startCol": 29,
+                        "endCol": 69
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        jmp     qword ptr [r14 + 8*rcx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": ".Ltmp4:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        lea     rcx, [rbx + 1]",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 15
+            },
+            "labels": []
+        },
+        {
+            "text": "        movzx   edx, byte ptr [rbx]",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 12
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     eax, edx",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     rbx, 2",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rcx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     qword ptr [r14 + 8*rcx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": ".Ltmp10:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov     edi, eax",
+            "source": {
+                "file": null,
+                "line": 10,
+                "column": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        call    g(int)@PLT",
+            "source": {
+                "file": null,
+                "line": 10,
+                "column": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rbx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        inc     rbx",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     qword ptr [r14 + 8*rcx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": ".Ltmp14:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        neg     eax",
+            "source": {
+                "file": null,
+                "line": 13,
+                "column": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rbx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        inc     rbx",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     qword ptr [r14 + 8*rcx]",
+            "source": {
+                "file": null,
+                "line": 0
+            },
+            "labels": []
+        },
+        {
+            "text": ".Ltmp18:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        add     rsp, 8",
+            "source": {
+                "file": null,
+                "line": 16,
+                "column": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     rbx",
+            "source": {
+                "file": null,
+                "line": 16,
+                "column": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     r14",
+            "source": {
+                "file": null,
+                "line": 16,
+                "column": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        ret",
+            "source": {
+                "file": null,
+                "line": 16,
+                "column": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "threaded(unsigned char const*, int)::ops:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        .quad   .Ltmp18",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".Ltmp18",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .Ltmp4",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".Ltmp4",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 23
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .Ltmp10",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".Ltmp10",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .Ltmp14",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".Ltmp14",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": "",
+            "source": null,
+            "labels": []
+        }
+    ],
+    "cfg": {
+        "threaded(unsigned char const*, int):": {
+            "nodes": [
+                {
+                    "id": "threaded(unsigned char const*, int):",
+                    "label": "threaded(unsigned char const*, int):\n        push    r14\n        push    rbx\n        push    rax\n        mov     eax, esi\n        mov     rbx, rdi\n        movzx   ecx, byte ptr [rdi]\n        inc     rbx\n        lea     r14, [rip + threaded(unsigned char const*, int)::ops]\n        jmp     qword ptr [r14 + 8*rcx]"
+                },
+                {
+                    "id": ".Ltmp4:",
+                    "label": ".Ltmp4:\n        lea     rcx, [rbx + 1]\n        movzx   edx, byte ptr [rbx]\n        add     eax, edx\n        add     rbx, 2\n        movzx   ecx, byte ptr [rcx]\n        jmp     qword ptr [r14 + 8*rcx]"
+                },
+                {
+                    "id": ".Ltmp10:",
+                    "label": ".Ltmp10:\n        mov     edi, eax\n        call    g(int)@PLT\n        movzx   ecx, byte ptr [rbx]\n        inc     rbx\n        jmp     qword ptr [r14 + 8*rcx]"
+                },
+                {
+                    "id": ".Ltmp14:",
+                    "label": ".Ltmp14:\n        neg     eax\n        movzx   ecx, byte ptr [rbx]\n        inc     rbx\n        jmp     qword ptr [r14 + 8*rcx]"
+                },
+                {
+                    "id": ".Ltmp18:",
+                    "label": ".Ltmp18:\n        add     rsp, 8\n        pop     rbx\n        pop     r14\n        ret"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "threaded(unsigned char const*, int):",
+                    "to": ".Ltmp18:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "threaded(unsigned char const*, int):",
+                    "to": ".Ltmp4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "threaded(unsigned char const*, int):",
+                    "to": ".Ltmp10:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "threaded(unsigned char const*, int):",
+                    "to": ".Ltmp14:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp4:",
+                    "to": ".Ltmp18:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp4:",
+                    "to": ".Ltmp4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp4:",
+                    "to": ".Ltmp10:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp4:",
+                    "to": ".Ltmp14:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp10:",
+                    "to": ".Ltmp18:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp10:",
+                    "to": ".Ltmp4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp10:",
+                    "to": ".Ltmp10:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp10:",
+                    "to": ".Ltmp14:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp14:",
+                    "to": ".Ltmp18:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp14:",
+                    "to": ".Ltmp4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp14:",
+                    "to": ".Ltmp10:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".Ltmp14:",
+                    "to": ".Ltmp14:",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
