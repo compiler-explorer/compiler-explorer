@@ -25,11 +25,12 @@
 import path from 'node:path';
 
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {CompilerOutputOptions, ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {VcAsmParser} from '../parsers/asm-parser-vc.js';
 import {VCParser} from './argument-parsers.js';
+import {gnuLineMarkersToLineDirectives} from './msvc-line-markers.js';
 import {Win32Compiler} from './win32.js';
 
 export class Win32VcCompiler extends Win32Compiler {
@@ -44,6 +45,10 @@ export class Win32VcCompiler extends Win32Compiler {
 
     override getArgumentParserClass() {
         return VCParser;
+    }
+
+    override preProcess(source: string, filters: CompilerOutputOptions, options: string[] = []): string {
+        return super.preProcess(gnuLineMarkersToLineDirectives(source), filters, options);
     }
 
     // With /FS (which CMake adds to /Zi) cl writes the pdb through mspdbsrv, and inside the AppContainer sandbox cl
