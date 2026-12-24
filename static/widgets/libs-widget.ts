@@ -65,7 +65,8 @@ export function stateLibsToLibs(libs: StateLib[] | undefined): Lib[] {
         const name = lib.name ?? lib.id;
         const ver = lib.ver ?? lib.version;
         if (name && ver) {
-            result.push({name, ver});
+            // An unquoted version in a link, e.g. ver:1000, is read as a number.
+            result.push({name, ver: String(ver)});
         }
     }
     return result;
@@ -729,11 +730,13 @@ export class LibsWidget {
         this.currentLangId = langId;
         this.currentCompilerId = compilerKey;
         this.currentCompilerName = compilerName;
+        // On returning to a language, the versions selected there before win over default and carried-over ones.
+        const libsBefore = isLangChanged ? this.listUsedLibs() : {};
         for (const lib of defaultLibs) {
-            this.markLibrary(lib.name, lib.ver, true);
+            if (!(lib.name in libsBefore)) this.markLibrary(lib.name, lib.ver, true);
         }
         for (const libId in libsInUse) {
-            this.markLibrary(libId, libsInUse[libId], true);
+            if (!(libId in libsBefore)) this.markLibrary(libId, libsInUse[libId], true);
         }
 
         this.fullRefresh();
@@ -770,11 +773,12 @@ export class LibsWidget {
 
     markLibrary(name: string, versionId: string, used: boolean) {
         const actualId = this.getVersionOrAlias(name, versionId);
-        if (actualId != null) {
-            const v = this.getLibInfoById(name)?.versions[actualId];
-            if (v != null) {
-                v.used = used;
-            }
+        if (actualId === null) return;
+        if (used) {
+            // In place of any other version, e.g. the one that was selected when this compiler was last switched away from.
+            this.selectLibAndVersion(name, actualId);
+        } else {
+            this.getLibInfoById(name)!.versions[actualId].used = false;
         }
     }
 
