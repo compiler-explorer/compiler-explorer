@@ -30,6 +30,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
 
+import {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
 import {CompilerService} from '../../compiler-service.js';
@@ -180,6 +181,138 @@ describe('Editor diagnostics', () => {
             [5, monaco.MarkerSeverity.Error],
             [6, monaco.MarkerSeverity.Error],
         ]);
+    });
+});
+
+describe('Editor diagnostics from the executors of a tree', () => {
+    /** A build that fails in the crate's `a/mod.rs`, the file editor 2 holds. */
+    const failedBuild = {
+        stdout: [],
+        stderr: [],
+        buildResult: {stdout: [], stderr: diagnostics.filter(d => d.tag?.file === 'a/mod.rs')},
+    } as unknown as CompilationResult;
+    const cleanBuild = {stdout: [], stderr: [], buildResult: {stdout: [], stderr: []}} as unknown as CompilationResult;
+    const rustc = {name: 'rustc'} as CompilerInfo;
+
+    /**
+     * An editor beside the given executor pane and one of another source, in a layout whose tree #1 includes the files of
+     * editors 1 and 2.
+     */
+    function editorBeside(id: number, executor: {id: number; treeId: number | null}, componentName = 'executor') {
+        const view = pane(id);
+        const other = {id: 4, treeId: executor.treeId === 1 ? null : 1};
+        const project = {
+            multifileService: {...tree.multifileService, isEditorPartOfProject: (editor: number) => editor < 3},
+        };
+        Object.assign(view, {
+            hub: {getTree: () => project, getTreeById: (treeId: number) => (treeId === 1 ? project : undefined)},
+            ourExecutors: {},
+            container: {
+                layoutManager: {
+                    root: {getComponentsByName: (name: string) => (name === componentName ? [other, executor] : [])},
+                },
+            },
+            setDecorationTags: vi.fn(),
+            numberUsedLines: vi.fn(),
+        });
+        return view;
+    }
+
+    function markedBy(view: Editor) {
+        return vi
+            .mocked(view.setDecorationTags)
+            .mock.calls.map(([widgets, owner]) => [owner, widgets.map(w => [w.startLineNumber, w.message])]);
+    }
+
+    it.each(['executor', 'benchmark'])("marks the file named by a tree's %s pane, and no other", name => {
+        const inMain = editorBeside(1, {id: 5, treeId: 1}, name);
+        const inModule = editorBeside(2, {id: 5, treeId: 1}, name);
+
+        inMain.onExecuteResponse(5, rustc, failedBuild);
+        inModule.onExecuteResponse(5, rustc, failedBuild);
+
+        expect(markedBy(inMain)).toEqual([['Executor 5', []]]);
+        expect(markedBy(inModule)).toEqual([['Executor 5', [[1, 'note: function defined here']]]]);
+    });
+
+    it('takes the marks back when the executor closes', () => {
+        const setModelMarkers = vi.spyOn(monaco.editor, 'setModelMarkers').mockImplementation(() => {});
+        try {
+            const model = {};
+            const view = editorBeside(2, {id: 5, treeId: 1});
+            view.onExecuteResponse(5, rustc, failedBuild);
+            Object.assign(view, {editor: {getModel: () => model}});
+
+            view.onExecutorClose(5);
+
+            expect(setModelMarkers).toHaveBeenCalledWith(model, 'Executor 5', []);
+        } finally {
+            setModelMarkers.mockRestore();
+        }
+    });
+
+    it('takes the marks back when the tree closes, and ignores the executor it leaves open', () => {
+        const setModelMarkers = vi.spyOn(monaco.editor, 'setModelMarkers').mockImplementation(() => {});
+        try {
+            const model = {};
+            const view = editorBeside(2, {id: 5, treeId: 1});
+            view.onExecuteResponse(5, rustc, failedBuild);
+            Object.assign(view, {editor: {getModel: () => model}});
+
+            view.onTreeClose(1);
+            Object.assign(view, {hub: {getTree: () => undefined, getTreeById: () => undefined}});
+            view.onExecuteResponse(5, rustc, failedBuild);
+
+            expect(setModelMarkers).toHaveBeenCalledWith(model, 'Executor 5', []);
+            expect(view.setDecorationTags).toHaveBeenCalledTimes(1);
+        } finally {
+            setModelMarkers.mockRestore();
+        }
+    });
+
+    it('keeps its own executor when a tree closes', () => {
+        const view = editorBeside(2, {id: 5, treeId: null});
+        Object.assign(view, {ourExecutors: {5: true}});
+
+        view.onTreeClose(1);
+
+        expect((view as any).ourExecutors).toEqual({5: true});
+    });
+
+    it('hears of a tree closing', () => {
+        const {view} = registeredView();
+
+        expect((view as any).eventHub.on).toHaveBeenCalledWith('treeClose', view.onTreeClose, view);
+    });
+
+    it('ignores the answer of an executor that has no compiler', () => {
+        const view = editorBeside(2, {id: 5, treeId: 1});
+
+        expect(() => view.onExecuteResponse(5, null as unknown as CompilerInfo, cleanBuild)).not.toThrow();
+        expect(view.setDecorationTags).not.toHaveBeenCalled();
+    });
+
+    it('takes the marks back when its file has left the tree by the next result', () => {
+        const view = editorBeside(2, {id: 5, treeId: 1});
+        view.onExecuteResponse(5, rustc, failedBuild);
+        vi.spyOn((view as any).hub.getTree().multifileService, 'isEditorPartOfProject').mockReturnValue(false);
+
+        view.onExecuteResponse(5, rustc, cleanBuild);
+
+        expect(markedBy(view).at(-1)).toEqual(['Executor 5', []]);
+        expect(view.setDecorationTags).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+        ['an executor of another editor', 2, {id: 5, treeId: null}],
+        ['an executor of a tree that has closed', 2, {id: 5, treeId: 7}],
+        ['an executor of a tree without its file', 3, {id: 5, treeId: 1}],
+    ])('ignores %s', (_name, id, executor) => {
+        const view = editorBeside(id, executor);
+
+        view.onExecuteResponse(5, rustc, failedBuild);
+
+        expect(view.setDecorationTags).not.toHaveBeenCalled();
     });
 });
 
