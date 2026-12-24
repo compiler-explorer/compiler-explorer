@@ -30,7 +30,7 @@ class FindLabelsState {
     public weakUsages = new Map<string, Set<string>>();
     public currentLabelSet: string[] = [];
     public inLabelGroup = false;
-    public inCustomAssembly = 0;
+    public customAssemblyDepth = 0;
     public inFunction = false;
     public inNvccCode = false;
     public inVLIWpacket = false;
@@ -106,11 +106,9 @@ export class LabelProcessor {
     }
 
     private updateAssemblyContext(line: string, state: FindLabelsState): void {
-        const trimmedLine = line.trim();
-        if (this.parser.startAppBlock.test(trimmedLine) || this.parser.startAsmNesting.test(trimmedLine)) {
-            state.inCustomAssembly++;
-        } else if (this.parser.endAppBlock.test(trimmedLine) || this.parser.endAsmNesting.test(trimmedLine)) {
-            state.inCustomAssembly--;
+        const depthChange = this.parser.customAssemblyDepthChange(line.trim());
+        if (depthChange !== 0) {
+            state.customAssemblyDepth += depthChange;
         } else if (this.parser.startBlock.test(line)) {
             state.inFunction = true;
         } else if (this.parser.endBlock.test(line)) {
@@ -124,7 +122,7 @@ export class LabelProcessor {
     }
 
     private preprocessLine(originalLine: string, state: FindLabelsState): string {
-        return state.inCustomAssembly > 0
+        return state.customAssemblyDepth > 0
             ? this.parser.fixLabelIndentation(originalLine)
             : this.parser.fixLocalLabelIndentation(originalLine);
     }
