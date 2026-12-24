@@ -23,12 +23,14 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 import Semver from 'semver';
 
 import {
     CacheKey,
     CompilationCacheKey,
+    CompilationInfo,
     CompilationResult,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -55,6 +57,7 @@ export class ISPCCompiler extends BaseCompiler {
         super(info, env);
         this.compiler.supportsIrView = true;
         this.compiler.irArg = ['--emit-llvm-text'];
+        this.compiler.supportsDeviceAsmView = true;
         // TODO(#7150) do away with this kind of thing and share the same linker for everything.
         this.executableLinker = this.compilerProps<string>(`compiler.${this.compiler.id}.executableLinker`);
     }
@@ -136,12 +139,44 @@ export class ISPCCompiler extends BaseCompiler {
         return {libLinks: [], libPathsAsFlags: [], staticLibLinks: []};
     }
 
+    // With several targets, ispc writes the code that picks one at run time to the output file, and the code of each
+    // target to its own file next to it: output.s, output_avx2.s, output_avx512skx.s.
+    private async getTargetOutputs(outputFilename: string): Promise<Record<string, string>> {
+        const {dir, name, ext} = path.parse(outputFilename);
+        const outputs: Record<string, string> = {};
+        for (const file of (await fs.readdir(dir)).sort()) {
+            if (file.startsWith(`${name}_`) && file.endsWith(ext)) {
+                outputs[file.slice(name.length + 1, -ext.length)] = path.join(dir, file);
+            }
+        }
+        return outputs;
+    }
+
+    override async extractDeviceCode(
+        result: CompilationResult,
+        filters: ParseFiltersAndOutputOptions,
+        compilationInfo: CompilationInfo,
+    ) {
+        result.devices = {};
+        // A linked program has the code of every target in it.
+        if (result.code !== 0 || filters.binary) return result;
+
+        const {outputFilename, options} = compilationInfo;
+        for (const [target, filename] of Object.entries(await this.getTargetOutputs(outputFilename))) {
+            const [output] = await this.postProcess({...result}, filename, filters);
+            const parsed = await this.processAsm(output, filters, options);
+            result.devices[target] = {code: 0, timedOut: false, stdout: [], stderr: [], ...parsed};
+        }
+        return result;
+    }
+
     async linkExecutable(options: string[], execOptions: ExecutionOptionsWithEnv) {
         // Rely on the fact we definitely put a `-o` in the options.
         const outputFile = options[options.indexOf('-o') + 1];
         const renamedFile = outputFile + '.tmp';
         await fs.rename(outputFile, renamedFile);
-        return await this.exec(this.executableLinker, ['-o', outputFile, renamedFile], execOptions);
+        const targetFiles = Object.values(await this.getTargetOutputs(outputFile));
+        return await this.exec(this.executableLinker, ['-o', outputFile, renamedFile, ...targetFiles], execOptions);
     }
 
     override async runCompiler(
