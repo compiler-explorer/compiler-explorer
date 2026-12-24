@@ -798,6 +798,12 @@ describe('Compiler tests', () => {
             });
         });
 
+        it("says why it can't resolve an upstream for a remote compiler", async () => {
+            await compileDownstreamOf(unitsHandoff, false);
+            const res = await request(app).post('/handoff').send(upstream).expect(200);
+            expect(res.body).toEqual({error: "Upstream can't hand on its output"});
+        });
+
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
             const handoff = {
                 lang: 'b',

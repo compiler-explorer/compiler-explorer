@@ -119,6 +119,7 @@ describe('Derived editor', () => {
         editor.onCompileResult(1, cppfront, withUnits, '', undefined, upstreamRequest);
         const unit = {filename: 'unit.cpp', contents: 'int f() {}'};
         const fetched = vi.spyOn(api, 'resolveHandoff').mockResolvedValue({
+            ok: true,
             json: async () => ({source: 'resolved', files: [unit], extraUnits: ['unit.cpp']}),
         } as any);
         const remote = {source: 'hand-off', files: [], options: {compilerOptions: {}}} as any;

@@ -200,7 +200,9 @@ export class DerivedEditor extends Editor {
         }
         if (!this.filesBeside) return undefined;
         try {
-            const resolved = await (await resolveHandoff(this.upstreamRequest)).json();
+            const response = await resolveHandoff(this.upstreamRequest);
+            if (!response.ok) return `The hand-off couldn't be fetched: ${response.status} ${response.statusText}`;
+            const resolved = await response.json();
             if ('error' in resolved) return resolved.error;
             request.source = resolved.source;
             request.files = [...(request.files ?? []), ...resolved.files];

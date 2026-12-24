@@ -77,6 +77,8 @@ function makeAnsiToHtml(color?: string): AnsiToHtml {
 export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
     private sourceEditorId: number | null;
+    // Counts compiles of the source editor's text, so one that waited on something can tell if it's still the latest.
+    private sourceCompiles = 0;
     private sourceTreeId: number | null;
     private id: number;
     private deferCompiles: boolean;
@@ -363,6 +365,7 @@ export class Executor extends Pane<ExecutorState> {
             return;
         }
         const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
+        const ticket = ++this.sourceCompiles;
         this.hub.compilerService
             .expandToFiles(this.source)
             .then(async (sourceAndFiles: SourceAndFiles) => {
@@ -377,6 +380,8 @@ export class Executor extends Pane<ExecutorState> {
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
                 const upstreamError =
                     sourceEditor?.getUpstreamError() ?? (await sourceEditor?.useUpstream(request, this.compiler));
+                // Fetching a remote compiler's hand-off takes a while: a later compile may have started meanwhile.
+                if (ticket !== this.sourceCompiles) return;
                 if (!this.compiler) {
                     this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {

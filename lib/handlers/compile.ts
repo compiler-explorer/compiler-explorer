@@ -940,7 +940,11 @@ export class CompileHandler implements ICompileHandler {
                 0,
             );
             if ('code' in resolved) {
-                res.send({error: resolved.stderr.map(line => line.text).join('\n')});
+                // The client brackets an upstream's error itself.
+                const lines = resolved.stderr.map(line => line.text);
+                const [only] = lines;
+                const bracketed = lines.length === 1 && only.startsWith('<') && only.endsWith('>');
+                res.send({error: bracketed ? only.slice(1, -1) : lines.join('\n')});
             } else {
                 res.send({source: resolved.main, files: resolved.others, extraUnits: resolved.extraUnits});
             }
