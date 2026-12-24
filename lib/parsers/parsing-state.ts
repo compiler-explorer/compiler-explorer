@@ -20,116 +20,39 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {AsmResultSource} from '../../types/asmresult/asmresult.interfaces.js';
+import {AsmResultSource, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 
+/** Everything the parser keeps track of while it reads one compiler's text output. */
 export class ParsingState {
-    public mayRemovePreviousLabel = true;
-    public keepInlineCode = false;
-    public lastOwnSource: AsmResultSource | undefined | null = null;
-    public inNvccDef = false;
-    public inNvccCode = false;
-    public inCustomAssembly = 0;
-    public inVLIWpacket = false;
-    private currentIndex = 0;
+    readonly asm: ParsedAsmResultLine[] = [];
+    readonly labelDefinitions: Record<string, number> = {};
+
+    source: AsmResultSource | undefined | null = null;
+    lastOwnSource: AsmResultSource | undefined | null = null;
+    prevLabel = '';
+    prevLabelIsUserFunction = false;
+
+    mayRemovePreviousLabel = true;
+    keepInlineCode = false;
+    inNvccDef = false;
+    inNvccCode = false;
+    inVLIWpacket = false;
+    customAssemblyDepth = 0;
 
     constructor(
-        public files: Record<number, string>,
-        public source: AsmResultSource | undefined | null,
-        public prevLabel: string,
-        public prevLabelIsUserFunction: boolean,
-        public dontMaskFilenames: boolean,
-        private asmLines: string[],
+        readonly asmLines: string[],
+        readonly labelsUsed: Set<string>,
+        readonly files: Record<number, string>,
+        readonly dontMaskFilenames: boolean,
     ) {}
 
-    getCurrentLineIndex(): number {
-        return this.currentIndex;
+    get inCustomAssembly(): boolean {
+        return this.customAssemblyDepth > 0;
     }
 
-    *[Symbol.iterator](): Generator<string, void, unknown> {
-        while (this.currentIndex < this.asmLines.length) {
-            const line = this.asmLines[this.currentIndex];
-            this.currentIndex++;
-            yield line;
-        }
-    }
-
-    updateSource(newSource: AsmResultSource | null | undefined) {
-        this.source = newSource;
-        if (newSource?.file === null || newSource?.mainsource) {
-            this.lastOwnSource = newSource;
-        }
-    }
-
-    resetToBlockEnd() {
+    endBlock() {
         this.source = null;
-        this.prevLabel = '';
         this.lastOwnSource = null;
-    }
-
-    enterCustomAssembly() {
-        this.inCustomAssembly++;
-    }
-
-    exitCustomAssembly() {
-        this.inCustomAssembly--;
-    }
-
-    closeCustomAssembly() {
-        this.inCustomAssembly = 0;
-    }
-
-    isInCustomAssembly(): boolean {
-        return this.inCustomAssembly > 0;
-    }
-
-    setVLIWPacket(inVLIWpacket: boolean) {
-        this.inVLIWpacket = inVLIWpacket;
-    }
-
-    enterNvccDef() {
-        this.inNvccDef = true;
-        this.inNvccCode = true;
-    }
-
-    exitNvccDef() {
-        this.inNvccDef = false;
-    }
-
-    shouldFilterLibraryCode(filters: {libraryCode?: boolean}): boolean {
-        const isLibraryCodeFilterEnabled = Boolean(filters.libraryCode);
-        const isNotUserFunction = !this.prevLabelIsUserFunction;
-        const hasNoLastOwnSource = !this.lastOwnSource;
-        const hasSourceFile = Boolean(this.source?.file);
-        const isNotMainSource = !this.source?.mainsource;
-
-        return (
-            isLibraryCodeFilterEnabled && isNotUserFunction && hasNoLastOwnSource && hasSourceFile && isNotMainSource
-        );
-    }
-
-    shouldRemovePreviousLabel(): boolean {
-        return this.mayRemovePreviousLabel;
-    }
-
-    setMayRemovePreviousLabel(value: boolean) {
-        this.mayRemovePreviousLabel = value;
-    }
-
-    setKeepInlineCode(value: boolean) {
-        this.keepInlineCode = value;
-    }
-
-    shouldKeepInlineCode(): boolean {
-        return this.keepInlineCode;
-    }
-
-    updatePrevLabel(label: string, isUserFunction = false) {
-        this.prevLabel = label;
-        this.prevLabelIsUserFunction = isUserFunction;
-    }
-
-    clearPrevLabel() {
         this.prevLabel = '';
-        this.prevLabelIsUserFunction = false;
     }
 }
