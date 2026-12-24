@@ -1159,7 +1159,7 @@ export class CompileHandler implements ICompileHandler {
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
-                if (result.didExecute || result.execResult?.didExecute)
+                if (!remote && (result.didExecute || result.execResult?.didExecute))
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user

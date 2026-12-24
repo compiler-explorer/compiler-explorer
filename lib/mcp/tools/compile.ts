@@ -483,10 +483,6 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     return toolError(
                         `${nextId ? `Compiler "${nextId}" not found` : 'No downstream compiler given and no default'} for language "${lang}", which "${resolvedCompilerId}" hands on. Call list_compilers with this language to find a valid id.`,
                     );
-                if (next.getRemote())
-                    return toolError(
-                        `Compiler "${nextId}" runs on another server, which can't compile another compiler's output. Pick another "${lang}" compiler.`,
-                    );
                 if (benchmark && !apiHandler.languages[lang as LanguageKey]?.supportsBenchmark)
                     return toolError(noBenchmarkSupport(lang));
                 const requested = downstream.libraries ?? info.handoffLibraries ?? [];

@@ -439,7 +439,12 @@ describe('A compilation worker logging a request', () => {
         };
         vi.spyOn(CompileHandler, 'parseRequestReusable').mockReturnValue({filters: {}, backendOptions: {}} as any);
         const failing = {
-            findCompiler: () => ({lang: {id: 'c++'}, getInfo: () => ({id: 'x'}), getDefaultFilters: () => ({})}),
+            findCompiler: () => ({
+                lang: {id: 'c++'},
+                getInfo: () => ({id: 'x'}),
+                getDefaultFilters: () => ({}),
+                getRemote: () => null,
+            }),
             statsNoter: {
                 noteCompilation: () => {
                     throw new Error('broken');
