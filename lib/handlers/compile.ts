@@ -182,6 +182,14 @@ type CompilerOptionsShape = {[K in keyof CompilationRequestOptions['compilerOpti
  * them; a listed key with a value of the wrong type fails the request. The `satisfies` makes this fail to compile unless
  * it names exactly the keys of `CompilationRequestOptions['compilerOptions']`, so the two cannot drift apart.
  */
+const upstreamSchema = z.object({
+    compiler: z.string(),
+    source: z.string(),
+    options: optionObject,
+    lang: z.string().nullish(),
+    files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
+});
+
 const compilerOptionsSchema = z.object({
     executorRequest: z.boolean().nullish(),
     skipAsm: z.boolean().nullish(),
@@ -212,15 +220,7 @@ const compilerOptionsSchema = z.object({
     produceYul: optionObject.nullish(),
     produceHandoff: z.boolean().nullish(),
     extraUnits: z.array(z.string()).nullish(),
-    upstream: z
-        .object({
-            compiler: z.string(),
-            source: z.string(),
-            options: optionObject,
-            lang: z.string().nullish(),
-            files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
-        })
-        .nullish(),
+    upstream: upstreamSchema.nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
@@ -725,7 +725,7 @@ export class CompileHandler implements ICompileHandler {
         let filters = request.filters;
         let upstreamFile: string | undefined;
         if (upstream) {
-            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
+            const resolved = await CompileHandler.resolveUpstream(env, compiler.lang.id, upstream, bypassCache, depth);
             if ('code' in resolved) return resolved;
             source = resolved.main;
             files = [...files, ...resolved.others];
@@ -762,7 +762,7 @@ export class CompileHandler implements ICompileHandler {
 
     private static async resolveUpstream(
         env: CompilationEnvironment,
-        downstream: BaseCompiler,
+        downstreamLang: string | undefined,
         upstream: UpstreamRequest,
         bypassCache: BypassCache,
         depth: number,
@@ -801,8 +801,8 @@ export class CompileHandler implements ICompileHandler {
             // this link or one above it failed first: pass its errors on.
             if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
-            if (handoff.lang !== downstream.lang.id)
-                return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+            if (downstreamLang && handoff.lang !== downstreamLang)
+                return failedResult(`<${name} hands on ${handoff.lang}, not ${downstreamLang}>`);
             if (!handoff.extraUnitsDigest) return {handoff, units: []};
             // Only a compile that made its hand-off has them: one found in the cache has them cached beside it.
             const units: FiledataPair[] | null =
@@ -923,6 +923,30 @@ export class CompileHandler implements ICompileHandler {
             return;
         }
         next(error);
+    }
+
+    /**
+     * Resolves an upstream on this server, for a request to a remote compiler, whose server can't: the source and files
+     * it would compile with, and which of them are extra units.
+     */
+    async handleHandoff(req: express.Request, res: express.Response, next: express.NextFunction) {
+        try {
+            const upstream = upstreamSchema.parse(req.body) as UpstreamRequest;
+            const resolved = await CompileHandler.resolveUpstream(
+                this.compilerEnv,
+                undefined,
+                upstream,
+                BypassCache.None,
+                0,
+            );
+            if ('code' in resolved) {
+                res.send({error: resolved.stderr.map(line => line.text).join('\n')});
+            } else {
+                res.send({source: resolved.main, files: resolved.others, extraUnits: resolved.extraUnits});
+            }
+        } catch (error) {
+            this.handleApiError(error, res, next);
+        }
     }
 
     handleJob(req: express.Request, res: express.Response, next: express.NextFunction) {

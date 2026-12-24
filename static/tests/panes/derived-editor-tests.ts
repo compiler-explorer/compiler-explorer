@@ -29,6 +29,7 @@ vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
 
 import type {CompilationRequest, CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
+import * as api from '../../api/api.js';
 import {DerivedEditor} from '../../panes/derived-editor.js';
 import {Editor} from '../../panes/editor.js';
 import {languagesService} from '../../services/languages.service.js';
@@ -95,7 +96,7 @@ describe('Derived editor', () => {
         vi.restoreAllMocks();
     });
 
-    it("shows the upstream's hand-off, and lets its compilers compile it", () => {
+    it("shows the upstream's hand-off, and lets its compilers compile it", async () => {
         const {editor} = makeEditor();
         editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
         expect((editor as any).setSource).toHaveBeenCalledWith('#include "cpp2util.h"\nint main() {\n}\n');
@@ -104,12 +105,31 @@ describe('Derived editor', () => {
         const {bypassCache, ...sent} = upstreamRequest;
         const request = () => ({source: 'hand-off', compiler: 'g++', options: {compilerOptions: {}}}) as any;
         const local = request();
-        editor.useUpstream(local, {} as CompilerInfo);
+        await editor.useUpstream(local, {} as CompilerInfo);
         expect(local).toMatchObject({source: '', options: {compilerOptions: {upstream: sent}}});
         // A remote server hasn't the upstream's compiler, so it's sent the hand-off.
         const remote = request();
-        editor.useUpstream(remote, {remote: {}} as CompilerInfo);
+        await editor.useUpstream(remote, {remote: {}} as CompilerInfo);
         expect(remote).toEqual(request());
+    });
+
+    it('has our server resolve a hand-off with extra units for a remote compiler', async () => {
+        const {editor} = makeEditor();
+        const withUnits = {...handoffResult, handoff: {...handoffResult.handoff, extraUnitsDigest: 'abc'}} as any;
+        editor.onCompileResult(1, cppfront, withUnits, '', undefined, upstreamRequest);
+        const unit = {filename: 'unit.cpp', contents: 'int f() {}'};
+        const fetched = vi.spyOn(api, 'resolveHandoff').mockResolvedValue({
+            json: async () => ({source: 'resolved', files: [unit], extraUnits: ['unit.cpp']}),
+        } as any);
+        const remote = {source: 'hand-off', files: [], options: {compilerOptions: {}}} as any;
+        expect(await editor.useUpstream(remote, {remote: {}} as CompilerInfo)).toBeUndefined();
+        const {bypassCache, ...sent} = upstreamRequest;
+        expect(fetched).toHaveBeenCalledWith(sent);
+        expect(remote).toEqual({
+            source: 'resolved',
+            files: [unit],
+            options: {compilerOptions: {extraUnits: ['unit.cpp']}},
+        });
     });
 
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {

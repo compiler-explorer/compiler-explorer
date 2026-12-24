@@ -142,6 +142,7 @@ export class ApiHandler {
             .post(compileHandler.handleCmake.bind(compileHandler))
             .all(methodNotAllowed);
 
+        this.handle.route('/handoff').post(compileHandler.handleHandoff.bind(compileHandler)).all(methodNotAllowed);
         this.handle //
             .route('/job/:jobId')
             .get(compileHandler.handleJob.bind(compileHandler))

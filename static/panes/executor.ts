@@ -365,7 +365,7 @@ export class Executor extends Pane<ExecutorState> {
         const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
         this.hub.compilerService
             .expandToFiles(this.source)
-            .then((sourceAndFiles: SourceAndFiles) => {
+            .then(async (sourceAndFiles: SourceAndFiles) => {
                 const request: CompilationRequest = {
                     source: sourceAndFiles.source || '',
                     compiler: this.compiler ? this.compiler.id : '',
@@ -375,8 +375,8 @@ export class Executor extends Pane<ExecutorState> {
                 };
                 if (bypassCache) request.bypassCache = bypassCache;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
-                const upstreamError = sourceEditor?.getUpstreamError();
-                sourceEditor?.useUpstream(request, this.compiler);
+                const upstreamError =
+                    sourceEditor?.getUpstreamError() ?? (await sourceEditor?.useUpstream(request, this.compiler));
                 if (!this.compiler) {
                     this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {

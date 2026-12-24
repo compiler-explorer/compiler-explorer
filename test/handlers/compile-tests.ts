@@ -66,6 +66,7 @@ describe('Compiler tests', () => {
         app = express();
         app.use(express.json());
 
+        app.post('/handoff', compileHandler.handleHandoff.bind(compileHandler));
         app.post('/noscript/compile', formParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/compile', textParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/cmake', compileHandler.handleCmake.bind(compileHandler));
@@ -784,6 +785,17 @@ describe('Compiler tests', () => {
             ]);
             // As an upstream, which isn't run.
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it("resolves an upstream for a remote compiler, which can't", async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            await compileDownstreamOf(unitsHandoff);
+            const res = await request(app).post('/handoff').send(upstream).expect(200);
+            expect(res.body).toEqual({
+                source: 'handed on',
+                files: [{filename: 'out.c', contents: 'unit'}],
+                extraUnits: ['out.c'],
+            });
         });
 
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
