@@ -44,7 +44,7 @@ import type {
     RequestStatus,
     UpstreamRequest,
 } from '../../../types/compilation/compilation.interfaces.js';
-import {canHandOn, type Remote} from '../../../types/compiler.interfaces.js';
+import {canHandOn} from '../../../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
@@ -111,27 +111,6 @@ export async function withProgress<T>(
     } finally {
         clearInterval(timer);
     }
-}
-
-/**
- * Compile on the sub-server that actually hosts this compiler.
- *
- * Remote-hosted compilers (Windows boxes, for instance) have no executable on this node, so calling
- * `compile()` on the local object fails when it tries to launch the compiler. `CompileHandler.handle`
- * proxies the incoming request in that case; a tool call has no request to proxy, so post an
- * equivalent one instead. The remote returns the same JSON shape as `compile()` returns locally.
- */
-async function compileOnRemote(remote: Remote, body: unknown): Promise<CompilationResult> {
-    const url = `${remote.target}${remote.path}`;
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-        body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-        throw new Error(`Status ${response.status} on POST ${url}`);
-    }
-    return (await response.json()) as CompilationResult;
 }
 
 type BinaryFilter = 'binary' | 'binaryObject';
@@ -588,14 +567,12 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             }
 
             try {
-                const remote = target.compiler.getRemote();
-                // `CompilationResult` describes the wire shape, which is wider than what a local
-                // compile() hands back (`asm` may be a string there); the JSON a sub-server returns is
-                // the narrow one, so line up with the local branch rather than widening everything below.
+                // A remote-hosted compiler (on a Windows box, say) is sent the request by compileHere. `CompilationResult`
+                // describes the wire shape, which is wider than what a local compile() hands back (`asm` may be a
+                // string there); the JSON a sub-server returns is the narrow one too, so line up with that.
                 const result: Awaited<ReturnType<typeof baseCompiler.compile>> = await withProgress(
                     extra,
                     async onWaiting => {
-                        if (remote) return (await compileOnRemote(remote, body)) as typeof result;
                         const parsed = CompileHandler.parseRequestReusable(true, {}, body, target.compiler);
                         return compileHandler.compileHere(target.compiler, parsed, onWaiting);
                     },

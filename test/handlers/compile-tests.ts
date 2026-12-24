@@ -66,7 +66,6 @@ describe('Compiler tests', () => {
         app = express();
         app.use(express.json());
 
-        app.post('/handoff', compileHandler.handleHandoff.bind(compileHandler));
         app.post('/noscript/compile', formParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/compile', textParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/cmake', compileHandler.handleCmake.bind(compileHandler));
@@ -787,21 +786,25 @@ describe('Compiler tests', () => {
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
         });
 
-        it("resolves an upstream for a remote compiler, which can't", async () => {
+        it('resolves the upstream for a remote compiler, and sends it the result', async () => {
             vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
-            await compileDownstreamOf(unitsHandoff);
-            const res = await request(app).post('/handoff').send(upstream).expect(200);
-            expect(res.body).toEqual({
+            vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
+                return this.getInfo().id === 'down' ? {target: 'http://remote.invalid', path: '/down/compile'} : null;
+            } as any);
+            const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({code: 0, asm: [{text: 'x'}]}));
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            const [url, init] = sent.mock.calls[0];
+            expect(url).toEqual('http://remote.invalid/down/compile');
+            const remoteRequest = JSON.parse(String(init?.body));
+            expect(remoteRequest).toMatchObject({
                 source: 'handed on',
-                files: [{filename: 'out.c', contents: 'unit'}],
-                extraUnits: ['out.c'],
+                files: [
+                    {filename: 'own.h', contents: 'own'},
+                    {filename: 'out.c', contents: 'unit'},
+                ],
             });
-        });
-
-        it("says why it can't resolve an upstream for a remote compiler", async () => {
-            await compileDownstreamOf(unitsHandoff, false);
-            const res = await request(app).post('/handoff').send(upstream).expect(200);
-            expect(res.body).toEqual({error: "Upstream can't hand on its output"});
+            expect(remoteRequest.options.compilerOptions).toEqual({extraUnits: ['out.c']});
+            expect(body.asm).toEqual([{text: 'x'}]);
         });
 
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {

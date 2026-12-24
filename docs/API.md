@@ -208,10 +208,8 @@ its `lang` and `files` if it has them), and with the upstream compiler's `handof
 upstream again (usually a cache hit, and never running it) and compiles its hand-off: the main file in place of
 `source`, and any other files after the request's own `files`. If there's no hand-off, or it isn't in the downstream
 compiler's language, the result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't
-take one. Both compilers must be ones this server compiles with itself (not ones on another environment, such as
-Windows): for those, POST the upstream request to `/api/handoff` on this server first (with the downstream request's
-`bypassCache`, if any). It answers with the `source`,
-`files` and `extraUnits` to send (or an `error`).
+take one. The upstream compiler must be one this server compiles with itself (not one on another environment, such as
+Windows). The downstream one needn't be: this server resolves the upstream and sends that environment the result.
 `lineSources`, where present, gives for each line of the main file the line of the original source it came from, or
 `null`; `file` is the name the main file gives that source (in cppfront's `#line` directives), which is how a compiler
 of the main file reports its lines. A hand-off may also have `extraUnits`, naming files that are translation units of

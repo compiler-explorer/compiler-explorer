@@ -24,7 +24,6 @@
 
 import _ from 'underscore';
 
-import type {BypassCache, FiledataPair, UpstreamRequest} from '../../types/compilation/compilation.interfaces.js';
 import {
     AssemblyDocumentationRequest,
     AssemblyDocumentationResponse,
@@ -67,14 +66,4 @@ export const getFormattedCode = async (options: FormattingRequest) =>
             'Content-Type': 'application/json',
         },
         body: JSON.stringify(_.pick(options, 'source', 'base', 'tabWidth', 'useSpaces')),
-    });
-
-/** POST /api/handoff: what a downstream of this upstream compiles, for a remote compiler whose server can't resolve it */
-export const resolveHandoff = async (upstream: UpstreamRequest, bypassCache?: BypassCache) =>
-    await request<{source: string; files: FiledataPair[]; extraUnits?: string[]} | {error: string}>('/handoff', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({...upstream, bypassCache}),
     });

@@ -168,8 +168,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
-    // Counts compiles of the source editor's text, so one that waited on something can tell if it's still the latest.
-    private sourceCompiles = 0;
     originalCompilerId: string;
     originalLang?: string;
     private infoByLang: Record<string, {compiler: string; options: string; overrides: ConfiguredOverrides}>;
@@ -1059,10 +1057,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     compileFromEditorSource(options: CompilationRequestOptions, bypassCache: boolean) {
         const sourceEditor = this.hub.getEditorById(this.sourceEditorId ?? 0);
-        const ticket = ++this.sourceCompiles;
         this.compilerService
             .expandToFiles(this.source)
-            .then(async (sourceAndFiles: SourceAndFiles) => {
+            .then((sourceAndFiles: SourceAndFiles) => {
                 const request: CompilationRequest = {
                     source: sourceAndFiles.source || '',
                     compiler: this.compiler ? this.compiler.id : '',
@@ -1073,10 +1070,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 };
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
-                const upstreamError =
-                    sourceEditor?.getUpstreamError() ?? (await sourceEditor?.useUpstream(request, this.compiler));
-                // Fetching a remote compiler's hand-off takes a while: a later compile may have started meanwhile.
-                if (ticket !== this.sourceCompiles) return;
+                const upstreamError = sourceEditor?.getUpstreamError();
+                sourceEditor?.useUpstream(request);
                 if (!this.compiler) {
                     this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {
@@ -1086,7 +1081,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 }
             })
             .catch(error => {
-                if (ticket !== this.sourceCompiles) return;
                 this.answerNow(
                     {
                         source: this.source,

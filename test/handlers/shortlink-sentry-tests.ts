@@ -41,7 +41,6 @@ const noop = () => {};
 const compileHandler = {
     handle: noop,
     handleCmake: noop,
-    handleHandoff: noop,
     handleBuildProject: noop,
     handleJob: noop,
     handlePopularArguments: noop,

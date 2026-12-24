@@ -33,7 +33,6 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo, canHandOn} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
-import {resolveHandoff} from '../api/api.js';
 import * as colour from '../colour.js';
 import {type DerivedEditorUpstream, EDITOR_COMPONENT_NAME, type NewPaneStart} from '../components.interfaces.js';
 import {languagesService} from '../services/languages.service.js';
@@ -189,28 +188,11 @@ export class DerivedEditor extends Editor {
     }
 
     // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
-    // back. A remote compiler's server hasn't the upstream's compiler, so it gets the hand-off itself: just this text,
-    // or, when there are files beside it, all of it, which only our server has (extra units aren't sent to browsers).
-    override async useUpstream(request: CompilationRequest, compiler: CompilerInfo | null) {
-        if (!this.upstreamRequest || this.upstreamError) return undefined;
-        if (!compiler?.remote) {
-            request.source = '';
-            request.options.compilerOptions.upstream = this.upstreamRequest;
-            return undefined;
-        }
-        if (!this.filesBeside) return undefined;
-        try {
-            const response = await resolveHandoff(this.upstreamRequest, request.bypassCache);
-            if (!response.ok) return `The hand-off couldn't be fetched: ${response.status} ${response.statusText}`;
-            const resolved = await response.json();
-            if ('error' in resolved) return resolved.error;
-            request.source = resolved.source;
-            request.files = [...(request.files ?? []), ...resolved.files];
-            if (resolved.extraUnits) request.options.compilerOptions.extraUnits = resolved.extraUnits;
-            return undefined;
-        } catch (error) {
-            return `The hand-off couldn't be fetched: ${error instanceof Error ? error.message : String(error)}`;
-        }
+    // back. That's our server even for a remote compiler: it passes the result on.
+    override useUpstream(request: CompilationRequest): void {
+        if (!this.upstreamRequest || this.upstreamError) return;
+        request.source = '';
+        request.options.compilerOptions.upstream = this.upstreamRequest;
     }
 
     override newPaneStart(): NewPaneStart | undefined {
@@ -298,7 +280,7 @@ export class DerivedEditor extends Editor {
             // Our compilers also take the files beside the main one and link the units, so they have to compile again
             // when only those changed.
             const others = handoff.files.filter(file => file.filename !== handoff.mainFile);
-            this.filesBeside = others.length > 0 || !!handoff.extraUnitsDigest;
+            this.filesBeside = others.length > 0;
             const besideMain = JSON.stringify([others, handoff.extraUnitsDigest]);
             const besideChanged = besideMain !== this.besideMain;
             this.besideMain = besideMain;
@@ -327,8 +309,7 @@ export class DerivedEditor extends Editor {
     }
 
     private show(source: string, force = false): void {
-        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes or the units
-        // it links with.
+        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes.
         this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
