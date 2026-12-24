@@ -936,7 +936,8 @@ export class CompileHandler implements ICompileHandler {
                 this.compilerEnv,
                 undefined,
                 upstream,
-                BypassCache.None,
+                // Backwards compatibility, as for a compile: bypassCache used to be a boolean.
+                req.body.bypassCache * 1 || BypassCache.None,
                 0,
             );
             if ('code' in resolved) {

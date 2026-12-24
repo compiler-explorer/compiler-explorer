@@ -122,11 +122,12 @@ describe('Derived editor', () => {
             ok: true,
             json: async () => ({source: 'resolved', files: [unit], extraUnits: ['unit.cpp']}),
         } as any);
-        const remote = {source: 'hand-off', files: [], options: {compilerOptions: {}}} as any;
+        const remote = {source: 'hand-off', files: [], options: {compilerOptions: {}}, bypassCache: 1} as any;
         expect(await editor.useUpstream(remote, {remote: {}} as CompilerInfo)).toBeUndefined();
         const {bypassCache, ...sent} = upstreamRequest;
-        expect(fetched).toHaveBeenCalledWith(sent);
+        expect(fetched).toHaveBeenCalledWith(sent, 1);
         expect(remote).toEqual({
+            bypassCache: 1,
             source: 'resolved',
             files: [unit],
             options: {compilerOptions: {extraUnits: ['unit.cpp']}},
