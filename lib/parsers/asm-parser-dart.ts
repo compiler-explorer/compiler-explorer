@@ -87,9 +87,8 @@ export class DartAsmParser extends AsmParser {
 
         for (const line of asmLines) {
             if (asm.length >= this.maxAsmLines && !isLibraryFunction) {
-                if (asm.length === this.maxAsmLines) {
-                    asm.push(truncatedLine());
-                }
+                // The function may have run past the limit while it still looked like library code
+                asm.splice(this.maxAsmLines, asm.length, truncatedLine());
                 continue;
             }
             let match = line.match(this.lineRe);
