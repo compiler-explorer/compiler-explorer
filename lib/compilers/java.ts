@@ -64,7 +64,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             env,
         );
         this.javaRuntime = this.compilerProps<string>(`compiler.${this.compiler.id}.runtime`);
-        this.mainRegex = /public static ?(.*?) void main\(java\.lang\.String\[]\)/;
+        this.mainRegex = /public static ?(.*?) void main\(java\.lang\.String(?:\[]|\.\.\.)\)/;
     }
 
     override getSharedLibraryPathsAsArguments() {
@@ -201,6 +201,15 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         return [await this.getMainClassName(dirPath), ...programArgs];
     }
 
+    // Since JDK 25 a main method needs neither `public`, `static` nor a parameter (JEP 512). For one that isn't static,
+    // java creates an instance of the class first. javap leaves out private methods and constructors, which don't count.
+    private hasRelaxedMain(javapClass: string, classHeader: string, className: string): boolean {
+        const main = javapClass.match(/^ +((?:\w+ )*)void main\((?:java\.lang\.String(?:\[]|\.\.\.))?\)/m);
+        if (!main) return false;
+        if (main[1].includes('static ')) return true;
+        return !/\babstract\b/.test(classHeader) && javapClass.includes(` ${className}()`);
+    }
+
     async getMainClassName(dirPath: string) {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
         const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
@@ -209,12 +218,18 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 maxOutput: maxSize,
                 customCwd: dirPath,
             });
-            // In case of multiple candidates, we'll just take the first one.
+            // In case of multiple candidates, we'll just take the first one, preferring those every JDK can run.
+            let relaxedMainClass: string | undefined;
             for (const javapClass of this.splitJavapClasses(objResult.stdout)) {
-                if (!this.mainRegex.test(javapClass)) continue;
-                const className = javapClass.match(/^(?:[\w-]+ )*(?:class|interface) ([^\s<{]+)/m);
-                if (className) return className[1];
+                const header = javapClass.match(/^(?:[\w-]+ )*(?:class|interface) ([^\s<{]+)/m);
+                if (!header) continue;
+                const [classHeader, className] = header;
+                if (this.mainRegex.test(javapClass)) return className;
+                if (!relaxedMainClass && this.hasRelaxedMain(javapClass, classHeader, className)) {
+                    relaxedMainClass = className;
+                }
             }
+            if (relaxedMainClass) return relaxedMainClass;
         }
         // We were unable to find a main method, let's error out assuming "Main"
         return 'Main';

@@ -285,6 +285,51 @@ describe('javap invocation', () => {
         await expect(compiler.getMainClassName(dirPath)).resolves.toEqual('Main');
     });
 
+    describe('main methods without the traditional signature', () => {
+        async function mainClassOf(...javapClasses: string[]) {
+            const compiler = new JavaCompiler(javapInfo, env);
+            const stdout = javapClasses.map(javapClass => `Compiled from "example.java"\n${javapClass}\n`).join('');
+            vi.spyOn(compiler, 'exec').mockResolvedValue(javapResult(stdout));
+            return compiler.getMainClassName(makeClassDir('example.class'));
+        }
+
+        const compactSource = 'final class example {\n  example();\n  void main();\n}';
+
+        it.each([
+            ['a compact source file', compactSource, 'example'],
+            ['an instance main', 'class NotMain {\n  NotMain();\n  void main();\n}', 'NotMain'],
+            [
+                'an instance main with arguments',
+                'public class a.b.NotMain {\n  public a.b.NotMain();\n' +
+                    '  protected void main(java.lang.String[]) throws java.lang.Exception;\n}',
+                'a.b.NotMain',
+            ],
+            ['a static main without arguments', 'class NotMain {\n  static void main();\n}', 'NotMain'],
+            [
+                'a varargs main',
+                'class NotMain {\n  NotMain();\n  public static void main(java.lang.String...);\n}',
+                'NotMain',
+            ],
+        ])('finds %s', async (_description, javapClass, expected) => {
+            await expect(mainClassOf(javapClass)).resolves.toEqual(expected);
+        });
+
+        it.each([
+            ['is abstract', 'abstract class Other {\n  Other();\n  void main();\n}'],
+            ['is an interface', 'interface Other {\n  public default void main();\n}'],
+            ['needs constructor arguments', 'class Other {\n  Other(int);\n  void main();\n}'],
+            ['has a private constructor', 'class Other {\n  void main();\n}'],
+            ['has a main that returns a value', 'class Other {\n  Other();\n  int main();\n}'],
+        ])('skips a class that %s', async (_description, javapClass) => {
+            await expect(mainClassOf(javapClass, compactSource)).resolves.toEqual('example');
+        });
+
+        it('prefers a class with a traditional main', async () => {
+            const traditional = 'class Program {\n  Program();\n  public static void main(java.lang.String[]);\n}';
+            await expect(mainClassOf(compactSource, traditional)).resolves.toEqual('Program');
+        });
+    });
+
     it('passes programs only their own arguments', async () => {
         const compiler = new JavaCompiler(javapInfo, env);
         vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Program');
