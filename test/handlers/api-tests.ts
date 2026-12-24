@@ -86,6 +86,7 @@ describe('API handling', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleHandoff: res => res.send('handoff'),
                 handleBuildProject: res => res.send('build'),
                 handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
@@ -228,6 +229,7 @@ describe('API tools endpoint', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleHandoff: res => res.send('handoff'),
                 handleBuildProject: res => res.send('build'),
                 handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
@@ -312,6 +314,7 @@ describe('API compilers tools slimming', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleHandoff: res => res.send('handoff'),
                 handleBuildProject: res => res.send('build'),
                 handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
@@ -379,6 +382,7 @@ describe('API libraries field filtering', () => {
             {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
+                handleHandoff: res => res.send('handoff'),
                 handleBuildProject: res => res.send('build'),
                 handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
