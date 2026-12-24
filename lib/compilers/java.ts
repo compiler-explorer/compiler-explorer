@@ -126,6 +126,8 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             '-l',
             // Private things
             '-p',
+            // Method descriptors: they include parameters added by the compiler, which signatures leave out
+            '-s',
             // Final constants
             '-constants',
             // Verbose - ideally we'd enable this and then we get constant pools too. Needs work to parse.
@@ -306,8 +308,13 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                     if (line.startsWith('Compiled from')) {
                         continue;
                     }
+                    // Show descriptors as comments, and only for methods: a field's just repeats its type
+                    const descriptor = line.match(/^(\s+)(descriptor: (.).*)$/);
+                    if (descriptor && descriptor[3] !== '(') {
+                        continue;
+                    }
                     segments.push({
-                        text: line,
+                        text: descriptor ? `${descriptor[1]}// ${descriptor[2]}` : line,
                         source: null,
                     });
                 }

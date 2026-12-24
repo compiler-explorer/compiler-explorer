@@ -186,6 +186,10 @@ describe('javap parsing', () => {
     it('Properly parses lookupswitch blocks', () => {
         return testJava('test/java/lookupswitch-bug-2995', 'Main');
     });
+
+    it('Shows method descriptors as comments', () => {
+        return testJava('test/java/descriptors', 'Main', 'MainRunnable', 'MyEnum');
+    });
 });
 
 describe('javap invocation', () => {
