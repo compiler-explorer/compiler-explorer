@@ -27,8 +27,9 @@ export class ParsingState {
     readonly asm: ParsedAsmResultLine[] = [];
     readonly labelDefinitions: Record<string, number> = {};
 
-    source: AsmResultSource | undefined | null = null;
-    lastOwnSource: AsmResultSource | undefined | null = null;
+    source: AsmResultSource | null = null;
+    /** Whether anything so far in this block came from the user's own source. */
+    seenOwnSource = false;
     prevLabel = '';
     prevLabelIsUserFunction = false;
 
@@ -52,7 +53,7 @@ export class ParsingState {
 
     endBlock() {
         this.source = null;
-        this.lastOwnSource = null;
+        this.seenOwnSource = false;
         this.prevLabel = '';
     }
 }

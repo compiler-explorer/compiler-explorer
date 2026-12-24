@@ -76,10 +76,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected assignmentDef: RegExp;
     protected setDefs: RegExp[];
     protected directive: RegExp;
-    startAppBlock: RegExp;
-    endAppBlock: RegExp;
-    startAsmNesting: RegExp;
-    endAsmNesting: RegExp;
+    protected startAppBlock: RegExp;
+    protected endAppBlock: RegExp;
+    protected startAsmNesting: RegExp;
+    protected endAsmNesting: RegExp;
     protected endOfUnit: RegExp;
     cudaBeginDef: RegExp;
     protected cudaEndDef: RegExp;
@@ -99,12 +99,18 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     endBlock: RegExp;
     protected blockComments: RegExp;
 
+    /** How a line changes the nesting of inline asm blocks: 1 if it starts one, -1 if it ends one, otherwise 0. */
+    customAssemblyDepthChange(trimmedLine: string): number {
+        if (this.startAppBlock.test(trimmedLine) || this.startAsmNesting.test(trimmedLine)) return 1;
+        if (this.endAppBlock.test(trimmedLine) || this.endAsmNesting.test(trimmedLine)) return -1;
+        return 0;
+    }
+
     private updateParsingState(line: string, state: ParsingState) {
         const trimmedLine = line.trim();
-        if (this.startAppBlock.test(trimmedLine) || this.startAsmNesting.test(trimmedLine)) {
-            state.customAssemblyDepth++;
-        } else if (this.endAppBlock.test(trimmedLine) || this.endAsmNesting.test(trimmedLine)) {
-            state.customAssemblyDepth--;
+        const depthChange = this.customAssemblyDepthChange(trimmedLine);
+        if (depthChange !== 0) {
+            state.customAssemblyDepth += depthChange;
         } else if (state.inCustomAssembly && this.endOfUnit.test(trimmedLine)) {
             state.customAssemblyDepth = 0;
         } else {
@@ -114,7 +120,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         const {source, resetPrevLabel} = this.sourceLineHandler.processSourceLine(line, state);
         if (source !== undefined) state.source = source;
         if (resetPrevLabel) state.prevLabel = '';
-        if (state.source?.file === null || state.source?.mainsource) state.lastOwnSource = state.source;
+        if (state.source?.file === null || state.source?.mainsource) state.seenOwnSource = true;
 
         if (this.endBlock.test(line) || (state.inNvccCode && /}/.test(line))) state.endBlock();
     }
@@ -206,7 +212,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             state.prevLabel = match[1];
 
-            if (!state.inNvccDef && !state.inNvccCode && filters.libraryCode) {
+            if (!state.inNvccCode && filters.libraryCode) {
                 state.prevLabelIsUserFunction = this.isUserFunctionByLookingAhead(state, lineIndex + 1);
             }
         }
@@ -256,7 +262,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
             asm.push({
                 text: text,
-                source: this.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) ? state.source || null : null,
+                source: this.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) ? state.source : null,
                 labels: labelsInLine,
             });
         }
@@ -272,17 +278,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     private shouldSkipLibraryCode(filters: ParseFiltersAndOutputOptions, state: ParsingState): boolean {
-        // Only filter library code if user enabled it AND we're not currently in a user function
-        const doLibraryFilterCheck = filters.libraryCode && !state.prevLabelIsUserFunction;
-
-        // Don't skip if any of these conditions indicate this is user code or filtering is disabled
-        if (
-            !doLibraryFilterCheck || // Library filtering disabled or we're in user function
-            state.lastOwnSource || // We recently processed user source code
-            !state.source || // No source information available
-            state.source.file === null || // Main source file (user code)
-            state.source.mainsource // Explicitly marked as main source
-        ) {
+        if (!filters.libraryCode || state.prevLabelIsUserFunction || state.seenOwnSource || !state.source) {
             // We're in user code, so future labels might need removal if we transition to library code
             state.mayRemovePreviousLabel = true;
             return false;
