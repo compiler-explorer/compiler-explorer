@@ -22,24 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
+import {OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
 import {logger} from '../logger.js';
+import {pairPassDumps} from './pass-dump.js';
 
 type PassDump = {
     name: string;
     lines: ResultLine[];
 };
-
-// Checks that the pairing of (before) and (after) passes is correct.
-function passesMatch(before: string, after: string) {
-    assert(before.endsWith(' (before)'));
-    assert(after.endsWith(' (after)'));
-    before = before.slice(0, before.length - ' (before)'.length);
-    after = after.slice(0, after.length - ' (after)'.length);
-    return before === after;
-}
 
 export class Dex2OatPassDumpParser {
     nameRegex: RegExp;
@@ -200,44 +192,16 @@ export class Dex2OatPassDumpParser {
 
     // This method merges each function's (before) and (after) optimization
     // passes' text into a series of Pass objects.
-    // This method was adapted from llvm-pass-dump-parser.ts.
     mergeBeforeAfterPassDumps(functionsToPassDumps: Record<string, PassDump[]>) {
         const finalOutput: OptPipelineResults = {};
         for (const [functionName, passDumps] of Object.entries(functionsToPassDumps)) {
-            const passes: Pass[] = [];
-            for (let i = 0; i < passDumps.length; ) {
-                const pass: Pass = {
-                    name: '',
-                    machine: false,
-                    before: [],
-                    after: [],
-                    irChanged: true,
-                };
-                const currentDump = passDumps[i];
-                const nextDump = i < passDumps.length - 1 ? passDumps[i + 1] : null;
-                if (currentDump.name.endsWith(' (after)')) {
-                    pass.name = currentDump.name.slice(0, currentDump.name.length - ' (after)'.length);
-                    pass.after = currentDump.lines;
-                    i++;
-                } else if (currentDump.name.endsWith(' (before)')) {
-                    if (nextDump?.name.endsWith(' (after)')) {
-                        assert(passesMatch(currentDump.name, nextDump.name), '', currentDump.name, nextDump.name);
-                        pass.name = currentDump.name.slice(0, currentDump.name.length - ' (before)'.length);
-                        pass.before = currentDump.lines;
-                        pass.after = nextDump.lines;
-                        i += 2;
-                    } else {
-                        pass.name = currentDump.name.slice(0, currentDump.name.length - ' (before)'.length);
-                        pass.before = currentDump.lines;
-                        i++;
-                    }
-                } else {
-                    assert(false, 'Unexpected pass name', currentDump.name);
-                }
-                pass.irChanged = pass.before.map(x => x.text).join('\n') !== pass.after.map(x => x.text).join('\n');
-                passes.push(pass);
-            }
-            finalOutput[functionName] = passes;
+            finalOutput[functionName] = pairPassDumps(
+                passDumps.map(({name, lines}) => {
+                    const match = name.match(/^(.*) \((before|after)\)$/);
+                    assert(match, 'Unexpected pass name', name);
+                    return {passName: match[1], when: match[2] === 'before' ? 'before' : 'after', lines};
+                }),
+            );
         }
         return finalOutput;
     }

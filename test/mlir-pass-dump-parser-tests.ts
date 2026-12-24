@@ -86,12 +86,11 @@ describe('mlir-pass-dump-parser', () => {
         const passDumps = mlirPassDumpParser.breakdownOutputIntoPassDumps(deepCopy(rawMlirDump));
 
         expect(passDumps.length).toBe(3);
-        expect(passDumps[0].header).toBe("IR Dump Before Inliner (inline) ('builtin.module' operation)");
-        expect(passDumps[1].header).toBe(
-            "IR Dump Before Canonicalizer (canonicalize) ('tt.func' operation: @add_kernel)",
-        );
-        expect(passDumps[2].header).toBe(
-            "IR Dump Before TritonRewriteTensorPointer (triton-rewrite-tensor-pointer) ('builtin.module' operation)",
+        expect(passDumps.every(dump => dump.when === 'before')).toBe(true);
+        expect(passDumps[0].passName).toBe("Inliner (inline) ('builtin.module' operation)");
+        expect(passDumps[1].passName).toBe("Canonicalizer (canonicalize) ('tt.func' operation: @add_kernel)");
+        expect(passDumps[2].passName).toBe(
+            "TritonRewriteTensorPointer (triton-rewrite-tensor-pointer) ('builtin.module' operation)",
         );
 
         // Check that the first pass dump has the correct lines
@@ -100,13 +99,11 @@ describe('mlir-pass-dump-parser', () => {
         expect(passDumps[0].lines[1].text).toBe('  tt.func public @add_kernel() attributes {noinline = false} {');
     });
 
-    it('should break down pass dumps into functions', () => {
-        const passDumps = mlirPassDumpParser.breakdownOutputIntoPassDumps(deepCopy(rawMlirDump));
-        const splitPassDump = mlirPassDumpParser.breakdownPassDumpsIntoFunctions(passDumps[0]);
+    it('should find the function that a dump shows', () => {
+        const [dump] = mlirPassDumpParser.breakdownOutputIntoPassDumps(deepCopy(rawMlirDump));
 
-        expect(splitPassDump.header).toBe("IR Dump Before Inliner (inline) ('builtin.module' operation)");
-        expect(Object.keys(splitPassDump.functions)).toContain('add_kernel');
-        expect(splitPassDump.functions['add_kernel'].length).toBe(10);
+        expect(mlirPassDumpParser.getFunctionName(dump)).toBe('add_kernel');
+        expect(mlirPassDumpParser.getFunctionName({...dump, lines: [{text: 'module {'}, {text: '}'}]})).toBe('module');
     });
 
     it('should apply IR filters to remove location information', () => {
@@ -118,67 +115,6 @@ describe('mlir-pass-dump-parser', () => {
         expect(filtered[4].text).toBe('    tt.return');
         expect(filtered[5].text).toBe('  }');
         expect(filtered[6].text).toBe('}');
-    });
-
-    it('should break down output into pass dumps by function', () => {
-        const passDumps = mlirPassDumpParser.breakdownOutputIntoPassDumps(deepCopy(rawMlirDump));
-        const splitPassDumps = passDumps.map(dump => mlirPassDumpParser.breakdownPassDumpsIntoFunctions(dump));
-        const passDumpsByFunction = mlirPassDumpParser.breakdownIntoPassDumpsByFunction(splitPassDumps);
-
-        expect(Object.keys(passDumpsByFunction)).toContain('add_kernel');
-        expect(passDumpsByFunction['add_kernel'].length).toBe(3);
-
-        // Check that the function has all three passes
-        const headers = passDumpsByFunction['add_kernel'].map(dump => dump.header);
-        expect(headers).toContain("IR Dump Before Inliner (inline) ('builtin.module' operation)");
-        expect(headers).toContain("IR Dump Before Canonicalizer (canonicalize) ('tt.func' operation: @add_kernel)");
-        expect(headers).toContain(
-            "IR Dump Before TritonRewriteTensorPointer (triton-rewrite-tensor-pointer) ('builtin.module' operation)",
-        );
-    });
-
-    it('should detect IR changes between passes', () => {
-        // Create two different IR dumps to test change detection
-        const before = [
-            {text: 'module {'},
-            {text: '  tt.func public @add_kernel() {'},
-            {text: '    %0 = tt.get_program_id x : i32'},
-            {text: '    tt.return'},
-            {text: '  }'},
-            {text: '}'},
-        ];
-
-        const afterNoChange = deepCopy(before);
-        expect(mlirPassDumpParser.isIrChanged(before, afterNoChange)).toBe(false);
-
-        const afterWithChange = [
-            {text: 'module {'},
-            {text: '  tt.func public @add_kernel() {'},
-            {text: '    tt.return'}, // Line removed
-            {text: '  }'},
-            {text: '}'},
-        ];
-        expect(mlirPassDumpParser.isIrChanged(before, afterWithChange)).toBe(true);
-    });
-
-    it('should match pass dumps and detect changes', () => {
-        const passDumps = mlirPassDumpParser.breakdownOutputIntoPassDumps(deepCopy(rawMlirDump));
-        const splitPassDumps = passDumps.map(dump => mlirPassDumpParser.breakdownPassDumpsIntoFunctions(dump));
-        const passDumpsByFunction = mlirPassDumpParser.breakdownIntoPassDumpsByFunction(splitPassDumps);
-        const matchedPasses = mlirPassDumpParser.matchPassDumps(passDumpsByFunction);
-
-        expect(Object.keys(matchedPasses)).toContain('add_kernel');
-
-        const addKernelPasses = matchedPasses['add_kernel'];
-        expect(addKernelPasses.length).toBe(2); // We should have 2 passes (comparing the 3 dumps)
-
-        // Check the first pass (Inliner to Canonicalizer)
-        expect(addKernelPasses[0].name).toBe("Inliner (inline) ('builtin.module' operation)");
-        expect(addKernelPasses[0].irChanged).toBe(false); // No changes between these two dumps
-
-        // Check the second pass (Canonicalizer to TritonRewriteTensorPointer)
-        expect(addKernelPasses[1].name).toBe("Canonicalizer (canonicalize) ('tt.func' operation: @add_kernel)");
-        expect(addKernelPasses[1].irChanged).toBe(true); // There are changes between these two dumps
     });
 
     it('should process the complete output correctly', () => {
