@@ -1086,6 +1086,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 }
             })
             .catch(error => {
+                if (ticket !== this.sourceCompiles) return;
                 this.answerNow(
                     {
                         source: this.source,

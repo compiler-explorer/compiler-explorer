@@ -391,6 +391,7 @@ export class Executor extends Pane<ExecutorState> {
                 }
             })
             .catch(error => {
+                if (ticket !== this.sourceCompiles) return;
                 this.answerNow(
                     {
                         source: this.source,
