@@ -30,6 +30,7 @@ export class ParsingState {
     public inNvccCode = false;
     public inCustomAssembly = 0;
     public inVLIWpacket = false;
+    public inMachODebugInfo = false;
     private currentIndex = 0;
 
     constructor(
