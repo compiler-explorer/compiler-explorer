@@ -83,6 +83,62 @@ describe('Cfg test cases', () => {
         }
     });
 
+    describe('llvm', () => {
+        // As configured on godbolt.org: nothing in the version or group says that these are built on LLVM
+        const flangCompilerInfo = makeFakeCompilerInfo({
+            instructionSet: 'amd64',
+            group: 'clang_llvmflang',
+            version: 'flang version 24.0.0git',
+            compilerType: 'flang',
+        });
+        for (const filename of files.filter(x => x.startsWith('cfg-llvm.'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, flangCompilerInfo);
+            });
+        }
+
+        it('finds the blocks of targets whose local labels have no dot', async () => {
+            const asm = [
+                '_f:',
+                '        test    edi, edi',
+                '        je      LBB0_2',
+                '        mov     eax, 1',
+                '        ret',
+                'LBB0_2:',
+                '        xor     eax, eax',
+                '        ret',
+                '_g:',
+                '        ret',
+            ].map(text => ({text}));
+            const structure = await generateStructure(
+                makeFakeCompilerInfo({version: 'clang', compilerType: ''}),
+                asm,
+                false,
+            );
+            expect(Object.keys(structure)).toEqual(['_f:', '_g:']);
+            const {nodes, edges} = structure['_f:'];
+            expect(nodes.map(node => node.id)).toEqual(['_f:', '_f:@3', 'LBB0_2:']);
+            expect(edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['_f:', 'LBB0_2:', 'green'],
+                ['_f:', '_f:@3', 'red'],
+            ]);
+        });
+    });
+
+    describe('icc', () => {
+        const iccCompilerInfo = makeFakeCompilerInfo({
+            instructionSet: 'amd64',
+            group: 'icc',
+            version: 'icc (ICC) 2021.9.0 20230302',
+            compilerType: '',
+        });
+        for (const filename of files.filter(x => x.startsWith('cfg-icc'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, iccCompilerInfo);
+            });
+        }
+    });
+
     describe('arm', () => {
         const armCompilerInfo = makeFakeCompilerInfo({
             instructionSet: 'aarch64',
