@@ -183,7 +183,7 @@ export class LlvmPassDumpParser {
         const pass: SplitPassDump = {
             header: dump.header,
             machine: dump.machine,
-            functions: {},
+            functions: Object.create(null),
         };
         let func: {
             name: string;
@@ -252,7 +252,7 @@ export class LlvmPassDumpParser {
     breakdownIntoPassDumpsByFunction(passDumps: SplitPassDump[]) {
         // Currently we have an array of passes with a map of functions altered in each pass
         // We want to transpose to a map of functions with an array of passes on the function
-        const passDumpsByFunction: Record<string, PassDump[]> = {};
+        const passDumpsByFunction: Record<string, PassDump[]> = Object.create(null);
         // I'm assuming loop dumps should correspond to the previous function dumped
         let previousFunction: string | null = null;
         for (const pass of passDumps) {
@@ -291,7 +291,7 @@ export class LlvmPassDumpParser {
     // used for full module dump mode
     associateFullDumpsWithFunctions(passDumps: PassDump[]) {
         // Currently we have an array of passes that'll have target annotations
-        const passDumpsByFunction: Record<string, PassDump[]> = {};
+        const passDumpsByFunction: Record<string, PassDump[]> = Object.create(null);
         // First figure out what all the functions are
         for (const pass of passDumps) {
             // If it starts with a % it's a loop
@@ -339,7 +339,7 @@ export class LlvmPassDumpParser {
     matchPassDumps(passDumpsByFunction: Record<string, PassDump[]>) {
         // We have all the passes for each function, now we will go through each function and match the before/after
         // dumps
-        const finalOutput: OptPipelineResults = {};
+        const finalOutput: OptPipelineResults = Object.create(null);
         for (const [funcName, passDumps] of Object.entries(passDumpsByFunction)) {
             // I had a fantastic chunk2 method to iterate the passes in chunks of 2 but I've been foiled by an edge
             // case: At least the "Delete dead loops" may only print a before dump and no after dump
