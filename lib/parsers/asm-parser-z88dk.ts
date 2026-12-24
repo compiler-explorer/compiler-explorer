@@ -40,6 +40,10 @@ class Z88dkSourceLineHandler extends SourceLineHandler {
             : undefined;
         return {source, resetPrevLabel: false};
     }
+
+    override isSourceLocationDirective(line: string): boolean {
+        return this.cLine.test(line);
+    }
 }
 
 export class AsmParserZ88dk extends AsmParser {
