@@ -473,7 +473,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return this.labelProcessor.getUsedLabelsInLine(line);
     }
 
-    private isUserFunctionByLookingAhead({asmLines, files}: ParsingState, startIndex: number): boolean {
+    protected isUserFunctionByLookingAhead({asmLines, files}: ParsingState, startIndex: number): boolean {
         for (let idx = startIndex; idx < asmLines.length; idx++) {
             const line = asmLines[idx];
             if (this.endBlock.test(line)) return false;
@@ -543,6 +543,30 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return utils.maskRootdir(normalised) !== normalised;
     }
 
+    /** The result line for a disassembled instruction, linked to the label in its operand if there is one. */
+    protected parseOpcodeLine(
+        line: string,
+        groups: Record<string, string>,
+        source: AsmResultSource | undefined | null,
+        filters: ParseFiltersAndOutputOptions,
+    ): ParsedAsmResultLine {
+        const text = ' ' + AsmRegex.filterAsmLine(groups.disasm, filters);
+        const labels: AsmResultLabel[] = [];
+        const destMatch = line.match(this.destRe);
+        if (destMatch) {
+            const name = destMatch[2];
+            const startCol = text.indexOf(name) + 1;
+            labels.push({name, range: {startCol, endCol: startCol + name.length}});
+        }
+        return {
+            opcodes: (groups.opcodes || '').split(' ').filter(Boolean),
+            address: Number.parseInt(groups.address, 16),
+            text,
+            source,
+            labels,
+        };
+    }
+
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -597,8 +621,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         filterLibraryCode = !!filters.libraryCode && asmLines.some(line => this.lineRe.test(line));
 
         for (const line of asmLines) {
-            const labelsInLine: AsmResultLabel[] = [];
-
             // A function that may still be removed doesn't use up the limit, otherwise a large statically linked
             // runtime would hide the user's functions behind it
             if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
@@ -638,7 +660,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     asm.push({
                         text: func + ':',
                         source: null,
-                        labels: labelsInLine,
+                        labels: [],
                     });
                     labelDefinitions[func] = asm.length;
                     functionLabels.push(func);
@@ -657,28 +679,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
-                const address = Number.parseInt(match.groups.address, 16);
-                const opcodes = (match.groups.opcodes || '').split(' ').filter(x => !!x);
-                const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
-                const destMatch = line.match(this.destRe);
-                if (destMatch) {
-                    const labelName = destMatch[2];
-                    const startCol = disassembly.indexOf(labelName) + 1;
-                    labelsInLine.push({
-                        name: labelName,
-                        range: {
-                            startCol: startCol,
-                            endCol: startCol + labelName.length,
-                        },
-                    });
-                }
-                asm.push({
-                    opcodes: opcodes,
-                    address: address,
-                    text: disassembly,
-                    source: source,
-                    labels: labelsInLine,
-                });
+                asm.push(this.parseOpcodeLine(line, match.groups, source, filters));
             }
 
             match = line.match(this.relocationRe);

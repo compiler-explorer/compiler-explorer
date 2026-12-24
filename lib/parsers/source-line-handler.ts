@@ -55,7 +55,12 @@ export class SourceLineHandler {
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
     }
 
-    private createSource(file: string, line: number, context: SourceHandlerContext, column?: number): AsmResultSource {
+    protected createSource(
+        file: string,
+        line: number,
+        context: SourceHandlerContext,
+        column?: number,
+    ): AsmResultSource {
         const isMainSource = this.stdInLooking.test(file);
         const source: AsmResultSource = context.dontMaskFilenames
             ? {
