@@ -117,6 +117,29 @@ describe('mlir-pass-dump-parser', () => {
         expect(filtered[6].text).toBe('}');
     });
 
+    it('should pair dumps by pass name and keep the ones without a partner', () => {
+        const passDumps = mlirPassDumpParser.breakdownOutputIntoPassDumps(
+            [
+                '// -----// IR Dump Before Inliner //----- //',
+                'a',
+                '// -----// IR Dump Before CSE //----- //',
+                'b',
+                '// -----// IR Dump After CSE (invalidated) //----- //',
+                'c',
+                '// -----// IR Dump After Canonicalizer //----- //',
+                'd',
+                '// -----// IR Dump After Empty //----- //',
+            ].map(text => ({text})),
+        );
+
+        expect(mlirPassDumpParser.matchPassDumps(passDumps)).toEqual([
+            {name: 'CSE', machine: false, before: [{text: 'b'}], after: [{text: 'c'}], irChanged: true},
+            {name: 'Canonicalizer', machine: false, before: [], after: [{text: 'd'}], irChanged: true},
+            {name: 'Empty', machine: false, before: [], after: [], irChanged: false},
+            {name: 'Inliner', machine: false, before: [{text: 'a'}], after: [], irChanged: true},
+        ]);
+    });
+
     it('should process the complete output correctly', () => {
         const optPipelineOptions = {
             fullModule: false,
