@@ -192,6 +192,18 @@ describe('javap parsing', () => {
     it('Shows method descriptors as comments', () => {
         return testJava('test/java/descriptors', 'Main', 'MainRunnable', 'MyEnum');
     });
+
+    it('Shows every method with its own code when some have no line numbers', () => {
+        return testJava('test/scala/companion-object', 'Counter');
+    });
+
+    it('Shows exception tables', () => {
+        return testJava('test/java/exception-table', 'Main');
+    });
+
+    it('Does not mistake text in the code for line numbers', () => {
+        return testJava('test/java/line-number-in-string', 'Main');
+    });
 });
 
 describe('javap invocation', () => {
