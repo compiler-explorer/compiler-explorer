@@ -24,7 +24,6 @@
 
 import path from 'node:path';
 
-import {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CircleParser} from './argument-parsers.js';
@@ -53,20 +52,5 @@ export class CircleCompiler extends BaseCompiler {
         // Do not add '.s' as default implementation does,
         // because circle emit assembly file instead of executable.
         return path.join(dirPath, outputFilebase);
-    }
-
-    override async runCompiler(
-        compiler: string,
-        options: string[],
-        inputFilename: string,
-        execOptions: ExecutionOptionsWithEnv,
-    ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        execOptions.customCwd = path.dirname(inputFilename);
-
-        return await super.runCompiler(compiler, options, inputFilename, execOptions);
     }
 }

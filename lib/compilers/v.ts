@@ -131,10 +131,6 @@ export class VCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = super.getDefaultExecOptions();
-        }
-
         const tmpDir = path.dirname(inputFilename);
         execOptions.env['VMODULES'] = path.join(tmpDir, '.vmodules');
         execOptions.env['VTMP'] = tmpDir;

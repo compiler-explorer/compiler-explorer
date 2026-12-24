@@ -1,4 +1,4 @@
-// Copyright (c) 2021, Compiler Explorer Authors
+// Copyright (c) 2026, Compiler Explorer Authors
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -22,6 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-export interface GnatDebugState {
-    gnatDebugOutput: any;
-}
+import {describe, expect, it} from 'vitest';
+
+import {AsmParserBeebAsm} from '../lib/parsers/asm-parser-beebasm.js';
+import {fakeProps} from '../lib/properties.js';
+
+describe('BeebAsm asm parser', () => {
+    it('should count the lines it filtered out', () => {
+        const output = ['Compiling...', '.start', '     1900   A9 41      LDA #&41', '     1902   60         RTS'];
+        const result = new AsmParserBeebAsm(fakeProps({})).processAsm(output.join('\n'), {});
+        expect(result.asm.map(line => line.text)).toEqual(['.start', '  LDA #&41', '  RTS']);
+        expect(result.filteredCount).toEqual(1);
+    });
+});

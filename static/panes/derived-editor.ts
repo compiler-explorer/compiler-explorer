@@ -31,14 +31,13 @@ import {
     CompilationResult,
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn} from '../../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../../types/languages.interfaces.js';
-import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as colour from '../colour.js';
 import {type DerivedEditorUpstream, EDITOR_COMPONENT_NAME, type NewPaneStart} from '../components.interfaces.js';
 import {languagesService} from '../services/languages.service.js';
 import {EditorState} from './editor.interfaces.js';
-import {Editor} from './editor.js';
+import {Editor, type ResultLineWithSourcePane} from './editor.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 
 /** What a new pane on a compiler's output starts with: e.g. cppfront's needs its cpp2util.h, and C++20. */
@@ -54,6 +53,23 @@ export function handoffPaneStart(compiler: CompilerInfo): NewPaneStart {
 
 export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstream};
 
+// A diagnostic of the upstream's source, marking the given line of an editor. Its columns are of the text the
+// compiler saw, so it marks the whole line, and its fixes would edit that text.
+function wholeLine({tag, ...rest}: ResultLineWithSourcePane, line: number): ResultLineWithSourcePane {
+    return {
+        ...rest,
+        tag: {
+            ...unwrap(tag),
+            file: undefined,
+            line,
+            column: undefined,
+            endline: undefined,
+            endcolumn: undefined,
+            fixes: undefined,
+        },
+    };
+}
+
 /**
  * A read-only editor whose source is the hand-off of an upstream compiler pane. Compilers and executors on it are
  * ordinary panes: they start with the libraries and options the upstream's output needs, and show the upstream's error
@@ -61,19 +77,24 @@ export type DerivedEditorPaneState = EditorState & {upstream: DerivedEditorUpstr
  *
  * When the hand-off maps its lines to the upstream's source (cppfront's #line directives), the compilers on this editor
  * report lines of that source too. So lines to and from them are in the upstream source's numbering, and this editor
- * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own.
+ * maps them to its own lines, and passes highlights and colours on between the upstream panes and its own. It also
+ * passes its compilers' diagnostics of the upstream's source on to the upstream's source editor.
  */
 export class DerivedEditor extends Editor {
     private upstream = 0;
     private upstreamOutput?: string;
     private upstreamName = '';
     private besideMain?: string;
+    // Files the main one includes, which an ordinary editor can't hold.
+    private filesBeside = false;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
     private handoffStart?: NewPaneStart;
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
+    // The diagnostics passed on to the upstream's source editor, by owner, to move or take them back.
+    private passedOn = new Map<string, ResultLineWithSourcePane[]>();
 
     override get isDerived(): boolean {
         return true;
@@ -197,7 +218,12 @@ export class DerivedEditor extends Editor {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
         this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
-        this.upstreamEditorId = editorId;
+        if (editorId !== this.upstreamEditorId) {
+            const passedOn = [...this.passedOn];
+            this.takeBackDiagnostics();
+            this.upstreamEditorId = editorId;
+            for (const [owner, output] of passedOn) this.passOn(owner, output);
+        }
         this.updateTitle();
         if (!compiler) {
             this.showError(`Compiler #${this.upstream} has no compiler selected`);
@@ -224,12 +250,18 @@ export class DerivedEditor extends Editor {
     ): void {
         if (compilerId !== this.upstream) {
             super.onCompileResult(compilerId, compiler, result);
+            if (compiler && this.ourCompilers[compilerId]) {
+                this.passOnDiagnostics(
+                    `${this.id} compiler ${compilerId}`,
+                    this.getAllOutputAndErrors(result, compiler.name, compilerId),
+                );
+            }
             return;
         }
         // checkUpstream has said so.
         if (this.unsupportedOutput()) return;
         const handoff = result.handoff;
-        if (!compiler.handoffLanguage) {
+        if (!canHandOn(compiler)) {
             this.showError(`${compiler.name} can't hand on its output`);
         } else if (!handoff) {
             // A successful result without one is from a request sent before this editor opened: the one it asked for
@@ -248,6 +280,7 @@ export class DerivedEditor extends Editor {
             // Our compilers also take the files beside the main one and link the units, so they have to compile again
             // when only those changed.
             const others = handoff.files.filter(file => file.filename !== handoff.mainFile);
+            this.filesBeside = others.length > 0;
             const besideMain = JSON.stringify([others, handoff.extraUnitsDigest]);
             const besideChanged = besideMain !== this.besideMain;
             this.besideMain = besideMain;
@@ -267,15 +300,17 @@ export class DerivedEditor extends Editor {
     }
 
     private showError(error: string): void {
+        this.takeBackDiagnostics();
         this.upstreamError = error;
         this.lineSources = undefined;
         this.besideMain = undefined;
+        this.filesBeside = false;
         this.show(`<${error}>`);
     }
 
     private show(source: string, force = false): void {
-        // A detached copy of an error message is no use to anyone.
-        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError);
+        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so
@@ -291,35 +326,81 @@ export class DerivedEditor extends Editor {
                 if (this.container?.parent && this.container.layoutManager?.isInitialised) this.container.close();
             });
         } else {
+            if (this.ourCompilers[compilerId]) this.takeBackDiagnostics(`${this.id} compiler ${compilerId}`);
             super.onCompilerClose(compilerId);
         }
     }
 
     // Our compilers report the lines that came from the upstream's source under its name, in its numbering: mark each
     // line here that came from it.
-    override collectOutputWidgets(output: (ResultLine & {sourcePane: string})[]) {
+    override collectOutputWidgets(output: ResultLineWithSourcePane[]) {
         const file = this.lineSources?.file;
         return super.collectOutputWidgets(
             output.flatMap(obj => {
-                const {tag, ...rest} = obj;
-                if (!file || tag?.file !== file) return [obj];
-                const lines = this.linesFrom(tag.line ?? 0);
-                if (lines.length === 0) return [rest];
-                return lines.map(line => ({
-                    ...rest,
-                    // The columns are the upstream source's, so mark the whole line.
-                    tag: {
-                        ...tag,
-                        file: undefined,
-                        line,
-                        column: undefined,
-                        endline: undefined,
-                        endcolumn: undefined,
-                        fixes: undefined,
-                    },
-                }));
+                if (!file || obj.tag?.file !== file) return [obj];
+                const lines = this.linesFrom(obj.tag.line ?? 0);
+                if (lines.length === 0) return [_.omit(obj, 'tag')];
+                return lines.map(line => wholeLine(obj, line));
             }),
         );
+    }
+
+    // The upstream's source is where the user fixes its lines, so our compilers' diagnostics of them go there too.
+    private passOnDiagnostics(owner: string, output: ResultLineWithSourcePane[]): void {
+        const file = this.lineSources?.file;
+        const ofSource = file ? output.filter(obj => obj.tag?.file === file && obj.tag.line) : [];
+        if (ofSource.length > 0)
+            this.passOn(
+                owner,
+                ofSource.map(obj => wholeLine(obj, unwrap(obj.tag?.line))),
+            );
+        else this.takeBackDiagnostics(owner);
+    }
+
+    private passOn(owner: string, output: ResultLineWithSourcePane[]): void {
+        this.passedOn.set(owner, output);
+        this.eventHub.emit('diagnosticsForEditor', this.upstreamEditorId, owner, output);
+    }
+
+    private takeBackDiagnostics(owner?: string): void {
+        for (const passed of owner ? [owner] : [...this.passedOn.keys()]) {
+            if (this.passedOn.delete(passed))
+                this.eventHub.emit('diagnosticsForEditor', this.upstreamEditorId, passed, []);
+        }
+    }
+
+    // Diagnostics of our own lines, from a derived editor further down the chain: mark them, and pass on those of lines
+    // that came from our upstream's source.
+    override onDiagnosticsForEditor(editorId: number, owner: string, output: ResultLineWithSourcePane[]): void {
+        super.onDiagnosticsForEditor(editorId, owner, output);
+        if (editorId !== this.id) return;
+        const lines = this.lineSources?.lines ?? [];
+        const ofSource = output.flatMap(obj => {
+            const line = lines[(obj.tag?.line ?? 0) - 1];
+            return line ? [wholeLine(obj, line)] : [];
+        });
+        if (ofSource.length > 0) this.passOn(owner, ofSource);
+        else this.takeBackDiagnostics(owner);
+    }
+
+    override onExecuteResponse(executorId: number, compiler: CompilerInfo, result: CompilationResult): void {
+        super.onExecuteResponse(executorId, compiler, result);
+        if (this.ourExecutors[executorId]) {
+            this.passOnDiagnostics(
+                `${this.id} executor ${executorId}`,
+                this.executionOutput(executorId, compiler, result),
+            );
+        }
+    }
+
+    override onExecutorClose(id: number): void {
+        if (this.ourExecutors[id]) this.takeBackDiagnostics(`${this.id} executor ${id}`);
+        super.onExecutorClose(id);
+    }
+
+    override close(): void {
+        this.takeBackDiagnostics();
+        super.close();
     }
 
     /** The lines of this editor that came from the given line of the upstream's source. */

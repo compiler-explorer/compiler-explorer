@@ -43,10 +43,6 @@ export class ShaderExplorerCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptions & {env: Record<string, string>},
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         execOptions.customCwd = path.dirname(inputFilename);
 
         const shaderExplorerOutput = await this.exec(compiler, options, execOptions);

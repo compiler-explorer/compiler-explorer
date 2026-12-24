@@ -38,13 +38,14 @@ import {
     parseBenchmarkJson,
     resultsNotice,
 } from '../../../shared/benchmark-results.js';
+import {splitArguments} from '../../../shared/common-utils.js';
 import type {
     CompilationResult,
     CompilerBackendOptions,
     RequestStatus,
     UpstreamRequest,
 } from '../../../types/compilation/compilation.interfaces.js';
-import type {Remote} from '../../../types/compiler.interfaces.js';
+import {canHandOn, type Remote} from '../../../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
@@ -364,7 +365,8 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 .optional()
                 .describe(
                     "Compile the output of the first compiler (e.g. cppfront's C++) with a second one, in the " +
-                        "first compiler's `handoffLanguage` from list_compilers. execute, benchmark, stdin, " +
+                        "first compiler's `handoffLanguage` from list_compilers (or, for one with `handoffFromOptions`, " +
+                        "the language its options pick: -E's source language, or -emit-llvm's LLVM IR). execute, benchmark, stdin, " +
                         'executeArgs, filters and the caps then apply to the second compile, and its result is ' +
                         'returned; if the first compile fails, its errors are returned instead.',
                 ),
@@ -481,11 +483,16 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             };
             if (downstream) {
                 const info = baseCompiler.getInfo();
-                const lang = info.handoffLanguage;
-                if (!lang)
+                if (!canHandOn(info))
                     return toolError(
-                        `Compiler "${resolvedCompilerId}" doesn't hand on its output. \`handoffLanguage\` in list_compilers shows which compilers do.`,
+                        `Compiler "${resolvedCompilerId}" doesn't hand on its output. \`handoffLanguage\` and \`handoffFromOptions\` in list_compilers show which compilers do.`,
                     );
+                // The compiler's configured options come first, as in the compilation.
+                const lang = baseCompiler.getHandoffLanguage([
+                    ...splitArguments(info.options),
+                    ...splitArguments(options || ''),
+                ]);
+                if (typeof lang !== 'string') return toolError(`Compiler "${resolvedCompilerId}": ${lang.error}.`);
                 if (baseCompiler.getRemote())
                     return toolError(
                         `Compiler "${resolvedCompilerId}" runs on another server, so its output can't be handed on.`,

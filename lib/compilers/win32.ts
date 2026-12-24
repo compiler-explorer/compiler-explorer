@@ -201,8 +201,7 @@ export class Win32Compiler extends BaseCompiler {
                         // Fall back to original behavior if file not found
                         return `"${lib}.lib"`;
                     });
-                })
-                .map(([selectedLib, foundVersion]) => selectedLib),
+                }),
         );
     }
 
