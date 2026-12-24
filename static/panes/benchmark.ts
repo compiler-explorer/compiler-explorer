@@ -35,8 +35,6 @@ import {
     applyFilter,
     distinctLabels,
     FOCUS_TITLE,
-    filteredAlike,
-    filterSees,
     IGNORE_TITLE,
     isFiltering,
     type StackFilter,
@@ -46,9 +44,23 @@ import {
 } from '../../shared/benchmark-call-stacks.js';
 import {hostWarning, type PaneDescription, pairRows, paneLabels} from '../../shared/benchmark-compare.js';
 import {
+    type CompareOption,
+    type ComparePick,
+    compareOptions,
+    cpuNsOf,
+    filterCompareNote,
+    menuValue,
+    pickAfterScopeChange,
+    pickedOption,
+    pickFromMenu,
+} from '../../shared/benchmark-function-choice.js';
+import {
     CHANGE_TITLE,
     COMPARE_NONE_LABEL,
     COMPARE_TITLE,
+    type FunctionCompareRow,
+    type FunctionTableRow,
+    type FunctionTableScope,
     functionCompareRows,
     functionTableRows,
     parsePerfFunctions,
@@ -62,7 +74,6 @@ import {
     TOTAL_COST_TITLE_RUN,
     UNLISTED_TIME,
     UNLISTED_TITLE,
-    unclearNote,
 } from '../../shared/benchmark-perf-functions.js';
 import {pprofFile} from '../../shared/benchmark-pprof.js';
 import {
@@ -108,7 +119,7 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {PerfEventOptionName, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
-import type {PerfFunctionsBlock} from '../../types/execution/perf-functions.interfaces.js';
+import type {BenchmarkFunctions, PerfFunctionsBlock} from '../../types/execution/perf-functions.interfaces.js';
 import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getQuickBenchArchive, getQuickBenchPerf} from '../api/api.js';
 import type {StatusWording} from '../compiler-service.js';
@@ -306,14 +317,10 @@ export class Benchmark extends Executor {
     // The line that the box pointed at or pinned in a graph is for.
     private graphLine?: number;
     private scopedPerf?: {all: PerfFunction[]; instructions: [number, number][]; functions: PerfFunction[]};
-    // What the benchmark in perfScope is compared with, function by function: another benchmark of the run, with
-    // THIS_RUN before its name, one of the compared pane's, with OTHER_RUN, or '' for nothing. If not set, the same benchmark in the
-    // compared pane, if there is one.
-    private perfCompare?: string;
-    // Why some benchmarks aren't offered to compare with, if a filter is the reason.
-    private unseenNote?: string;
-    private static readonly THIS_RUN = 'run:';
-    private static readonly OTHER_RUN = 'pane:';
+    // What the benchmark in perfScope is compared with, function by function.
+    private perfCompare: ComparePick = 'same-name';
+    // What the filter keeps from being compared, if anything.
+    private filterNote?: string;
     // The other panes that run programs, by id. Only those with benchmark results can be compared with.
     private otherPanes = new Map<number, OtherPane>();
     private comparePane?: number;
@@ -578,17 +585,14 @@ export class Benchmark extends Executor {
             const before = this.perfScope;
             this.perfScope = String($(e.target).val()) || undefined;
             this.perfWholeRun = this.perfScope === undefined;
-            // Going over to the one it was compared with turns the comparison around.
-            if (before && this.perfCompare === `${Benchmark.THIS_RUN}${this.perfScope}`) {
-                this.perfCompare = `${Benchmark.THIS_RUN}${before}`;
-            }
+            this.perfCompare = pickAfterScopeChange(this.perfCompare, before, this.perfScope);
             this.flameZoom = '';
             this.renderPerf();
         });
         this.resultsRoot.find('.benchmark-compare-pane').on('change', e => {
             const id = String($(e.target).val());
             this.comparePane = id ? Number(id) : undefined;
-            this.perfCompare = undefined;
+            this.perfCompare = 'same-name';
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-perf-view button').on('click', e => {
@@ -642,9 +646,7 @@ export class Benchmark extends Executor {
             this.onUserChange();
         });
         this.resultsRoot.find('.benchmark-perf-compare').on('change', e => {
-            const choice = String($(e.target).val());
-            // The same benchmark in the other pane is what is shown anyway, and then follows the benchmark picked.
-            this.perfCompare = choice === `${Benchmark.OTHER_RUN}${this.perfScope}` ? undefined : choice;
+            this.perfCompare = pickFromMenu(String($(e.target).val()), this.perfScope);
             this.renderPerf();
         });
         // Anywhere in the row, unless that was to select its text. The button is for the keyboard.
@@ -1177,7 +1179,7 @@ export class Benchmark extends Executor {
             this.stacksNote(),
             this.renderSourceCosts(),
             this.functionCompareWarning(),
-            this.unseenNote,
+            this.filterNote,
             this.sharedNameNote(),
         ].filter(Boolean);
         root.find('.benchmark-perf-status').text(notes.join(' '));
@@ -1484,10 +1486,8 @@ export class Benchmark extends Executor {
         return this.scopedPerf.functions;
     }
 
-    // The samples of two benchmarks with one name can't be told apart, so no one time is that of them all.
-    private cpuNsOf(benchmark: string, rows = this.parsed?.rows ?? []): number | undefined {
-        const named = rows.filter(row => row.name === benchmark);
-        return named.length === 1 && !named[0].sharedName ? named[0].cpuTime : undefined;
+    private cpuNsOf(benchmark: string): number | undefined {
+        return cpuNsOf(benchmark, this.parsed?.rows ?? []);
     }
 
     private sharedNameNote(): string | undefined {
@@ -1761,22 +1761,46 @@ export class Benchmark extends Executor {
         };
     }
 
-    // The table of where the samples were taken. A function the annotation has is a button that shows its disassembly.
+    // The table of where the samples were taken, and the menus above it.
     private renderPerfFunctions(block: PerfFunctionsBlock | undefined, annotated: PerfFunction[]): void {
         const root = this.resultsRoot.find('.benchmark-perf-functions').toggleClass('d-none', !block);
-        const body = root.find('tbody').empty();
+        root.find('tbody').empty();
         this.renderPerfGraph(annotated);
-        this.unseenNote = undefined;
-        // Offered only when the server could tell the samples apart for some benchmark.
+        this.filterNote = undefined;
+        const benchmark = block?.benchmarks?.find(entry => entry.name === this.perfScope);
+        this.renderPerfScope(block, benchmark);
+        if (!block) return;
+        const scope = benchmark && {name: benchmark.name, cpuNs: this.cpuNsOf(benchmark.name)};
+        const other = this.renderPerfCompare(block, benchmark?.name);
+        const compared =
+            scope && other ? functionCompareRows(block, annotated, scope, other, other.functions) : undefined;
+        const hasTotals = (benchmark ?? block).functions.some(row => row.total !== undefined);
+        this.renderPerfHeadings(scope, compared && other, hasTotals);
+
+        const number = (text: string) => $('<td class="benchmark-perf-number"/>').text(text);
+        if (compared) {
+            const time = (text: string) => number(text).attr('title', text === UNLISTED_TIME ? UNLISTED_TITLE : '');
+            this.renderPerfRows(compared, row => [time(row.time), time(row.otherTime), number(row.change)]);
+            return;
+        }
+        this.renderPerfRows(functionTableRows(block, annotated, scope), row => [
+            number(row.share),
+            ...(row.time === undefined ? [] : [number(row.time)]),
+            ...(hasTotals ? [number(row.total ?? '')] : []),
+            number(row.samples),
+        ]);
+    }
+
+    // The menu of the benchmarks whose samples the server could tell apart, and how much of the one picked is on show.
+    private renderPerfScope(block: PerfFunctionsBlock | undefined, benchmark: BenchmarkFunctions | undefined): void {
         const benchmarks = block?.benchmarks ?? [];
         this.resultsRoot
             .find('.benchmark-perf-controls')
             .toggleClass('d-none', benchmarks.length === 0 && !block?.lines && !block?.stacks);
-        const scope = benchmarks.find(entry => entry.name === this.perfScope);
-        const shown = scope ?? block;
+        const shown = benchmark ?? block;
         this.resultsRoot.find('.benchmark-stacks-only').toggleClass('d-none', !shown?.stacks);
         this.resultsRoot.find('.benchmark-perf-filtered').toggleClass('d-none', shown?.kept === undefined);
-        if (!block) return;
+        if (!shown) return;
         this.resultsRoot
             .find('.benchmark-perf-scope')
             .toggleClass('d-none', benchmarks.length === 0)
@@ -1785,111 +1809,83 @@ export class Benchmark extends Executor {
             .append($('<option/>').val('').text('Whole run'))
             .append(benchmarks.map(entry => $('<option/>').val(entry.name).text(entry.name)))
             .val(this.perfScope ?? '');
-        const cpuNs = scope && this.cpuNsOf(scope.name);
-        const {kept, samples} = scope ?? block;
+        const percent = ((100 * (shown.kept ?? 0)) / shown.samples).toFixed(1);
         this.resultsRoot
             .find('.benchmark-perf-filtered-text')
-            .text(`Showing ${((100 * (kept ?? 0)) / samples).toFixed(1)}% of ${scope?.name ?? 'the run'}`);
-        // One benchmark's times can be put beside another's, of this run or of the compared pane's: any whose samples and
-        // CPU time are known too.
-        type Choice = {value: string; name: string; cpuNs: number; block: PerfFunctionsBlock; title: string};
+            .text(`Showing ${percent}% of ${benchmark?.name ?? 'the run'}`);
+    }
+
+    // The menu of what the benchmark on show can be compared with. Returns the one that it is.
+    private renderPerfCompare(block: PerfFunctionsBlock, shown: string | undefined): CompareOption | undefined {
         const comparison = this.comparison();
-        const unseen: string[] = scope && !filterSees(scope) ? [scope.name] : [];
-        const choicesOf = (from: PerfFunctionsBlock | undefined, rows: BenchmarkRow[], label?: string): Choice[] =>
-            (from?.benchmarks ?? []).flatMap(entry => {
-                const {name} = entry;
-                const time = this.cpuNsOf(name, rows);
-                if (!from || time === undefined || (!label && name === scope?.name)) return [];
-                if (!scope || !filteredAlike(scope, entry)) {
-                    if (entry.kept !== undefined && scope?.kept !== undefined) unseen.push(name);
-                    return [];
-                }
-                const value = `${label ? Benchmark.OTHER_RUN : Benchmark.THIS_RUN}${name}`;
-                return [{value, name, cpuNs: time, block: from, title: label ? `${name} in ${label}` : name}];
-            });
-        const canCompare = scope && cpuNs !== undefined;
-        const inThisRun = canCompare ? choicesOf(block, this.parsed?.rows ?? []) : [];
-        const inOtherRun =
-            canCompare && comparison && !this.onlyThisFiltered(comparison.functions)
-                ? choicesOf(
-                      comparison.functions && applyFilter(comparison.functions, this.stackFilter()),
-                      comparison.parsed.rows,
-                      comparison.label,
-                  )
-                : [];
-        const comparable = [...inThisRun, ...inOtherRun];
-        this.unseenNote =
-            canCompare && unseen.length > 0 && this.perfViewShown === 'table'
-                ? `With this filter on, ${[...new Set(unseen)].join(', ')} can't be compared: too many of the call stacks are too rare to be listed.`
-                : undefined;
-        const chosen = (value: string) => comparable.find(choice => choice.value === value);
-        const other =
-            this.perfCompare === ''
-                ? undefined
-                : (chosen(this.perfCompare ?? '') ?? chosen(`${Benchmark.OTHER_RUN}${scope?.name}`));
-        const otherPart = other?.block.benchmarks?.find(entry => entry.name === other.name);
-        if (other && otherPart?.kept !== undefined && this.perfViewShown === 'table') {
-            this.unseenNote ??= unclearNote(otherPart, 'The filter', ` of ${other.title}`);
-        }
-        const optionsOf = (choices: Choice[]) =>
-            choices.map(choice => $('<option/>').val(choice.value).text(`vs ${choice.name}`));
+        // Filtering the other run takes a while, so only if there is something to compare it with.
+        const timed = shown !== undefined && this.cpuNsOf(shown) !== undefined;
+        const functions = timed ? comparison?.functions : undefined;
+        const options = compareOptions(
+            shown,
+            {functions: block, rows: this.parsed?.rows ?? []},
+            comparison && functions && !this.onlyThisFiltered(functions)
+                ? {
+                      functions: applyFilter(functions, this.stackFilter()),
+                      rows: comparison.parsed.rows,
+                      label: comparison.label,
+                  }
+                : undefined,
+        );
+        const picked = pickedOption(options, this.perfCompare, shown);
+        // Only the table can show a comparison.
+        const inTable = this.perfViewShown === 'table';
+        if (inTable) this.filterNote = filterCompareNote(options, picked);
+        const entriesOf = (of: CompareOption[]) =>
+            of.map(option => $('<option/>').val(menuValue(option)).text(`vs ${option.name}`));
+        const groupOf = (label: string, of: CompareOption[]) =>
+            of.length === 0 ? [] : [$('<optgroup/>').attr('label', label).append(entriesOf(of))];
+        const {thisRun, otherRun} = options;
         this.resultsRoot
             .find('.benchmark-perf-compare')
-            // Only the table can show it.
-            .toggleClass('d-none', comparable.length === 0 || this.perfViewShown !== 'table')
+            .toggleClass('d-none', !inTable || thisRun.length + otherRun.length === 0)
             .attr('title', COMPARE_TITLE)
             .empty()
             .append($('<option/>').val('').text(COMPARE_NONE_LABEL))
             .append(
-                inOtherRun.length === 0
-                    ? optionsOf(inThisRun)
-                    : [
-                          ...(inThisRun.length > 0
-                              ? [$('<optgroup label="This run"/>').append(optionsOf(inThisRun))]
-                              : []),
-                          $('<optgroup/>')
-                              .attr('label', comparison?.label ?? '')
-                              .append(optionsOf(inOtherRun)),
-                      ],
+                otherRun.length === 0
+                    ? entriesOf(thisRun)
+                    : [...groupOf('This run', thisRun), ...groupOf(comparison?.label ?? '', otherRun)],
             )
-            .val(other?.value ?? '');
-        const compared =
-            scope && other
-                ? functionCompareRows(
-                      block,
-                      annotated,
-                      {name: scope.name, cpuNs},
-                      {name: other.name, cpuNs: other.cpuNs},
-                      other.block,
-                  )
-                : undefined;
-        const hasTotals = (scope ?? block).functions.some(row => row.total !== undefined);
-        root.find('.benchmark-perf-share')
-            .toggleClass('d-none', !!compared)
-            .attr('title', scope ? SHARE_TITLE_BENCHMARK : SHARE_TITLE_RUN);
-        root.find('.benchmark-perf-samples').toggleClass('d-none', !!compared);
-        root.find('.benchmark-perf-time')
-            .toggleClass('d-none', cpuNs === undefined)
-            .text(compared && scope ? scope.name : 'Self time')
-            .attr('title', compared && scope ? `${scope.name}: ${TIME_TITLE}` : TIME_TITLE);
-        root.find('.benchmark-perf-with-calls')
-            .toggleClass('d-none', !!compared || !hasTotals)
-            .attr('title', scope ? TOTAL_COST_TITLE : TOTAL_COST_TITLE_RUN);
-        root.find('.benchmark-perf-other')
-            .toggleClass('d-none', !compared)
+            .val(picked ? menuValue(picked) : '');
+        return picked;
+    }
+
+    // The columns of the table: those of one benchmark or the whole run, or with `other`, of a comparison.
+    private renderPerfHeadings(
+        scope: FunctionTableScope | undefined,
+        other: CompareOption | undefined,
+        hasTotals: boolean,
+    ): void {
+        const heading = (which: string, shown: boolean) =>
+            this.resultsRoot.find(`.benchmark-perf-functions .benchmark-perf-${which}`).toggleClass('d-none', !shown);
+        heading('share', !other).attr('title', scope ? SHARE_TITLE_BENCHMARK : SHARE_TITLE_RUN);
+        heading('samples', !other);
+        heading('time', scope?.cpuNs !== undefined)
+            .text(other && scope ? scope.name : 'Self time')
+            .attr('title', other && scope ? `${scope.name}: ${TIME_TITLE}` : TIME_TITLE);
+        heading('with-calls', !other && hasTotals).attr('title', scope ? TOTAL_COST_TITLE : TOTAL_COST_TITLE_RUN);
+        heading('other', !!other)
             .text(other?.title ?? '')
             .attr('title', other ? `${other.title}: ${TIME_TITLE}` : '');
-        root.find('.benchmark-perf-change')
-            .toggleClass('d-none', !compared)
+        heading('change', !!other)
             .text('Change in self time')
             .attr('title', other ? `Change from ${other.title}: ${CHANGE_TITLE}` : '');
-        const number = (text: string) => $('<td class="benchmark-perf-number"/>').text(text);
-        let labels = new Map<string, string>();
+    }
+
+    // A function the annotation has is a button that shows its disassembly.
+    private renderPerfRows<Row extends FunctionTableRow | FunctionCompareRow>(
+        rows: Row[],
+        numbersOf: (row: Row) => JQuery[],
+    ): void {
         // The rows with nothing in the column before are totals and the rest, not functions.
-        const labelFunctions = (rows: {where: string; label: string}[]) => {
-            labels = distinctLabels(rows.filter(row => row.where !== '').map(row => row.label));
-        };
-        const nameCell = (row: {label: string; title: string; annotated?: number}) => {
+        const labels = distinctLabels(rows.filter(row => row.where !== '').map(row => row.label));
+        const nameCell = (row: Row) => {
             // The name is cut short, so the whole of it is in the tooltip.
             const name = $('<td/>').attr('title', row.title);
             const label = labels.get(row.label) ?? row.label;
@@ -1900,33 +1896,17 @@ export class Benchmark extends Executor {
                     .text(label),
             );
         };
-        const add = (
-            row: {where: string; label: string; title: string; annotated?: number; total?: true | string},
-            numbers: JQuery[],
-        ) => {
-            const tr = $('<tr/>').append(nameCell(row), ...numbers, $('<td/>').text(row.where));
-            tr.toggleClass('benchmark-perf-total', row.total === true);
-            if (row.annotated !== undefined && row.annotated === this.perfFunction) {
-                tr.addClass('benchmark-perf-function-shown');
-            }
-            body.append(tr);
-        };
-        if (compared) {
-            labelFunctions(compared);
-            for (const row of compared) {
-                const unlisted = (text: string) =>
-                    number(text).attr('title', text === UNLISTED_TIME ? UNLISTED_TITLE : '');
-                add(row, [unlisted(row.time), unlisted(row.otherTime), number(row.change)]);
-            }
-            return;
-        }
-        const rows = functionTableRows(block, annotated, scope && {name: scope.name, cpuNs});
-        labelFunctions(rows);
-        for (const row of rows) {
-            const total = hasTotals ? [number(row.total ?? '')] : [];
-            const time = row.time === undefined ? [] : [number(row.time)];
-            add(row, [number(row.share), ...time, ...total, number(row.samples)]);
-        }
+        this.resultsRoot.find('.benchmark-perf-functions tbody').append(
+            rows.map(row =>
+                $('<tr/>')
+                    .append(nameCell(row), ...numbersOf(row), $('<td/>').text(row.where))
+                    .toggleClass('benchmark-perf-total', row.total === true)
+                    .toggleClass(
+                        'benchmark-perf-function-shown',
+                        row.annotated !== undefined && row.annotated === this.perfFunction,
+                    ),
+            ),
+        );
     }
 
     private static perfDecorations(fn: PerfFunction): monaco.editor.IModelDeltaDecoration[] {
