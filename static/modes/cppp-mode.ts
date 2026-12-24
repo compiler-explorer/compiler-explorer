@@ -113,6 +113,9 @@ function definition(): monaco.languages.IMonarchLanguage {
         'xor_eq',
     ]);
 
+    // Monaco reads the text of a string in an [[attribute]] as code, so a URL in one starts a comment.
+    cppp.tokenizer.annotation.unshift([/"([^"\\]|\\.)*$/, 'string.invalid'], [/"/, 'string', '@string']);
+
     return cppp;
 }
 
