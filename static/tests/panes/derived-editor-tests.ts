@@ -102,14 +102,9 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toBeUndefined();
         // What its panes send in place of the hand-off: the upstream's request, which the server compiles again.
         const {bypassCache, ...sent} = upstreamRequest;
-        const request = () => ({source: 'hand-off', compiler: 'g++', options: {compilerOptions: {}}}) as any;
-        const local = request();
-        editor.useUpstream(local, {} as CompilerInfo);
-        expect(local).toMatchObject({source: '', options: {compilerOptions: {upstream: sent}}});
-        // A remote server hasn't the upstream's compiler, so it's sent the hand-off.
-        const remote = request();
-        editor.useUpstream(remote, {remote: {}} as CompilerInfo);
-        expect(remote).toEqual(request());
+        const request = {source: 'hand-off', compiler: 'g++', options: {compilerOptions: {}}} as any;
+        editor.useUpstream(request);
+        expect(request).toMatchObject({source: '', options: {compilerOptions: {upstream: sent}}});
     });
 
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {

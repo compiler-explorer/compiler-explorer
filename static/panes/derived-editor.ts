@@ -188,9 +188,9 @@ export class DerivedEditor extends Editor {
     }
 
     // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
-    // back. A remote compiler's server hasn't the upstream's compiler, so it gets the hand-off itself.
-    override useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {
-        if (!this.upstreamRequest || this.upstreamError || compiler?.remote) return;
+    // back. That's our server even for a remote compiler: it passes the result on.
+    override useUpstream(request: CompilationRequest): void {
+        if (!this.upstreamRequest || this.upstreamError) return;
         request.source = '';
         request.options.compilerOptions.upstream = this.upstreamRequest;
     }

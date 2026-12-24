@@ -385,7 +385,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     /** Lets a derived editor have a pane's request name its upstream's compile in place of sending the source. */
-    useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {}
+    useUpstream(request: CompilationRequest): void {}
 
     /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
     newPaneStart(): NewPaneStart | undefined {

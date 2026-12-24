@@ -735,24 +735,75 @@ export class CompileHandler implements ICompileHandler {
             // Both the hand-off and the upstream's source look like the main source, so keep their names apart.
             if (upstreamFile) filters = {...filters, dontMaskFilenames: true};
         }
-        const result = await compiler.compile(
-            source,
-            request.options,
-            backendOptions,
-            filters,
-            bypassCache,
-            request.tools,
-            request.executeParameters,
-            request.libraries,
-            files,
-            onWaiting,
-            asUpstream,
-        );
+        const remote = compiler.getRemote();
+        const result = remote
+            ? await CompileHandler.compileOnRemote(
+                  env,
+                  remote,
+                  compiler,
+                  {...request, source, backendOptions, filters, bypassCache},
+                  files,
+                  onWaiting,
+              )
+            : await compiler.compile(
+                  source,
+                  request.options,
+                  backendOptions,
+                  filters,
+                  bypassCache,
+                  request.tools,
+                  request.executeParameters,
+                  request.libraries,
+                  files,
+                  onWaiting,
+                  asUpstream,
+              );
         if (!upstreamFile) return result;
         const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
         const renumbered = renumber(result);
         if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
         return renumbered;
+    }
+
+    /**
+     * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
+     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
+     */
+    private static async compileOnRemote(
+        env: CompilationEnvironment,
+        remote: Remote,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+    ): Promise<CompilationResult> {
+        const body = {
+            source: request.source,
+            lang: compiler.lang.id,
+            bypassCache: request.bypassCache,
+            files,
+            options: {
+                userArguments: request.options,
+                compilerOptions: request.backendOptions,
+                filters: request.filters,
+                tools: request.tools,
+                executeParameters: request.executeParameters,
+                libraries: request.libraries,
+            },
+        };
+        // From here this request needs no worker thread.
+        onWaiting?.();
+        const response = await fetch(`${remote.target}${remote.path}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+        });
+        if (!response.ok)
+            throw new Error(
+                `${compiler.getInfo().name}'s server answered ${response.status}: ${await response.text()}`,
+            );
+        return (await response.json()) as CompilationResult;
     }
 
     /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
@@ -1070,7 +1121,8 @@ export class CompileHandler implements ICompileHandler {
         }
 
         const remote = compiler.getRemote();
-        if (remote) {
+        // We resolve an upstream for the remote, which can't, then send it the result.
+        if (remote && !(req.is('json') && req.body?.options?.compilerOptions?.upstream)) {
             this.proxyToRemote(req, res, next, remote.target, remote.path);
             return;
         }
@@ -1094,17 +1146,20 @@ export class CompileHandler implements ICompileHandler {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        this.compileCounter.inc({language: compiler.lang.id});
-        this.compilerEnv.statsNoter.noteCompilation(
-            compiler.getInfo().id,
-            withDefaultFilters(parsedRequest, compiler),
-            files as FiledataPair[],
-            KnownBuildMethod.Compile,
-        );
+        // A remote compiler's server counts its own compiles.
+        if (!remote) {
+            this.compileCounter.inc({language: compiler.lang.id});
+            this.compilerEnv.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files as FiledataPair[],
+                KnownBuildMethod.Compile,
+            );
+        }
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
-                if (result.didExecute || result.execResult?.didExecute)
+                if (!remote && (result.didExecute || result.execResult?.didExecute))
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user

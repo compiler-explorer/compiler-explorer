@@ -786,6 +786,27 @@ describe('Compiler tests', () => {
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
         });
 
+        it('resolves the upstream for a remote compiler, and sends it the result', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
+                return this.getInfo().id === 'down' ? {target: 'http://remote.invalid', path: '/down/compile'} : null;
+            } as any);
+            const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({code: 0, asm: [{text: 'x'}]}));
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            const [url, init] = sent.mock.calls[0];
+            expect(url).toEqual('http://remote.invalid/down/compile');
+            const remoteRequest = JSON.parse(String(init?.body));
+            expect(remoteRequest).toMatchObject({
+                source: 'handed on',
+                files: [
+                    {filename: 'own.h', contents: 'own'},
+                    {filename: 'out.c', contents: 'unit'},
+                ],
+            });
+            expect(remoteRequest.options.compilerOptions).toEqual({extraUnits: ['out.c']});
+            expect(body.asm).toEqual([{text: 'x'}]);
+        });
+
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
             const handoff = {
                 lang: 'b',
