@@ -71,6 +71,7 @@ export function pairPassDumps(dumps: PassDump[]): Pass[] {
     const passes: Pass[] = [];
     for (let i = 0; i < dumps.length; i++) {
         const dump = dumps[i];
+        const {passName, machine = false} = dump;
         let before: ResultLine[] = [];
         let after: ResultLine[] = [];
         if (dump.when === 'after') {
@@ -80,9 +81,9 @@ export function pairPassDumps(dumps: PassDump[]): Pass[] {
             const nextDump = dumps[i + 1];
             if (nextDump?.when === 'after') {
                 assert(
-                    dump.passName === withoutInvalidated(nextDump.passName),
+                    passName === withoutInvalidated(nextDump.passName),
                     'Dumps of different passes',
-                    dump.passName,
+                    passName,
                     nextDump.passName,
                 );
                 assert(dump.machine === nextDump.machine);
@@ -97,9 +98,9 @@ export function pairPassDumps(dumps: PassDump[]): Pass[] {
         // the before text, ensuring the first MIR pass appears when
         // inconsequential passes are filtered away.
         const previousPass = passes.at(-1);
-        if (previousPass && previousPass.machine !== !!dump.machine) before = previousPass.after;
+        if (previousPass && previousPass.machine !== machine) before = previousPass.after;
 
-        passes.push(makePass(dump.passName, before, after, dump.machine));
+        passes.push(makePass(passName, before, after, machine));
     }
     return passes;
 }

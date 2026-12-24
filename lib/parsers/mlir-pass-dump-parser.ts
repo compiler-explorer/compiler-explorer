@@ -106,12 +106,12 @@ export class MlirPassDumpParser {
 
         // We don't work out which function a pass in a full module dump ran on, so all of them go in one entry
         const passDumpsByFunction = optPipelineOptions.fullModule
-            ? {'<Full Module>': passDumps}
-            : Object.groupBy(passDumps, dump => this.getFunctionName(dump));
+            ? new Map([['<Full Module>', passDumps]])
+            : Map.groupBy(passDumps, dump => this.getFunctionName(dump));
 
         const results: OptPipelineResults = {};
-        for (const [functionName, dumps] of Object.entries(passDumpsByFunction)) {
-            results[functionName] = this.matchPassDumps(dumps!);
+        for (const [functionName, dumps] of passDumpsByFunction) {
+            results[functionName] = this.matchPassDumps(dumps);
         }
         return results;
     }

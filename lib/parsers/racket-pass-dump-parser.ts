@@ -135,21 +135,12 @@ export class RacketPassDumpParser {
         return rawPasses;
     }
 
-    associatePassDumpsWithGroups(passDumps: PassDump[]) {
-        const passDumpsByGroup: Record<string, PassDump[]> = {};
-        for (const pass of passDumps) {
-            passDumpsByGroup[pass.group] ??= [];
-            passDumpsByGroup[pass.group].push(pass);
-        }
-        return passDumpsByGroup;
-    }
-
-    matchPassDumps(passDumpsByGroup: Record<string, PassDump[]>) {
+    matchPassDumps(passDumpsByGroup: Map<string, PassDump[]>) {
         // We have collected output for each step
         // grouped by module and linklet name
         // We now assemble them into before / after pairs
         const finalOutput: OptPipelineResults = {};
-        for (const [group, passDumps] of Object.entries(passDumpsByGroup)) {
+        for (const [group, passDumps] of passDumpsByGroup) {
             finalOutput[group] = passDumps.map(({header, lines}, i) =>
                 makePass(header, passDumps[i - 1]?.lines ?? [], lines),
             );
@@ -159,7 +150,7 @@ export class RacketPassDumpParser {
 
     process(output: ResultLine[]) {
         const rawPasses = this.breakdownOutputIntoPassDumps(output);
-        const passDumpsByGroup = this.associatePassDumpsWithGroups(rawPasses);
+        const passDumpsByGroup = Map.groupBy(rawPasses, pass => pass.group);
         // Match before / after pass dumps and we're done
         return this.matchPassDumps(passDumpsByGroup);
     }

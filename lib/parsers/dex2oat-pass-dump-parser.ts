@@ -23,15 +23,15 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
-import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
 import {logger} from '../logger.js';
-import {pairPassDumps} from './pass-dump.js';
+import {type PassDump, pairPassDumps} from './pass-dump.js';
 
-type PassDump = {
-    name: string;
-    lines: ResultLine[];
-};
+function parsePassName(name: string): Pick<PassDump, 'passName' | 'when'> {
+    const match = name.match(/^(.*) \((before|after)\)$/);
+    assert(match, 'Unexpected pass name', name);
+    return {passName: match[1], when: match[2] === 'before' ? 'before' : 'after'};
+}
 
 export class Dex2OatPassDumpParser {
     nameRegex: RegExp;
@@ -84,7 +84,7 @@ export class Dex2OatPassDumpParser {
                     match = l.match(this.nameRegex);
 
                     passName = match![1];
-                    functionsToPassDumps[functionName!].push({name: passName, lines: []});
+                    functionsToPassDumps[functionName!].push({...parsePassName(passName), lines: []});
                 } else if (inOptPass) {
                     const passDump = functionsToPassDumps[functionName!].pop();
 
@@ -195,13 +195,7 @@ export class Dex2OatPassDumpParser {
     mergeBeforeAfterPassDumps(functionsToPassDumps: Record<string, PassDump[]>) {
         const finalOutput: OptPipelineResults = {};
         for (const [functionName, passDumps] of Object.entries(functionsToPassDumps)) {
-            finalOutput[functionName] = pairPassDumps(
-                passDumps.map(({name, lines}) => {
-                    const match = name.match(/^(.*) \((before|after)\)$/);
-                    assert(match, 'Unexpected pass name', name);
-                    return {passName: match[1], when: match[2] === 'before' ? 'before' : 'after', lines};
-                }),
-            );
+            finalOutput[functionName] = pairPassDumps(passDumps);
         }
         return finalOutput;
     }
