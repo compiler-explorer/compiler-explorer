@@ -767,7 +767,7 @@ export class CompileHandler implements ICompileHandler {
 
     /**
      * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
-     * upstream's compiler. Any other request for a remote compiler is proxied without being parsed.
+     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
      */
     private static async compileOnRemote(
         env: CompilationEnvironment,
@@ -793,19 +793,17 @@ export class CompileHandler implements ICompileHandler {
         };
         // From here this request needs no worker thread.
         onWaiting?.();
-        const name = compiler.getInfo().name;
-        try {
-            const response = await fetch(`${remote.target}${remote.path}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
-            });
-            if (!response.ok) return failedResult(`<${name}'s server answered ${response.status}>`);
-            return (await response.json()) as CompilationResult;
-        } catch (error) {
-            return failedResult(`<${name}'s server couldn't be reached: ${(error as Error).message}>`);
-        }
+        const response = await fetch(`${remote.target}${remote.path}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+        });
+        if (!response.ok)
+            throw new Error(
+                `${compiler.getInfo().name}'s server answered ${response.status}: ${await response.text()}`,
+            );
+        return (await response.json()) as CompilationResult;
     }
 
     /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
@@ -1148,13 +1146,16 @@ export class CompileHandler implements ICompileHandler {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        this.compileCounter.inc({language: compiler.lang.id});
-        this.compilerEnv.statsNoter.noteCompilation(
-            compiler.getInfo().id,
-            withDefaultFilters(parsedRequest, compiler),
-            files as FiledataPair[],
-            KnownBuildMethod.Compile,
-        );
+        // A remote compiler's server counts its own compiles.
+        if (!remote) {
+            this.compileCounter.inc({language: compiler.lang.id});
+            this.compilerEnv.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files as FiledataPair[],
+                KnownBuildMethod.Compile,
+            );
+        }
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
