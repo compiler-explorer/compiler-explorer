@@ -24,7 +24,6 @@
 
 import {constants} from 'node:fs';
 import * as fs from 'node:fs/promises';
-import path from 'node:path';
 
 import type {LineSamples} from '../../types/execution/perf-functions.interfaces.js';
 import * as exec from '../exec.js';
@@ -268,17 +267,13 @@ export async function codeAtOffsets(
             limit.onTimeout();
             return withoutLines;
         }
-        const looksUp = exec.execute(
-            perf.addr2linePath,
-            ['-a', '-i', '-f', '-e', path.join(homeDir, path.basename(executable))],
-            {
-                customCwd: homeDir,
-                appHome: homeDir,
-                timeoutMs,
-                maxOutput: MAX_LINES_OUTPUT,
-                input: [...wanted].map(address => `0x${address.toString(16)}\n`).join(''),
-            },
-        );
+        const looksUp = exec.execute(perf.addr2linePath, ['-a', '-i', '-f', '-e', executable], {
+            customCwd: homeDir,
+            appHome: homeDir,
+            timeoutMs,
+            maxOutput: MAX_LINES_OUTPUT,
+            input: [...wanted].map(address => `0x${address.toString(16)}\n`).join(''),
+        });
         const found = await looksUp.catch(e => {
             logger.warn('Could not run addr2line:', e);
             if (couldStartLater(e)) limit.onTimeout();

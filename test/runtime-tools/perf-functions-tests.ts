@@ -516,6 +516,7 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             cxxfilt: Partial<UnprocessedExecResult> = {},
             name = 'inner()',
             annotation: string | undefined = 'an annotation',
+            file = 'bench',
         ) => {
             vi.spyOn(exec, 'execute').mockImplementation(async (command, args, options) => {
                 const input = String(options.input ?? '').trim();
@@ -542,7 +543,7 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             lastResult = result;
             await addPerfFunctions(
                 result,
-                `${home}/bench`,
+                `${home}/${file}`,
                 home,
                 {...settings, callGraph},
                 1500,
@@ -568,6 +569,14 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             ]);
             const total = (name: string) => block.benchmarks![0].functions.find(row => row.name === name)?.total;
             expect([total('inner()'), total('BM_One(benchmark::State&)')]).toEqual([60, 60]);
+        });
+
+        it("looks for the lines where a project's build put the program", async () => {
+            await fs.mkdir(`${home}/build`);
+            await fs.rename(`${home}/bench`, `${home}/build/bench`);
+            await run('fp', {}, 'inner()', 'an annotation', 'build/bench');
+            const lookup = vi.mocked(exec.execute).mock.calls.find(([command]) => command === settings.addr2linePath)!;
+            expect(lookup[1].at(-1)).toBe(`${home}/build/bench`);
         });
 
         it("tells the samples at each of the annotation's instructions, and the line each is for", async () => {
