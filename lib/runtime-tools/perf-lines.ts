@@ -25,6 +25,7 @@
 import {constants} from 'node:fs';
 import * as fs from 'node:fs/promises';
 
+import {type Flow, flowOf, isPadding, jumpTarget} from '../../shared/disassembly.js';
 import type {LineSamples} from '../../types/execution/perf-functions.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
@@ -107,13 +108,8 @@ export function parseInlinedFrames(text: string): Map<number, InlinedFrame[]> {
     return found;
 }
 
-// `   71.20 :   caa0:   add    rsi,0x4`, and the address a jump goes to: `jne    ca80 <f()+0x120>`.
+// `   71.20 :   caa0:   add    rsi,0x4`
 const INSTRUCTION = /^\s*(\d+\.\d+)\s+:\s+([0-9a-f]+):\s+(\S.*)$/;
-const JUMP = /^(j\w+)\s+(?:0x)?([0-9a-f]+)\b/;
-// Nothing runs on from these into the next instruction.
-const NO_FALL_THROUGH = /^(?:jmp|ret|ud2|hlt)\b/;
-// Between two pieces of code, to have the second start at a round address.
-const PADDING = /^(?:(?:data16|cs)\s+)*(?:nop\w*|int3)\b|^xchg\s+ax,ax$/;
 // How far back to look for samples, to tell whether an instruction is in code that is run a lot.
 const HEAT_WINDOW = 8;
 
@@ -128,14 +124,17 @@ export function precedingInstructions(annotation: string): Map<number, number> {
     type Instruction = {address: number; percent: number; text: string};
     const resolve = (code: Instruction[]) => {
         const indexOf = new Map(code.map((instruction, i) => [instruction.address, i]));
-        const before = code.map((_, i): number[] => (i > 0 && !NO_FALL_THROUGH.test(code[i - 1].text) ? [i - 1] : []));
+        const flows = code.map(({text}) => flowOf(text));
+        const runsOn = (flow: Flow | undefined) => flow === 'on' || flow === 'maybe';
+        const before = code.map((_, i): number[] => (runsOn(flows[i - 1]) ? [i - 1] : []));
         code.forEach(({text}, i) => {
-            const target = indexOf.get(Number.parseInt(JUMP.exec(text)?.[2] ?? '', 16));
+            if (flows[i] !== 'always' && flows[i] !== 'maybe') return;
+            const target = indexOf.get(Number.parseInt(jumpTarget(text) ?? '', 16));
             if (target !== undefined) before[target].push(i);
         });
         // Padding that nothing runs into runs into nothing.
         code.forEach(({text}, i) => {
-            if (before[i].length === 0 && PADDING.test(text) && before[i + 1]?.[0] === i) before[i + 1].shift();
+            if (before[i].length === 0 && isPadding(text) && before[i + 1]?.[0] === i) before[i + 1].shift();
         });
         const heatOf = (i: number) =>
             Math.max(...code.slice(Math.max(0, i - HEAT_WINDOW + 1), i + 1).map(instruction => instruction.percent));

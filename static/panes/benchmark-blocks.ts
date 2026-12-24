@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {shortName} from '../../shared/benchmark-call-stacks.js';
+import {flowOf, isPadding, jumpTarget, PREFIXES} from '../../shared/disassembly.js';
 import type {PerfFunction, PerfLine} from './quick-bench-perf.js';
 
 // Splits a function's disassembly into basic blocks, runs of instructions with no jump into or out of the middle, and
@@ -48,37 +49,12 @@ export type BlockEdge = {from: string; to: string; kind: 'taken' | 'not-taken' |
 
 export type BlockGraph = {blocks: BasicBlock[]; edges: BlockEdge[]};
 
-type Flow = 'on' | 'end' | 'always' | 'maybe';
-
-const PREFIXES = /^(?:(?:bnd|notrack|rep\w*|data16|addr32|[c-gs]s)\s+)+/;
-const COMMENT = /\s+(?:# |\/\/).*$/;
-const TARGET = /(?:^|[\s,])(?:0x)?([\da-f]+)(?:\s+<.*>)?$/;
-const PADDING = /^(?:(?:data16|addr32|[c-gs]s)\s+)*(?:nop\w*|int3)\b|^xchg\s+%?ax,\s*%?ax$/;
-
-// x86 and AArch64, in either of x86's syntaxes.
-function flowOf(text: string): Flow {
-    const op = text.replace(PREFIXES, '').split(/[\s,]/, 1)[0];
-    if (/^(?:jmpq?|b|br|braaz?|brabz?)$/.test(op)) return 'always';
-    if (/^(?:j[a-z]+|loop\w*|bc?\.[a-z]+|cbn?z|tbn?z)$/.test(op)) return 'maybe';
-    if (/^(?:ret[a-z]*|ud[0-9f][a-z]*|hlt|brk)$/.test(op)) return 'end';
-    return 'on';
-}
-
-function targetOf(text: string): string | undefined {
-    const operands = text
-        .replace(PREFIXES, '')
-        .replace(COMMENT, '')
-        .trim()
-        .replace(/^\S+\s*/, '');
-    return TARGET.exec(operands)?.[1];
-}
-
 export function basicBlocks(fn: PerfFunction): BlockGraph {
     const all = fn.lines.flatMap(({address, percent, text}, index) =>
         address === undefined ? [] : [{address, percent: percent ?? 0, text, index}],
     );
-    const jumpedTo = new Set(all.map(({text}) => (flowOf(text) === 'on' ? undefined : targetOf(text))));
-    const isIdlePadding = ({text, percent}: Instruction) => PADDING.test(text) && percent === 0;
+    const jumpedTo = new Set(all.map(({text}) => (flowOf(text) === 'on' ? undefined : jumpTarget(text))));
+    const isIdlePadding = ({text, percent}: Instruction) => isPadding(text) && percent === 0;
     while (all.length > 1 && isIdlePadding(all[all.length - 1]) && !jumpedTo.has(all[all.length - 1].address)) {
         all.pop();
     }
@@ -86,7 +62,7 @@ export function basicBlocks(fn: PerfFunction): BlockGraph {
     const at = new Map(all.map(({address}, i) => [address, i]));
     const flows = all.map(({text}) => flowOf(text));
     const targets = all.map(({text}, i) =>
-        flows[i] === 'always' || flows[i] === 'maybe' ? targetOf(text) : undefined,
+        flows[i] === 'always' || flows[i] === 'maybe' ? jumpTarget(text) : undefined,
     );
     const starts = new Set([0]);
     for (const [i, flow] of flows.entries()) {

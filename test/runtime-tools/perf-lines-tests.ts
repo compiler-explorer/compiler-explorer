@@ -122,6 +122,29 @@ describe('The source lines of samples', () => {
         }
     });
 
+    it('finds what ran before in AArch64 code', () => {
+        const code = [
+            ['0.00', '8', 'b.lt\t0x2c <f+0x2c>'],
+            ['5.00', 'c', 'ldr\td1, [x0], #0x8'],
+            ['1.00', '10', 'fsqrt\td2, d1'],
+            ['60.00', '14', 'fneg\td3, d1'],
+            ['1.00', '20', 'subs\tx1, x1, #0x1'],
+            ['1.00', '28', 'b.ne\tc <f+0xc>  // b.any'],
+            ['0.00', '2c', 'ret'],
+            ['0.00', '30', 'mov\tx0, x1'],
+            ['0.00', '34', 'b\t3c <f+0x3c>'],
+            ['0.00', '38', 'brk\t#0x1'],
+            ['0.00', '3c', 'ret'],
+        ];
+        const preceding = precedingInstructions(code.map(row => `  ${row[0]} :   ${row[1]}:   ${row[2]}`).join('\n'));
+        expect(preceding.get(0x14)).toBe(0x10);
+        // The end of the loop.
+        expect(preceding.get(0xc)).toBe(0x28);
+        expect(preceding.has(0x30)).toBe(false);
+        expect(preceding.has(0x38)).toBe(false);
+        expect(preceding.get(0x3c)).toBe(0x34);
+    });
+
     it('reads where the file is loaded, which need not be where it is in the file', () => {
         const head = Buffer.alloc(64 + 2 * 56);
         Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]).copy(head);
