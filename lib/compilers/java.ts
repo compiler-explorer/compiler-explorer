@@ -46,6 +46,9 @@ import {logger} from '../logger.js';
 import * as utils from '../utils.js';
 import {JavaParser} from './argument-parsers.js';
 
+// Matches the line javap starts a class with, such as `public final class Hello<T> {`
+const classHeaderRegex = /^(?:[\w-]+ )*(?:class|interface) ([^\s<{]+)/m;
+
 export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCompiler {
     static get key() {
         return 'java';
@@ -106,6 +109,47 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         return classes;
     }
 
+    // javap only prints a class's annotations with `-v`, after the closing `}` of the class. As `-v` prints a lot more
+    // that we don't show, use it only for the class files that have annotations, and pick those out.
+    // Returns the annotation tables by class name.
+    async getClassAnnotations(dirPath: string, classFiles: string[], maxSize: number): Promise<Map<string, string>> {
+        const annotations = new Map<string, string>();
+        // Other JVM languages keep compiler metadata in annotations, which would only be noise
+        if (this.lang.id !== 'java') return annotations;
+
+        const annotatedFiles: string[] = [];
+        for (const classFile of classFiles) {
+            // The names of the attributes a class file uses are in its constant pool as plain text
+            const contents = await fs.readFile(path.join(dirPath, classFile));
+            if (/Runtime(?:Inv|V)isibleAnnotations/.test(contents.toString('latin1'))) annotatedFiles.push(classFile);
+        }
+        if (annotatedFiles.length === 0) return annotations;
+
+        const objResult = await this.exec(
+            this.compiler.objdumper,
+            [...this.compiler.objdumperArgs, '-v', '-p', ...annotatedFiles],
+            {maxOutput: maxSize, customCwd: dirPath},
+        );
+        let className = '';
+        let inClassBody = false;
+        let inAnnotations = false;
+        let previousLine = '';
+        for (const line of utils.splitLines(objResult.stdout)) {
+            if (/^\s+minor version: /.test(line)) {
+                className = previousLine.match(classHeaderRegex)?.[1] ?? '';
+            } else if (line.startsWith('{')) {
+                inClassBody = true;
+            } else if (line.startsWith('}')) {
+                inClassBody = false;
+            } else if (!inClassBody) {
+                if (/^\S/.test(line)) inAnnotations = /^Runtime(?:Inv|V)isibleAnnotations:/.test(line);
+                if (inAnnotations) annotations.set(className, `${annotations.get(className) ?? ''}${line.trimEnd()}\n`);
+            }
+            previousLine = line;
+        }
+        return annotations;
+    }
+
     override async objdump(outputFilename: string, result: any, maxSize: number) {
         const dirPath = path.dirname(outputFilename);
         const files = await this.readdir(dirPath);
@@ -137,7 +181,11 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             customCwd: dirPath,
         });
 
-        result.asm = this.splitJavapClasses(objResult.stdout).map(text => ({text}));
+        const annotations = await this.getClassAnnotations(dirPath, classFiles, maxSize);
+        result.asm = this.splitJavapClasses(objResult.stdout).map(text => {
+            const className = text.match(classHeaderRegex)?.[1] ?? '';
+            return {text: text + (annotations.get(className) ?? '')};
+        });
         if (objResult.code === 0) {
             result.objdumpTime = objResult.execTime;
         } else {
@@ -221,7 +269,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             // In case of multiple candidates, we'll just take the first one, preferring those every JDK can run.
             let relaxedMainClass: string | undefined;
             for (const javapClass of this.splitJavapClasses(objResult.stdout)) {
-                const header = javapClass.match(/^(?:[\w-]+ )*(?:class|interface) ([^\s<{]+)/m);
+                const header = javapClass.match(classHeaderRegex);
                 if (!header) continue;
                 const [classHeader, className] = header;
                 if (this.mainRegex.test(javapClass)) return className;

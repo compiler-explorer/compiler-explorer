@@ -247,6 +247,28 @@ describe('javap invocation', () => {
         expect(result.asm).toEqual([{text: firstClass}, {text: '<No output: javap returned 1>'}]);
     });
 
+    it('adds the annotations of a class after it', async () => {
+        const compiler = new JavaCompiler(javapInfo, env);
+        const dirPath = makeClassDir('ZFirstClass.class', 'Hello.class');
+        fs.writeFileSync(path.join(dirPath, 'Hello.class'), '\xca\xfe RuntimeVisibleAnnotations', 'latin1');
+        const folder = 'test/java/class-annotations';
+        const hello = fs.readFileSync(`${folder}/Hello.asm`).toString();
+        const exec = vi
+            .spyOn(compiler, 'exec')
+            .mockResolvedValueOnce(javapResult(firstClass + hello))
+            .mockResolvedValueOnce(javapResult(fs.readFileSync(`${folder}/Hello.verbose.asm`).toString()));
+
+        const result = await compiler.objdump(path.join(dirPath, 'example.class'), {}, 1024);
+
+        expect(exec.mock.calls[1][1]).toEqual(['-v', '-p', 'Hello.class']);
+        const annotations = fs.readFileSync(`${folder}/annotations.asm`).toString();
+        expect(result.asm).toEqual([{text: firstClass}, {text: hello + annotations}]);
+
+        const parsed = await compiler.processAsm(result);
+        const text = parsed.asm.map(line => line.text).join('\n');
+        expect(text.endsWith(`}\n${annotations.trimEnd()}`)).toBe(true);
+    });
+
     it('does not run javap without class files', async () => {
         const compiler = new JavaCompiler(javapInfo, env);
         const dirPath = makeClassDir();
