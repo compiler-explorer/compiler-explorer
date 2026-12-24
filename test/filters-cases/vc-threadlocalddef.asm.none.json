@@ -30,11 +30,11 @@
     },
     {
       "source": null,
-      "text": "PUBLIC  ?g@@3Usafetls@@A                            ; g"
+      "text": "PUBLIC  ?g@@3Usafetls@@A                                ; g"
     },
     {
       "source": null,
-      "text": "PUBLIC  ?h@@3HA                                   ; h"
+      "text": "PUBLIC  ?h@@3HA                                         ; h"
     },
     {
       "source": null,
@@ -42,7 +42,7 @@
     },
     {
       "source": null,
-      "text": "?h@@3HA DD        012345H                       ; h"
+      "text": "?h@@3HA DD      012345H                                 ; h"
     },
     {
       "source": null,
@@ -50,7 +50,7 @@
     },
     {
       "source": null,
-      "text": "?g@@3Usafetls@@A DD 098765H                   ; g"
+      "text": "?g@@3Usafetls@@A DD 098765H                             ; g"
     },
     {
       "source": null,
@@ -62,15 +62,15 @@
     },
     {
       "source": null,
-      "text": "PUBLIC  ?value@safetls@@QEAAHXZ                   ; safetls::value"
+      "text": "PUBLIC  ?value@safetls@@QEAAHXZ                         ; safetls::value"
     },
     {
       "source": null,
-      "text": "PUBLIC  ?func@@YAHXZ                                        ; func"
+      "text": "PUBLIC  ?func@@YAHXZ                                    ; func"
     },
     {
       "source": null,
-      "text": "PUBLIC  ?func2@@YAHXZ                                 ; func2"
+      "text": "PUBLIC  ?func2@@YAHXZ                                   ; func2"
     },
     {
       "source": null,
@@ -281,7 +281,7 @@
     },
     {
       "source": null,
-      "text": "?func@@YAHXZ PROC                                 ; func, COMDAT"
+      "text": "?func@@YAHXZ PROC                                       ; func, COMDAT"
     },
     {
       "source": null,
@@ -300,7 +300,7 @@
         "file": null,
         "line": 16
       },
-      "text": "        sub     rsp, 40                             ; 00000028H"
+      "text": "        sub     rsp, 40                                 ; 00000028H"
     },
     {
       "source": null,
@@ -311,7 +311,7 @@
         "file": null,
         "line": 17
       },
-      "text": "        mov     eax, OFFSET FLAT:?g@@3Usafetls@@A ; g"
+      "text": "        mov     eax, OFFSET FLAT:?g@@3Usafetls@@A       ; g"
     },
     {
       "source": {
@@ -353,7 +353,7 @@
         "file": null,
         "line": 17
       },
-      "text": "        call    ?value@safetls@@QEAAHXZ       ; safetls::value"
+      "text": "        call    ?value@safetls@@QEAAHXZ                 ; safetls::value"
     },
     {
       "source": null,
@@ -364,7 +364,7 @@
         "file": null,
         "line": 18
       },
-      "text": "        add     rsp, 40                             ; 00000028H"
+      "text": "        add     rsp, 40                                 ; 00000028H"
     },
     {
       "source": {
@@ -375,7 +375,7 @@
     },
     {
       "source": null,
-      "text": "?func@@YAHXZ ENDP                                 ; func"
+      "text": "?func@@YAHXZ ENDP                                       ; func"
     },
     {
       "source": null,
@@ -399,7 +399,7 @@
     },
     {
       "source": null,
-      "text": "?func2@@YAHXZ PROC                                  ; func2, COMDAT"
+      "text": "?func2@@YAHXZ PROC                                      ; func2, COMDAT"
     },
     {
       "source": null,
@@ -414,7 +414,7 @@
         "file": null,
         "line": 22
       },
-      "text": "        mov     eax, OFFSET FLAT:?h@@3HA      ; h"
+      "text": "        mov     eax, OFFSET FLAT:?h@@3HA                ; h"
     },
     {
       "source": {
@@ -464,7 +464,7 @@
     },
     {
       "source": null,
-      "text": "?func2@@YAHXZ ENDP                                  ; func2"
+      "text": "?func2@@YAHXZ ENDP                                      ; func2"
     },
     {
       "source": null,
@@ -507,7 +507,7 @@
         "file": null,
         "line": 26
       },
-      "text": "        sub     rsp, 56                             ; 00000038H"
+      "text": "        sub     rsp, 56                                 ; 00000038H"
     },
     {
       "source": null,
@@ -532,7 +532,7 @@
         "file": null,
         "line": 27
       },
-      "text": "        call    ?func2@@YAHXZ                     ; func2"
+      "text": "        call    ?func2@@YAHXZ                           ; func2"
     },
     {
       "source": {
@@ -564,7 +564,7 @@
         "file": null,
         "line": 28
       },
-      "text": "        add     rsp, 56                             ; 00000038H"
+      "text": "        add     rsp, 56                                 ; 00000038H"
     },
     {
       "source": {

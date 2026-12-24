@@ -109,9 +109,9 @@ export function expandTabs(line: string): string {
     let extraChars = 0;
     return line.replaceAll(tabsRe, (match, offset) => {
         const total = offset + extraChars;
-        const spacesNeeded = (total + 8) & 7;
+        const spacesNeeded = 8 - (total & 7);
         extraChars += spacesNeeded - 1;
-        return '        '.substring(spacesNeeded);
+        return ' '.repeat(spacesNeeded);
     });
 }
 
