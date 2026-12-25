@@ -46,6 +46,7 @@ import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
+import {EditorExportItem} from '../export.js';
 import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
@@ -288,6 +289,17 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     override getPrintName() {
         return 'Source Editor';
+    }
+
+    getExportData(): EditorExportItem {
+        return {
+            key: `editor:${this.id}`,
+            id: this.id,
+            type: 'editor',
+            name: this.getPaneName(),
+            source: this.getSource() ?? '',
+            languageId: this.currentLanguage?.id,
+        };
     }
 
     onMotd(motd: Motd): void {

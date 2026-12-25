@@ -104,6 +104,7 @@ import {type AssemblySyntax, addAttSyntaxWarningIfNeeded, determineAssemblySynta
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
+import {CompilerExportItem} from '../export.js';
 import {SentryCapture} from '../sentry.js';
 import {SetupQueue} from '../setup-queue.js';
 import {getStaticImage} from '../utils.js';
@@ -165,7 +166,8 @@ const COMPILING_PLACEHOLDER = '<Compiling...>';
 
 export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, CompilerState> {
     private compilerService: CompilerService;
-    private id: number;
+    // Note: id is also used by Hub.removeCompiler
+    public id: number;
     private sourceTreeId: number | null;
     private sourceEditorId: number | null;
     originalCompilerId: string;
@@ -442,6 +444,24 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return 'Compiler Output';
     }
 
+    getExportData(): CompilerExportItem {
+        return {
+            key: `compiler:${this.id}`,
+            id: this.id,
+            type: 'compiler',
+            name: this.getPaneName(),
+            compilerName: this.compiler?.name,
+            compilerVersion: this.compiler?.fullVersion ?? this.compiler?.version,
+            options: this.options,
+            assembly: this.assembly.map(line => ({
+                text: line.text ?? '',
+                source: line.source
+                    ? {file: line.source.file ?? null, line: line.source.line, mainsource: line.source.mainsource}
+                    : undefined,
+            })),
+        };
+    }
+
     getEditorIdBySourcefile(sourcefile: Assembly['source']): number | null {
         if (this.sourceTreeId) {
             const tree = this.hub.getTreeById(this.sourceTreeId);
@@ -475,6 +495,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.eventHub.emit('compilerClose', this.id, this.sourceTreeId ?? 0);
         this.editor.dispose();
         this.compilerPicker?.destroy();
+        this.hub.removeCompiler(this.id);
     }
 
     onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
