@@ -26,6 +26,10 @@ block prepend content
               button.dropdown-item.btn#setting(data-bs-target="#settings" data-bs-toggle="modal")
                 span.dropdown-icon.fas.fa-sliders-h
                 | Settings
+              button.dropdown-item.btn#local-compilers-btn(data-bs-target="#local-compilers-modal" data-bs-toggle="modal" data-cy="local-compilers-menu-btn")
+                span.dropdown-icon.fas.fa-plug
+                | Local Compilers...
+                span#local-compilers-badge.badge.rounded-pill.bg-info.text-dark.ms-2.d-none
               div.dropdown-divider
               a.dropdown-item.btn#ui-brokenlink
                 span.dropdown-icon.fas.fa-undo-alt

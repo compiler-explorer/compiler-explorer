@@ -72,6 +72,7 @@ import {Printerinator} from './print-view.js';
 import {showQuickBenchWelcome} from './quick-bench-welcome.js';
 import {setupRealDark, takeUsersOutOfRealDark} from './real-dark.js';
 import {languagesService} from './services/languages.service.js';
+import {localCompilersService} from './services/local-compilers.service.js';
 import {Settings, SiteSettings} from './settings.js';
 import {initialiseSharing} from './sharing.js';
 import {showStartupFailure} from './startup-failure.js';
@@ -80,6 +81,7 @@ import {deserialiseState, parseSavedLayoutState, removeEmptyLayoutItems} from '.
 import {formatISODate, updateAndCalcTopBarHeight} from './utils.js';
 import {Alert} from './widgets/alert.js';
 import {HistoryWidget} from './widgets/history-widget.js';
+import {LocalCompilersModal} from './widgets/local-compilers-modal.js';
 import {SimpleCook} from './widgets/simplecook.js';
 import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js';
 
@@ -708,6 +710,9 @@ async function start() {
     }
 
     setSentryLayout(layout);
+
+    new LocalCompilersModal(localCompilersService);
+    void localCompilersService.trySilentReconnect();
 
     if (hub.hasTree()) {
         $('#add-tree').prop('disabled', true);
