@@ -22,6 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import {Dropdown, Modal, Popover, Tooltip} from 'bootstrap';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -384,5 +387,13 @@ describe('closing a modal', () => {
 
         await vi.waitFor(() => expect(focusInsideWhenHidden).toBeDefined());
         expect(focusInsideWhenHidden).toBe(false);
+    });
+
+    it('does not hide a popup button from screen readers', () => {
+        const folder = path.resolve(import.meta.dirname, '../../views/popups');
+        const hidden = fs
+            .readdirSync(folder)
+            .filter(file => /^\s*button\b.*aria-hidden/m.test(fs.readFileSync(path.join(folder, file), 'utf8')));
+        expect(hidden).toEqual([]);
     });
 });

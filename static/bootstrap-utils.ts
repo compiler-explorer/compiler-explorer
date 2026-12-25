@@ -48,7 +48,6 @@ Dropdown.Default.popperConfig = {strategy: 'fixed'};
 
 // Bootstrap sets aria-hidden on a modal once it has closed, while the button that closed it may still have the
 // focus, which browsers refuse ("Blocked aria-hidden on an element because its descendant retained focus").
-// Bootstrap itself gives the focus back to the button that opened the modal.
 document.addEventListener('hide.bs.modal', event => {
     const focused = document.activeElement;
     if (event.defaultPrevented || !(focused instanceof HTMLElement)) return;
