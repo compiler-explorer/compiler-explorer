@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {Hub} from '../hub.js';
 import {MultifileFile, MultifileService} from '../multifile-service.js';
@@ -157,5 +157,156 @@ describe('Hub tree', () => {
         closeEditor(2);
 
         expect(hub.getClosedTreeState()?.files[0]).toMatchObject({filename: 'app.cpp', content: '// edited in 2'});
+    });
+});
+
+function createHubLayoutForClone(initialConfig: any) {
+    const handlers: Record<string, {fn: (...args: any[]) => void; ctx: unknown}[]> = {};
+    const emitted: {event: string; args: unknown[]}[] = [];
+    const createdWrappers: any[] = [];
+
+    const makeItem = (cfg: any): any => ({
+        isRow: cfg.type === 'row',
+        isColumn: cfg.type === 'column',
+        isStack: cfg.type === 'stack',
+        config: cfg,
+        contentItems: (cfg.content ?? []).map(makeItem),
+        addChild: vi.fn(function (this: any, child: any) {
+            this.contentItems.push(child);
+        }),
+    });
+
+    const rootItem = initialConfig.content.length ? makeItem(initialConfig.content[0]) : null;
+    const layout: any = {
+        registerComponentFactoryFunction: () => {},
+        eventHub: {
+            on: (event: string, fn: (...args: any[]) => void, ctx?: unknown) =>
+                (handlers[event] ??= []).push({fn, ctx}),
+            emit: (event: string, ...args: unknown[]) => {
+                emitted.push({event, args});
+                for (const h of handlers[event] ?? []) h.fn.apply(h.ctx, args);
+            },
+        },
+        toConfig: () => initialConfig,
+        createContentItem: (cfg: any) => {
+            const wrapper: any = {
+                type: cfg.type,
+                isRow: cfg.type === 'row',
+                isColumn: cfg.type === 'column',
+                contentItems: [],
+                addChild: vi.fn((child: any) => {
+                    wrapper.contentItems.push(child);
+                }),
+            };
+            createdWrappers.push(wrapper);
+            return wrapper;
+        },
+        root: {
+            contentItems: rootItem ? [rootItem] : [],
+            replaceChild: vi.fn((oldChild: any, newChild: any) => {
+                const idx = layout.root.contentItems.indexOf(oldChild);
+                if (idx !== -1) layout.root.contentItems[idx] = newChild;
+            }),
+            addChild: vi.fn((child: any) => {
+                layout.root.contentItems.push(child);
+            }),
+        },
+    };
+
+    const hub = new Hub(layout, undefined, 'c++');
+    hub.deferred = false;
+    hub.editorIds.add(1);
+    hub.compilerIds.add(1);
+    return {hub, layout, emitted, createdWrappers};
+}
+
+describe('Hub.cloneWorkspace', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('returns false when Tree (IDE Mode) is active', () => {
+        const {hub} = hubWithTree();
+        expect(hub.cloneWorkspace()).toBe(false);
+    });
+
+    it('returns false when the workspace content is empty', () => {
+        const {hub} = createHubLayoutForClone({content: []});
+        expect(hub.cloneWorkspace()).toBe(false);
+    });
+
+    it('wraps a row workspace in a column and replays deferred events after adding cloned items', () => {
+        vi.useFakeTimers();
+        const config = {
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {type: 'component', componentName: 'codeEditor', componentState: {id: 1, source: 'abc'}},
+                        {type: 'component', componentName: 'compiler', componentState: {id: 1, source: 1}},
+                    ],
+                },
+            ],
+        };
+        const {hub, layout, emitted, createdWrappers} = createHubLayoutForClone(config);
+
+        const closeBtnShow = vi.fn();
+        hub.editors = [
+            {
+                id: 1,
+                container: {
+                    tab: {header: {tabs: [{closeElement: {show: closeBtnShow, hide: vi.fn()}}], closeButton: null}},
+                },
+            },
+        ];
+
+        let deferredDuringAdd: boolean | undefined;
+        layout.root.replaceChild.mockImplementationOnce((oldChild: any, newChild: any) => {
+            layout.root.contentItems[0] = newChild;
+            newChild.addChild.mockImplementation((child: any) => {
+                newChild.contentItems.push(child);
+                if (child.type === 'row' && child.content) {
+                    deferredDuringAdd = hub.deferred;
+                    hub.createEventHub().emit('editorOpen', 2);
+                    hub.createEventHub().emit('compilerOpen', 2, 2, 0);
+                    hub.editors.push({
+                        id: 2,
+                        container: {
+                            tab: {
+                                header: {
+                                    tabs: [{closeElement: {show: closeBtnShow, hide: vi.fn()}}],
+                                    closeButton: null,
+                                },
+                            },
+                        },
+                    });
+                }
+            });
+        });
+
+        expect(hub.cloneWorkspace()).toBe(true);
+        vi.runAllTimers();
+        expect(deferredDuringAdd).toBe(true);
+        expect(hub.deferred).toBe(false);
+        expect(closeBtnShow).toHaveBeenCalledTimes(2);
+        expect(createdWrappers[0].type).toBe('column');
+        expect(createdWrappers[0].contentItems[1].content[0].componentState.id).toBe(2);
+        expect(createdWrappers[0].contentItems[1].content[1].componentState).toMatchObject({id: 2, source: 2});
+        expect(emitted.some(e => e.event === 'compilerOpen' && e.args[0] === 2)).toBe(true);
+    });
+
+    it('wraps a column or stack workspace in a row', () => {
+        const columnConfig = {
+            content: [
+                {
+                    type: 'column',
+                    content: [{type: 'component', componentName: 'codeEditor', componentState: {id: 1, source: 'abc'}}],
+                },
+            ],
+        };
+        const {hub, createdWrappers} = createHubLayoutForClone(columnConfig);
+
+        expect(hub.cloneWorkspace()).toBe(true);
+        expect(createdWrappers[0].type).toBe('row');
     });
 });

@@ -709,9 +709,22 @@ async function start() {
 
     setSentryLayout(layout);
 
+    const cloneWorkspaceButton = $('#clone-workspace');
+    const updateCloneWorkspaceButton = (treeOpen: boolean) => {
+        cloneWorkspaceButton
+            .prop('disabled', treeOpen)
+            .attr(
+                'title',
+                treeOpen ? 'Cannot clone workspace while Tree (IDE Mode) is open' : 'Clone the current workspace',
+            );
+    };
+
     if (hub.hasTree()) {
         $('#add-tree').prop('disabled', true);
     }
+    updateCloneWorkspaceButton(hub.hasTree());
+    hub.layout.eventHub.on('treeOpen', () => updateCloneWorkspaceButton(true));
+    hub.layout.eventHub.on('treeClose', () => updateCloneWorkspaceButton(false));
 
     function sizeRoot() {
         const height = unwrap($(window).height()) - root.position().top - ($('#simplecook:visible').height() || 0);
@@ -777,6 +790,9 @@ async function start() {
     setupAdd($('#add-tree'), () => {
         $('#add-tree').prop('disabled', true);
         return Components.getTree(hub.getClosedTreeState());
+    });
+    cloneWorkspaceButton.on('click', () => {
+        hub.cloneWorkspace();
     });
 
     // Both of these can open the shared alert modal, so they wait until the welcome has been closed.
