@@ -374,7 +374,7 @@ export function getExecuteCEWrapperOptions(command: string, args: string[], opti
     return getCeWrapperOptions('execute', command, args, options);
 }
 
-export function hasNsjailPermissionsIssue(result: UnprocessedExecResult): boolean {
+function hasNsjailPermissionsIssue(result: UnprocessedExecResult): boolean {
     return result.stderr.includes(c_nsjail_permissions_error) || (result.stderr === '' && result.code === 255);
 }
 
