@@ -636,6 +636,27 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return utils.maskRootdir(normalised) !== normalised;
     }
 
+    private linkSharedNamesByAddress(
+        asm: ParsedAsmResultLine[],
+        labelDefinitions: Record<string, number>,
+        sharedNames: Set<string>,
+        functionHeaders: Map<string, ParsedAsmResultLine | null>,
+        destinations: {label: AsmResultLabel; key: string}[],
+    ) {
+        if (sharedNames.size === 0) return;
+
+        const lineNumbers = new Map(asm.map((line, index) => [line, index + 1]));
+        for (const {label, key} of destinations) {
+            const header = functionHeaders.get(key);
+            if (!header || !sharedNames.has(label.name)) continue;
+            const lineNumber = lineNumbers.get(header);
+            // No symbol is named like this, so the target can't be taken for a function. There's no line 0, so a call
+            // to a function that was filtered out isn't a link
+            label.target = `@${lineNumber ?? 0}`;
+            if (lineNumber) labelDefinitions[label.target] = lineNumber;
+        }
+    }
+
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -654,6 +675,20 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         let functionHasUserCode = false;
         let truncated = false;
         let filterLibraryCode = false;
+        // Several functions can have the same name, e.g. a static one in each of two source files, so each one is also
+        // known by its address. The key is null when that doesn't tell them apart either: the sections of an object
+        // file all start at zero
+        const functionNames = new Set<string>();
+        const sharedNames = new Set<string>();
+        const functionHeaders = new Map<string, ParsedAsmResultLine | null>();
+        const destinations: {label: AsmResultLabel; key: string}[] = [];
+        // Every function counts, shown or not, so that a call to one that isn't isn't linked to a namesake
+        const addFunction = (address: string, name: string, header: ParsedAsmResultLine) => {
+            if (functionNames.has(name)) sharedNames.add(name);
+            else functionNames.add(name);
+            const key = `${Number.parseInt(address, 16).toString(16)} ${name}`;
+            functionHeaders.set(key, functionHeaders.has(key) ? null : header);
+        };
         const mayRemoveFunction = () => filterLibraryCode && !functionHasUserCode;
         const removeFunctionIfLibrary = () => {
             if (!mayRemoveFunction()) return;
@@ -696,6 +731,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             // runtime would hide the user's functions behind it
             if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
                 markTruncated();
+                const skipped = line.match(this.labelRe);
+                if (skipped) addFunction(skipped[1], skipped[2], {text: ''});
                 continue;
             }
             let match = line.match(this.lineRe);
@@ -727,12 +764,14 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     functionLabels = [];
                     functionHasUserCode = false;
                 }
+                const header = {
+                    text: func + ':',
+                    source: null,
+                    labels: labelsInLine,
+                };
+                addFunction(match[1], func, header);
                 if (func && this.isUserFunction(func)) {
-                    asm.push({
-                        text: func + ':',
-                        source: null,
-                        labels: labelsInLine,
-                    });
+                    asm.push(header);
                     labelDefinitions[func] = asm.length;
                     functionLabels.push(func);
                 }
@@ -757,13 +796,16 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 if (destMatch) {
                     const labelName = destMatch[2];
                     const startCol = disassembly.indexOf(labelName) + 1;
-                    labelsInLine.push({
+                    const label = {
                         name: labelName,
                         range: {
                             startCol: startCol,
                             endCol: startCol + labelName.length,
                         },
-                    });
+                    };
+                    labelsInLine.push(label);
+                    const start = Number.parseInt(destMatch[1], 16) - Number.parseInt(destMatch[3] ?? '0', 16);
+                    destinations.push({label, key: `${start.toString(16)} ${labelName}`});
                 }
                 asm.push({
                     opcodes: opcodes,
@@ -790,6 +832,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
         removeFunctionIfLibrary();
 
+        this.linkSharedNamesByAddress(asm, labelDefinitions, sharedNames, functionHeaders, destinations);
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 
         const endTime = process.hrtime.bigint();

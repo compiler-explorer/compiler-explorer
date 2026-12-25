@@ -1370,3 +1370,75 @@ describe('Binary asm of a Go program', () => {
         expect(lines.at(-1)).toEqual('[truncated; too many lines]');
     });
 });
+
+describe('Binary asm with functions of the same name', () => {
+    const parser = new AsmParser();
+    // The names and lines of the functions that the calls and jumps of the given asm link to
+    const links = ({asm, labelDefinitions}: ParsedAsmResult) =>
+        asm
+            .filter(line => line.labels?.length)
+            .map(line => [line.text.trim(), labelDefinitions![line.labels![0].target ?? line.labels![0].name]]);
+
+    it('should link each call to the function at its target address', () => {
+        // e.g. a static `f` in each of two source files
+        const objdump = [
+            '0000000000001000 <f>:',
+            '    1000: c3                           \tret',
+            '0000000000001010 <a>:',
+            '    1010: e8 eb ff ff ff               \tcall   1000 <f>',
+            '    1015: c3                           \tret',
+            '0000000000002000 <f>:',
+            '    2000: 90                           \tnop',
+            '    2001: eb fd                        \tjmp    2000 <f>',
+            '0000000000002010 <main>:',
+            '    2010: e8 eb ff ff ff               \tcall   2000 <f>',
+            '    2015: eb eb                        \tjmp    2002 <f+0x2>',
+        ].join('\n');
+        expect(links(parser.processBinaryAsm(objdump, {binary: true}))).toEqual([
+            ['call   1000 <f>', 1],
+            ['jmp    2000 <f>', 6],
+            ['call   2000 <f>', 6],
+            ['jmp    2002 <f+0x2>', 6],
+        ]);
+    });
+
+    it('should not link a call to a hidden library function to a function of the same name', () => {
+        const objdump = [
+            '0000000000001000 <f>:',
+            '/usr/include/c++/library.h:1',
+            '    1000: c3                           \tret',
+            '0000000000002000 <f>:',
+            '/app/example.cpp:1',
+            '    2000: e8 fb ef ff ff               \tcall   1000 <f>',
+        ].join('\n');
+        const result = parser.processBinaryAsm(objdump, {binary: true, libraryCode: true});
+        expect(result.asm.map(line => line.text.trim())).toEqual(['f:', 'call   1000 <f>']);
+        expect(links(result)).toEqual([]);
+    });
+
+    it('should not confuse the sections of an object file, which all start at address zero', () => {
+        const objdump = [
+            '0000000000000000 <A::~A()>:',
+            '   0:\teb fe                \tjmp    0 <A::~A()>',
+            '0000000000000000 <A::~A()>:',
+            '   0:\tc3                   \tret',
+            '0000000000000000 <g()>:',
+            '   0:\tc3                   \tret',
+        ].join('\n');
+        expect(links(parser.processBinaryAsm(objdump, {binaryObject: true}))).toEqual([['jmp    0 <A::~A()>', 3]]);
+    });
+
+    it('should not link a call past the line limit to a shown function of the same name', () => {
+        const objdump = [
+            '0000000000001000 <f>:',
+            '    1000: c3                           \tret',
+            '0000000000001010 <main>:',
+            '    1010: e8 eb 0f 00 00               \tcall   2000 <f>',
+            '0000000000002000 <f>:',
+            '    2000: c3                           \tret',
+        ].join('\n');
+        const limited = new AsmParser(((property: string, defaultValue?: unknown) =>
+            property === 'maxLinesOfAsm' ? 4 : defaultValue) as PropertyGetter);
+        expect(links(limited.processBinaryAsm(objdump, {binary: true}))).toEqual([]);
+    });
+});
