@@ -123,7 +123,7 @@ describe('export service', () => {
         expect(formatToPlainText(items)).toBe('=== clang ===\nCompiler: clang');
     });
 
-    it('formats standalone HTML with escaped content and no scripts', () => {
+    it('formats interactive standalone HTML with linked line attributes and escaped content', () => {
         const items: ExportItem[] = [
             {
                 key: 'editor:1',
@@ -141,14 +141,17 @@ describe('export service', () => {
                 compilerName: 'gcc',
                 compilerVersion: '13.2',
                 options: '-O2 -DFOO="bar"',
-                assembly: [{text: 'mov eax, <sym>'}],
+                assembly: [{text: 'mov eax, <sym>', source: {file: null, line: 2, mainsource: true}}],
             },
         ];
 
         const html = formatToHtml(items);
         expect(html).toMatch(/^<!DOCTYPE html>/);
         expect(html).toContain('<style>');
-        expect(html).not.toContain('<script>');
+        expect(html).toContain('id="theme-toggle"');
+        expect(html).toContain('class="export-grid"');
+        expect(html).toContain('data-line="2"');
+        expect(html).toContain('data-source-line="2"');
         expect(html).toContain('Main &lt;script&gt;alert(1)&lt;/script&gt;');
         expect(html).toContain('#include &lt;iostream&gt;');
         expect(html).toContain('1 &lt; 2 &amp;&amp; 3 &gt; 2');

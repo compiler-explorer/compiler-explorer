@@ -100,51 +100,170 @@ export function formatToPlainText(items: ReadonlyArray<ExportItem>): string {
 }
 
 const HTML_STYLES = `
-body { font-family: system-ui, -apple-system, sans-serif; margin: 24px; background: #f8f9fa; color: #212529; }
-.export-container { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-.pane { background: #fff; border: 1px solid #dee2e6; border-radius: 6px; overflow: hidden; }
-.pane-header { padding: 10px 14px; background: #f1f3f5; border-bottom: 1px solid #dee2e6; }
-.pane-title { margin: 0; font-size: 1rem; font-weight: 600; }
-.pane-meta { margin: 4px 0 0; font-size: 0.85rem; color: #495057; }
-pre { margin: 0; padding: 14px; overflow-x: auto; font-family: Consolas, 'Liberation Mono', Courier, monospace; font-size: 0.875rem; line-height: 1.45; }
+:root {
+    --bg: #f8f9fa;
+    --pane-bg: #ffffff;
+    --header-bg: #f1f3f5;
+    --border: #dee2e6;
+    --text: #212529;
+    --muted: #495057;
+    --gutter: #868e96;
+    --badge-bg: #e9ecef;
+    --hl-bg: rgba(255, 212, 59, 0.35);
+    --hl-pin: #f08c00;
+}
+[data-theme="dark"] {
+    --bg: #181a1b;
+    --pane-bg: #1e2022;
+    --header-bg: #25282a;
+    --border: #343a40;
+    --text: #e9ecef;
+    --muted: #adb5bd;
+    --gutter: #6c757d;
+    --badge-bg: #343a40;
+    --hl-bg: rgba(255, 212, 59, 0.18);
+    --hl-pin: #fcc419;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background: var(--pane-bg); border-bottom: 1px solid var(--border); }
+.topbar-title { margin: 0; font-size: 1rem; font-weight: 600; }
+.topbar-hint { font-size: 0.8rem; color: var(--muted); }
+.theme-btn { padding: 4px 10px; font-size: 0.8rem; border: 1px solid var(--border); border-radius: 4px; background: var(--header-bg); color: var(--text); cursor: pointer; }
+.export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; padding: 16px; align-items: start; }
+.pane { background: var(--pane-bg); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.pane-header { padding: 10px 14px; background: var(--header-bg); border-bottom: 1px solid var(--border); }
+.pane-title { margin: 0; font-size: 0.95rem; font-weight: 600; }
+.pane-meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+.badge { padding: 2px 6px; border-radius: 4px; background: var(--badge-bg); font-family: Consolas, 'Liberation Mono', Courier, monospace; }
+.code-scroll { overflow-x: auto; padding: 8px 0; font-family: Consolas, 'Liberation Mono', Courier, monospace; font-size: 0.85rem; line-height: 1.45; }
+.code-line, .asm-line { display: flex; padding: 0 12px 0 0; white-space: pre; transition: background-color 80ms ease; }
+.code-line[data-line], .asm-line[data-source-line] { cursor: pointer; }
+.gutter { min-width: 3.2em; padding: 0 10px 0 8px; text-align: right; color: var(--gutter); user-select: none; }
+.line-text { flex: 1; }
+.is-highlighted { background: var(--hl-bg); }
+.is-pinned { box-shadow: inset 3px 0 0 var(--hl-pin); }
 `.trim();
 
-export function formatToHtml(items: ReadonlyArray<ExportItem>): string {
-    const sections = items
-        .map(item => {
-            const metaParts: string[] = [];
-            if (item.type === 'editor') {
-                if (item.languageId) {
-                    metaParts.push(`Language: ${escapeHTML(item.languageId)}`);
-                }
-            } else {
-                if (item.compilerName) {
-                    const version = item.compilerVersion ? ` (${escapeHTML(item.compilerVersion)})` : '';
-                    metaParts.push(`Compiler: ${escapeHTML(item.compilerName)}${version}`);
-                }
-                if (item.options) {
-                    metaParts.push(`Options: <code>${escapeHTML(item.options)}</code>`);
-                }
-            }
+const HTML_SCRIPT = `
+(() => {
+    const root = document.documentElement;
+    const themeBtn = document.getElementById('theme-toggle');
+    if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+            const dark = root.getAttribute('data-theme') === 'dark';
+            root.setAttribute('data-theme', dark ? 'light' : 'dark');
+            themeBtn.textContent = dark ? 'Dark theme' : 'Light theme';
+        });
+    }
 
-            const metaHtml = metaParts.length > 0 ? `<p class="pane-meta">${metaParts.join(' | ')}</p>` : '';
-            const codeText = item.type === 'editor' ? item.source : item.assembly.map(asm => asm.text).join('\n');
-            const bodyHtml = codeText ? `<pre><code>${escapeHTML(codeText)}</code></pre>` : '';
+    let pinnedLine = null;
+    function setHighlight(line, pin) {
+        document.querySelectorAll('.is-highlighted, .is-pinned').forEach(el => {
+            el.classList.remove('is-highlighted', 'is-pinned');
+        });
+        if (line === null) return;
+        const n = Number.parseInt(String(line), 10);
+        if (!Number.isFinite(n)) return;
+        document.querySelectorAll('.code-line[data-line="' + n + '"], .asm-line[data-source-line="' + n + '"]').forEach(el => {
+            el.classList.add('is-highlighted');
+            if (pin) el.classList.add('is-pinned');
+        });
+    }
 
-            return [
-                '<section class="pane">',
-                `  <header class="pane-header"><h2 class="pane-title">${escapeHTML(item.name)}</h2>${metaHtml}</header>`,
-                bodyHtml ? `  ${bodyHtml}` : '',
-                '</section>',
-            ]
-                .filter(Boolean)
-                .join('\n');
+    function lineFromTarget(target) {
+        const row = target.closest('.code-line[data-line], .asm-line[data-source-line]');
+        if (!row) return null;
+        return row.getAttribute('data-line') || row.getAttribute('data-source-line');
+    }
+
+    document.addEventListener('mouseover', event => {
+        if (pinnedLine !== null) return;
+        const line = lineFromTarget(event.target);
+        if (line !== null) setHighlight(line, false);
+    });
+
+    document.addEventListener('mouseout', event => {
+        if (pinnedLine !== null) return;
+        if (lineFromTarget(event.target) !== null) setHighlight(null, false);
+    });
+
+    document.addEventListener('click', event => {
+        const line = lineFromTarget(event.target);
+        if (line === null) return;
+        pinnedLine = pinnedLine === line ? null : line;
+        setHighlight(pinnedLine, pinnedLine !== null);
+    });
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && pinnedLine !== null) {
+            pinnedLine = null;
+            setHighlight(null, false);
+        }
+    });
+})();
+`.trim();
+
+function renderEditorHtml(item: Extract<ExportItem, {type: 'editor'}>): string {
+    const metaHtml = item.languageId
+        ? `<div class="pane-meta"><span class="badge">${escapeHTML(item.languageId)}</span></div>`
+        : '';
+    const lines = item.source.split('\n');
+    const linesHtml = lines
+        .map((line, idx) => {
+            const lineNum = idx + 1;
+            const content = line.length > 0 ? escapeHTML(line) : '&nbsp;';
+            return `<div class="code-line" data-line="${lineNum}"><span class="gutter">${lineNum}</span><span class="line-text">${content}</span></div>`;
         })
         .join('\n');
 
     return [
+        '<section class="pane">',
+        `  <header class="pane-header"><h2 class="pane-title">${escapeHTML(item.name)}</h2>${metaHtml}</header>`,
+        `  <div class="code-scroll">${linesHtml}</div>`,
+        '</section>',
+    ].join('\n');
+}
+
+function renderCompilerHtml(item: Extract<ExportItem, {type: 'compiler'}>): string {
+    const badges: string[] = [];
+    if (item.compilerName) {
+        const version = item.compilerVersion ? ` (${escapeHTML(item.compilerVersion)})` : '';
+        badges.push(`<span class="badge">${escapeHTML(item.compilerName)}${version}</span>`);
+    }
+    if (item.options) {
+        badges.push(`<span class="badge">${escapeHTML(item.options)}</span>`);
+    }
+    const metaHtml = badges.length > 0 ? `<div class="pane-meta">${badges.join('')}</div>` : '';
+
+    const linesHtml = item.assembly
+        .map(asm => {
+            const srcLine = asm.source?.line;
+            const srcAttr = srcLine ? ` data-source-line="${srcLine}"` : '';
+            const gutter = srcLine ? `L${srcLine}` : '';
+            const content = asm.text.length > 0 ? escapeHTML(asm.text) : '&nbsp;';
+            return `<div class="asm-line"${srcAttr}><span class="gutter">${gutter}</span><span class="line-text">${content}</span></div>`;
+        })
+        .join('\n');
+
+    return [
+        '<section class="pane">',
+        `  <header class="pane-header"><h2 class="pane-title">${escapeHTML(item.name)}</h2>${metaHtml}</header>`,
+        item.assembly.length > 0 ? `  <div class="code-scroll">${linesHtml}</div>` : '',
+        '</section>',
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
+
+export function formatToHtml(items: ReadonlyArray<ExportItem>): string {
+    const sections = items
+        .map(item => (item.type === 'editor' ? renderEditorHtml(item) : renderCompilerHtml(item)))
+        .join('\n');
+
+    return [
         '<!DOCTYPE html>',
-        '<html lang="en">',
+        '<html lang="en" data-theme="light">',
         '<head>',
         '<meta charset="UTF-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
@@ -152,9 +271,14 @@ export function formatToHtml(items: ReadonlyArray<ExportItem>): string {
         `<style>${HTML_STYLES}</style>`,
         '</head>',
         '<body>',
-        '<main class="export-container">',
+        '<header class="topbar">',
+        '  <div><h1 class="topbar-title">Compiler Explorer Export</h1><span class="topbar-hint">Hover or click a line to highlight linked source and assembly</span></div>',
+        '  <button type="button" class="theme-btn" id="theme-toggle">Dark theme</button>',
+        '</header>',
+        '<main class="export-grid">',
         sections,
         '</main>',
+        `<script>${HTML_SCRIPT}</script>`,
         '</body>',
         '</html>',
     ].join('\n');
