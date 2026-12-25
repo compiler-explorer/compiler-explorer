@@ -99,6 +99,8 @@ mixin input(cls, type, text, style)
               +input("tabWidth", "number", "Tab width")
               +select("formatBase", "Format based on")
               +checkbox("wordWrap", "Enable Word Wrapping")
+              if clangdUrl
+                +checkbox("enableClangd", "Enable C++ code completion and hover information from clangd (experimental)")
               +checkbox("enableCodeLens", "Enable CodeLens features (requires refresh to take effect)")
               +checkbox("colouriseBrackets", "Colourise matching bracket pairs")
             #compilation.tab-pane(role="group")

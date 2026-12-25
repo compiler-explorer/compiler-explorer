@@ -1992,6 +1992,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         });
     }
 
+    getSelectedLibraries(): {id: string; version: string}[] {
+        return this.libsWidget?.getLibsInUse().map(lib => ({id: lib.libId, version: lib.versionId})) ?? [];
+    }
+
     onLibsChanged(): void {
         this.updateState();
         this.compile();

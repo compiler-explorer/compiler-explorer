@@ -42,6 +42,7 @@ import {
     normalizeAbiExplorerStd,
 } from '../abi-explorer.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
+import {ClangdClient, getClangdUrl} from '../clangd-client.js';
 import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
@@ -178,6 +179,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private isClean: editor.IContextKey<boolean>;
     private debouncedEmitChange: (() => void) & _.Cancelable;
     private revealJumpStackHasElementsCtxKey: editor.IContextKey<boolean>;
+    private clangdClient: ClangdClient | null = null;
+    private clangdCompilers: Map<number, {compiler: CompilerInfo; options: string}> = new Map();
 
     override initialize(state: MonacoPaneState & EditorState): void {
         super.initialize(state);
@@ -1330,6 +1333,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
 
         this.updateIndentationOptions();
+        this.updateClangd();
 
         this.numberUsedLines();
     }
@@ -1487,6 +1491,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     override onCompilerClose(compilerId: number): void {
+        if (this.clangdCompilers.delete(compilerId)) this.updateClangd();
+
         /*if (this.treeCompilers[treeId]) {
             delete this.treeCompilers[treeId][compilerId];
         }*/
@@ -1513,6 +1519,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     onCompiling(compilerId: number): void {
         if (!this.ourCompilers[compilerId]) return;
         this.busyCompilers[compilerId] = true;
+        // A change of libraries is only announced by the compilation it causes.
+        this.updateClangd();
     }
 
     addSource(arr: ResultLine[] | undefined, sourcePane: string): ResultLineWithSourcePane[] {
@@ -1969,6 +1977,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 this.isCpp.set(this.currentLanguage?.id === 'c++');
                 this.isClean.set(this.currentLanguage?.id === 'clean');
                 this.updateLanguageTooltip();
+                this.updateClangd();
                 this.updateTitle();
                 this.updateState();
                 // Broadcast the change to other panels
@@ -2032,6 +2041,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.unsubscribe();
         this.eventHub.emit('editorClose', this.id);
         this.debouncedEmitChange.cancel();
+        this.clangdClient?.dispose();
         this.editor.dispose();
         this.hub.removeEditor(this.id);
     }
@@ -2083,7 +2093,51 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         return this.getSelectizeRenderHtml(data, escapeHtml, 20, 20);
     }
 
-    onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
+    onCompiler(
+        compilerId: number,
+        compiler: CompilerInfo | null,
+        options: string,
+        editorId: number,
+        treeId: number,
+    ): void {
+        if (compiler && editorId === this.id && !treeId) this.clangdCompilers.set(compilerId, {compiler, options});
+        else this.clangdCompilers.delete(compilerId);
+        this.updateClangd();
+    }
+
+    private updateClangd(): void {
+        const wanted =
+            window.compilerExplorerOptions.clangdUrl &&
+            this.settings.enableClangd &&
+            this.currentLanguage?.id === 'c++' &&
+            !this.isDerived;
+        if (!wanted) {
+            this.clangdClient?.dispose();
+            this.clangdClient = null;
+            return;
+        }
+        this.clangdClient ??= new ClangdClient(
+            getClangdUrl(window.compilerExplorerOptions.clangdUrl),
+            this.editor,
+            message => this.alertSystem.notify(message, {group: 'clangd', dismissTime: 5000}),
+        );
+        // With several compilers on one editor, the one that was there first.
+        const [first] = [...this.clangdCompilers].sort(([a], [b]) => a - b);
+        if (!first) {
+            this.clangdClient.setContext(null);
+            return;
+        }
+        const [paneId, {compiler, options}] = first;
+        const pane: Compiler | undefined = _.find(
+            this.container.layoutManager.root.getComponentsByName('compiler'),
+            component => component.id === paneId,
+        );
+        this.clangdClient.setContext({
+            compiler: compiler.id,
+            options,
+            libraries: pane?.getSelectedLibraries() ?? [],
+        });
+    }
 
     /** Whether this editor's text is a compiler's output rather than the user's (see DerivedEditor). */
     get isDerived(): boolean {
