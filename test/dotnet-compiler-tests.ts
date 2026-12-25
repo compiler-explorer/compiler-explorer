@@ -47,7 +47,7 @@ function result(code: number, text = ''): CompilationResult {
 
 const cs8805 = '<source>(2,1): error CS8805: Program using top-level statements must be an executable.';
 
-describe('.NET C# compiler target', () => {
+describe('.NET Roslyn compilers', () => {
     let compiler: DotNetCoreClrCompiler;
     let dir: string;
 
@@ -100,6 +100,42 @@ describe('.NET C# compiler target', () => {
         );
         return {res, targets};
     }
+
+    it.each(['cs', 'vb'])('compiles all .%s sources in a project exactly once', async ext => {
+        const main = path.join(dir, `example.${ext}`);
+        const nested = path.join(dir, 'parts', `Other half.${ext}`);
+        const other = path.join(dir, ext === 'cs' ? 'ignore.vb' : 'ignore.cs');
+        const info = path.join(dir, `AssemblyInfo.${ext}`);
+        await fs.mkdir(path.dirname(nested));
+        await Promise.all([main, nested, other].map(file => fs.writeFile(file, '')));
+
+        const roslyn = vi.spyOn(BaseCompiler.prototype, 'runCompiler').mockResolvedValue(result(0));
+        const compile = ext === 'cs' ? compiler.runCsc : compiler.runVbc;
+        await compile.call(
+            compiler,
+            '/fake/dotnet',
+            compilerInfo,
+            main,
+            path.join(dir, 'out.dll'),
+            compiler.getDefaultExecOptions(),
+            [],
+        );
+
+        const args = roslyn.mock.calls[0][1];
+        expect(args.filter(arg => arg.endsWith(`.${ext}`))).toEqual([main, nested, info]);
+        expect(args).not.toContain(other);
+    });
+
+    it.each(['AssemblyInfo.cs', 'Properties/AssemblyInfo.cs'])('uses project-supplied %s', async name => {
+        const file = path.join(dir, name);
+        await fs.mkdir(path.dirname(file), {recursive: true});
+        const source = '[assembly: System.Reflection.AssemblyTitle("MyProject")]';
+        await fs.writeFile(file, source);
+        await run([], false, [result(0)]);
+        expect(await fs.readFile(file, 'utf8')).toBe(source);
+        const args = vi.mocked(BaseCompiler.prototype.runCompiler).mock.calls[0][1];
+        expect(args.filter(arg => arg.endsWith('AssemblyInfo.cs'))).toEqual([file]);
+    });
 
     it('retries top-level statements as an executable', async () => {
         const {res, targets} = await run([], false, [result(1, cs8805), result(0)]);
