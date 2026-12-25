@@ -160,6 +160,24 @@ describe('export service', () => {
         expect(html).toContain('mov eax, &lt;sym&gt;');
     });
 
+    it('preserves Monaco colorized spans and includes theme token styles when provided', () => {
+        const items: ExportItem[] = [
+            {
+                key: 'editor:1',
+                id: 1,
+                type: 'editor',
+                name: 'Editor #1',
+                source: 'int main() {}',
+                colorizedLines: ['<span class="mtk6">int</span><span class="mtk1"> main() {}</span>'],
+            },
+        ];
+
+        const html = formatToHtml(items);
+        expect(html).toContain('[data-theme="light"] .mtk6');
+        expect(html).toContain('[data-theme="dark"] .mtk6');
+        expect(html).toContain('<span class="mtk6">int</span><span class="mtk1"> main() {}</span>');
+    });
+
     it('throws NotImplementedExportFormatError only for stubbed formats', () => {
         const items: ExportItem[] = [
             {

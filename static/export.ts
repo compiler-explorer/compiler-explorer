@@ -39,6 +39,7 @@ export type EditorExportItem = {
     name: string;
     source: string;
     languageId?: string;
+    colorizedLines?: string[];
 };
 
 export type CompilerExportItem = {
@@ -50,6 +51,7 @@ export type CompilerExportItem = {
     compilerVersion?: string;
     options: string;
     assembly: ExportAssemblyLine[];
+    colorizedLines?: string[];
 };
 
 export type ExportItem = EditorExportItem | CompilerExportItem;
@@ -143,6 +145,28 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background:
 .line-text { flex: 1; }
 .is-highlighted { background: var(--hl-bg); }
 .is-pinned { box-shadow: inset 3px 0 0 var(--hl-pin); }
+[data-theme="light"] .mtk1 { color: #000000; }
+[data-theme="light"] .mtk4 { color: #0000ff; }
+[data-theme="light"] .mtk5 { color: #008000; }
+[data-theme="light"] .mtk6 { color: #0000ff; }
+[data-theme="light"] .mtk7 { color: #098658; }
+[data-theme="light"] .mtk8 { color: #a31515; }
+[data-theme="light"] .mtk9 { color: #0451a5; }
+[data-theme="light"] .mtk10 { color: #af00db; }
+[data-theme="light"] .mtk11 { color: #795e26; }
+[data-theme="light"] .mtk12 { color: #267f99; }
+[data-theme="light"] .mtk20 { color: #001080; }
+[data-theme="dark"] .mtk1 { color: #d4d4d4; }
+[data-theme="dark"] .mtk4 { color: #569cd6; }
+[data-theme="dark"] .mtk5 { color: #6a9955; }
+[data-theme="dark"] .mtk6 { color: #569cd6; }
+[data-theme="dark"] .mtk7 { color: #b5cea8; }
+[data-theme="dark"] .mtk8 { color: #ce9178; }
+[data-theme="dark"] .mtk9 { color: #9cdcfe; }
+[data-theme="dark"] .mtk10 { color: #c586c0; }
+[data-theme="dark"] .mtk11 { color: #dcdcaa; }
+[data-theme="dark"] .mtk12 { color: #4ec9b0; }
+[data-theme="dark"] .mtk20 { color: #9cdcfe; }
 `.trim();
 
 const HTML_SCRIPT = `
@@ -204,6 +228,11 @@ const HTML_SCRIPT = `
 })();
 `.trim();
 
+function formatLineHtml(plainText: string, colorizedLine?: string): string {
+    if (colorizedLine && colorizedLine.length > 0) return colorizedLine;
+    return plainText.length > 0 ? escapeHTML(plainText) : '&nbsp;';
+}
+
 function renderEditorHtml(item: Extract<ExportItem, {type: 'editor'}>): string {
     const metaHtml = item.languageId
         ? `<div class="pane-meta"><span class="badge">${escapeHTML(item.languageId)}</span></div>`
@@ -212,7 +241,7 @@ function renderEditorHtml(item: Extract<ExportItem, {type: 'editor'}>): string {
     const linesHtml = lines
         .map((line, idx) => {
             const lineNum = idx + 1;
-            const content = line.length > 0 ? escapeHTML(line) : '&nbsp;';
+            const content = formatLineHtml(line, item.colorizedLines?.[idx]);
             return `<div class="code-line" data-line="${lineNum}"><span class="gutter">${lineNum}</span><span class="line-text">${content}</span></div>`;
         })
         .join('\n');
@@ -237,11 +266,11 @@ function renderCompilerHtml(item: Extract<ExportItem, {type: 'compiler'}>): stri
     const metaHtml = badges.length > 0 ? `<div class="pane-meta">${badges.join('')}</div>` : '';
 
     const linesHtml = item.assembly
-        .map(asm => {
+        .map((asm, idx) => {
             const srcLine = asm.source?.line;
             const srcAttr = srcLine ? ` data-source-line="${srcLine}"` : '';
             const gutter = srcLine ? `L${srcLine}` : '';
-            const content = asm.text.length > 0 ? escapeHTML(asm.text) : '&nbsp;';
+            const content = formatLineHtml(asm.text, item.colorizedLines?.[idx]);
             return `<div class="asm-line"${srcAttr}><span class="gutter">${gutter}</span><span class="line-text">${content}</span></div>`;
         })
         .join('\n');

@@ -459,6 +459,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                     ? {file: line.source.file ?? null, line: line.source.line, mainsource: line.source.mainsource}
                     : undefined,
             })),
+            colorizedLines: this.getColorizedLines(),
         };
     }
 

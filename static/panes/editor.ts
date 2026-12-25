@@ -299,6 +299,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             name: this.getPaneName(),
             source: this.getSource() ?? '',
             languageId: this.currentLanguage?.id,
+            colorizedLines: this.getColorizedLines(),
         };
     }
 
