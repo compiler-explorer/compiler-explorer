@@ -57,14 +57,14 @@ export class CMakeBuildSystem extends BaseBuildSystem {
         compiler.applyOverridesToExecOptions(execParams, ctx.parsedRequest.backendOptions.overrides || []);
 
         // Note this shares its `env` with execParams, so both steps see the compiler flags it adds.
-        const makeExecParams = compiler.createCmakeExecParams(
+        const makeExecParams = await compiler.createCmakeExecParams(
             execParams,
             ctx.dirPath,
             ctx.libsAndOptions,
             ctx.toolchainPath,
         );
 
-        const toolchainparam = compiler.getCMakeExtToolchainParam(ctx.parsedRequest.backendOptions.overrides || []);
+        const toolchainparam = compiler.getCMakeExtToolchainParam(ctx.toolchainPath);
 
         const partArgs: string[] = [
             toolchainparam,

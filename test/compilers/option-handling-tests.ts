@@ -51,9 +51,14 @@ describe('Compiler option handling', () => {
         expect(makeCompiler(CoccinelleCCompiler, 'c').filterUserOptions(['--very-quiet'])).toEqual(['--very-quiet']);
     });
 
-    it('cc65 passes the configured options to CMake once', () => {
+    it('cc65 passes the configured options to CMake once', async () => {
         const compiler = makeCompiler(Cc65Compiler, 'c', {options: '-t c64'});
-        const params = compiler.createCmakeExecParams({env: {}} as any, '/tmp', {libraries: [], options: ['-O']}, '');
+        const params = await compiler.createCmakeExecParams(
+            {env: {}} as any,
+            '/tmp',
+            {libraries: [], options: ['-O']},
+            '',
+        );
         expect(params.env.CFLAGS).toEqual('-t c64 -O');
     });
 
