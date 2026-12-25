@@ -31,6 +31,7 @@ import {describe, expect, it} from 'vitest';
 import {generateStructure} from '../lib/cfg/cfg.js';
 import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
+    ArmInstructionSetInfo,
     InstructionType,
     LoongArchInstructionSetInfo,
     MipsInstructionSetInfo,
@@ -84,17 +85,70 @@ describe('Cfg test cases', () => {
     });
 
     describe('arm', () => {
-        const armCompilerInfo = makeFakeCompilerInfo({
-            instructionSet: 'aarch64',
-            group: 'gccarm',
-            version: 'gcc',
-            compilerType: '',
-        });
         for (const filename of files.filter(x => x.startsWith('cfg-arm'))) {
+            const isClang = filename.includes('clang');
+            const armCompilerInfo = makeFakeCompilerInfo({
+                instructionSet: 'aarch64',
+                group: isClang ? 'armclang64' : 'gccarm',
+                version: isClang ? 'clang' : 'gcc',
+                compilerType: '',
+            });
             it(filename, async () => {
                 await DoCfgTest('', path.join(testcasespath, filename), false, armCompilerInfo);
             });
         }
+
+        it.each([
+            ['b.eq    .L3', InstructionType.conditionalJmpInst],
+            ['ble     .L3', InstructionType.conditionalJmpInst],
+            ['bne.w   20 <f(int)+0x20>', InstructionType.conditionalJmpInst],
+            ['beq.n   .L3', InstructionType.conditionalJmpInst],
+            ['b.any   .L3', InstructionType.conditionalJmpInst],
+            ['b.none  .L3', InstructionType.conditionalJmpInst],
+            ['bc.ne   .L3', InstructionType.conditionalJmpInst],
+            ['cbnz    w0, .L3', InstructionType.conditionalJmpInst],
+            ['tbz     w0, #3, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['cble    w0, w1, .L2', InstructionType.conditionalJmpInst],
+            ['cbbne   w2, 7, .L2', InstructionType.conditionalJmpInst],
+            ['le      lr, .L4', InstructionType.conditionalJmpInst],
+            ['letp    lr, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['wls     lr, r3, .LBB0_4', InstructionType.conditionalJmpInst],
+            ['wlstp.8 lr, r2, .LBB0_2', InstructionType.conditionalJmpInst],
+            ['bxeq    lr', InstructionType.conditionalJmpInst],
+            ['poplt   {r7, pc}', InstructionType.conditionalJmpInst],
+            ['ldrls   pc, [pc, r0, lsl #2]', InstructionType.conditionalJmpInst],
+            ['b       .L3', InstructionType.jmp],
+            ['b.n     c <f(int)+0xc>', InstructionType.jmp],
+            ['br      x1', InstructionType.jmp],
+            ['braa    x16, x17', InstructionType.jmp],
+            ['bx      r3', InstructionType.jmp],
+            ['tbb     [pc, r0]', InstructionType.jmp],
+            ['add     pc, pc, r0, lsl #2', InstructionType.jmp],
+            ['ldr     pc, [r2, r0, lsl #2]', InstructionType.jmp],
+            ['mov     pc, r3', InstructionType.jmp],
+            ['ret', InstructionType.retInst],
+            ['retaa', InstructionType.retInst],
+            ['eret', InstructionType.retInst],
+            ['bx      lr', InstructionType.retInst],
+            ['mov     pc, lr', InstructionType.retInst],
+            ['pop     {pc}', InstructionType.retInst],
+            ['pop     {r3, pc}', InstructionType.retInst],
+            ['pop.w   {r4, r5, r6, r7, r8, pc}', InstructionType.retInst],
+            ['pop     {r4-r11,pc}', InstructionType.retInst],
+            ['ldmfd   sp!, {r4, pc}', InstructionType.retInst],
+            ['ldr     pc, [sp], #4', InstructionType.retInst],
+            ['bl      ext(int)', InstructionType.notRetInst],
+            ['bl      get_ret(int)', InstructionType.notRetInst],
+            ['blr     x8', InstructionType.notRetInst],
+            ['blx     r3', InstructionType.notRetInst],
+            ['dls     lr, lr', InstructionType.notRetInst],
+            ['bic     r0, r0, #1', InstructionType.notRetInst],
+            ['pop     {r4, lr}', InstructionType.notRetInst],
+            ['ldr     r0, [pc, #8]', InstructionType.notRetInst],
+            ['add     r0, pc, #4', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new ArmInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
     });
 
     describe('dex2oat', () => {
