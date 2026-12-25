@@ -162,8 +162,7 @@ describe('ExportDialog', () => {
         expect(saveAs).not.toHaveBeenCalled();
     });
 
-    it('downloads plain text and HTML and shows Not Implemented alert for markdown', async () => {
-        const alertSpy = vi.spyOn(Alert.prototype, 'alert').mockReturnValue($('#alert'));
+    it('downloads plain text, markdown, and HTML', async () => {
         new ExportDialog(hub);
         document.getElementById('exportDialog')!.dispatchEvent(new Event('show.bs.modal'));
 
@@ -173,15 +172,18 @@ describe('ExportDialog', () => {
         expect(textFilename).toBe('export.txt');
         expect(await (textBlob as Blob).text()).toContain('=== C++ source #1 ===');
 
-        $('#exportFormat').val('html');
+        $('#exportFormat').val('markdown');
         $('#downloadExport').trigger('click');
         expect(saveAs).toHaveBeenCalledTimes(2);
-        const [htmlBlob, htmlFilename] = vi.mocked(saveAs).mock.calls[1];
+        const [mdBlob, mdFilename] = vi.mocked(saveAs).mock.calls[1];
+        expect(mdFilename).toBe('export.md');
+        expect(await (mdBlob as Blob).text()).toContain('## C++ source #1');
+
+        $('#exportFormat').val('html');
+        $('#downloadExport').trigger('click');
+        expect(saveAs).toHaveBeenCalledTimes(3);
+        const [htmlBlob, htmlFilename] = vi.mocked(saveAs).mock.calls[2];
         expect(htmlFilename).toBe('export.html');
         expect(await (htmlBlob as Blob).text()).toContain('<!DOCTYPE html>');
-
-        $('#exportFormat').val('markdown');
-        $('#copyExport').trigger('click');
-        expect(alertSpy).toHaveBeenCalledWith('Not Implemented', 'Markdown export is not implemented yet.');
     });
 });

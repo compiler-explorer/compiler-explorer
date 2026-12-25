@@ -61,16 +61,6 @@ export type ExportSourceHub = {
     getCompilers(): ReadonlyArray<{getExportData(): CompilerExportItem}>;
 };
 
-export class NotImplementedExportFormatError extends Error {
-    public readonly format: ExportFormat;
-
-    constructor(format: ExportFormat) {
-        super(`Export format "${format}" is not implemented yet.`);
-        this.name = 'NotImplementedExportFormatError';
-        this.format = format;
-    }
-}
-
 export function collectExportItems(hub: ExportSourceHub): ExportItem[] {
     return [...hub.editors.map(editor => editor.getExportData()), ...hub.getCompilers().map(c => c.getExportData())];
 }
@@ -313,14 +303,54 @@ export function formatToHtml(items: ReadonlyArray<ExportItem>): string {
     ].join('\n');
 }
 
+function fenceFor(content: string): string {
+    return content.includes('```') ? '````' : '```';
+}
+
+function formatAsmSourceRef(asm: ExportAssemblyLine): string {
+    if (!asm.source?.line) return '';
+    const ref = asm.source.file ? `${asm.source.file}:${asm.source.line}` : `L${asm.source.line}`;
+    return ` ; ${ref}`;
+}
+
+export function formatToMarkdown(items: ReadonlyArray<ExportItem>): string {
+    return items
+        .map(item => {
+            const lines: string[] = [`## ${item.name}`];
+            if (item.type === 'editor') {
+                const fence = fenceFor(item.source);
+                lines.push('', `${fence}${item.languageId ?? ''}`, item.source, fence);
+            } else {
+                const meta: string[] = [];
+                if (item.compilerName) {
+                    const version = item.compilerVersion ? ` (${item.compilerVersion})` : '';
+                    meta.push(`- **Compiler:** ${item.compilerName}${version}`);
+                }
+                if (item.options) {
+                    meta.push(`- **Options:** \`${item.options}\``);
+                }
+                if (meta.length > 0) {
+                    lines.push('', ...meta);
+                }
+                if (item.assembly.length > 0) {
+                    const asmText = item.assembly.map(asm => `${asm.text}${formatAsmSourceRef(asm)}`).join('\n');
+                    const fence = fenceFor(asmText);
+                    lines.push('', `${fence}asm`, asmText, fence);
+                }
+            }
+            return lines.join('\n');
+        })
+        .join('\n\n---\n\n');
+}
+
 export function formatExport(items: ReadonlyArray<ExportItem>, format: ExportFormat): string {
     switch (format) {
         case 'text':
             return formatToPlainText(items);
+        case 'markdown':
+            return formatToMarkdown(items);
         case 'html':
             return formatToHtml(items);
-        case 'markdown':
-            throw new NotImplementedExportFormatError(format);
     }
 }
 

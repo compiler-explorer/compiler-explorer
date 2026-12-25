@@ -34,7 +34,6 @@ import {
     ExportSourceHub,
     formatExport,
     getExportFileMeta,
-    NotImplementedExportFormatError,
 } from '../export.js';
 import {Alert} from './alert.js';
 
@@ -209,16 +208,7 @@ export class ExportDialog {
         }
 
         const format = this.getSelectedFormat();
-        try {
-            return {content: formatExport(selected, format), format};
-        } catch (err) {
-            if (err instanceof NotImplementedExportFormatError) {
-                const label = format === 'markdown' ? 'Markdown' : 'Standalone HTML';
-                this.alertSystem.alert('Not Implemented', `${label} export is not implemented yet.`);
-                return null;
-            }
-            throw err;
-        }
+        return {content: formatExport(selected, format), format};
     }
 
     private async handleCopy(): Promise<void> {

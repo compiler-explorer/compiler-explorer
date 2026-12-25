@@ -30,9 +30,9 @@ import {
     ExportSourceHub,
     formatExport,
     formatToHtml,
+    formatToMarkdown,
     formatToPlainText,
     getExportFileMeta,
-    NotImplementedExportFormatError,
 } from '../export.js';
 
 describe('export service', () => {
@@ -178,7 +178,40 @@ describe('export service', () => {
         expect(html).toContain('<span class="mtk6">int</span><span class="mtk1"> main() {}</span>');
     });
 
-    it('throws NotImplementedExportFormatError only for stubbed formats', () => {
+    it('formats editors and compilers to Markdown with fenced blocks and line refs', () => {
+        const items: ExportItem[] = [
+            {
+                key: 'editor:1',
+                id: 1,
+                type: 'editor',
+                name: 'C++ source #1',
+                source: 'int main() {\n    return 0;\n}',
+                languageId: 'c++',
+            },
+            {
+                key: 'compiler:1',
+                id: 1,
+                type: 'compiler',
+                name: 'x86-64 gcc 13.2',
+                compilerName: 'gcc',
+                compilerVersion: '13.2',
+                options: '-O2',
+                assembly: [
+                    {text: 'main:', source: {file: null, line: 1, mainsource: true}},
+                    {text: '  xor eax, eax', source: {file: 'helper.hpp', line: 4}},
+                ],
+            },
+        ];
+
+        const md = formatToMarkdown(items);
+        expect(md).toContain('## C++ source #1\n\n```c++\nint main() {\n    return 0;\n}\n```');
+        expect(md).toContain('\n\n---\n\n');
+        expect(md).toContain('- **Compiler:** gcc (13.2)');
+        expect(md).toContain('- **Options:** `-O2`');
+        expect(md).toContain('```asm\nmain: ; L1\n  xor eax, eax ; helper.hpp:4\n```');
+    });
+
+    it('dispatches all three formats via formatExport', () => {
         const items: ExportItem[] = [
             {
                 key: 'editor:1',
@@ -186,12 +219,13 @@ describe('export service', () => {
                 type: 'editor',
                 name: 'Editor #1',
                 source: 'int main() {}',
+                languageId: 'c++',
             },
         ];
 
-        expect(() => formatExport(items, 'text')).not.toThrow();
-        expect(() => formatExport(items, 'html')).not.toThrow();
-        expect(() => formatExport(items, 'markdown')).toThrow(NotImplementedExportFormatError);
+        expect(formatExport(items, 'text')).toContain('=== Editor #1 ===');
+        expect(formatExport(items, 'markdown')).toContain('## Editor #1');
+        expect(formatExport(items, 'html')).toContain('<!DOCTYPE html>');
     });
 
     it('returns appropriate file extensions and MIME types', () => {
