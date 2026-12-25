@@ -48,7 +48,11 @@ function makeApp(asyncRequests: boolean) {
     );
     const compileHandler = new CompileHandler(compilationEnvironment, fakeProps({}));
     const api = express.Router();
-    api.post('/compiler/:compiler/compile', compileHandler.handle.bind(compileHandler));
+    api.post(
+        '/compiler/:compiler/compile',
+        express.text({type: () => true}),
+        compileHandler.handle.bind(compileHandler),
+    );
     api.get('/job/:jobId', compileHandler.handleJob.bind(compileHandler));
     const app = express();
     app.use(express.json());
@@ -83,8 +87,15 @@ describe('Compiles handed on to a remote', () => {
         // A remote that answers every compile asynchronously, and is done on the second poll.
         const remoteApp = express();
         remoteApp.use(express.json());
+        remoteApp.use(express.text({type: () => true}));
         remoteApp.post('/remote-env/api/compiler/remote/compile', (req, res) => {
             seenPrefer.push(req.get('Prefer'));
+            if (typeof req.body === 'string') {
+                res.type('text').send(
+                    JSON.stringify({type: req.get('Content-Type'), source: req.body, query: req.query}),
+                );
+                return;
+            }
             if (req.headers.prefer) {
                 res.status(202).set('Location', '/remote-env/api/job/remote-id').set('Cache-Control', 'no-store').end();
             } else {
@@ -165,5 +176,34 @@ describe('Compiles handed on to a remote', () => {
             .expect(200);
         expect(seenPrefer).toEqual([undefined]);
         expect(res.body).toEqual({code: 0, sync: true});
+    });
+
+    it('passes on a plain text request as it came, with its query string', async () => {
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        const res = await request(app)
+            .post('/api/compiler/remote/compile?options=-O2&filters=intel')
+            .set('Content-Type', 'application/x-www-form-urlencoded')
+            .send('int foo() { return 1; }')
+            .expect(200);
+        expect(res.type).toEqual('text/plain');
+        expect(JSON.parse(res.text)).toEqual({
+            type: 'application/x-www-form-urlencoded',
+            source: 'int foo() { return 1; }',
+            query: {options: '-O2', filters: 'intel'},
+        });
+    });
+
+    it('passes on a plain text request sent as text/plain', async () => {
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        const res = await request(app)
+            .post('/api/compiler/remote/compile')
+            .set('Content-Type', 'text/plain')
+            .send('int foo() { return 1; }')
+            .expect(200);
+        expect(JSON.parse(res.text)).toMatchObject({type: 'text/plain', source: 'int foo() { return 1; }'});
     });
 });
