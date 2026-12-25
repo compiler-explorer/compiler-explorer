@@ -1427,4 +1427,18 @@ describe('Binary asm with functions of the same name', () => {
         ].join('\n');
         expect(links(parser.processBinaryAsm(objdump, {binaryObject: true}))).toEqual([['jmp    0 <A::~A()>', 3]]);
     });
+
+    it('should not link a call past the line limit to a shown function of the same name', () => {
+        const objdump = [
+            '0000000000001000 <f>:',
+            '    1000: c3                           \tret',
+            '0000000000001010 <main>:',
+            '    1010: e8 eb 0f 00 00               \tcall   2000 <f>',
+            '0000000000002000 <f>:',
+            '    2000: c3                           \tret',
+        ].join('\n');
+        const limited = new AsmParser(((property: string, defaultValue?: unknown) =>
+            property === 'maxLinesOfAsm' ? 4 : defaultValue) as PropertyGetter);
+        expect(links(limited.processBinaryAsm(objdump, {binary: true}))).toEqual([]);
+    });
 });

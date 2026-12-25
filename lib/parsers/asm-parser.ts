@@ -682,6 +682,13 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         const sharedNames = new Set<string>();
         const functionHeaders = new Map<string, ParsedAsmResultLine | null>();
         const destinations: {label: AsmResultLabel; key: string}[] = [];
+        // Every function counts, shown or not, so that a call to one that isn't isn't linked to a namesake
+        const addFunction = (address: string, name: string, header: ParsedAsmResultLine) => {
+            if (functionNames.has(name)) sharedNames.add(name);
+            else functionNames.add(name);
+            const key = `${Number.parseInt(address, 16).toString(16)} ${name}`;
+            functionHeaders.set(key, functionHeaders.has(key) ? null : header);
+        };
         const mayRemoveFunction = () => filterLibraryCode && !functionHasUserCode;
         const removeFunctionIfLibrary = () => {
             if (!mayRemoveFunction()) return;
@@ -724,6 +731,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             // runtime would hide the user's functions behind it
             if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
                 markTruncated();
+                const skipped = line.match(this.labelRe);
+                if (skipped) addFunction(skipped[1], skipped[2], {text: ''});
                 continue;
             }
             let match = line.match(this.lineRe);
@@ -755,19 +764,16 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     functionLabels = [];
                     functionHasUserCode = false;
                 }
-                if (functionNames.has(func)) sharedNames.add(func);
-                else functionNames.add(func);
+                const header = {
+                    text: func + ':',
+                    source: null,
+                    labels: labelsInLine,
+                };
+                addFunction(match[1], func, header);
                 if (func && this.isUserFunction(func)) {
-                    const header = {
-                        text: func + ':',
-                        source: null,
-                        labels: labelsInLine,
-                    };
                     asm.push(header);
                     labelDefinitions[func] = asm.length;
                     functionLabels.push(func);
-                    const key = `${Number.parseInt(match[1], 16).toString(16)} ${func}`;
-                    functionHeaders.set(key, functionHeaders.has(key) ? null : header);
                 }
                 continue;
             }
