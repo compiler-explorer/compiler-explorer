@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Dropdown, Popover, Tooltip} from 'bootstrap';
+import {Dropdown, Modal, Popover, Tooltip} from 'bootstrap';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
@@ -344,5 +344,45 @@ describe('dropdown helpers', () => {
 
     it('ignores a menu that was never opened', () => {
         expect(() => hideDropdownContaining(find('.first .item'))).not.toThrow();
+    });
+});
+
+describe('closing a modal', () => {
+    let modal: HTMLElement;
+
+    beforeEach(() => {
+        document.body.innerHTML = `
+            <div class="modal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content"><button class="btn-close" data-bs-dismiss="modal"></button></div>
+                </div>
+            </div>`;
+        modal = document.querySelector('.modal')!;
+    });
+
+    afterEach(() => {
+        Modal.getInstance(modal)?.dispose();
+        document.body.innerHTML = '';
+        vi.restoreAllMocks();
+    });
+
+    // Browsers refuse aria-hidden on an element that holds the focus, and warn about it.
+    it('gives up the focus inside the modal before Bootstrap hides it from screen readers', async () => {
+        const instance = new Modal(modal);
+        instance.show();
+        const button = modal.querySelector('button')!;
+        button.focus();
+        expect(document.activeElement).toBe(button);
+
+        let focusInsideWhenHidden: boolean | undefined;
+        const setAttribute = modal.setAttribute.bind(modal);
+        vi.spyOn(modal, 'setAttribute').mockImplementation((name, value) => {
+            if (name === 'aria-hidden') focusInsideWhenHidden = modal.contains(document.activeElement);
+            setAttribute(name, value);
+        });
+        instance.hide();
+
+        await vi.waitFor(() => expect(focusInsideWhenHidden).toBeDefined());
+        expect(focusInsideWhenHidden).toBe(false);
     });
 });
