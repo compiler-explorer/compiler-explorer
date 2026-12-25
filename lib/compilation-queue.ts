@@ -24,6 +24,7 @@
 
 import PromClient from '@prometheus-io/client';
 
+import {currentCancelSignal} from './cancellation.js';
 import {PropertyGetter} from './properties.interfaces.js';
 import {SlotPool} from './slot-pool.js';
 
@@ -74,6 +75,7 @@ export class CompilationQueue {
 
     enqueue<Result>(job: Job<Result>, options?: EnqueueOptions): PromiseLike<Result> {
         const enqueuedAt = Date.now();
+        const cancelSignal = currentCancelSignal();
 
         // If we're asked to enqueue a job from inside a queued job before its first await, just run it.
         // This prevents a deadlock.
@@ -85,6 +87,10 @@ export class CompilationQueue {
             () => {
                 const dequeuedAt = Date.now();
                 queueDequeued.inc();
+                if (cancelSignal?.aborted) {
+                    queueCompleted.inc();
+                    throw cancelSignal.reason;
+                }
                 if (options?.abandonIfStale && dequeuedAt > enqueuedAt + this._staleAfterMs) {
                     queueCompleted.inc();
                     queueStale.inc();

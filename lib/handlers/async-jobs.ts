@@ -26,6 +26,7 @@ import crypto from 'node:crypto';
 
 import express from 'express';
 
+import {withCancelSignal} from '../cancellation.js';
 import {logger, quoteRequestId} from '../logger.js';
 import {SentryCapture} from '../sentry.js';
 
@@ -68,12 +69,13 @@ export function asyncWaitSecs(prefer: string | undefined): number | undefined {
     return respondAsync ? wait : undefined;
 }
 
-type Job = {response?: RenderedResponse};
+type Job = {response?: RenderedResponse; controller: AbortController};
 
 /**
  * Lets a single instance answer compile and build requests asynchronously. A request that asks for it with
  * `Prefer: respond-async` and isn't finished within its wait gets a 202 pointing at `GET /api/job/{jobId}`, which
- * answers 202 while the work goes on and then the response the request would have had. Jobs live in this process's
+ * answers 202 while the work goes on and then the response the request would have had. `DELETE` on the same path cancels
+ * the job. Knowing its id, a random UUID, is all the authorisation either needs. Jobs live in this process's
  * memory, so this only works where every request reaches the same instance; installs with several instances and no
  * shared job store turn it off and stay synchronous.
  */
@@ -87,20 +89,22 @@ export class AsyncJobs {
     ) {}
 
     /**
-     * Send `work`'s response, or a 202 for a job if the request asked for that and the work takes longer than its wait.
-     * If `work` rejects before anything was sent, the error goes to `next` as it always has.
+     * Send the response of the work that `start` starts, or a 202 for a job if the request asked for that and the work
+     * takes longer than its wait. If the work rejects before anything was sent, the error goes to `next` as it always has.
      */
     async respond(
         req: express.Request,
         res: express.Response,
         next: express.NextFunction,
-        work: Promise<RenderedResponse>,
+        start: () => Promise<RenderedResponse>,
     ) {
         const waitSecs = this.enabled ? asyncWaitSecs(req.get('Prefer')) : undefined;
         if (waitSecs === undefined) {
-            work.then(response => sendRendered(res, response), next);
+            start().then(response => sendRendered(res, response), next);
             return;
         }
+        const controller = new AbortController();
+        const work = withCancelSignal(controller.signal, start);
 
         let timer: NodeJS.Timeout | undefined;
         const waited = new Promise<undefined>(resolve => {
@@ -121,7 +125,7 @@ export class AsyncJobs {
         }
 
         const jobId = crypto.randomUUID();
-        const job: Job = {};
+        const job: Job = {controller};
         this.jobs.set(jobId, job);
         work.catch(e => {
             SentryCapture(e, 'async job');
@@ -159,5 +163,19 @@ export class AsyncJobs {
         } else {
             res.status(202).set('Retry-After', '1').send({jobId, state: 'pending'});
         }
+    }
+
+    /** Forgets a job, and stops its work where that can be done. */
+    handleDelete(req: express.Request, res: express.Response) {
+        const jobId = req.params.jobId as string;
+        const job = this.jobs.get(jobId);
+        res.set('Cache-Control', 'no-store');
+        if (!job) {
+            res.status(404).send({error: true, message: 'No such job: it may have expired'});
+            return;
+        }
+        this.jobs.delete(jobId);
+        job.controller.abort();
+        res.status(204).end();
     }
 }

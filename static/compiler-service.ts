@@ -55,7 +55,36 @@ const ASYNC_WAIT_SECS = 2;
 export type RequestProgress = {
     /** Called with each status the server reports while the request is under way. */
     onStatus: (status: RequestStatus) => void;
+    /**
+     * Called once the server has made the request a job, with a function that cancels it and says whether the server
+     * did. A cancelled request's promise never settles.
+     */
+    onJob?: (cancel: () => Promise<boolean>) => void;
 };
+
+/** A request a pane is waiting for. It is cancelled when a newer one supersedes it, as soon as it is a job. */
+export class PendingJob {
+    private cancel?: () => Promise<boolean>;
+    private superseded = false;
+
+    /** `onCancelled` isn't called if the server can't cancel: the request then finishes as usual. */
+    constructor(private readonly onCancelled: () => void) {}
+
+    started(cancel: () => Promise<boolean>) {
+        this.cancel = cancel;
+        if (this.superseded) this.sendCancel(cancel);
+    }
+
+    supersede() {
+        if (this.superseded) return;
+        this.superseded = true;
+        if (this.cancel) this.sendCancel(this.cancel);
+    }
+
+    private async sendCancel(cancel: () => Promise<boolean>) {
+        if (await cancel()) this.onCancelled();
+    }
+}
 
 /** The words a pane uses for the host it waits on and for the run itself, such as "a benchmark host" and "benchmark". */
 export type StatusWording = {host: string; run: string};
@@ -303,14 +332,33 @@ export class CompilerService {
         return new Promise((resolve, reject) => {
             const fail = (jqXHR: jqXHR, textStatus: ErrorTextStatus, errorThrown: string) =>
                 CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
+            let cancelling: Promise<boolean> | undefined;
+            let cancelled = false;
+            const cancel = (jobUrl: string) => {
+                cancelling ??= new Promise<boolean>(answered => {
+                    $.ajax({
+                        type: 'DELETE',
+                        url: jobUrl,
+                        success: () => {
+                            cancelled = true;
+                            answered(true);
+                        },
+                        error: () => answered(false),
+                    });
+                });
+                return cancelling;
+            };
             const poll = (jobUrl: string, afterSecs: number, failures = 0) =>
                 setTimeout(() => {
+                    if (cancelled) return;
                     $.ajax({
                         type: 'GET',
                         url: jobUrl,
                         dataType: 'json',
                         success: (result, _textStatus, jqXHR) => done(result, jqXHR, jobUrl),
-                        error: (jqXHR, textStatus, errorThrown) => {
+                        error: async (jqXHR, textStatus, errorThrown) => {
+                            // A cancelled job is gone, and this poll may hear of it before the cancel does.
+                            if (cancelling && (await cancelling)) return;
                             // The job goes on regardless, so a poll lost on the way is asked again rather than
                             // reported as the request failing.
                             if (POLL_RETRY_STATUSES.has(jqXHR.status) && failures < MAX_POLL_RETRIES) {
@@ -322,6 +370,8 @@ export class CompilerService {
                     });
                 }, afterSecs * 1000);
             const done = (result: any, jqXHR: jqXHR, jobUrl?: string) => {
+                // From a poll that was already on its way when the job was cancelled.
+                if (cancelled) return;
                 if (jqXHR.status === 202) {
                     if (result?.status) progress?.onStatus(result.status);
                     const location = jobUrl ?? jqXHR.getResponseHeader('Location');
@@ -329,7 +379,9 @@ export class CompilerService {
                         reject(new Error('Request failed: the server accepted it without saying where to collect it'));
                         return;
                     }
-                    poll(new URL(location, url).href, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
+                    const pollUrl = new URL(location, url).href;
+                    if (!jobUrl) progress?.onJob?.(() => cancel(pollUrl));
+                    poll(pollUrl, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
                     return;
                 }
                 // Like the server's cache, not when the run or its build failed in a way that may not happen again.
