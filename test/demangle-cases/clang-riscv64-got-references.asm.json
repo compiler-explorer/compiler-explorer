@@ -1,0 +1,339 @@
+{
+  "asm": [
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .text",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .attribute      4, 16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .attribute      5, "rv64i2p0_m2p0_a2p0_f2p0_d2p0_c2p0"",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .file   "ext.cpp"",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .globl  run(ns::Base*, int)              # -- Begin function run(ns::Base*, int)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .p2align        1",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .type   run(ns::Base*, int),@function",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "run(ns::Base*, int):                     # @run(ns::Base*, int)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_startproc",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "# %bb.0:",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        addi    sp, sp, -16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_def_cfa_offset 16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        sd      ra, 8(sp)                       # 8-byte Folded Spill",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_offset ra, -8",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": ".LBB0_1:                                # Label of block must be emitted",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        auipc   a2, %got_pcrel_hi(ns::counter)",
+    },
+    {
+      "labels": [
+        {
+          "name": ".LBB0_1",
+          "range": {
+            "endCol": 38,
+            "startCol": 31,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        ld      a2, %pcrel_lo(.LBB0_1)(a2)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        lw      a3, 0(a2)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        addw    a3, a3, a1",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        sw      a3, 0(a2)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ld      a2, 0(a0)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ld      a2, 0(a2)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        jalr    a2",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        call    ns::bump(int)@plt",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ld      ra, 8(sp)                       # 8-byte Folded Reload",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        addi    sp, sp, 16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ret",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": ".Lfunc_end0:",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+        {
+          "name": ".Lfunc_end0",
+          "range": {
+            "endCol": 48,
+            "startCol": 37,
+          },
+        },
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 69,
+            "startCol": 50,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .size   run(ns::Base*, int), .Lfunc_end0-run(ns::Base*, int)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_endproc",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "                                        # -- End function",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .globl  addr()                        # -- Begin function addr()",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .p2align        1",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .type   addr(),@function",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "addr():                               # @addr()",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "# %bb.0:",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": ".LBB1_1:                                # Label of block must be emitted",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        auipc   a0, %got_pcrel_hi(ns::counter)",
+    },
+    {
+      "labels": [
+        {
+          "name": ".LBB1_1",
+          "range": {
+            "endCol": 38,
+            "startCol": 31,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        ld      a0, %pcrel_lo(.LBB1_1)(a0)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ret",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": ".Lfunc_end1:",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+        {
+          "name": ".Lfunc_end1",
+          "range": {
+            "endCol": 38,
+            "startCol": 27,
+          },
+        },
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 43,
+            "startCol": 37,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .size   addr(), .Lfunc_end1-addr()",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "                                        # -- End function",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .ident  "Debian clang version 14.0.6"",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .section        ".note.GNU-stack","",@progbits",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .addrsig",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .addrsig_sym ns::counter",
+    },
+  ],
+  "labelDefinitions": {
+    ".LBB0_1": 15,
+    ".LBB1_1": 37,
+    ".Lfunc_end0": 28,
+    ".Lfunc_end1": 41,
+    "addr()": 35,
+    "run(ns::Base*, int)": 8,
+  },
+}
