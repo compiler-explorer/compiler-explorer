@@ -452,6 +452,72 @@ describe('AsmParser library code filtering in binary asm', () => {
     });
 });
 
+describe('AsmParser library code filtering of RISC-V binary objects', () => {
+    // clang keeps `.L0 ` relaxation labels in RISC-V objects; objdump prints them like function labels, and only
+    // prints a line record when the line changes, so the code after most of them has none of its own.
+    const objdump = [
+        '0000000000000000 <square>:',
+        '/tmp/compiler-explorer-compiler/example.c:1',
+        '       0: 13 01 01 fe  \taddi\tsp, sp, -0x20',
+        '       4: 23 3c 11 00  \tsd\tra, 0x18(sp)',
+        '       8: 23 38 81 00  \tsd\ts0, 0x10(sp)',
+        '       c: 13 04 01 02  \taddi\ts0, sp, 0x20',
+        '      10: 23 26 a4 fe  \tsw\ta0, -0x14(s0)',
+        '',
+        '0000000000000014 <.L0 >:',
+        '/tmp/compiler-explorer-compiler/example.c:2',
+        '      14: 03 25 c4 fe  \tlw\ta0, -0x14(s0)',
+        '',
+        '0000000000000018 <.L0 >:',
+        '      18: 3b 05 a5 02  \tmulw\ta0, a0, a0',
+        '      1c: 83 30 81 01  \tld\tra, 0x18(sp)',
+        '      20: 03 34 01 01  \tld\ts0, 0x10(sp)',
+        '',
+        '0000000000000024 <.L0 >:',
+        '      24: 13 01 01 02  \taddi\tsp, sp, 0x20',
+        '      28: 67 80 00 00  \tret',
+    ].join('\n');
+
+    it('should keep the whole function across .L0 labels', () => {
+        const parser = new AsmParser();
+        const result = parser.processBinaryAsm(objdump, {binaryObject: true, libraryCode: true});
+        expect(result.asm.filter(line => line.address !== undefined).map(line => line.text.trim())).toEqual([
+            'addi\tsp, sp, -0x20',
+            'sd\tra, 0x18(sp)',
+            'sd\ts0, 0x10(sp)',
+            'addi\ts0, sp, 0x20',
+            'sw\ta0, -0x14(s0)',
+            'lw\ta0, -0x14(s0)',
+            'mulw\ta0, a0, a0',
+            'ld\tra, 0x18(sp)',
+            'ld\ts0, 0x10(sp)',
+            'addi\tsp, sp, 0x20',
+            'ret',
+        ]);
+    });
+
+    it('should keep code before the first line record of a user function', () => {
+        const lateRecord = [
+            '0000000000000000 <square>:',
+            '       0: 13 01 01 fe  \taddi\tsp, sp, -0x20',
+            '       4: 23 3c 11 00  \tsd\tra, 0x18(sp)',
+            '',
+            '0000000000000008 <.L0 >:',
+            '/tmp/compiler-explorer-compiler/example.c:2',
+            '       8: 13 01 01 02  \taddi\tsp, sp, 0x20',
+            '       c: 67 80 00 00  \tret',
+        ].join('\n');
+        const parser = new AsmParser();
+        const result = parser.processBinaryAsm(lateRecord, {binaryObject: true, libraryCode: true});
+        expect(result.asm.filter(line => line.address !== undefined).map(line => line.text.trim())).toEqual([
+            'addi\tsp, sp, -0x20',
+            'sd\tra, 0x18(sp)',
+            'addi\tsp, sp, 0x20',
+            'ret',
+        ]);
+    });
+});
+
 describe('AsmParser library code filtering of statically linked code in binary asm', () => {
     // Trimmed from clang 23 `-fsanitize=address -g` output for an example.c compiled in /app. The asan runtime is linked
     // statically and keeps the paths it was built from; asan.module_ctor is generated code with no line information.

@@ -737,10 +737,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             if (!func || !this.isUserFunction(func)) continue;
 
-            // Within the user's functions, library code is code without line information: code inlined from another
-            // file is still the user's, even though it doesn't belong to the main source
-            if (filterLibraryCode && !source) continue;
-
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
