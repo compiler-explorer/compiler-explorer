@@ -413,5 +413,13 @@ describe('GCC dump output processing', () => {
 
             expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['r.expand']);
         });
+
+        it('shows every category when a request leaves the filters out', async () => {
+            mockFs();
+            const result: any = {inputFilename, stderr: []};
+            const output = await compiler.processGccDumpOutput({opened: true}, result, true, 'example.s');
+
+            expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['t.original', 'i.cp', 'r.expand']);
+        });
     });
 });
