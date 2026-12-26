@@ -22,9 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import express from 'express';
+import request from 'supertest';
 import {describe, expect, it} from 'vitest';
 
-import {configFor, encodeBuffer, getSafeHash, isCleanText} from '../../lib/storage/index.js';
+import * as properties from '../../lib/properties.js';
+import {configFor, encodeBuffer, getSafeHash, isCleanText, StorageNull} from '../../lib/storage/index.js';
 
 describe('Hash tests', () => {
     // afterEach(() => restore());
@@ -104,5 +107,38 @@ describe('configFor', () => {
     it('returns null when no recognizable state is present', () => {
         expect(configFor({body: {}} as any)).toBeNull();
         expect(configFor({body: {something: 'else'}} as any)).toBeNull();
+    });
+});
+
+describe('StorageBase.handler', () => {
+    const app = express();
+    app.use(express.json());
+    const storage = new StorageNull('/', properties.fakeProps({}));
+    app.post('/api/shortener', (req, res) => storage.handler(req, res));
+
+    it('stores a config-wrapped state object', async () => {
+        await request(app)
+            .post('/api/shortener')
+            .send({config: {sessions: []}})
+            .expect(200)
+            .expect(res => expect(res.body.url).toMatch(/\/z\/null$/));
+    });
+
+    it('rejects a JSON-encoded string config with 400', async () => {
+        await request(app)
+            .post('/api/shortener')
+            .send({config: JSON.stringify({sessions: []})})
+            .expect(400, /config must be a JSON object, not a string; post the state object itself/);
+    });
+
+    it('rejects an array config with 400', async () => {
+        await request(app)
+            .post('/api/shortener')
+            .send({config: [{sessions: []}]})
+            .expect(400, 'config must be a JSON object, not an array');
+    });
+
+    it('rejects a body without state with 400', async () => {
+        await request(app).post('/api/shortener').send({something: 'else'}).expect(400, 'Missing config parameter');
     });
 });
