@@ -413,5 +413,27 @@ describe('GCC dump output processing', () => {
 
             expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['r.expand']);
         });
+
+        it('shows every category when a request leaves the filters out', async () => {
+            mockFs();
+            const result: any = {inputFilename, stderr: []};
+            const output = await compiler.processGccDumpOutput({opened: true}, result, true, 'example.s');
+
+            expect(output.all.map((p: any) => p.filename_suffix)).toEqual(['t.original', 'i.cp', 'r.expand']);
+        });
+
+        it('shows every category parsed from -fdump-passes when a request leaves the filters out', async () => {
+            const stderr = ['tree-cfg : ON', 'ipa-cp : ON', 'rtl-expand : ON'].map(text => ({text}));
+            const result: any = {inputFilename, stderr};
+            const output = await compiler.processGccDumpOutput({opened: true}, result, false, 'example.s');
+
+            expect(output.all.map((p: any) => p.name)).toEqual([
+                'original (tree)',
+                'gimple (tree)',
+                'cfg (tree)',
+                'cp (ipa)',
+                'expand (rtl)',
+            ]);
+        });
     });
 });
