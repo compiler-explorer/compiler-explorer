@@ -93,14 +93,45 @@ describe('Dart asm parser', () => {
         const objdump = DART_OBJDUMP.replace('dart:_internal', `${callToPrint}dart:_internal`);
         const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
 
-        expect(labelDefinitions).toEqual({total: 1, cube: 8});
+        expect(labelDefinitions).toEqual({'93ff8': 1, '940d4': 8});
         const calls = asm.filter(line => line.text.includes('call'));
         expect(calls.map(line => line.labels?.map(label => label.name))).toEqual([['cube'], []]);
     });
 
-    it('keeps the link to a function when a hidden one has the same name', () => {
-        const objdump = DART_OBJDUMP.replaceAll('print', 'cube');
-        const {labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
-        expect(labelDefinitions).toEqual({total: 1, cube: 7});
+    it('tells functions with the same name apart', () => {
+        // A user's `f`, another that calls it and jumps within itself, and a hidden library one that they both call
+        const objdump = `
+0000000000001000 <f>:
+f():
+file:///app/example.dart:1
+    1000:	e8 fb 1f 00 00                                  	call   3000 <f>
+    1005:	c3                                              	ret
+
+0000000000002000 <f>:
+f():
+file:///app/example.dart:2
+    2000:	e8 fb ef ff ff                                  	call   1000 <f>
+    2005:	e8 f6 0f 00 00                                  	call   3000 <f>
+    200a:	eb f9                                           	jmp    2005 <f+0x5>
+
+0000000000003000 <f>:
+f():
+dart:core/print.dart:20
+    3000:	c3                                              	ret
+`;
+        const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+        const links = asm.map(({text, labels}) => [
+            text.trim(),
+            labels!.map(label => labelDefinitions![label.target!]),
+        ]);
+        expect(links).toEqual([
+            ['f:', []],
+            ['call   3000 <f>', []],
+            ['ret', []],
+            ['f:', []],
+            ['call   1000 <f>', [1]],
+            ['call   3000 <f>', []],
+            ['jmp    2005 <f+0x5>', [4]],
+        ]);
     });
 });

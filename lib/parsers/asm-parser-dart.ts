@@ -36,6 +36,23 @@ export class DartAsmParser extends AsmParser {
         this.lineRe = /^(?:file:(?:\/\/)?)?(?<file>(?:(?:dart|package):|\/)[^:]+):(?<line>\d+).*/;
     }
 
+    // A program can hold several functions with the same name, so links go by the address the target function starts at.
+    protected override parseOpcodeLine(
+        line: string,
+        groups: Record<string, string>,
+        source: AsmResultSource | undefined | null,
+        filters: ParseFiltersAndOutputOptions,
+    ): ParsedAsmResultLine {
+        const result = super.parseOpcodeLine(line, groups, source, filters);
+        const dest = line.match(this.destRe);
+        if (dest) {
+            const [, address, , offset = '0'] = dest;
+            const start = Number.parseInt(address, 16) - Number.parseInt(offset, 16);
+            for (const label of result.labels ?? []) label.target = start.toString(16);
+        }
+        return result;
+    }
+
     override processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -46,14 +63,15 @@ export class DartAsmParser extends AsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | null = null;
         let func: string | null = null;
+        let functionAddress = '';
         let functionStart: number | null = null;
         let isLibraryFunction = filters.libraryCode;
 
         // Only a function that stays in the output gets a label definition, so that calls to the others aren't links.
         function finishFunction() {
-            if (func === null || functionStart === null) return;
+            if (functionStart === null) return;
             if (isLibraryFunction) asm.splice(functionStart);
-            else labelDefinitions[func] = functionStart + 1;
+            else labelDefinitions[functionAddress] = functionStart + 1;
         }
 
         // Handle "error" documents.
@@ -94,6 +112,7 @@ export class DartAsmParser extends AsmParser {
                 isLibraryFunction = filters.libraryCode;
                 source = null;
                 func = match[2];
+                functionAddress = Number.parseInt(match[1], 16).toString(16);
                 functionStart = null;
                 if (this.isUserFunction(func)) {
                     functionStart = asm.length;
