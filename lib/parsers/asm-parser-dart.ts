@@ -52,11 +52,13 @@ export class DartAsmParser extends AsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | null = null;
         let func: string | null = null;
+        // A program can hold several functions with the same name, so links go by the address the target starts at.
+        let functionAddress = '';
         let mayRemovePreviousLabel = filters.libraryCode;
 
         function maybeRemovePreviousLabel() {
             if (mayRemovePreviousLabel && func) {
-                const previousLabelStart = labelDefinitions[func];
+                const previousLabelStart = labelDefinitions[functionAddress];
                 if (previousLabelStart) {
                     asm.splice(previousLabelStart - 1);
                 }
@@ -107,13 +109,14 @@ export class DartAsmParser extends AsmParser {
                 mayRemovePreviousLabel = filters.libraryCode;
                 source = null;
                 func = match[2];
+                functionAddress = Number.parseInt(match[1], 16).toString(16);
                 if (this.isUserFunction(func)) {
                     asm.push({
                         text: func + ':',
                         source: null,
                         labels: labelsInLine,
                     });
-                    labelDefinitions[func] = asm.length;
+                    labelDefinitions[functionAddress] = asm.length;
                 }
                 continue;
             }
@@ -130,10 +133,12 @@ export class DartAsmParser extends AsmParser {
                 const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
                 const destMatch = line.match(this.destRe);
                 if (destMatch) {
-                    const labelName = destMatch[2];
+                    const [, destination, labelName, offset = '0'] = destMatch;
+                    const target = Number.parseInt(destination, 16) - Number.parseInt(offset, 16);
                     const startCol = disassembly.indexOf(labelName) + 1;
                     labelsInLine.push({
                         name: labelName,
+                        target: target.toString(16),
                         range: {
                             startCol: startCol,
                             endCol: startCol + labelName.length,

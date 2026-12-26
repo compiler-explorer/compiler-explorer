@@ -87,4 +87,33 @@ describe('Dart asm parser', () => {
             'helper.dart',
         ]);
     });
+
+    it('tells functions with the same name apart', () => {
+        const objdump = `
+0000000000001000 <f>:
+f():
+file:///app/example.dart:1
+    1000:	c3                                              	ret
+
+0000000000002000 <f>:
+f():
+file:///app/example.dart:2
+    2000:	e8 fb ef ff ff                                  	call   1000 <f>
+    2005:	90                                              	nop
+    2006:	eb fd                                           	jmp    2005 <f+0x5>
+`;
+        const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+        const links = asm.map(({text, labels}) => [
+            text.trim(),
+            labels!.map(label => labelDefinitions![label.target!]),
+        ]);
+        expect(links).toEqual([
+            ['f:', []],
+            ['ret', []],
+            ['f:', []],
+            ['call   1000 <f>', [1]],
+            ['nop', []],
+            ['jmp    2005 <f+0x5>', [3]],
+        ]);
+    });
 });
