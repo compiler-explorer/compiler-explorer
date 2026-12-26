@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FlangCompiler, parseTreeArguments, parseTreeOutput} from '../lib/compilers/flang.js';
@@ -72,6 +72,12 @@ describe('Fortran', () => {
         ]) {
             expect(compiler.couldSupportASTDump(version)).toEqual(false);
         }
+    });
+
+    it("gives flang a library's headers by an option that it has", () => {
+        const compiler = new FlangCompiler(makeFakeCompilerInfo({...info, includeFlag: '-isystem'}), ce);
+        vi.spyOn(compiler, 'findLibVersion').mockReturnValue({path: ['/curl/include']} as any);
+        expect(compiler.getIncludeArguments([{id: 'curl', version: '1'}], '/app')).toEqual(['-I/curl/include']);
     });
 
     it('turns the frontend command from `flang -###` into a parse tree dump', () => {

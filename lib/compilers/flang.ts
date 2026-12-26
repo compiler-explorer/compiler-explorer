@@ -25,9 +25,11 @@
 import {splitArguments} from '../../shared/common-utils.js';
 import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {unwrap} from '../assert.js';
+import type {CompilationEnvironment} from '../compilation-env.js';
 import {FlangParser} from './argument-parsers.js';
 import {FortranCompiler} from './fortran.js';
 
@@ -88,6 +90,12 @@ export function parseTreeOutput(result: CompilationResult): AstResultLine[] {
 export class FlangCompiler extends FortranCompiler {
     static override get key() {
         return 'flang';
+    }
+
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(info, env);
+        // LLVM's flang has no `-isystem`, which is the default.
+        if (this.compiler.includeFlag === '-isystem') this.compiler.includeFlag = '-I';
     }
 
     protected override getArgumentParserClass(): any {
