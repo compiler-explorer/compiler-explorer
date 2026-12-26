@@ -52,6 +52,8 @@ vi.mock('ws', async () => {
 
         ping() {}
 
+        terminate() {}
+
         close() {}
     }
 
@@ -128,6 +130,66 @@ describe('PersistentEventsSender permanent failure', () => {
         failPermanently();
 
         await expect(sent).rejects.toThrow('WebSocket connection failed permanently');
+    });
+
+    it('counts an error followed by close as one failed connection', () => {
+        const sender = new PersistentEventsSender(props);
+
+        latestSocket().emit('error', new Error('Unexpected server response: 500'));
+        latestSocket().emit('close');
+
+        expect((sender as any).reconnectAttempts).toBe(1);
+    });
+
+    it('keeps retrying after the retry budget has been spent', () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+        try {
+            const sender = new PersistentEventsSender(props);
+            failPermanently();
+            expect(sender.hasFailedPermanently()).toBe(true);
+
+            const socketsBeforeRetry = FakeWebSocket.instances.length;
+            vi.advanceTimersByTime(60_000);
+
+            expect(FakeWebSocket.instances.length).toBe(socketsBeforeRetry + 1);
+        } finally {
+            random.mockRestore();
+        }
+    });
+
+    it('stops reporting permanent failure once a replacement connection stays up', () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+        try {
+            const sender = new PersistentEventsSender(props);
+            failPermanently();
+            expect(sender.hasFailedPermanently()).toBe(true);
+
+            vi.advanceTimersByTime(60_000);
+            latestSocket().emit('open');
+            vi.advanceTimersByTime(30_000);
+
+            expect(sender.hasFailedPermanently()).toBe(false);
+            expect(sender.isReadyForNewMessages()).toBe(true);
+        } finally {
+            random.mockRestore();
+        }
+    });
+
+    it('keeps reporting permanent failure when a replacement closes straight away', () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+        try {
+            const sender = new PersistentEventsSender(props);
+            failPermanently();
+
+            vi.advanceTimersByTime(60_000);
+            latestSocket().emit('open');
+            latestSocket().emit('close');
+            vi.advanceTimersByTime(30_000);
+
+            expect(sender.hasFailedPermanently()).toBe(true);
+        } finally {
+            random.mockRestore();
+        }
     });
 });
 
