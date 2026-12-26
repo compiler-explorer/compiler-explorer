@@ -27,7 +27,6 @@ import compression from 'compression';
 import type {NextFunction, Request, Response, Router} from 'express';
 import express from 'express';
 import morgan from 'morgan';
-import sanitize from 'sanitize-filename';
 
 import {unwrapString} from '../assert.js';
 import {cached, csp} from '../handlers/middleware.js';
@@ -154,6 +153,9 @@ export function setupLoggingMiddleware(isDevMode: boolean, router: Router): void
 
 const FAVICON_PATH_RE = /^\/favicon(-[a-z0-9-]+)?\.ico$/;
 
+// The templates in views/bits that render on their own; the rest are partials they include.
+const BITS_PAGES = new Set(['icons', 'sponsors']);
+
 function isFaviconRequest(req: Request): boolean {
     return FAVICON_PATH_RE.test(req.path);
 }
@@ -227,18 +229,24 @@ export function setupBasicRoutes(
             res.set('Content-Type', 'application/javascript');
             res.end(`window.compilerExplorerOptions = ${clientOptionsHandler.getJSON()};`);
         })
-        .use('/bits/:bits.html', cached, csp, (req, res) => {
-            res.render(
-                `bits/${sanitize(unwrapString(req.params.bits))}`,
-                renderConfig(
-                    {
-                        embedded: false,
-                        mobileViewer: isMobileViewer(req),
-                    },
-                    req.query,
-                ),
-            );
-        })
+        .get(
+            '/bits/:bits.html',
+            (req, res, next) => (BITS_PAGES.has(unwrapString(req.params.bits)) ? next() : next('route')),
+            cached,
+            csp,
+            (req, res) => {
+                res.render(
+                    `bits/${req.params.bits}`,
+                    renderConfig(
+                        {
+                            embedded: false,
+                            mobileViewer: isMobileViewer(req),
+                        },
+                        req.query,
+                    ),
+                );
+            },
+        )
         .use(express.json({limit: ceProps('bodyParserLimit', options.maxUploadSize)}))
         .get('/g/:id', legacyGoogleUrlHandler.handle.bind(legacyGoogleUrlHandler));
 }
