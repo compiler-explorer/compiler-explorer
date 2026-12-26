@@ -29,6 +29,12 @@ import {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
 import {InstructionType} from '../instruction-sets/base.js';
 import {AssemblyLine, BaseCFGParser, CanonicalBB} from './base.js';
 
+// A line that something jumps to. The line number before the marker is only there on the first instruction of a source
+// line, and is `--` for instructions that belong to no source line.
+// python <= 3.12: `  6     >>   22 LOAD_FAST                0 (num)`
+// python >= 3.13: `  8   L4:     LOAD_GLOBAL              1 (print + NULL)`
+const JUMP_TARGET_RE = /^\s*(?:(?:\d+|--)\s+)?(?:>>|(L\d+):)/;
+
 export class PythonCFGParser extends BaseCFGParser {
     BBid = 0;
 
@@ -42,17 +48,9 @@ export class PythonCFGParser extends BaseCFGParser {
         return !x.startsWith(' ');
     }
 
-    private isJmpTarget(inst: string) {
-        if (inst.includes('>>'))
-            // for python <= 3.12
-            return true;
-        // for python 3.13: 'label' lines look like `  8   L4:  LOAD_GLOBAL   1 (print + NULL)`
-        return inst.match(/^\s*\d+\s*L\d+:/);
-    }
-
     override isBasicBlockEnd(inst: string, prevInst: string) {
         // Probably applicable to non-python CFGs too:
-        if (this.isJmpTarget(inst)) return true;
+        if (JUMP_TARGET_RE.test(inst)) return true;
         return this.instructionSetInfo.getInstructionType(prevInst) !== InstructionType.notRetInst;
     }
 
@@ -127,7 +125,7 @@ export class PythonCFGParser extends BaseCFGParser {
     //'  3           LOAD_FAST_LOAD_FAST      0 (num, num)'  ===> '3'
     //'              UNPACK_SEQUENCE          1'    ===>  Block #<id>
     override getBbId(firstInst: string): string {
-        const label = firstInst.match(/(\w+):/)?.[1];
+        const label = firstInst.match(JUMP_TARGET_RE)?.[1];
         if (label) return label;
         const bytecodeOffset = firstInst.match(/^\s*\d*?\s+>?>?\s+(\d+)/)?.[1];
         if (bytecodeOffset) return bytecodeOffset;

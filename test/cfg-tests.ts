@@ -272,6 +272,75 @@ describe('Cfg test cases', () => {
                 await DoCfgTest('python', path.join(testcasespath, filename), false, pythonCompilerInfo);
             });
         }
+
+        async function getPythonCfg(instructions: string[]) {
+            const asm = ['Disassembly of <code object f at 0x7f0, file "example.py", line 1>:', ...instructions];
+            const cfg = await generateStructure(
+                pythonCompilerInfo,
+                asm.map(text => ({text})),
+                false,
+            );
+            const {nodes, edges} = cfg['Function #0'];
+            return {
+                ids: nodes.map(node => node.id),
+                edges: edges.map(({from, to, color}) => `${from} ${color} ${to}`),
+            };
+        }
+
+        it('starts a block at a label on a line without a line number', async () => {
+            // python 3.13, `return a and b`
+            const {ids, edges} = await getPythonCfg([
+                '  2           LOAD_FAST                0 (a)',
+                '              COPY                     1',
+                '              TO_BOOL',
+                '              POP_JUMP_IF_FALSE        2 (to L1)',
+                '              POP_TOP',
+                '              LOAD_FAST                1 (b)',
+                '      L1:     RETURN_VALUE',
+            ]);
+            expect(ids).toEqual(['Function #0', 'Block #0', 'L1']);
+            expect(edges).toEqual(['Function #0 green L1', 'Function #0 red Block #0', 'Block #0 grey L1']);
+        });
+
+        it('starts a block at a label on a line marked as having no line number', async () => {
+            // python 3.13, the end of an `except ValueError:` handler
+            const {ids} = await getPythonCfg([
+                '               POP_TOP',
+                '',
+                '  27   L5:     RERAISE                  0',
+                '',
+                '  --   L6:     COPY                     3',
+                '               POP_EXCEPT',
+                '               RERAISE                  1',
+            ]);
+            expect(ids).toEqual(['Function #0', 'L5', 'L6']);
+        });
+
+        it("doesn't take a colon in a string operand for a label", async () => {
+            // python 3.12, `return 'ok: fine' if x else 'error: bad'`
+            const {ids, edges} = await getPythonCfg([
+                '  2           2 LOAD_FAST                0 (x)',
+                '              4 POP_JUMP_IF_FALSE        2 (to 10)',
+                "              6 LOAD_CONST               1 ('ok: fine')",
+                '              8 RETURN_VALUE',
+                "        >>   10 LOAD_CONST               2 ('error: bad')",
+                '             12 RETURN_VALUE',
+            ]);
+            expect(ids).toEqual(['Function #0', '6', '10']);
+            expect(edges).toEqual(['Function #0 green 10', 'Function #0 red 6']);
+        });
+
+        it("doesn't take a right shift for a jump target", async () => {
+            // python 3.13, `return x >> 1`
+            const {ids, edges} = await getPythonCfg([
+                '  2           LOAD_FAST                0 (x)',
+                '              LOAD_CONST               1 (1)',
+                '              BINARY_OP                9 (>>)',
+                '              RETURN_VALUE',
+            ]);
+            expect(ids).toEqual(['Function #0']);
+            expect(edges).toEqual([]);
+        });
     });
 
     describe('xtensa', () => {
