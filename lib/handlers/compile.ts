@@ -348,6 +348,8 @@ export class CompileHandler implements ICompileHandler {
             if (typeof body === 'string') {
                 // The API's plain text request: the remote reads the source and the query string just as we would.
                 bodyData = body;
+                // It was decoded on the way in, and is written as UTF-8 whatever it came as.
+                contentType = contentType?.replace(/(charset\s*=\s*)("[^"]*"|[^\s;]+)/i, '$1utf-8');
             } else if (contentType === 'application/json') {
                 bodyData = JSON.stringify(body);
             } else if (contentType === 'application/x-www-form-urlencoded') {
@@ -386,6 +388,9 @@ export class CompileHandler implements ICompileHandler {
 
             try {
                 if (bodyData) {
+                    // The body parser has already undone these.
+                    proxyReq.removeHeader('Content-Encoding');
+                    proxyReq.removeHeader('Transfer-Encoding');
                     proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));
                     if (contentType) proxyReq.setHeader('Content-Type', contentType);
                     proxyReq.write(bodyData);
@@ -1003,7 +1008,8 @@ export class CompileHandler implements ICompileHandler {
         (req as ProxiedRequest).ceRemoteTarget = target;
         // The API's plain text request takes its options and filters from the query string.
         const queryStart = req.url.indexOf('?');
-        req.url = queryStart === -1 ? url : url + req.url.slice(queryStart);
+        if (queryStart === -1) req.url = url;
+        else req.url = url + (url.includes('?') ? '&' : '?') + req.url.slice(queryStart + 1);
         // A poll should be answered at once; don't let a stalled remote hold it.
         const proxyTimeout = (req as ProxiedRequest).ceRemoteJobId === undefined ? undefined : 10_000;
         this.proxy.web(req, res, {target, changeOrigin: true, proxyTimeout}, (e: any) => {

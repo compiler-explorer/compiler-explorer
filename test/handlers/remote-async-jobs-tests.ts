@@ -24,6 +24,7 @@
 
 import type {Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
+import {gzipSync} from 'node:zlib';
 
 import {register} from '@prometheus-io/client';
 import express from 'express';
@@ -82,6 +83,8 @@ describe('Compiles handed on to a remote', () => {
     let seenPrefer: (string | undefined)[];
     let polls: number;
     let pollStatuses: number[];
+    let pollQuery: unknown;
+    let jobLocation = '/remote-env/api/job/remote-id';
 
     beforeAll(async () => {
         // A remote that answers every compile asynchronously, and is done on the second poll.
@@ -97,7 +100,7 @@ describe('Compiles handed on to a remote', () => {
                 return;
             }
             if (req.headers.prefer) {
-                res.status(202).set('Location', '/remote-env/api/job/remote-id').set('Cache-Control', 'no-store').end();
+                res.status(202).set('Location', jobLocation).set('Cache-Control', 'no-store').end();
             } else {
                 res.json({code: 0, sync: true});
             }
@@ -108,6 +111,7 @@ describe('Compiles handed on to a remote', () => {
                 return;
             }
             polls++;
+            pollQuery = req.query;
             const status = pollStatuses.shift() ?? 200;
             if (status === 202) res.status(202).set('Location', '/remote-env/api/job/remote-id').end();
             else if (status === 200) res.json({code: 0, async: true});
@@ -205,5 +209,76 @@ describe('Compiles handed on to a remote', () => {
             .send('int foo() { return 1; }')
             .expect(200);
         expect(JSON.parse(res.text)).toMatchObject({type: 'text/plain', source: 'int foo() { return 1; }'});
+    });
+
+    it('labels a decoded plain text request as the UTF-8 it is passed on as', async () => {
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        const source = 'int foo() { return 1; } // é';
+        const res = await request(app)
+            .post('/api/compiler/remote/compile')
+            .set('Content-Type', 'text/plain; charset=utf-16le')
+            .send(Buffer.from(source, 'utf16le'))
+            .expect(200);
+        expect(JSON.parse(res.text)).toMatchObject({type: 'text/plain; charset=utf-8', source});
+    });
+
+    it('passes on a compressed plain text request', async () => {
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        const res = await request(app)
+            .post('/api/compiler/remote/compile')
+            .set('Content-Type', 'text/plain')
+            .set('Content-Encoding', 'gzip')
+            .send(gzipSync('int foo() { return 1; }'))
+            .expect(200);
+        expect(JSON.parse(res.text)).toMatchObject({source: 'int foo() { return 1; }'});
+    });
+
+    it('passes on a chunked plain text request', async () => {
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        // Writing before the end leaves the length unknown, so the request is sent chunked.
+        const req = request(app).post('/api/compiler/remote/compile').set('Content-Type', 'text/plain');
+        req.write('int foo() { return 1; }');
+        const res = await req.expect(200);
+        expect(JSON.parse(res.text)).toMatchObject({source: 'int foo() { return 1; }'});
+    });
+
+    it('passes on a chunked and compressed JSON request', async () => {
+        seenPrefer = [];
+        const {app, compileHandler} = makeApp(false);
+        await addRemoteCompiler(compileHandler, target);
+
+        const req = request(app)
+            .post('/api/compiler/remote/compile')
+            .set('Content-Type', 'application/json')
+            .set('Content-Encoding', 'gzip');
+        req.write(gzipSync(JSON.stringify({source: 'x', options: {}})) as any);
+        const res = await req.expect(200);
+        expect(res.body).toEqual({code: 0, sync: true});
+    });
+
+    it("adds a poll's query to the one the remote gave the job", async () => {
+        polls = 0;
+        pollStatuses = [];
+        const {app, compileHandler} = makeApp(true);
+        await addRemoteCompiler(compileHandler, target);
+
+        jobLocation = '/remote-env/api/job/remote-id?token=abc';
+        try {
+            const accepted = await request(app)
+                .post('/api/compiler/remote/compile')
+                .set('Prefer', 'respond-async, wait=20')
+                .send({source: 'x', options: {}})
+                .expect(202);
+            await request(app).get(`${accepted.headers.location}?cacheBust=1`).expect(200);
+        } finally {
+            jobLocation = '/remote-env/api/job/remote-id';
+        }
+        expect(pollQuery).toEqual({token: 'abc', cacheBust: '1'});
     });
 });
