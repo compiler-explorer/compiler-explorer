@@ -22,18 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {
-    AsmResultLabel,
-    AsmResultSource,
-    ParsedAsmResult,
-    ParsedAsmResultLine,
-} from '../../types/asmresult/asmresult.interfaces.js';
+import {ParsedAsmResult, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {assert} from '../assert.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
-import {AsmParser} from './asm-parser.js';
-import {AsmRegex} from './asmregex.js';
+import {AsmParser, truncatedLine} from './asm-parser.js';
 
 export class MadsAsmParser extends AsmParser {
     protected lineWithoutAddress: RegExp;
@@ -63,43 +57,6 @@ export class MadsAsmParser extends AsmParser {
         this.lineRe = /^[\d ]{6} (.*)/;
     }
 
-    getAsmLineWithOpcodeReMatch(
-        line: string,
-        source: AsmResultSource | undefined | null,
-        filters: ParseFiltersAndOutputOptions,
-        matchGroups: {[key: string]: string},
-    ): ParsedAsmResultLine {
-        const labelsInLine: AsmResultLabel[] = [];
-
-        const address = Number.parseInt(matchGroups.address, 16);
-        const opcodes = (matchGroups.opcodes || '').split(' ').filter(x => !!x);
-        let text = '';
-        if (matchGroups.label) {
-            text = matchGroups.label.trim() + ': ';
-        }
-        const disassembly = ' ' + AsmRegex.filterAsmLine(matchGroups.disasm, filters);
-        const destMatch = line.match(this.destRe);
-        if (destMatch) {
-            const labelName = destMatch[2];
-            const startCol = disassembly.indexOf(labelName) + 1;
-            labelsInLine.push({
-                name: labelName,
-                range: {
-                    startCol: startCol,
-                    endCol: startCol + labelName.length,
-                },
-            });
-        }
-
-        return {
-            opcodes: opcodes,
-            address: address,
-            text: text + disassembly,
-            source: source,
-            labels: labelsInLine,
-        };
-    }
-
     override processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -107,7 +64,6 @@ export class MadsAsmParser extends AsmParser {
 
         let asmLines = utils.splitLines(asmResult);
         const startingLineCount = asmLines.length;
-        const source: AsmResultSource | undefined | null = null;
 
         // Handle "error" documents.
         if (asmLines.length === 1 && asmLines[0][0] === '<') {
@@ -123,15 +79,9 @@ export class MadsAsmParser extends AsmParser {
         const linePrefix = filters.trim ? ' ' : '  ';
 
         for (const line of asmLines) {
-            const labelsInLine: AsmResultLabel[] = [];
-
             if (asm.length >= this.maxAsmLines) {
                 if (asm.length === this.maxAsmLines) {
-                    asm.push({
-                        text: '[truncated; too many lines]',
-                        source: null,
-                        labels: labelsInLine,
-                    });
+                    asm.push(truncatedLine());
                 }
                 continue;
             }
@@ -141,7 +91,9 @@ export class MadsAsmParser extends AsmParser {
                 assert(match.groups);
 
                 labelDefinitions[match.groups.label] = asm.length;
-                asm.push(this.getAsmLineWithOpcodeReMatch(line, source, filters, match.groups));
+                const parsedLine = this.parseOpcodeLine(line, match.groups, null, filters);
+                parsedLine.text = match.groups.label + ': ' + parsedLine.text;
+                asm.push(parsedLine);
 
                 continue;
             }
@@ -150,7 +102,7 @@ export class MadsAsmParser extends AsmParser {
             if (match) {
                 assert(match.groups);
 
-                const parsedLine = this.getAsmLineWithOpcodeReMatch(line, source, filters, match.groups);
+                const parsedLine = this.parseOpcodeLine(line, match.groups, null, filters);
                 parsedLine.text = linePrefix + parsedLine.text;
                 asm.push(parsedLine);
 
