@@ -34,6 +34,7 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
 import {AsmParser} from './asm-parser.js';
 import {AsmRegex} from './asmregex.js';
+import {SourceLineHandler} from './source-line-handler.js';
 
 export class MadsAsmParser extends AsmParser {
     protected lineWithoutAddress: RegExp;
@@ -47,6 +48,14 @@ export class MadsAsmParser extends AsmParser {
 
         this.labelDef = /^([Ll]_\d*)$/;
         this.assignmentDef = /^([A-Z_a-z][\w$.]*)\s*=/;
+
+        // not really a proper file/line annotation, but it's all we have
+        // FAIL has a reason before the file name: "; optimize FAIL ('@print', output.pas), line = 5"
+        this.sourceLineHandler = new SourceLineHandler({
+            source6502Dbg: /^; optimize (?:OK|FAIL) \((?:.*, )?([^,]*)\), line = (\d+)/,
+            source6502DbgEnd: /^\s*\.endl\b|^; -+$/i,
+            stdInLooking: /<stdin>|^-$|output\.[^/]+$|<source>/,
+        });
 
         this.lineWithoutAddress = /[\d ]{6} (.*)/;
 

@@ -162,6 +162,12 @@ describe('SourceLineHandler tests', () => {
             expect(result.resetPrevLabel).toBe(false);
         });
 
+        it('should clear the source at the end of 6502 debug info', () => {
+            const result = handler.processSourceLine('\t.dbg line end', context);
+            expect(result.source).toBeNull();
+            expect(result.resetPrevLabel).toBe(false);
+        });
+
         it('should return undefined for non-source lines', () => {
             const result = handler.processSourceLine('mov rax, rbx', context);
             expect(result.source).toBeUndefined();
