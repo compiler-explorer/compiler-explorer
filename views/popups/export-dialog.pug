@@ -1,0 +1,27 @@
+#exportDialog.modal.fade.gl_keep(tabindex="-1" role="dialog" aria-labelledby="exportDialogTitle" aria-hidden="true")
+  .modal-dialog.modal-lg
+    .modal-content
+      .modal-header
+        h5.modal-title#exportDialogTitle Export...
+        button.btn-close(type="button" data-bs-dismiss="modal" aria-label="Close")
+      .modal-body
+        .d-flex.justify-content-between.align-items-center.mb-2
+          span.text-muted.small Select and order panes to include in the export.
+          .btn-group.btn-group-sm(role="group" aria-label="Pane selection controls")
+            button.btn.btn-outline-secondary#selectAll(type="button") Select All
+            button.btn.btn-outline-secondary#deselectAll(type="button") Deselect All
+        p.text-muted.d-none#exportEmptyState No active editor or compiler panes found.
+        ul.list-group.mb-3#exportItems
+        .d-flex.align-items-center.gap-2
+          label.form-label.mb-0(for="exportFormat") Format
+          select.form-select.form-select-sm.w-auto#exportFormat
+            option(value="text" selected) Plain Text
+            option(value="markdown") Markdown
+            option(value="html") Standalone HTML
+      .modal-footer
+        button.btn.btn-outline-secondary#copyExport(type="button")
+          span.fa.fa-clipboard.me-1
+          | Copy to Clipboard
+        button.btn.btn-primary#downloadExport(type="button")
+          span.fa.fa-download.me-1
+          | Download

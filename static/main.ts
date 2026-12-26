@@ -79,6 +79,7 @@ import {Themer} from './themes.js';
 import {deserialiseState, parseSavedLayoutState, removeEmptyLayoutItems} from './url.js';
 import {formatISODate, updateAndCalcTopBarHeight} from './utils.js';
 import {Alert} from './widgets/alert.js';
+import {ExportDialog} from './widgets/export-dialog.js';
 import {HistoryWidget} from './widgets/history-widget.js';
 import {SimpleCook} from './widgets/simplecook.js';
 import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js';
@@ -854,6 +855,9 @@ async function start() {
     History.trackHistory(layout);
     setupSiteTemplateWidgetButton(layout);
     initialiseSharing(layout, !!options.embedded);
+    if (!options.embedded) {
+        new ExportDialog(hub);
+    }
     new Printerinator(hub, themer);
 
     hub.layout.eventHub.emit('settingsChange', settings); // Ensure everyone knows the settings
