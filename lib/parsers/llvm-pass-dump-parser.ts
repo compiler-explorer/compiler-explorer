@@ -22,34 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {
-    OptPipelineBackendOptions,
-    OptPipelineResults,
-    Pass,
-} from '../../types/compilation/opt-pipeline-output.interfaces.js';
+import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
+import {addDumpLine, pairPassDumps, parseIrDumpHeader} from './pass-dump.js';
 
 // Note(jeremy-rifkin):
 // For now this filters out a bunch of metadata we aren't interested in
 // Maybe at a later date we'll want to allow user-controllable filters
 // It'd be helpful to better display annotations about branch weights
 // and parse debug info too at some point.
-
-// Just a sanity check
-function passesMatch(before: string, after: string) {
-    assert(before.startsWith('IR Dump Before '));
-    assert(after.startsWith('IR Dump After '));
-    before = before.slice('IR Dump Before '.length);
-    after = after.slice('IR Dump After '.length);
-    // Observed to happen in clang 13+ for LoopDeletionPass
-    // Also for SimpleLoopUnswitchPass
-    if (after.endsWith(' (invalidated)')) {
-        after = after.slice(0, after.length - ' (invalidated)'.length);
-    }
-    return before === after;
-}
 
 // Ir Dump for a pass with raw lines
 type PassDump = {
@@ -134,18 +117,13 @@ export class LlvmPassDumpParser {
     breakdownOutputIntoPassDumps(ir: ResultLine[]) {
         // break down output by "*** IR Dump After XYZ ***" markers
         const rawPasses: PassDump[] = [];
-        let currentPass: PassDump | null = null;
-        let lastWasBlank = false; // skip duplicate blank lines
         for (const line of ir) {
             const irMatch = line.text.match(this.irDumpHeader);
             const machineMatch = line.text.match(this.machineCodeDumpHeader);
             const cirMatch = line.text.match(this.cirDumpHeader);
             const header = irMatch || machineMatch || cirMatch;
             if (header) {
-                if (currentPass !== null) {
-                    rawPasses.push(currentPass);
-                }
-                currentPass = {
+                rawPasses.push({
                     header: header[1],
                     // in dump full module mode some headers are annotated for what function (or loop) they operate on
                     // if we aren't in full module mode or this is a header that isn't function/loop specific this will
@@ -153,23 +131,12 @@ export class LlvmPassDumpParser {
                     affectedFunction: header[2],
                     machine: !!machineMatch,
                     lines: [],
-                };
-                lastWasBlank = true; // skip leading newlines after the header
+                });
             } else {
+                const currentPass = rawPasses.at(-1);
                 assert(currentPass);
-                if (line.text.trim() === '') {
-                    if (!lastWasBlank) {
-                        currentPass.lines.push(line);
-                    }
-                    lastWasBlank = true;
-                } else {
-                    currentPass.lines.push(line);
-                    lastWasBlank = false;
-                }
+                addDumpLine(currentPass.lines, line);
             }
-        }
-        if (currentPass !== null) {
-            rawPasses.push(currentPass);
         }
         return rawPasses;
     }
@@ -227,15 +194,8 @@ export class LlvmPassDumpParser {
                     pass.functions[name] = lines;
                     func = null;
                 } else {
-                    // lines outside a function definition
-                    if (func === null) {
-                        if (line.text.trim() === '') {
-                            // may be a blank line
-                            continue;
-                        }
-                        continue;
-                    }
-                    func.lines.push(line);
+                    // ignore lines outside a function definition
+                    func?.lines.push(line);
                 }
             }
         }
@@ -341,65 +301,9 @@ export class LlvmPassDumpParser {
         // dumps
         const finalOutput: OptPipelineResults = {};
         for (const [funcName, passDumps] of Object.entries(passDumpsByFunction)) {
-            // I had a fantastic chunk2 method to iterate the passes in chunks of 2 but I've been foiled by an edge
-            // case: At least the "Delete dead loops" may only print a before dump and no after dump
-            const passes: Pass[] = [];
-            // i incremented appropriately later
-            for (let i = 0; i < passDumps.length; ) {
-                const pass: Pass = {
-                    name: '',
-                    machine: false,
-                    after: [],
-                    before: [],
-                    irChanged: true,
-                };
-                const currentDump = passDumps[i];
-                const nextDump = i < passDumps.length - 1 ? passDumps[i + 1] : null;
-                if (currentDump.header.startsWith('IR Dump After ')) {
-                    // An after dump without a before dump - I don't think this can happen but we'll handle just in case
-                    pass.name = currentDump.header.slice('IR Dump After '.length);
-                    pass.after = currentDump.lines;
-                    i++;
-                } else if (currentDump.header.startsWith('IR Dump Before ')) {
-                    if (nextDump?.header.startsWith('IR Dump After ')) {
-                        assert(
-                            passesMatch(currentDump.header, nextDump.header),
-                            '',
-                            currentDump.header,
-                            nextDump.header,
-                        );
-                        assert(currentDump.machine === nextDump.machine);
-                        pass.name = currentDump.header.slice('IR Dump Before '.length);
-                        pass.before = currentDump.lines;
-                        pass.after = nextDump.lines;
-                        i += 2;
-                    } else {
-                        // Before with no after - this can happen with Delete dead loops
-                        pass.name = currentDump.header.slice('IR Dump Before '.length);
-                        pass.before = currentDump.lines;
-                        i++;
-                    }
-                } else {
-                    assert(false, 'Unexpected pass header', currentDump.header);
-                }
-                pass.machine = currentDump.machine;
-
-                // The first machine pass outputs the same MIR before and after,
-                // making it seem like it did nothing.
-                // Assuming we ran some IR pass before this, grab its output as
-                // the before text, ensuring the first MIR pass appears when
-                // inconsequential passes are filtered away.
-                const previousPass = passes.at(-1);
-                if (previousPass && previousPass.machine !== pass.machine) {
-                    pass.before = previousPass.after;
-                }
-
-                // check for equality
-                pass.irChanged = pass.before.map(x => x.text).join('\n') !== pass.after.map(x => x.text).join('\n');
-                passes.push(pass);
-            }
-            assert(!(funcName in finalOutput), 'xxx');
-            finalOutput[funcName] = passes;
+            finalOutput[funcName] = pairPassDumps(
+                passDumps.map(({header, machine, lines}) => ({...parseIrDumpHeader(header), machine, lines})),
+            );
         }
         return finalOutput;
     }
