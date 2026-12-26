@@ -584,8 +584,9 @@ An example of one the easiest forms of a clientstate:
 A compiler that hands its output on to another language (cppfront's C++, say) can have `downstream` sessions. Each is
 a session without a `source`: it opens as a read-only editor showing that compiler's output, and its own compilers and
 executors compile that. They take their libraries and options from the state alone, so list any the output needs (the
-upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session's compilers can
-have downstream sessions of their own:
+upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session with
+`"upstreamOutput": "displayed"` shows the compiler's assembly as displayed instead, for analysis compilers such as
+llvm-mca, and any compiler can have one. A downstream session's compilers can have downstream sessions of their own:
 
 ```JSON
 {

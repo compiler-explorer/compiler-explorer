@@ -220,6 +220,7 @@ const compilerOptionsSchema = z.object({
             options: optionObject,
             lang: z.string().nullish(),
             files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
+            output: z.enum(['handoff', 'displayed']).nullish(),
         })
         .nullish(),
     cmakeArgs: z.string().nullish(),
@@ -838,7 +839,7 @@ export class CompileHandler implements ICompileHandler {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
         }
         // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
-        // labels an assembler or analyser can read.
+        // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
         if (displayed) {
             parsed.filters = {...parsed.filters, demangle: false};
             const result = await CompileHandler.compileParsed(
@@ -849,6 +850,8 @@ export class CompileHandler implements ICompileHandler {
                 undefined,
                 bypassCache,
                 depth + 1,
+                // As an upstream, which isn't run.
+                {},
             );
             if (result.code !== 0) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             const asm = result.asm ?? [];

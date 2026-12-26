@@ -2255,10 +2255,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
         this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
-        // Our server takes the asm from the same request, which it can't for another environment's compiler.
+        // Our server takes the asm from the same request, which it can't for another environment's compiler or a project
+        // build.
         this.domRoot
             .find('.analyse-output')
-            .toggle(!this.compiler.remote && 'analysis' in languagesService.getLanguagesOrFail());
+            .toggle(!this.compiler.remote && !this.sourceTreeId && 'analysis' in languagesService.getLanguagesOrFail());
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,

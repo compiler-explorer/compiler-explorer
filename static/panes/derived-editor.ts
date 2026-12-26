@@ -308,7 +308,9 @@ export class DerivedEditor extends Editor {
 
     // The asm as the upstream shows it, which any compiler has: our server takes it from the same request.
     private onUpstreamDisplayed(compiler: CompilerInfo, result: CompilationResult, request?: CompilationRequest): void {
-        if (result.code !== 0) {
+        if (compiler.remote) {
+            this.showError(`${compiler.name} compiles on another server, which this one can't take its asm from`);
+        } else if (result.code !== 0) {
             this.showError(`${compiler.name}'s compilation failed`);
         } else if (!request) {
             this.showError(`${compiler.name}'s request is unknown`);

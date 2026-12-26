@@ -126,6 +126,16 @@ describe('Derived editor', () => {
         expect(request.options.compilerOptions.upstream).toEqual({...sent, output: 'displayed'});
         editor.onCompiler(1, gcc, '', 1);
         expect((editor as any).newPaneStart()).toBeUndefined();
+        // Our server can't compile another environment's compiler to get its asm.
+        editor.onCompileResult(
+            1,
+            {...gcc, remote: {}} as any,
+            {code: 0, asm: []} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
+        expect(editor.getUpstreamError()).toContain('compiles on another server');
     });
 
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
