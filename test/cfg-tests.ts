@@ -28,6 +28,7 @@ import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {generateStructure} from '../lib/cfg/cfg.js';
 import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
@@ -37,7 +38,8 @@ import {
     RiscvInstructionSetInfo,
 } from '../lib/cfg/instruction-sets/index.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
+import {InstructionSet} from '../types/instructionsets.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
 
 async function DoCfgTest(cfgArg: string, filename: string, isLlvmIr = false, compilerInfo?: CompilerInfo) {
     const contents = JSON.parse(await fs.readFile(filename, 'utf8'));
@@ -50,6 +52,22 @@ async function DoCfgTest(cfgArg: string, filename: string, isLlvmIr = false, com
     const structure = await generateStructure(compilerInfo, contents.asm, isLlvmIr);
     expect(structure).toEqual(contents.cfg);
 }
+
+describe('Cfg support', () => {
+    const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}}});
+
+    it.each<[InstructionSet, boolean]>([
+        ['amd64', true],
+        ['powerpc', true],
+        ['6502', true],
+        ['python', true],
+        ['java', false],
+        ['spirv', false],
+    ])('is offered for %s: %s', (instructionSet, expected) => {
+        const compiler = new BaseCompiler(makeFakeCompilerInfo({exe: 'cc', instructionSet, lang: 'c++'}), env);
+        expect(compiler.isCfgCompiler()).toBe(expected);
+    });
+});
 
 describe('Cfg test cases', () => {
     const testcasespath = resolvePathFromTestRoot('cfg-cases');

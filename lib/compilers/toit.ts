@@ -58,7 +58,4 @@ export class ToitCompiler extends BaseCompiler {
     override getArgumentParserClass() {
         return ToitParser;
     }
-    override isCfgCompiler() {
-        return true;
-    }
 }

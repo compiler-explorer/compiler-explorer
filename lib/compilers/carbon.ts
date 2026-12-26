@@ -56,10 +56,6 @@ export class CarbonCompiler extends BaseCompiler {
         );
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string): string[] {
         const args = [`--output=${outputFilename}`];
         if (!filters.binary && !filters.binaryObject) args.push('--asm-output');

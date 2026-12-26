@@ -369,10 +369,6 @@ export class RustCompiler extends BaseCompiler {
         return RustParser;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
         return {
             ...input,

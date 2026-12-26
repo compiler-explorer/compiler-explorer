@@ -134,10 +134,6 @@ export class TypeScriptNativeCompiler extends BaseCompiler {
         return await super.handleInterpreting(key, executeParameters);
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override getArgumentParserClass() {
         return TypeScriptNativeParser;
     }

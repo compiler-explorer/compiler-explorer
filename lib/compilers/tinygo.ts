@@ -90,8 +90,4 @@ export class TinyGoCompiler extends BaseCompiler {
         filters.binary = true;
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
     }
-
-    override isCfgCompiler() {
-        return true;
-    }
 }

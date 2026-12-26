@@ -204,6 +204,18 @@ const handoffRequestCounter = new PromClient.Counter({
     labelNames: ['compiler'],
 });
 
+// Bytecode and intermediate languages whose jumps and labels no CFG parser understands
+const instructionSetsWithoutCfg = new Set<InstructionSet | null>([
+    'beam',
+    'dex',
+    'hook',
+    'java',
+    'mpy',
+    'perl',
+    'ptx',
+    'spirv',
+]);
+
 export const c_default_target_description =
     'Change the target architecture of the compiler. ' +
     'Be aware that the architecture might not be fully supported by the compiler ' +
@@ -4780,12 +4792,7 @@ export class BaseCompiler {
     }
 
     isCfgCompiler() {
-        return (
-            this.compiler.version.includes('clang') ||
-            this.compiler.version.includes('icc (ICC)') ||
-            ['amd64', 'arm32', 'aarch64', 'llvm'].includes(this.compiler.instructionSet ?? '') ||
-            /^([\w-]*-)?g((\+\+)|(cc)|(dc))/.test(this.compiler.version) !== null
-        );
+        return !instructionSetsWithoutCfg.has(this.compiler.instructionSet);
     }
 
     async processGccDumpOutput(

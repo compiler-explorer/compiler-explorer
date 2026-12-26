@@ -136,10 +136,6 @@ export class ISPCCompiler extends BaseCompiler {
         return {libLinks: [], libPathsAsFlags: [], staticLibLinks: []};
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     async linkExecutable(options: string[], execOptions: ExecutionOptionsWithEnv) {
         // Rely on the fact we definitely put a `-o` in the options.
         const outputFile = options[options.indexOf('-o') + 1];
