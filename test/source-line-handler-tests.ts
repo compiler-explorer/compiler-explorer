@@ -80,9 +80,13 @@ describe('SourceLineHandler tests', () => {
                 1: '/tmp/compiler-explorer-compiler2026abc/example.cpp',
                 2: `${stlDir}/stl_vector.h`,
                 3: `${stlDir}/new_allocator.h`,
-                4: '/tmp/compiler-explorer-compiler2026abc/helper.h',
             },
             dontMaskFilenames: false,
+        };
+        // clang trunk on a multi-file program: the user's header is in the .file table without a directory
+        const multiFileContext: SourceHandlerContext = {
+            files: {0: '/app/example.cpp', 1: 'example.cpp', 2: `${stlDir}/stl_vector.h`, 6: 'helper.h'},
+            dontMaskFilenames: true,
         };
 
         it('should attribute Julia code inlined from Base to the call site in the source', () => {
@@ -115,11 +119,38 @@ describe('SourceLineHandler tests', () => {
         });
 
         it("should keep the location in the user's own header", () => {
-            const result = handler.handleSourceTag('\t.loc\t4 5 3 # helper.h:5:3 @[ example.cpp:10:1 ]', {
-                ...inlinedContext,
-                dontMaskFilenames: true,
-            });
-            expect(result).toEqual({file: 'helper.h', line: 5, column: 3, mainsource: false});
+            const result = handler.handleSourceTag(
+                '\t.loc\t6 3 12 prologue_end # helper.h:3:12 @[ example.cpp:3:12 ]',
+                multiFileContext,
+            );
+            expect(result).toEqual({file: 'helper.h', line: 3, column: 12, mainsource: false});
+        });
+
+        it("should attribute library code inlined into the user's header to the header", () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t2 1460 20 prologue_end # ${stlDir}/stl_vector.h:1460:20 @[ helper.h:3:7 @[ example.cpp:3:5 ] ]`,
+                multiFileContext,
+            );
+            expect(result).toEqual({file: 'helper.h', line: 3, column: 7, mainsource: false});
+        });
+
+        it('should look up call sites in the .file table before taking them for the source', () => {
+            const baseDir = '/cefs/94/9455_julia-nightly/share/julia/base';
+            const juliaContext: SourceHandlerContext = {
+                files: {
+                    1: '/app/example.jl',
+                    2: `${baseDir}/float.jl`,
+                    3: `${baseDir}/promotion.jl`,
+                    4: `${baseDir}/number.jl`,
+                },
+                dontMaskFilenames: false,
+            };
+            const result = handler.handleSourceTag(
+                '\t.loc\t2 246 1 prologue_end # float.jl:246:1 @[ number.jl:7 @[ promotion.jl:410 ' +
+                    '@[ promotion.jl:435 @[ promotion.jl:464 @[ /app/example.jl:2 ] ] ] ] ]',
+                juliaContext,
+            );
+            expect(result).toEqual({file: null, line: 2});
         });
 
         it('should keep the location when no call site is in the source', () => {

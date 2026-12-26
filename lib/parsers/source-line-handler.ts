@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import {AsmResultSource} from '../../types/asmresult/asmresult.interfaces.js';
 import * as utils from '../utils.js';
 
@@ -77,19 +79,36 @@ export class SourceLineHandler {
         return source;
     }
 
+    // A path from the .file table. Clang names the headers of a multi-file program relative to the directory it ran
+    // in (`.file 6 "helper.h"`), while libraries, the compiler's own headers and Julia's Base have absolute paths.
     private isUserFile(file: string): boolean {
-        return this.stdInLooking.test(file) || utils.isProgramFile(file);
+        return this.stdInLooking.test(file) || utils.isProgramFile(file) || !path.win32.isAbsolute(file);
+    }
+
+    // A call site names its file without the directory the .file table joins to it: `promotion.jl` is
+    // `.file 3 "/cefs/.../share/julia/base" "promotion.jl"`, so it can't be judged by its name alone.
+    private resolveCallSiteFile(name: string, files: Record<number, string>): string | undefined {
+        const paths = Object.values(files);
+        if (paths.includes(name)) return name;
+        const matches = new Set(paths.filter(file => file.endsWith(`/${name}`)));
+        if (matches.size === 1) return matches.values().next().value;
+        return this.stdInLooking.test(name) ? name : undefined;
     }
 
     // LLVM's verbose asm follows the `.loc` of inlined code with the call sites it was inlined at, innermost first:
     //   .loc 2 89 1 prologue_end # int.jl:89:1 @[ /app/example.jl:2 ]
     // The comment character varies by target (`#`, `//`, `@`), so this keys on the ` @[ ` separators only.
-    private findUserCallSite(locOperands: string): {file: string; line: number; column?: number} | undefined {
+    private findUserCallSite(
+        locOperands: string,
+        files: Record<number, string>,
+    ): {file: string; line: number; column?: number} | undefined {
         for (const frame of locOperands.split(' @[ ').slice(1)) {
             const match = frame.replace(/[\s\]]+$/, '').match(this.inlinedAtFrame);
-            if (match && this.isUserFile(match[1])) {
+            if (!match) continue;
+            const file = this.resolveCallSiteFile(match[1], files);
+            if (file !== undefined && this.isUserFile(file)) {
                 return {
-                    file: match[1],
+                    file,
                     line: Number.parseInt(match[2], 10),
                     column: match[3] ? Number.parseInt(match[3], 10) : undefined,
                 };
@@ -108,7 +127,7 @@ export class SourceLineHandler {
         // Code inlined from outside the user's program is shown at the call site it was inlined at, as the IR view
         // does, which is the line the user wrote.
         if (!this.isUserFile(file)) {
-            const callSite = this.findUserCallSite(match[3]);
+            const callSite = this.findUserCallSite(match[3], context.files);
             if (callSite) {
                 return this.createSource(utils.maskRootdir(callSite.file), callSite.line, context, callSite.column);
             }
