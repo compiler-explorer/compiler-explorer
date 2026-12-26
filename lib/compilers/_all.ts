@@ -161,6 +161,7 @@ export {RakuCompiler} from './raku.js';
 export {ResolcCompiler} from './resolc.js';
 export {RevareCompiler} from './revare.js';
 export {RGACompiler} from './rga.js';
+export {RocCompiler} from './roc.js';
 export {RubyCompiler} from './ruby.js';
 export {RustCompiler} from './rust.js';
 export {RustcCgCraneliftCompiler} from './rustc-cg-cranelift.js';

@@ -110,6 +110,7 @@ export type LanguageKey =
     | 'racket'
     | 'raku'
     | 'revare'
+    | 'roc'
     | 'ruby'
     | 'rust'
     | 'sail'

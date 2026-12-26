@@ -97,6 +97,7 @@ const plugins: Webpack.WebpackPluginInstance[] = [
             'objective-c',
             'elixir',
             'clojure',
+            'coffee',
             'lua',
             'xml',
         ],
