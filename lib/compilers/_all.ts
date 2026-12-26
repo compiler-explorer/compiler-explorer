@@ -151,6 +151,7 @@ export {PascalWinCompiler} from './pascal-win.js';
 export {PerlCompiler} from './perl.js';
 export {PhormCompiler} from './phorm.js';
 export {PonyCompiler} from './pony.js';
+export {PorfforCompiler} from './porffor.js';
 export {PPCICompiler} from './ppci.js';
 export {PtxAssembler} from './ptxas.js';
 export {PythonCompiler} from './python.js';

@@ -646,6 +646,13 @@ export class MachParser extends BaseParser {
     }
 }
 
+export class PorfforParser extends BaseParser {
+    override async parse() {
+        await this.getOptions('--help');
+        return this.compiler;
+    }
+}
+
 export class ICCParser extends GCCParser {
     override readonly helpArgs = ['-fsyntax-only --help'];
 
