@@ -25,8 +25,8 @@ compiler pane without saved options. Use `?fields=all` to see every available fi
 
 ### `GET /api/compilers` - return a list of compilers
 
-Returns a list of compilers. In text form, there's a simple formatting of the ID of the compiler, its description and
-its language ID. In JSON, all the information is returned as an array of compilers, with the `id` key being the primary
+Returns a list of compilers. In text form, there's a simple formatting of the ID of the compiler and its description.
+In JSON, all the information is returned as an array of compilers, with the `id` key being the primary
 identifier of each compiler.
 
 Due to the amount of compilers and information available through this api call, by default you will only get these
@@ -44,7 +44,7 @@ override them.
 ### `GET /api/compilers/<language-id>` - return a list of compilers with matching language
 
 Returns a list of compilers for the provided language id. In text form, there's a simple formatting of the ID of the
-compiler, its description and its language ID. In JSON, all the information is returned as an array of compilers, with
+compiler and its description. In JSON, all the information is returned as an array of compilers, with
 the `id` key being the primary identifier of each compiler.
 
 The same field restrictions apply as with `GET /api/compilers`
@@ -66,7 +66,7 @@ Returns a list of tools available for the provided language id. This request onl
 The response contains an array of tool objects, each with:
 - `id`: Tool identifier
 - `name`: Human-readable tool name  
-- `type`: Tool type (e.g., "postprocessor")
+- `type`: Tool type, either `independent` or `postcompilation`
 - `languageId`: Language the tool supports
 - `allowStdin`: Boolean indicating if the tool accepts stdin input
 
@@ -311,8 +311,9 @@ The response will include the compilation results similar to the regular compile
 
 ### `POST /api/compiler/<compiler-id>/build/<build-system>` - build a project with a build system
 
-The same as the CMake endpoint above, but with the build system named in the URL rather than implied by it. `cmake` is
-currently the only build system, so `POST /api/compiler/<compiler-id>/build/cmake` is equivalent to
+The same as the CMake endpoint above, but with the build system named in the URL rather than implied by it. The
+build systems are `cmake`, `cargo`, `maven` and `make`, and `source` is the text of the build system's manifest
+(`CMakeLists.txt`, `Cargo.toml`, `pom.xml` or `Makefile`). `POST /api/compiler/<compiler-id>/build/cmake` is equivalent to
 `POST /api/compiler/<compiler-id>/cmake`. Requesting an unknown build system returns a 404.
 
 The request and response bodies are identical to the CMake endpoint's. Prefer `compilerOptions.buildSystemArgs` over
@@ -366,8 +367,8 @@ structure:
 Formatters with styles backed by a style file on the server also have a `styleFiles` object, mapping each such style
 name to its file path.
 
-The name property corresponds to the `<formatter>` when requesting `POST /api/format/<formatter>`. The `type` key in the
-JSON request corresponds to one of the `formatters.<key>.type` found in the compiler-explorer configuration properties
+The `<formatter>` when requesting `POST /api/format/<formatter>` is the formatter's key in the `formatters` property, which
+can differ from its `name`. The `type` key in the response corresponds to the `formatter.<key>.type` found in the compiler-explorer configuration properties
 (see [Configuration.md](Configuration.md) for more details)
 
 ### `POST /api/format/<formatter>` - perform a formatter run
@@ -395,7 +396,7 @@ The returned JSON body has the following object structure:
 }
 ```
 
-In cases of internal code formatter failure an additional field named `throw` is also provided and set to true.
+In cases of internal code formatter failure an additional field named `thrown` is also provided and set to true.
 
 ### `GET /api/asm/<instructionSet>/<opcode>` - get documentation for an opcode
 
@@ -470,9 +471,10 @@ If JSON is present in the request's `Accept` header, the compilation results are
   ],
   "tools": [],
   "okToCache": true if output could be locally cached else false,
-  ** "optOutput" : {
+  ** "optOutput" : [{
                      "displayString" : String displayed in output,
-                     "Pass" : [ Missed | Passed | Analysis ] (Specifies the type of optimisation output),
+                     "optType" : [ Missed | Passed | Analysis ] (Specifies the type of optimisation output),
+                     "Pass" : Name of the optimisation pass,
                      "Name" : Name of the output (mostly represents the reason for the output),
                      "DebugLoc" : {
                         "File": Name of file,
@@ -481,7 +483,7 @@ If JSON is present in the request's `Accept` header, the compilation results are
                      },
                      "Function": Name of function for which optimisation output is provided,
                      "Args": Array of objects representing the arguments that the optimiser used when trying to optimise
-     }
+     }, ...]
 }
 ```
 

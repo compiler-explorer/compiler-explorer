@@ -125,9 +125,9 @@ all or some of the compilers. Compilers installed in this way can be loaded thro
 parts of the configuration that are pulled from `www.godbolt.ms@443`.
 
 When running in a corporate setting the URL shortening service can be replaced by an internal one if the default storage
-driver isn't appropriate for your environment. To do this, add a new module in `lib/shortener/myservice.js` and set the
-`urlShortenService` variable in configuration. This module should export a single function, see the
-[tinyurl module](lib/shortener/tinyurl.ts) for an example.
+driver isn't appropriate for your environment. To do this, add a new module, such as `lib/shortener/myservice.ts`, export it from
+`lib/shortener/_all.ts`, and set the `urlShortenService` variable in configuration to its `key`. The module should export a
+class that extends `BaseShortener`; see the [tinyurl module](lib/shortener/tinyurl.ts) for an example.
 
 ### RESTful API
 

@@ -12,13 +12,13 @@ The "IDE Mode", also known as the "Tree View" allows you to work with multiple f
     - **Include/exclude files from the build:** Choose which files to include in a compilation.
 - **Project Management:**
     - **Save and Load:** Save your entire project, including all files and settings, as a `.zip` archive. You can later load this `.zip` file to restore your project.
-    - **CMake Support:** The Tree View supports CMake projects. You can enable CMake mode and provide custom arguments for your build. Note that you will need a file called `CMakeLists.txt` in your project for this to work. CMake mode is only available when the selected language is C, C++, Fortran, CUDA, or Assembly.
+    - **Build Systems:** The Tree View can build a project with CMake, Cargo, Maven or Make. Choose one from the build system dropdown and provide custom arguments for your build. Note that you will need the build system's manifest (`CMakeLists.txt`, `Cargo.toml`, `pom.xml` or `Makefile`) in your project for this to work. The dropdown only offers the build systems that support the selected language.
 - **Drag and Drop:** You can drag and drop files from your computer directly into the Tree View to add them to your project.
 - **Language Support:** The Tree View is language-aware and allows you to select the primary language for your project.
 
 ## Ctrl+S Behaviour
 
-When a Tree View is active, pressing **Ctrl+S** (or **Cmd+S** on macOS) in any editor will include that editor's file in the tree and refresh it. If the file has not yet been named, a dialog will appear prompting you to enter a filename before it is included. This is controlled by the **"In Tree (IDE) mode, Ctrl+S includes the current file"** setting, which is enabled by default.
+When a Tree View is active, pressing **Ctrl+S** (or **Cmd+S** on macOS) in any editor will include that editor's file in the tree and refresh it. If the file has not yet been named, a dialog will appear prompting you to enter a filename before it is included. This is controlled by the **"Make Ctrl+S include and save the file to a Tree if that's added to the UI"** setting, which is enabled by default.
 
 If the setting is disabled, or if there is no active Tree View, Ctrl+S falls back to the behaviour configured in the general **"Ctrl+S"** setting:
 
@@ -33,7 +33,7 @@ When a Tree View is active, opening files from the tree will add their editors a
 
 ## Adding Compilers and Executors
 
-> **Important:** In IDE mode, compilers and executors must be added from the Tree View panel using its **"Add compiler"** and **"Add executor"** buttons. Do **not** add compilers from an individual source editor's dropdown — those are not associated with the tree and will not participate in multi-file builds. Only compilers and executors that belong to the tree can see all the files managed by it.
+> **Important:** In IDE mode, compilers and executors must be added from the Tree View panel using the **"Compiler"** and **"Execution only"** entries in its **"Add new..."** menu. Do **not** add compilers from an individual source editor's dropdown — those are not associated with the tree and will not participate in multi-file builds. Only compilers and executors that belong to the tree can see all the files managed by it.
 
 ## How to Access
 
