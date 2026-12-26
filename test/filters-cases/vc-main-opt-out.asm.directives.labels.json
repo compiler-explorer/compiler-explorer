@@ -41,7 +41,7 @@
         "file": null,
         "line": 10
       },
-      "text": "        sub     rsp, 104                      ; 00000068H"
+      "text": "        sub     rsp, 104                                ; 00000068H"
     },
     {
       "source": {
@@ -207,7 +207,7 @@
         "file": null,
         "line": 14
       },
-      "text": "        add     rsp, 104                      ; 00000068H"
+      "text": "        add     rsp, 104                                ; 00000068H"
     },
     {
       "source": {
@@ -242,7 +242,7 @@
     },
     {
       "source": null,
-      "text": "??A?$array@H$0L@@std@@QEBAAEBH_K@Z PROC       ; std::array<int,11>::operator[], COMDAT"
+      "text": "??A?$array@H$0L@@std@@QEBAAEBH_K@Z PROC                 ; std::array<int,11>::operator[], COMDAT"
     },
     {
       "source": null,
@@ -304,7 +304,7 @@
     },
     {
       "source": null,
-      "text": "??A?$array@H$0L@@std@@QEBAAEBH_K@Z ENDP       ; std::array<int,11>::operator[]"
+      "text": "??A?$array@H$0L@@std@@QEBAAEBH_K@Z ENDP                 ; std::array<int,11>::operator[]"
     }
   ]
 }
