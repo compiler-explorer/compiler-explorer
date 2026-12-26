@@ -172,3 +172,36 @@ describe('Executor libraries', () => {
         expect((executor as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);
     });
 });
+
+describe('Executor results', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('says what a result was compiled with, also once something else is picked', () => {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {id: 'c++'}} as any);
+        const emit = vi.fn();
+        const executor = Object.create(Executor.prototype) as any;
+        Object.assign(executor, {
+            id: 1,
+            compiler: {id: 'g152', name: 'gcc 15.2'},
+            options: '-O3',
+            currentLangId: 'c++',
+            lastResult: {code: 0},
+            ranWith: {compiler: 'gcc 15.2', options: '-O0'},
+            eventHub: {emit},
+        });
+        expect(executor.resendResult()).toBe(true);
+        expect(emit).toHaveBeenCalledWith(
+            'executeResult',
+            1,
+            executor.compiler,
+            {code: 0},
+            {id: 'c++'},
+            {
+                compiler: 'gcc 15.2',
+                options: '-O0',
+            },
+        );
+    });
+});

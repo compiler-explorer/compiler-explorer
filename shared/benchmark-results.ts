@@ -54,6 +54,8 @@ export type BenchmarkRow = {
     cpuStddev?: number;
     realStddev?: number;
     counters: Record<string, number>;
+    // Set if several benchmarks have this name. The figures are then of the last one.
+    sharedName?: true;
     // What the hardware counted over this benchmark's timed loops, or why it couldn't, if the server counted at all.
     hardware?: RowHardware;
 };
@@ -226,15 +228,20 @@ export function sameSource(a: string, b: string): boolean {
     return withoutLayout(a) === withoutLayout(b);
 }
 
-/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
-export function sourceFingerprint(text: string): string {
-    // FNV-1a, 32 bits: enough to tell edited code from the original, which is all it's for.
+/** FNV-1a, 32 bits, for telling texts apart where nothing depends on it. */
+export function fingerprint(text: Iterable<string>): string {
     let hash = 0x811c9dc5;
-    for (const ch of withoutLayout(text)) {
+    for (const ch of text) {
         hash ^= ch.codePointAt(0)!;
         hash = Math.imul(hash, 0x01000193) >>> 0;
     }
     return hash.toString(16).padStart(8, '0');
+}
+
+/** A short fingerprint of the source, ignoring line endings as sameSource does, to save in place of the code itself. */
+export function sourceFingerprint(text: string): string {
+    // Enough to tell edited code from the original, which is all it's for.
+    return fingerprint(withoutLayout(text));
 }
 
 function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
@@ -252,7 +259,12 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
     const order: string[] = [];
     const byRun = new Map<
         string,
-        {iterations: Record<string, unknown>[]; aggregates: Map<string, Record<string, unknown>>}
+        {
+            iterations: Record<string, unknown>[];
+            aggregates: Map<string, Record<string, unknown>>;
+            instances: Set<string>;
+            sharedName?: true;
+        }
     >();
     for (const entry of json.benchmarks) {
         if (typeof entry !== 'object' || entry === null) continue;
@@ -261,12 +273,16 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
         if (runName === undefined) continue;
         let run = byRun.get(runName);
         if (!run) {
-            run = {iterations: [], aggregates: new Map()};
+            run = {iterations: [], aggregates: new Map(), instances: new Set()};
             byRun.set(runName, run);
             order.push(runName);
         }
+        run.instances.add(`${entry.family_index} ${entry.per_family_instance_index}`);
+        if (run.instances.size > 1) run.sharedName = true;
         if (entry.run_type === 'aggregate') {
             const agg = asString(entry.aggregate_name);
+            // Older results don't number the benchmarks.
+            if (agg && run.aggregates.has(agg)) run.sharedName = true;
             if (agg) run.aggregates.set(agg, entry);
         } else {
             run.iterations.push(entry);
@@ -297,6 +313,7 @@ function parseBenchmarkResults(json: any): ParsedBenchmarks | undefined {
             cpuStddev: stddevCpu === undefined ? undefined : toNs(stddevCpu, stddevUnit),
             realStddev: stddevReal === undefined ? undefined : toNs(stddevReal, stddevUnit),
             counters: countersOf(source),
+            ...(run.sharedName && {sharedName: true}),
         });
     }
     const hardware = parseHardware(json.ce_perf_counters, rows);
@@ -495,6 +512,15 @@ export function formatNs(ns: number): string {
 // Faster reads as the bigger number, but "1.4x faster" alone is read as both 1.4 and 2.4 times the speed (#9900).
 // Showing the other benchmark's time beside it settles which. Three significant figures tell 1.38x from 1.44x.
 export function describeRatio(value: number, other: number, otherName: string): string {
+    const ratio = shortRatio(value, other);
+    if (!ratio) return '';
+    return `${ratio} ${ratio === SAME_TIME ? 'as' : 'than'} ${otherName} (${formatNs(other)})`;
+}
+
+const SAME_TIME = 'same time';
+
+/** The ratio alone, for where the other time is already beside it: `1.38x faster`, or `same time`. */
+export function shortRatio(value: number, other: number): string {
     if (!(value > 0) || !(other > 0)) return '';
     const ratio = Math.max(value, other) / Math.min(value, other);
     // toPrecision would switch to exponents (1.00e+3) for big ratios, which Noop comparisons easily reach.
@@ -503,9 +529,8 @@ export function describeRatio(value: number, other: number, otherName: string): 
         maximumSignificantDigits: 3,
         useGrouping: false,
     });
-    const otherTime = formatNs(other);
-    if (shown === '1.00') return `same time as ${otherName} (${otherTime})`;
-    return `${shown}x ${value < other ? 'faster' : 'slower'} than ${otherName} (${otherTime})`;
+    if (shown === '1.00') return SAME_TIME;
+    return `${shown}x ${value < other ? 'faster' : 'slower'}`;
 }
 
 // Google Benchmark can't measure much below a few CPU cycles; a benchmark that close to Noop has probably been

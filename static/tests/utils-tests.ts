@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {marked} from 'marked';
 import {describe, expect, it} from 'vitest';
 
 import * as utils from '../../static/utils.js';
@@ -71,5 +72,21 @@ describe('return code text', () => {
         expect(utils.returnCodeText('Compiler returned', {code: 143, timedOut: true})).toEqual(
             'Compiler returned: 143 (timed out)',
         );
+    });
+});
+
+describe('Text where Markdown is taken', () => {
+    it('is shown as it is', () => {
+        for (const text of [
+            '5.0% of BM_[x](https://a.example) or <https://b.example>',
+            'https://a.example www.b.example me@c.example',
+            '# *BM* _a_ `b` ~~c~~ ![d](e) \\ | 1. 2) - + &amp; BM_Sort/1024/real_time',
+        ]) {
+            const html = marked.parse(utils.escapeMarkdown(text)) as string;
+            const root = document.createElement('div');
+            root.innerHTML = html;
+            expect(root.textContent!.trim()).toBe(text);
+            expect(root.innerHTML.trim()).toMatch(/^<p>[^<]*<\/p>$/);
+        }
     });
 });

@@ -51,6 +51,7 @@ import {addGoogleBenchmarkResults, googleBenchmarkArgs} from '../runtime-tools/g
 import {HeaptrackWrapper} from '../runtime-tools/heaptrack-wrapper.js';
 import {addPerfAnnotation, getPerfSettings, perfSettingsForRun, recordWithPerf} from '../runtime-tools/perf.js';
 import {addPerfCounters} from '../runtime-tools/perf-counters.js';
+import {addPerfFunctions} from '../runtime-tools/perf-functions.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
 import {ExecutablePackageCacheMiss, IExecutionEnvironment} from './execution-env.interfaces.js';
@@ -388,9 +389,14 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
         if (perf) {
+            // The counters find when each benchmark's timing loops ran, which the functions are told apart by.
+            const counted =
+                perf.counters.length > 0 ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs) : undefined;
+            const annotated = addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs);
             await Promise.all([
-                addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                addPerfCounters(processed, homeDir, perf, annotateTimeoutMs),
+                annotated,
+                addPerfFunctions(processed, executable, homeDir, perf, annotateTimeoutMs, counted, annotated),
+                counted,
             ]);
         }
         return processed;

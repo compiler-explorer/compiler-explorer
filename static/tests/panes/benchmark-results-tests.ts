@@ -111,6 +111,18 @@ describe('Benchmark result parsing', () => {
         expect(parsed.rows[0]).toMatchObject({cpuTime: 10, iterations: 1000});
     });
 
+    it('notes when several benchmarks have one name', () => {
+        const numbered = (family: number, cpu: number) => ({...entry('Same', cpu), family_index: family});
+        const shared = (...benchmarks: object[]) =>
+            parseBenchmarkJson(JSON.stringify({context: {}, benchmarks}))!.rows.map(row => row.sharedName);
+        expect(shared(numbered(0, 17000), numbered(1, 400))).toEqual([true]);
+        // Older results don't say which benchmark an entry is of, and repetitions are of the same one.
+        expect(shared(aggregate('Same', 'median', 17000), aggregate('Same', 'median', 400))).toEqual([true]);
+        expect(shared(numbered(0, 1), numbered(0, 2), {...aggregate('Same', 'median', 1), family_index: 0})).toEqual([
+            undefined,
+        ]);
+    });
+
     it('collects user counters but not standard fields', () => {
         const parsed = parseBenchmarkJson(
             JSON.stringify({benchmarks: [entry('A', 1, {items_per_second: 5e9, threads: 1, label: 'x'})]}),

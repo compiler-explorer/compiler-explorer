@@ -46,6 +46,7 @@ import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
+import type {SourceCostLine} from '../event-map.js';
 import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
@@ -74,7 +75,7 @@ import {MonacoPane} from './pane.js';
 
 import IModelDeltaDecoration = editor.IModelDeltaDecoration;
 
-import {getStaticImage, isMacintosh} from '../utils';
+import {escapeMarkdown, getStaticImage, isMacintosh} from '../utils';
 
 // Expose monaco on window for integration tests (e.g. Cypress)
 window.monaco = monaco;
@@ -143,6 +144,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private busyCompilers: Record<number, boolean>;
     private treeCompilers: Record<number, Record<number, boolean> | undefined>;
     protected decorations: Record<string, IModelDeltaDecoration[] | undefined>;
+    // The costs per line of each benchmark pane that shows them here, the latest last.
+    private sourceCosts = new Map<number, SourceCostLine[]>();
+    // What stands in the margin, by line.
+    private costAmounts = new Map<number, string>();
     private prevDecorations: string[];
     private extraDecorations?: Decoration[];
     private fadeTimeoutId: NodeJS.Timeout | null;
@@ -444,6 +449,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.on('treeCompilerEditorExcludeChange', this.onTreeCompilerEditorExcludeChange, this);
         this.eventHub.on('coloursForEditor', this.onColoursForEditor, this);
         this.eventHub.on('diagnosticsForEditor', this.onDiagnosticsForEditor, this);
+        this.eventHub.on('sourceCosts', this.onSourceCosts, this);
+        this.eventHub.on('revealSourceLine', this.onRevealSourceLine, this);
         this.eventHub.on('compilerOpen', this.onCompilerOpen, this);
         this.eventHub.on('executorOpen', this.onExecutorOpen, this);
         this.eventHub.on('executorClose', this.onExecutorClose, this);
@@ -462,9 +469,16 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         this.debouncedEmitChange = _.debounce(() => {
             this.maybeEmitChange();
+            // Unless the panes took them back, now that they have heard of the change.
+            if (this.costAmounts.size === 0 && this.sourceCosts.size > 0) this.showSourceCosts();
         }, this.settings.delayAfterChange);
 
         this.editor.getModel()?.onDidChangeContent(() => {
+            // Unlike the colors, the amounts in the margin don't move with their lines.
+            if (this.costAmounts.size > 0) {
+                this.costAmounts = new Map();
+                this.editor.updateOptions(this.lineNumberOptions());
+            }
             this.debouncedEmitChange();
             this.updateState();
         });
@@ -1316,11 +1330,16 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             fontLigatures: this.settings.editorsFLigatures,
             wordWrap: this.settings.wordWrap ? 'bounded' : 'off',
             wordWrapColumn: this.editor.getLayoutInfo().viewportColumn, // Ensure the column count is up to date
-            lineNumbers: this.settings.relativeLineNumbers ? 'relative' : 'on',
+            ...this.lineNumberOptions(),
         });
 
         if (before.hoverShowSource && !after.hoverShowSource) {
             this.onEditorLinkLine(this.id, -1, -1, -1, false);
+        }
+
+        // Relative numbers leave no room for the amounts beside them.
+        if (before.relativeLineNumbers !== after.relativeLineNumbers && this.sourceCosts.size > 0) {
+            this.showSourceCosts();
         }
 
         if (after.useVim && !before.useVim) {
@@ -1810,6 +1829,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     onEditorLinkLine(editorId: number, lineNum: number, columnBegin: number, columnEnd: number, reveal: boolean): void {
         if (Number(editorId) === this.id) {
+            // The mouse has left for another pane: a move still waiting its turn would take the mark away again.
+            this.mouseMoveThrottledFunction?.cancel();
             if (reveal && lineNum) {
                 this.pushRevealJump();
                 this.hub.activateTabForContainer(this.container);
@@ -1893,6 +1914,61 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             }
             this.updateDecorations();
         }
+    }
+
+    // Unlike editorLinkLine's reveal, leaves the cursor and the keyboard's focus where they are.
+    onRevealSourceLine(editorId: number, line: number): void {
+        if (editorId === this.id) this.editor.revealLineInCenterIfOutsideViewport(line);
+    }
+
+    onSourceCosts(editorId: number, executorId: number, lines: SourceCostLine[]): void {
+        if (editorId !== this.id) return;
+        // With several benchmark panes on this editor, the last to send costs has them shown, until it takes them back.
+        this.sourceCosts.delete(executorId);
+        if (lines.length > 0) this.sourceCosts.set(executorId, lines);
+        this.showSourceCosts();
+    }
+
+    private showSourceCosts(): void {
+        const model = this.editor.getModel();
+        const shown = ([...this.sourceCosts.values()].at(-1) ?? []).filter(
+            ({line}) => model && line <= model.getLineCount(),
+        );
+        const hadAmounts = this.costAmounts.size > 0;
+        this.costAmounts = new Map(shown.map(({line, amount}) => [line, amount]));
+        if (hadAmounts || this.costAmounts.size > 0) this.editor.updateOptions(this.lineNumberOptions());
+        this.decorations.sourceCosts = shown.map(({line, heat, amount, detail, title}) => {
+            const text = this.settings.relativeLineNumbers ? [amount, detail].filter(Boolean).join(' · ') : detail;
+            return {
+                range: new monaco.Range(line, 1, line, model!.getLineMaxColumn(line)),
+                options: {
+                    isWholeLine: true,
+                    className: heat > 0 ? `benchmark-perf-heat-${heat}` : undefined,
+                    hoverMessage: {value: escapeMarkdown(title)},
+                    // Shown after the line, not part of the text.
+                    after: text ? {content: `   ${text}`, inlineClassName: 'benchmark-source-cost'} : undefined,
+                },
+            };
+        });
+        this.updateDecorations();
+    }
+
+    // The amounts are beside the lines' numbers, where a long line doesn't push them out of sight.
+    private lineNumberOptions(): monaco.editor.IEditorOptions {
+        const {costAmounts} = this;
+        if (this.settings.relativeLineNumbers) return {lineNumbers: 'relative', lineNumbersMinChars: 1};
+        if (costAmounts.size === 0) return {lineNumbers: 'on', lineNumbersMinChars: 1};
+        const digits = String(this.editor.getModel()?.getLineCount() ?? 1).length;
+        const widest = Math.max(...[...costAmounts.values()].map(amount => amount.length));
+        return {
+            lineNumbers: line => {
+                const text = `${costAmounts.get(line) ?? ''} ${String(line).padStart(digits + 1)}`;
+                // The browser folds other spaces into one, and wraps at them.
+                return text.trimStart().replaceAll(' ', '\u00a0');
+            },
+            // One more, as µ can be from a wider font.
+            lineNumbersMinChars: widest + digits + 3,
+        };
     }
 
     updateDecorations(): void {
