@@ -96,7 +96,7 @@ export class CC65AsmParser extends AsmParser {
                 result.push({
                     text: label + ' := ' + match[2],
                 });
-                labelDefinitions[label] = result.length + 1;
+                labelDefinitions[label] = result.length;
                 continue;
             }
 
@@ -122,7 +122,7 @@ export class CC65AsmParser extends AsmParser {
                     });
                 }
 
-                labelDefinitions[label] = result.length + 1;
+                labelDefinitions[label] = result.length;
 
                 result.push({
                     text: '  ' + asmtext,
@@ -147,6 +147,8 @@ export class CC65AsmParser extends AsmParser {
                 });
             }
         }
+
+        this.removeLabelsWithoutDefinition(result, labelDefinitions);
 
         return {
             asm: result,
