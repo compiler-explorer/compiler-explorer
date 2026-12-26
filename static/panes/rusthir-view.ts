@@ -22,109 +22,21 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
-
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
-import {RustHirState} from './rusthir-view.interfaces.js';
+import {TextView, TextViewDescription, TextViewState} from './text-view.js';
 
-export class RustHir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, RustHirState> {
-    override initialize(state: RustHirState & MonacoPaneState): void {
+export class RustHir extends TextView {
+    protected override readonly description: TextViewDescription = {
+        name: 'rustHir',
+        title: 'Rust HIR',
+        templateId: 'rusthir',
+        language: 'plainText',
+        supportedBy: 'supportsRustHirView',
+    };
+
+    override initialize(state: TextViewState & MonacoPaneState): void {
         super.initialize(state);
         new CompilationOptions(this, this.compilerInfo.compilerId, result => result.rustHirOutput);
-        if (state.rustHirOutput) {
-            this.showRustHirResults(state.rustHirOutput.output ?? state.rustHirOutput);
-        }
-    }
-
-    override getInitialHTML(): string {
-        return $('#rusthir').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'plainText',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'Rust HIR Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'Rust HIR Viewer';
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('rustHirViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.rustHirOutput) {
-            this.showRustHirResults(result.rustHirOutput.output);
-        } else if (compiler.supportsRustHirView) {
-            this.showRustHirResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsRustHirView) {
-                this.showRustHirResults([
-                    {
-                        text: '<Rust HIR output is not supported for this compiler>',
-                    },
-                ]);
-            }
-        }
-    }
-
-    showRustHirResults(result: any[]): void {
-        this.editor
-            .getModel()
-            ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Rust HIR generated>');
-
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('rustHirViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
     }
 }

@@ -92,6 +92,8 @@ export type CompilerInfo = {
     supportsDeviceAsmView?: boolean;
     /** The CE language id of the intermediate this compiler can hand on to another compiler, if any. */
     handoffLanguage?: string;
+    /** Hands on its output only with some options, which also pick its language (e.g. clang's -E or -emit-llvm). */
+    handoffFromOptions?: boolean;
     /** Libraries a compiler of the handed-on output needs, e.g. cppfront's for its cpp2util.h. */
     handoffLibraries?: SelectedLibraryVersion[];
     /** Options a compiler of the handed-on output starts with, e.g. the C++ standard it needs. */
@@ -228,3 +230,8 @@ export type MachTarget = {
 export type PreliminaryCompilerInfo = Omit<CompilerInfo, 'version' | 'fullVersion' | 'baseName' | 'disabledFilters'> & {
     version?: string;
 };
+
+/** Whether a compiler can hand on its output to another, with some options or any. */
+export function canHandOn(compiler: Pick<CompilerInfo, 'handoffLanguage' | 'handoffFromOptions'>): boolean {
+    return !!compiler.handoffLanguage || !!compiler.handoffFromOptions;
+}

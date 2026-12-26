@@ -63,6 +63,9 @@ export class PaneRenaming {
         parent.element.prepend(btn);
         parent.titleElement.css('margin-right', '15px');
 
+        // GoldenLayout starts dragging the tab on touchstart and prevents its default, so a tap would never become a click
+        btn.on('touchstart', e => e.stopPropagation());
+
         // Open modal for entering new pane name
         btn.on('click', () => {
             const modalTextPlaceholder = this.pane.paneName || this.pane.getPaneName();

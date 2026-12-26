@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
@@ -31,8 +32,9 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {JavaCompiler} from '../lib/compilers/index.js';
 import * as utils from '../lib/utils.js';
 import {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
+import type {BuildResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
+import type {BasicExecutionResult, UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {makeCompilationEnvironment, newTempDir} from './utils.js';
 
 const languages = {
@@ -54,6 +56,11 @@ describe('Basic compiler setup', () => {
 
     it('Should not crash on instantiation', () => {
         new JavaCompiler(info, env);
+    });
+
+    it('should give programs a big enough thread stack for JDK 8', () => {
+        // JDK 8 refuses to start with less than 228K
+        expect(new JavaCompiler(info, env).getExecutionThreadStackSize()).toBe('256K');
     });
 
     it('should ignore second param for getOutputFilename', () => {
@@ -181,6 +188,10 @@ describe('javap parsing', () => {
     it('Properly parses lookupswitch blocks', () => {
         return testJava('test/java/lookupswitch-bug-2995', 'Main');
     });
+
+    it('Shows method descriptors as comments', () => {
+        return testJava('test/java/descriptors', 'Main', 'MainRunnable', 'MyEnum');
+    });
 });
 
 describe('javap invocation', () => {
@@ -242,6 +253,28 @@ describe('javap invocation', () => {
         expect(result.asm).toEqual([{text: firstClass}, {text: '<No output: javap returned 1>'}]);
     });
 
+    it('adds the annotations of a class after it', async () => {
+        const compiler = new JavaCompiler(javapInfo, env);
+        const dirPath = makeClassDir('ZFirstClass.class', 'Hello.class');
+        fs.writeFileSync(path.join(dirPath, 'Hello.class'), '\xca\xfe RuntimeVisibleAnnotations', 'latin1');
+        const folder = 'test/java/class-annotations';
+        const hello = fs.readFileSync(`${folder}/Hello.asm`).toString();
+        const exec = vi
+            .spyOn(compiler, 'exec')
+            .mockResolvedValueOnce(javapResult(firstClass + hello))
+            .mockResolvedValueOnce(javapResult(fs.readFileSync(`${folder}/Hello.verbose.asm`).toString()));
+
+        const result = await compiler.objdump(path.join(dirPath, 'example.class'), {}, 1024);
+
+        expect(exec.mock.calls[1][1]).toEqual(['-v', '-p', 'Hello.class']);
+        const annotations = fs.readFileSync(`${folder}/annotations.asm`).toString();
+        expect(result.asm).toEqual([{text: firstClass}, {text: hello + annotations}]);
+
+        const parsed = await compiler.processAsm(result);
+        const text = parsed.asm.map(line => line.text).join('\n');
+        expect(text.endsWith(`}\n${annotations.trimEnd()}`)).toBe(true);
+    });
+
     it('does not run javap without class files', async () => {
         const compiler = new JavaCompiler(javapInfo, env);
         const dirPath = makeClassDir();
@@ -280,16 +313,104 @@ describe('javap invocation', () => {
         await expect(compiler.getMainClassName(dirPath)).resolves.toEqual('Main');
     });
 
-    it('keeps the execution arguments order', async () => {
+    describe('main methods without the traditional signature', () => {
+        async function mainClassOf(...javapClasses: string[]) {
+            const compiler = new JavaCompiler(javapInfo, env);
+            const stdout = javapClasses.map(javapClass => `Compiled from "example.java"\n${javapClass}\n`).join('');
+            vi.spyOn(compiler, 'exec').mockResolvedValue(javapResult(stdout));
+            return compiler.getMainClassName(makeClassDir('example.class'));
+        }
+
+        const compactSource = 'final class example {\n  example();\n  void main();\n}';
+
+        it.each([
+            ['a compact source file', compactSource, 'example'],
+            ['an instance main', 'class NotMain {\n  NotMain();\n  void main();\n}', 'NotMain'],
+            [
+                'an instance main with arguments',
+                'public class a.b.NotMain {\n  public a.b.NotMain();\n' +
+                    '  protected void main(java.lang.String[]) throws java.lang.Exception;\n}',
+                'a.b.NotMain',
+            ],
+            ['a static main without arguments', 'class NotMain {\n  static void main();\n}', 'NotMain'],
+            [
+                'a varargs main',
+                'class NotMain {\n  NotMain();\n  public static void main(java.lang.String...);\n}',
+                'NotMain',
+            ],
+        ])('finds %s', async (_description, javapClass, expected) => {
+            await expect(mainClassOf(javapClass)).resolves.toEqual(expected);
+        });
+
+        it.each([
+            ['is abstract', 'abstract class Other {\n  Other();\n  void main();\n}'],
+            ['is an interface', 'interface Other {\n  public default void main();\n}'],
+            ['needs constructor arguments', 'class Other {\n  Other(int);\n  void main();\n}'],
+            ['has a private constructor', 'class Other {\n  void main();\n}'],
+            ['has a main that returns a value', 'class Other {\n  Other();\n  int main();\n}'],
+        ])('skips a class that %s', async (_description, javapClass) => {
+            await expect(mainClassOf(javapClass, compactSource)).resolves.toEqual('example');
+        });
+
+        it('prefers a class with a traditional main', async () => {
+            const traditional = 'class Program {\n  Program();\n  public static void main(java.lang.String[]);\n}';
+            await expect(mainClassOf(compactSource, traditional)).resolves.toEqual('Program');
+        });
+    });
+
+    it('passes programs only their own arguments', async () => {
         const compiler = new JavaCompiler(javapInfo, env);
         vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Program');
 
-        await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual([
-            'Program',
-            '-cp',
-            '/some/dir',
-            'a',
-            'b',
-        ]);
+        await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual(['Program', 'a', 'b']);
+    });
+});
+
+describe('JVM execution flags', () => {
+    const jvmLanguages = {java: {id: 'java'}, scala: {id: 'scala'}};
+    const env = makeCompilationEnvironment({languages: jvmLanguages});
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function runWithVersion(
+        semver: string,
+        arch: ReturnType<typeof os.arch>,
+        langId = 'java',
+    ): Promise<string[]> {
+        vi.spyOn(os, 'arch').mockReturnValue(arch);
+        const compiler = new JavaCompiler({...info, lang: langId, semver} as unknown as CompilerInfo, env);
+        const dirPath = newTempDir();
+        vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 0, dirPath} as BuildResult);
+        vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Main');
+        const runExecutable = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as BasicExecutionResult);
+
+        const key = compiler.getCacheKey('class Main {}', [], {}, {}, [], [], []);
+        await compiler.handleInterpreting(key, {args: ['arg1'], stdin: '', ldPath: [], env: {}});
+
+        return runExecutable.mock.calls[0][1].args as string[];
+    }
+
+    it('passes -XX:UseAVX=2 for JDK 10 on x86-64', async () => {
+        const args = await runWithVersion('10.0.2', 'x64');
+        expect(args).toContain('-XX:UseAVX=2');
+        expect(args).not.toContain('-XX:-UseDynamicNumberOfCompilerThreads');
+        expect(args.slice(-2)).toEqual(['Main', 'arg1']);
+    });
+
+    it.each(['8.402.6', '9.0.4', '11.0.2', '21.0.2'])('does not pass -XX:UseAVX=2 for JDK %s on x86-64', async ver => {
+        const args = await runWithVersion(ver, 'x64');
+        expect(args).not.toContain('-XX:UseAVX=2');
+    });
+
+    it('does not pass -XX:UseAVX=2 on non-x86 architectures', async () => {
+        const args = await runWithVersion('10.0.2', 'arm64');
+        expect(args).not.toContain('-XX:UseAVX=2');
+    });
+
+    it('does not treat a non-Java language semver 10.x as JDK 10', async () => {
+        const args = await runWithVersion('10.0.0', 'x64', 'scala');
+        expect(args).not.toContain('-XX:UseAVX=2');
     });
 });

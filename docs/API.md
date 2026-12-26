@@ -195,7 +195,9 @@ otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` (experimental: this and the `handoff` it gives may change) to get the
 compiler's intermediate output, for another compiler to take as its input. Only a compiler with a `handoffLanguage`
-(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffLibraries,handoffOptions`) has one. The
+(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffFromOptions,handoffLibraries,handoffOptions`)
+has one, or one with `handoffFromOptions` given options that pick its language (gcc's and clang's `-E`, clang's
+`-emit-llvm`). The
 result then has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's
 `handoffMaxSize`), or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...",
 "lines": [...]}}`. `files` holds the intermediate as the compiler wrote it, with its working directory taken out of
@@ -206,8 +208,8 @@ its `lang` and `files` if it has them), and with the upstream compiler's `handof
 upstream again (usually a cache hit, and never running it) and compiles its hand-off: the main file in place of
 `source`, and any other files after the request's own `files`. If there's no hand-off, or it isn't in the downstream
 compiler's language, the result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't
-take one. Both compilers must be ones this server compiles with itself (not ones on another environment, such as
-Windows): for those, send the hand-off's main file yourself, which works only for a hand-off with no `extraUnits`.
+take one. The upstream compiler must be one this server compiles with itself (not one on another environment, such as
+Windows). The downstream one needn't be: this server resolves the upstream and sends that environment the result.
 `lineSources`, where present, gives for each line of the main file the line of the original source it came from, or
 `null`; `file` is the name the main file gives that source (in cppfront's `#line` directives), which is how a compiler
 of the main file reports its lines. A hand-off may also have `extraUnits`, naming files that are translation units of

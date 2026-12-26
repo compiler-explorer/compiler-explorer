@@ -16,6 +16,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+      - name: Use Node.js (from .node-version)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
       - name: Update browerslist
         run: |
           git config user.name 'Compiler Explorer Bot'

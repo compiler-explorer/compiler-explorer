@@ -22,104 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
+import {TextView, TextViewDescription} from './text-view.js';
 
-import {unwrap} from '../../shared/assert.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
-import {GnatDebugState} from './gnatdebug-view.interfaces.js';
-import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
-
-export class GnatDebug extends MonacoPane<monaco.editor.IStandaloneCodeEditor, GnatDebugState> {
-    override initialize(state: GnatDebugState & MonacoPaneState): void {
-        super.initialize(state);
-        if (state.gnatDebugOutput) {
-            this.showGnatDebugResults(state.gnatDebugOutput);
-        }
-    }
-
-    override getInitialHTML(): string {
-        return $('#gnatdebug').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'ada',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'GNAT Debug Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'GNAT Debug Viewer';
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('gnatDebugViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.gnatDebugOutput) {
-            this.showGnatDebugResults(unwrap(result.gnatDebugOutput));
-        } else if (compiler.supportsGnatDebugViews) {
-            this.showGnatDebugResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsGnatDebugViews) {
-                this.showGnatDebugResults([{text: '<GNAT Debug output is not supported for this compiler>'}]);
-            }
-        }
-    }
-
-    showGnatDebugResults(result: any[]): void {
-        this.editor
-            .getModel()
-            ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No GNAT Debug generated>');
-
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('gnatDebugViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
-    }
+export class GnatDebug extends TextView {
+    protected override readonly description: TextViewDescription = {
+        name: 'gnatDebug',
+        title: 'GNAT Debug',
+        templateId: 'gnatdebug',
+        language: 'ada',
+        supportedBy: 'supportsGnatDebugViews',
+    };
 }

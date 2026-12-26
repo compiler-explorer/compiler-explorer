@@ -111,8 +111,11 @@ class LibraryAnnotations {
     private async get(library: string, version: string): Promise<LibraryAnnotationDetail[]> {
         const libver = `${library}/${version}`;
         if (!Object.keys(this.all).includes(libver)) {
-            const response = await fetch(`https://conan.compiler-explorer.com/annotations/${libver}`);
-            this.all[libver] = (await response.json()) as LibraryAnnotationDetail[];
+            const response = await fetch(
+                `https://conan.compiler-explorer.com/annotations/${library}/${encodeURIComponent(version)}`,
+            );
+            // A version we have no built packages for (a header-only library, say) has no annotations page.
+            this.all[libver] = response.status === 404 ? [] : ((await response.json()) as LibraryAnnotationDetail[]);
         }
         return this.all[libver];
     }

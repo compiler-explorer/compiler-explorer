@@ -31,7 +31,7 @@ import {
 } from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {logger, withoutRequestId} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 
 export class EventsWsBase {
@@ -115,6 +115,15 @@ export async function storeInTempCache(
     }
 }
 
+type PendingAck = {
+    timeout?: NodeJS.Timeout;
+    retryCount: number;
+    resolve: () => void;
+    reject: (error: any) => void;
+    messageData: any;
+    expiresAtMs?: number;
+};
+
 export class PersistentEventsSender extends EventsWsBase {
     private readonly messageQueue: Array<{
         guid: string;
@@ -137,17 +146,7 @@ export class PersistentEventsSender extends EventsWsBase {
     private lastOpenedAt = 0;
     private readonly pongTimeoutMs = 10000;
     private lastActivityTime = 0;
-    private readonly pendingAcks = new Map<
-        string,
-        {
-            timeout: NodeJS.Timeout;
-            retryCount: number;
-            resolve: () => void;
-            reject: (error: any) => void;
-            messageData: any;
-            expiresAtMs?: number;
-        }
-    >();
+    private readonly pendingAcks = new Map<string, PendingAck>();
     private readonly maxRetries = 3;
     private readonly ackTimeoutMs = 3000;
     private readonly requireAcknowledgments: boolean;
@@ -179,7 +178,7 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = new WebSocket(this.events_url);
+        this.ws = withoutRequestId(() => new WebSocket(this.events_url));
 
         this.ws.on('open', () => {
             this.isConnected = true;
@@ -268,7 +267,6 @@ export class PersistentEventsSender extends EventsWsBase {
         }, this.pongTimeoutMs);
     }
 
-    /** Anything inbound proves the peer is alive, pong or not. */
     /**
      * Reset the reconnection budget only for a connection that lasted. Resetting on every open
      * means a socket that closes immediately reports "attempt 1/5" forever, never reaches
@@ -386,87 +384,42 @@ export class PersistentEventsSender extends EventsWsBase {
         return expiresAtMs !== undefined && Date.now() >= expiresAtMs;
     }
 
-    private setupAckTimeout(
-        guid: string,
-        messageData: any,
-        resolve: () => void,
-        reject: (error: any) => void,
-        expiresAtMs?: number,
-    ): void {
-        const timeout = setTimeout(() => {
-            const pending = this.pendingAcks.get(guid);
-            if (pending) {
-                pending.retryCount++;
-                if (this.hasExpired(expiresAtMs)) {
-                    logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
-                    this.pendingAcks.delete(guid);
-                    reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                } else if (pending.retryCount < this.maxRetries) {
-                    logger.warn(`No acknowledgment for ${guid}, retry ${pending.retryCount}/${this.maxRetries}`);
-                    this.sendWithRetry(guid, messageData, pending.retryCount, resolve, reject, expiresAtMs);
-                } else {
-                    logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
-                    this.pendingAcks.delete(guid);
-                    reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                }
-            }
+    /** Waits for the acknowledgement of a result that has just been sent, retrying if none comes in time. */
+    private awaitAck(guid: string, pending: PendingAck): void {
+        pending.timeout = setTimeout(() => {
+            if (this.pendingAcks.has(guid)) this.retryOrGiveUp(guid, pending);
         }, this.ackTimeoutMs);
-
-        this.pendingAcks.set(guid, {
-            timeout,
-            retryCount: 0,
-            resolve,
-            reject,
-            messageData,
-            expiresAtMs,
-        });
+        this.pendingAcks.set(guid, pending);
     }
 
-    private sendWithRetry(
-        guid: string,
-        messageData: any,
-        retryCount: number,
-        resolve: () => void,
-        reject: (error: any) => void,
-        expiresAtMs?: number,
-    ): void {
-        if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
-            reject(new Error('WebSocket not connected'));
-            return;
+    private retryOrGiveUp(guid: string, pending: PendingAck): void {
+        if (this.hasExpired(pending.expiresAtMs)) {
+            logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
+            this.giveUp(guid, pending, new Error(`Gave up on ${guid}: the requester's deadline passed`));
+        } else if (pending.retryCount >= this.maxRetries) {
+            logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
+            const error = new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`);
+            this.giveUp(guid, pending, error);
+        } else if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
+            // The result stays in pendingAcks, to be sent again after reconnecting
+            pending.reject(new Error('WebSocket not connected'));
+        } else {
+            pending.retryCount++;
+            logger.warn(`No acknowledgment for ${guid}, retry ${pending.retryCount}/${this.maxRetries}`);
+            try {
+                this.ws.send(JSON.stringify(pending.messageData));
+                this.awaitAck(guid, pending);
+            } catch (error) {
+                logger.error(`Failed to resend ${guid}:`, error);
+                this.giveUp(guid, pending, error);
+            }
         }
+    }
 
-        try {
-            this.ws.send(JSON.stringify(messageData));
-
-            const timeout = setTimeout(() => {
-                const pending = this.pendingAcks.get(guid);
-                if (pending) {
-                    if (this.hasExpired(expiresAtMs)) {
-                        logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
-                        this.pendingAcks.delete(guid);
-                        reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                    } else if (retryCount < this.maxRetries) {
-                        logger.warn(`No acknowledgment for ${guid}, retry ${retryCount + 1}/${this.maxRetries}`);
-                        this.sendWithRetry(guid, messageData, retryCount + 1, resolve, reject, expiresAtMs);
-                    } else {
-                        logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
-                        this.pendingAcks.delete(guid);
-                        reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                    }
-                }
-            }, this.ackTimeoutMs);
-
-            this.pendingAcks.set(guid, {
-                timeout,
-                retryCount,
-                resolve,
-                reject,
-                messageData,
-                expiresAtMs,
-            });
-        } catch (error) {
-            reject(error);
-        }
+    private giveUp(guid: string, pending: PendingAck, error: unknown): void {
+        clearTimeout(pending.timeout);
+        this.pendingAcks.delete(guid);
+        pending.reject(error);
     }
 
     private pauseAckTimeouts(): void {
@@ -478,71 +431,10 @@ export class PersistentEventsSender extends EventsWsBase {
     private retryPendingAcknowledgments(): void {
         for (const [guid, pending] of this.pendingAcks.entries()) {
             // Each reconnection costs a retry. Without this the budget is never spent when
-            // reconnections arrive faster than ackTimeoutMs: the timer below is replaced
+            // reconnections arrive faster than ackTimeoutMs: the acknowledgement timer is replaced
             // before it can fire, so the same result is resent indefinitely and pendingAcks
             // never empties - which also keeps isReadyForNewMessages() false forever.
-            pending.retryCount++;
-            if (this.hasExpired(pending.expiresAtMs)) {
-                logger.warn(`Not resending ${guid} after reconnection: its deadline has passed`);
-                clearTimeout(pending.timeout);
-                this.pendingAcks.delete(guid);
-                pending.reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                continue;
-            }
-            if (pending.retryCount > this.maxRetries) {
-                logger.error(`Max retries (${this.maxRetries}) reached for ${guid} across reconnections, giving up`);
-                clearTimeout(pending.timeout);
-                this.pendingAcks.delete(guid);
-                pending.reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                continue;
-            }
-            logger.info(
-                `Retrying pending acknowledgment for ${guid} after reconnection, ` +
-                    `retry ${pending.retryCount}/${this.maxRetries}`,
-            );
-            try {
-                if (this.ws?.readyState === WebSocket.OPEN) {
-                    this.ws.send(JSON.stringify(pending.messageData));
-
-                    // Reset timeout for this message
-                    const timeout = setTimeout(() => {
-                        const stillPending = this.pendingAcks.get(guid);
-                        if (stillPending) {
-                            if (this.hasExpired(pending.expiresAtMs)) {
-                                logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
-                                this.pendingAcks.delete(guid);
-                                pending.reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                            } else if (stillPending.retryCount < this.maxRetries) {
-                                logger.warn(
-                                    `No acknowledgment for ${guid} after reconnection, retry ${stillPending.retryCount + 1}/${this.maxRetries}`,
-                                );
-                                this.sendWithRetry(
-                                    guid,
-                                    pending.messageData,
-                                    stillPending.retryCount + 1,
-                                    pending.resolve,
-                                    pending.reject,
-                                    pending.expiresAtMs,
-                                );
-                            } else {
-                                logger.error(
-                                    `Max retries (${this.maxRetries}) reached for ${guid} after reconnection, giving up`,
-                                );
-                                this.pendingAcks.delete(guid);
-                                pending.reject(
-                                    new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`),
-                                );
-                            }
-                        }
-                    }, this.ackTimeoutMs);
-
-                    pending.timeout = timeout;
-                }
-            } catch (error) {
-                logger.error(`Failed to retry pending acknowledgment for ${guid}:`, error);
-                this.pendingAcks.delete(guid);
-                pending.reject(error);
-            }
+            this.retryOrGiveUp(guid, pending);
         }
     }
 
@@ -563,7 +455,7 @@ export class PersistentEventsSender extends EventsWsBase {
                     guid: guid,
                 };
                 if (this.requireAcknowledgments) {
-                    this.setupAckTimeout(guid, messageData, resolve, reject, expiresAtMs);
+                    this.awaitAck(guid, {retryCount: 0, resolve, reject, messageData, expiresAtMs});
                 }
 
                 try {

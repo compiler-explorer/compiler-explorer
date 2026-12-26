@@ -81,7 +81,7 @@ window.monaco = monaco;
 
 const loadSave = new loadSaveLib.LoadSave();
 
-type ResultLineWithSourcePane = ResultLine & {
+export type ResultLineWithSourcePane = ResultLine & {
     sourcePane: string;
 };
 
@@ -136,7 +136,7 @@ export function patchVimReplaceStack(vimMode: any): void {
 export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, EditorState> {
     protected id: number;
     protected ourCompilers: Record<string, boolean>;
-    private ourExecutors: Record<number, boolean>;
+    protected ourExecutors: Record<number, boolean>;
     private httpRoot: string;
     private asmByCompiler: Record<string, ResultLine[] | undefined>;
     private defaultFileByCompiler: Record<number, string>;
@@ -385,7 +385,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     /** Lets a derived editor have a pane's request name its upstream's compile in place of sending the source. */
-    useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {}
+    useUpstream(request: CompilationRequest): void {}
 
     /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
     newPaneStart(): NewPaneStart | undefined {
@@ -443,6 +443,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.on('treeCompilerEditorIncludeChange', this.onTreeCompilerEditorIncludeChange, this);
         this.eventHub.on('treeCompilerEditorExcludeChange', this.onTreeCompilerEditorExcludeChange, this);
         this.eventHub.on('coloursForEditor', this.onColoursForEditor, this);
+        this.eventHub.on('diagnosticsForEditor', this.onDiagnosticsForEditor, this);
         this.eventHub.on('compilerOpen', this.onCompilerOpen, this);
         this.eventHub.on('executorOpen', this.onExecutorOpen, this);
         this.eventHub.on('executorClose', this.onExecutorClose, this);
@@ -1191,6 +1192,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
         if (!this.awaitingInitialResults) {
             if (this.selection) {
+                const initialSelection = this.selection;
+
                 /*
                  * this setTimeout is a really crap workaround to fix #2150
                  * the TL;DR; is that we reach this point *before* GL has laid
@@ -1207,10 +1210,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                  * This is bad and I feel bad.
                  */
                 setTimeout(() => {
-                    if (this.selection) {
-                        this.editor.setSelection(this.selection);
-                        this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-                    }
+                    this.editor.setSelection(initialSelection);
+                    this.editor.revealLinesInCenter(initialSelection.startLineNumber, initialSelection.endLineNumber);
                 }, 500);
             }
             this.awaitingInitialResults = true;
@@ -1456,6 +1457,14 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     onColoursForEditor(editorId: number, colours: Record<number, number>, scheme: string): void {
         if (this.id === editorId) {
             colour.applyColours(colours, scheme, this.editorDecorations);
+        }
+    }
+
+    // From a derived editor of one of our compilers, whose own compilers reported lines of this source.
+    onDiagnosticsForEditor(editorId: number, owner: string, output: ResultLineWithSourcePane[]): void {
+        const model = this.editor.getModel();
+        if (editorId === this.id && model) {
+            monaco.editor.setModelMarkers(model, owner, this.collectOutputWidgets(output).widgets);
         }
     }
 
@@ -1719,16 +1728,19 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     onExecuteResponse(executorId: number, compiler: CompilerInfo, result: CompilationResult): void {
         if (this.ourExecutors[executorId]) {
-            let output = this.getAllOutputAndErrors(result, compiler.name, 'Execution ' + executorId);
-            if (result.buildResult) {
-                output = output.concat(
-                    this.getAllOutputAndErrors(result.buildResult, compiler.name, 'Executor ' + executorId),
-                );
-            }
-            this.setDecorationTags(this.collectOutputWidgets(output).widgets, 'Executor ' + executorId);
+            this.setDecorationTags(
+                this.collectOutputWidgets(this.executionOutput(executorId, compiler, result)).widgets,
+                'Executor ' + executorId,
+            );
 
             this.numberUsedLines();
         }
+    }
+
+    executionOutput(executorId: number, compiler: CompilerInfo, result: CompilationResult): ResultLineWithSourcePane[] {
+        const output = this.getAllOutputAndErrors(result, compiler.name, 'Execution ' + executorId);
+        if (!result.buildResult) return output;
+        return output.concat(this.getAllOutputAndErrors(result.buildResult, compiler.name, 'Executor ' + executorId));
     }
 
     onSelectLine(id: number, lineNum: number): void {
@@ -1927,10 +1939,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /**
      * Indent the way the settings ask, except where the language cannot be written that way: a recipe line in a
-     * Makefile has to begin with a tab, and make says only "missing separator" when it does not.
+     * Makefile has to begin with a tab, and make says only "missing separator" when it does not. H0 uses tabs as
+     * operand separators, so a space typed in their place changes the program.
      */
     private updateIndentationOptions(): void {
-        const needsTabs = this.currentLanguage?.id === 'makefile';
+        const needsTabs = this.currentLanguage?.id === 'makefile' || this.currentLanguage?.id === 'h0';
         this.editor.getModel()?.updateOptions({
             tabSize: this.settings.tabWidth,
             indentSize: this.settings.tabWidth,

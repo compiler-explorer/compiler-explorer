@@ -41,6 +41,7 @@ import {
     BypassCache,
     CompilationRequestOptions,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -48,7 +49,7 @@ import {
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
 import type {ICompilerArguments, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
@@ -67,7 +68,7 @@ import {
 } from '../compilation/compilation-request-parser.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {getCompilerTypeByKey} from '../compilers/index.js';
-import {logger} from '../logger.js';
+import {logger, quoteRequestId} from '../logger.js';
 import {ClientOptionsType} from '../options-handler.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -150,7 +151,7 @@ type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: st
 export type ParsedRequest = {
     source: string;
     options: string[];
-    backendOptions: Record<string, any>;
+    backendOptions: CompilerBackendOptions;
     filters: ParseFiltersAndOutputOptions;
     bypassCache: BypassCache;
     tools: ActiveTool[];
@@ -228,7 +229,7 @@ const compilerOptionsSchema = z.object({
     darkBackgroundColours: z.boolean().nullish(),
 } satisfies CompilerOptionsShape);
 
-export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+export function parseCompilerOptions(compilerOptions: unknown): CompilerBackendOptions {
     const input = compilerOptions ?? {};
     const result = compilerOptionsSchema.safeParse(input);
     if (!result.success) {
@@ -609,7 +610,7 @@ export class CompileHandler implements ICompileHandler {
     ): ParsedRequest {
         let source: string;
         let options: string;
-        let backendOptions: Record<string, any> = {};
+        let backendOptions: CompilerBackendOptions = {};
         let filters: ParseFiltersAndOutputOptions;
         let bypassCache = BypassCache.None;
         let inputTools: LegacyCompatibleActiveTool[] = [];
@@ -735,24 +736,75 @@ export class CompileHandler implements ICompileHandler {
             // Both the hand-off and the upstream's source look like the main source, so keep their names apart.
             if (upstreamFile) filters = {...filters, dontMaskFilenames: true};
         }
-        const result = await compiler.compile(
-            source,
-            request.options,
-            backendOptions,
-            filters,
-            bypassCache,
-            request.tools,
-            request.executeParameters,
-            request.libraries,
-            files,
-            onWaiting,
-            asUpstream,
-        );
+        const remote = compiler.getRemote();
+        const result = remote
+            ? await CompileHandler.compileOnRemote(
+                  env,
+                  remote,
+                  compiler,
+                  {...request, source, backendOptions, filters, bypassCache},
+                  files,
+                  onWaiting,
+              )
+            : await compiler.compile(
+                  source,
+                  request.options,
+                  backendOptions,
+                  filters,
+                  bypassCache,
+                  request.tools,
+                  request.executeParameters,
+                  request.libraries,
+                  files,
+                  onWaiting,
+                  asUpstream,
+              );
         if (!upstreamFile) return result;
         const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
         const renumbered = renumber(result);
         if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
         return renumbered;
+    }
+
+    /**
+     * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
+     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
+     */
+    private static async compileOnRemote(
+        env: CompilationEnvironment,
+        remote: Remote,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+    ): Promise<CompilationResult> {
+        const body = {
+            source: request.source,
+            lang: compiler.lang.id,
+            bypassCache: request.bypassCache,
+            files,
+            options: {
+                userArguments: request.options,
+                compilerOptions: request.backendOptions,
+                filters: request.filters,
+                tools: request.tools,
+                executeParameters: request.executeParameters,
+                libraries: request.libraries,
+            },
+        };
+        // From here this request needs no worker thread.
+        onWaiting?.();
+        const response = await fetch(`${remote.target}${remote.path}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+        });
+        if (!response.ok)
+            throw new Error(
+                `${compiler.getInfo().name}'s server answered ${response.status}: ${await response.text()}`,
+            );
+        return (await response.json()) as CompilationResult;
     }
 
     /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
@@ -776,7 +828,7 @@ export class CompileHandler implements ICompileHandler {
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
         const name = compiler.getInfo().name;
-        if (!compiler.getInfo().handoffLanguage) return failedResult(`<${name} can't hand on its output>`);
+        if (!canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
         let parsed: ParsedRequest;
         try {
             parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
@@ -797,7 +849,7 @@ export class CompileHandler implements ICompileHandler {
                 made,
             );
             const handoff = result.handoff;
-            // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means
+            // A compiler that can hand on gives one whenever it gets as far as compiling, so having none means
             // this link or one above it failed first: pass its errors on.
             if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
@@ -827,25 +879,37 @@ export class CompileHandler implements ICompileHandler {
 
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
-        const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
-        // An upstream carries its own source and files, which stay out of the log as the request's do.
-        const upstream = rest.options?.compilerOptions?.upstream;
-        if (upstream) {
-            rest.options = {
-                ...rest.options,
-                compilerOptions: {
-                    ...rest.options.compilerOptions,
-                    upstream: {compiler: upstream.compiler, lang: upstream.lang},
-                },
-            };
-        }
+        const body = typeof req.body === 'object' ? req.body : {};
+        const {source, files} = body;
         const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
         logger.info(
             `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
                 ` query=${JSON.stringify(req.query)}` +
                 ` sourceLength=${(source ?? (typeof req.body === 'string' ? req.body : '')).length}` +
-                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(rest)}`,
+                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(CompileHandler.loggableBody(body, compiler))}`,
         );
+    }
+
+    // An allowlist: any field not named here may carry what the user wrote.
+    private static loggableBody(body: any, compiler: BaseCompiler) {
+        const {options} = body;
+        if (typeof options !== 'object' || options === null) {
+            // A form request names its arguments and each filter at the top level.
+            return _.pick(body, 'compiler', 'userArguments', ...Object.keys(compiler.getDefaultFilters()));
+        }
+        const upstream = options.compilerOptions?.upstream;
+        return {
+            compiler: body.compiler,
+            options: {
+                userArguments: options.userArguments,
+                filters: options.filters,
+                libraries: options.libraries,
+                tools: Array.isArray(options.tools)
+                    ? options.tools.map((tool: LegacyCompatibleActiveTool) => _.pick(tool, 'id', 'args'))
+                    : undefined,
+                compilerOptions: upstream && {upstream: _.pick(upstream, 'compiler', 'lang')},
+            },
+        };
     }
 
     parseRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver): ParsedRequest {
@@ -1058,7 +1122,8 @@ export class CompileHandler implements ICompileHandler {
         }
 
         const remote = compiler.getRemote();
-        if (remote) {
+        // We resolve an upstream for the remote, which can't, then send it the result.
+        if (remote && !(req.is('json') && req.body?.options?.compilerOptions?.upstream)) {
             this.proxyToRemote(req, res, next, remote.target, remote.path);
             return;
         }
@@ -1082,17 +1147,20 @@ export class CompileHandler implements ICompileHandler {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        this.compileCounter.inc({language: compiler.lang.id});
-        this.compilerEnv.statsNoter.noteCompilation(
-            compiler.getInfo().id,
-            withDefaultFilters(parsedRequest, compiler),
-            files as FiledataPair[],
-            KnownBuildMethod.Compile,
-        );
+        // A remote compiler's server counts its own compiles.
+        if (!remote) {
+            this.compileCounter.inc({language: compiler.lang.id});
+            this.compilerEnv.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files as FiledataPair[],
+                KnownBuildMethod.Compile,
+            );
+        }
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
-                if (result.didExecute || result.execResult?.didExecute)
+                if (!remote && (result.didExecute || result.execResult?.didExecute))
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user
@@ -1118,7 +1186,7 @@ export class CompileHandler implements ICompileHandler {
                         logger.error('Error during compilation 4: ', error);
                     }
 
-                    error = `Internal Compiler Explorer error: ${error.stack || error}`;
+                    error = `${quoteRequestId('Internal Compiler Explorer error')}: ${error.stack || error}`;
                 }
                 return {
                     status: 200,

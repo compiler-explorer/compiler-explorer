@@ -26,10 +26,12 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import * as cpp from 'monaco-editor/languages/definitions/cpp/cpp';
 
+import cppp from './cppp-mode.js';
+
 // We need to ensure we use proper keywords for the Monaco Editor matcher. Note how
 // https://github.com/Microsoft/monaco-languages/ lacks, as far as I can tell, proper C support. We cheat and use C++
 function definition(): monaco.languages.IMonarchLanguage {
-    const nc = $.extend(true, {}, cpp.language); // deep copy
+    const nc = $.extend(true, {}, cppp); // deep copy
     // https://en.cppreference.com/w/c/keyword
     nc.keywords = [
         'alignas', // (C23)

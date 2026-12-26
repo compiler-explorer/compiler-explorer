@@ -23,9 +23,13 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
+import * as monaco from 'monaco-editor';
+import TomSelect from 'tom-select';
 import {describe, expect, it, vi} from 'vitest';
 
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {Pass} from '../../../types/compilation/opt-pipeline-output.interfaces.js';
+import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {OptPipeline} from '../../panes/opt-pipeline.js';
 
 function makePipeline(hideUnchanged = false) {
@@ -61,5 +65,88 @@ describe('LLVM opt pipeline pass list', () => {
         expect(passesList.find('.pass')).toHaveLength(1);
         passesList.find('.pass').trigger('click');
         expect(displayPass).toHaveBeenLastCalledWith(1);
+    });
+});
+
+const NIGHTLY = {name: 'rustc nightly', optPipeline: {}, rustMirOptPipeline: {}} as CompilerInfo;
+const STABLE = {name: 'rustc 1.92.0', optPipeline: {}} as CompilerInfo;
+const NOT_SUPPORTED = {
+    passes: 0,
+    original: '<MIR Opt pipeline output is not supported for this compiler>',
+    modified: '',
+};
+
+function makePasses(name: string): Pass[] {
+    const before = [{text: `${name} before`}];
+    const after = [{text: `${name} after`}];
+    return [{name: 'Inline', before, after, machine: false, irChanged: true}];
+}
+
+const mirResult = {
+    rustMirOptPipelineOutput: {code: 0, results: {add: makePasses('add'), square: makePasses('square')}},
+} as unknown as CompilationResult;
+
+function openMirPipeline() {
+    const select = document.createElement('select');
+    document.body.append(select);
+    const originalModel = monaco.editor.createModel('');
+    const modifiedModel = monaco.editor.createModel('');
+    const pipeline = Object.create(OptPipeline.prototype) as OptPipeline;
+    Object.assign(pipeline, {
+        compilerInfo: {compilerId: 1},
+        container: {setTitle: vi.fn()},
+        state: {kind: 'rustMirOptPipeline', selectedGroup: '', selectedIndex: 0},
+        results: {},
+        filters: {get: () => ({})},
+        groupName: $('<span>'),
+        groupSelector: new TomSelect(select, {
+            valueField: 'value',
+            labelField: 'title',
+            onChange: (name: string) => pipeline.selectGroup(name),
+        }),
+        passesFilter: $('<input>'),
+        passesList: $('<div>'),
+        originalModel,
+        modifiedModel,
+        editor: {getModel: () => ({original: originalModel, modified: modifiedModel})},
+        updateState: vi.fn(),
+    });
+    const shown = () => ({
+        passes: pipeline.passesList.find('.pass').length,
+        original: originalModel.getValue(),
+        modified: modifiedModel.getValue(),
+    });
+    return {pipeline, shown};
+}
+
+describe('MIR opt pipeline on a compiler without one', () => {
+    it('says so instead of keeping the passes of the previous compiler', () => {
+        const {pipeline, shown} = openMirPipeline();
+        pipeline.onCompileResult(1, NIGHTLY, mirResult);
+        expect(shown()).toEqual({passes: 1, original: 'add before', modified: 'add after'});
+
+        pipeline.onCompiler(1, STABLE, '', 1, 0);
+        expect(shown()).toEqual(NOT_SUPPORTED);
+    });
+
+    it('ignores the passes of a compilation that finishes after the compiler has changed', () => {
+        const {pipeline, shown} = openMirPipeline();
+        pipeline.onCompiler(1, STABLE, '', 1, 0);
+        pipeline.onCompileResult(1, STABLE, mirResult);
+        expect(shown()).toEqual(NOT_SUPPORTED);
+    });
+
+    it('shows the selected function again when going back', () => {
+        const {pipeline, shown} = openMirPipeline();
+        pipeline.onCompileResult(1, NIGHTLY, mirResult);
+        pipeline.groupSelector.setValue('square');
+
+        pipeline.onCompiler(1, STABLE, '', 1, 0);
+        pipeline.onCompileResult(1, STABLE, {} as CompilationResult);
+        expect(shown()).toEqual(NOT_SUPPORTED);
+
+        pipeline.onCompiler(1, NIGHTLY, '', 1, 0);
+        pipeline.onCompileResult(1, NIGHTLY, mirResult);
+        expect(shown()).toEqual({passes: 1, original: 'square before', modified: 'square after'});
     });
 });

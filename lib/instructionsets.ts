@@ -84,6 +84,9 @@ export class InstructionSets {
             aarch64: {
                 target: ['aarch64'],
             },
+            alpha: {
+                target: ['alpha'],
+            },
             arm32: {
                 target: ['arm'],
             },

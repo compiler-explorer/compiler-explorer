@@ -22,103 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
+import {TextView, TextViewDescription} from './text-view.js';
 
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
-import {HaskellCoreState} from './haskellcore-view.interfaces.js';
-import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
-
-export class HaskellCore extends MonacoPane<monaco.editor.IStandaloneCodeEditor, HaskellCoreState> {
-    override initialize(state: HaskellCoreState & MonacoPaneState): void {
-        super.initialize(state);
-        if (state.haskellCoreOutput) {
-            this.showHaskellCoreResults(state.haskellCoreOutput);
-        }
-    }
-
-    override getInitialHTML(): string {
-        return $('#haskellCore').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'haskell',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'GHC Core Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'GHC Core Viewer';
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('haskellCoreViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.haskellCoreOutput) {
-            this.showHaskellCoreResults(result.haskellCoreOutput);
-        } else if (compiler.supportsHaskellCoreView) {
-            this.showHaskellCoreResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsHaskellCoreView) {
-                this.showHaskellCoreResults([{text: '<GHC Core output is not supported for this compiler>'}]);
-            }
-        }
-    }
-
-    showHaskellCoreResults(result: Record<'text', string>[]): void {
-        this.editor
-            .getModel()
-            ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No GHC Core generated>');
-
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('haskellCoreViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
-    }
+export class HaskellCore extends TextView {
+    protected override readonly description: TextViewDescription = {
+        name: 'haskellCore',
+        title: 'GHC Core',
+        templateId: 'haskellCore',
+        language: 'haskell',
+        supportedBy: 'supportsHaskellCoreView',
+    };
 }

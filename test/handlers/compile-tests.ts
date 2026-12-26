@@ -786,6 +786,27 @@ describe('Compiler tests', () => {
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
         });
 
+        it('resolves the upstream for a remote compiler, and sends it the result', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
+                return this.getInfo().id === 'down' ? {target: 'http://remote.invalid', path: '/down/compile'} : null;
+            } as any);
+            const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({code: 0, asm: [{text: 'x'}]}));
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            const [url, init] = sent.mock.calls[0];
+            expect(url).toEqual('http://remote.invalid/down/compile');
+            const remoteRequest = JSON.parse(String(init?.body));
+            expect(remoteRequest).toMatchObject({
+                source: 'handed on',
+                files: [
+                    {filename: 'own.h', contents: 'own'},
+                    {filename: 'out.c', contents: 'unit'},
+                ],
+            });
+            expect(remoteRequest.options.compilerOptions).toEqual({extraUnits: ['out.c']});
+            expect(body.asm).toEqual([{text: 'x'}]);
+        });
+
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
             const handoff = {
                 lang: 'b',
@@ -952,5 +973,58 @@ describe('Compile request logging', () => {
         expect(logged).not.toContain('secret');
         expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
         expect(logged).toContain('"userArguments":"-O2"');
+    });
+});
+
+describe('Compile request log fields', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function logged(body: unknown) {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const req = {body, query: {}, get: () => 'application/json'};
+        handler.logCompileRequest(req, {
+            getInfo: () => ({id: 'g130'}),
+            getDefaultFilters: () => ({intel: true, binary: false}),
+        });
+        return String(info.mock.calls[0][0]);
+    }
+
+    it('logs only the known fields of a JSON request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: '',
+            unknownField: 'secret',
+            options: {
+                userArguments: '-O2',
+                filters: {intel: true},
+                libraries: [{id: 'fmt', version: '1000'}],
+                tools: [{id: 'pahole', args: '-x', stdin: 'secret stdin'}],
+                executeParameters: {args: 'secret args', stdin: 'secret input'},
+                compilerOptions: {overrides: [{name: 'env', values: [{name: 'TOKEN', value: 'secret env'}]}]},
+            },
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain(
+            'body={"compiler":"g130","options":{"userArguments":"-O2","filters":{"intel":true},' +
+                '"libraries":[{"id":"fmt","version":"1000"}],"tools":[{"id":"pahole","args":"-x"}]}}',
+        );
+    });
+
+    it('logs the arguments and filters of a form request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: 'secret source',
+            userArguments: '-O2',
+            intel: 'true',
+            executeParametersStdin: 'secret input',
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain('body={"compiler":"g130","userArguments":"-O2","intel":"true"}');
     });
 });

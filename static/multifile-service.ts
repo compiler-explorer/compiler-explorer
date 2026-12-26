@@ -92,7 +92,7 @@ export class MultifileService {
         this.files = state.files || [];
         this.newFileId = state.newFileId || 1;
 
-        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in'];
+        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in', '.pch'];
         this.defaultLangIdUnknownExt = 'c++';
         this.cmakeLangId = 'cmake';
         this.cmakeMainSourceFilename = 'CMakeLists.txt';

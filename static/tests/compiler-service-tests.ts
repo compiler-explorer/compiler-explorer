@@ -26,6 +26,7 @@ import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
+import {options} from '../options.js';
 
 describe('Describing how a request is getting on', () => {
     const benchmark = {host: 'a benchmark host', run: 'benchmark'};
@@ -106,6 +107,16 @@ describe('A request answered asynchronously', () => {
         }
     });
 
+    it('quotes the request id the router gave with an error', async () => {
+        let call: any;
+        vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+            call = settings;
+        }) as any);
+        const done = new CompilerService({on: () => {}} as any).submit({compiler: 'g', source: 'x', bypassCache: 1});
+        call.error({status: 408, responseJSON: {error: 'too slow', requestId: 'an-id'}}, 'error', '');
+        await expect(done).rejects.toThrow('Request failed: HTTP error code 408 (request id an-id)');
+    });
+
     it('asks again when a poll is lost on the way, but not when the job is gone', async () => {
         vi.useFakeTimers();
         try {
@@ -165,5 +176,39 @@ describe('A request answered asynchronously', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('The browser cache', () => {
+    const doCache = options.doCache;
+    afterEach(() => {
+        options.doCache = doCache;
+        vi.restoreAllMocks();
+    });
+
+    async function requestsForTwoSubmits(result: any) {
+        options.doCache = true;
+        const ajax = vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+            settings.success(result, 'success', {status: 200});
+        }) as any);
+        const service = new CompilerService({on: () => {}} as any);
+        await service.submit({compiler: 'g', source: 'x'});
+        await service.submit({compiler: 'g', source: 'x'});
+        return ajax.mock.calls.length;
+    }
+
+    it.each([
+        ['compilation', {okToCache: true}],
+        ['run', {okToCache: true, execResult: {okToCache: true, code: 1}}],
+    ])('answers a repeated %s', async (_name, result) => {
+        expect(await requestsForTwoSubmits(result)).toEqual(1);
+    });
+
+    it.each([
+        ['run', {execResult: {okToCache: false}}],
+        ["run's build", {execResult: {buildResult: {okToCache: false}}}],
+        ["executor pane's build", {buildResult: {okToCache: false}}],
+    ])('does not keep a %s that failed in a way that may not happen again', async (_name, result) => {
+        expect(await requestsForTwoSubmits({okToCache: true, ...result})).toEqual(2);
     });
 });

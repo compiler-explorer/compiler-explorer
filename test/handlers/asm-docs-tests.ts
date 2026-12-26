@@ -68,6 +68,8 @@ const TEST_MATRIX: Record<PropertyKey, [string, string, string, string][]> = {
             'writes an immediate value to the destination register',
             'https://developer.arm.com/documentation/',
         ],
+        // Documented only without the dotted suffix
+        ['bne.w', 'If not equal: ', 'If not equal: ', 'https://developer.arm.com/documentation/'],
     ],
     aarch64: [
         [

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+<svg width="512" height="512" version="1.1" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <defs>
+  <linearGradient id="linearGradient17" x1="62.839" x2="62.839" y1="108.72" y2="421.93" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#ffab00" offset="0"/>
+   <stop stop-color="#ff7b00" offset="1"/>
+  </linearGradient>
+  <linearGradient id="linearGradient18" x1="62.839" x2="62.839" y1="108.72" y2="421.93" gradientTransform="translate(164.6)" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#ffab00" offset="0"/>
+   <stop stop-color="#ff7b00" offset="1"/>
+  </linearGradient>
+  <linearGradient id="linearGradient21" x1="449.16" x2="449.16" y1="108.72" y2="421.93" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#df6800" offset="0"/>
+   <stop stop-color="#df4a00" offset=".70869"/>
+  </linearGradient>
+  <filter id="filter24" x="-.10805" y="-.028392" width="1.2161" height="1.0568" color-interpolation-filters="sRGB">
+   <feGaussianBlur stdDeviation="3.7052628"/>
+  </filter>
+  <filter id="filter25" x="-.10805" y="-.028392" width="1.2161" height="1.0568" color-interpolation-filters="sRGB">
+   <feGaussianBlur stdDeviation="3.7052628"/>
+  </filter>
+  <clipPath id="clipPath27">
+   <rect transform="matrix(1 0 -.46518 .88521 0 0)" x="243.42" y="122.81" width="82.298" height="353.83" fill="#fff" stroke-linecap="round" stroke-width="6.8087"/>
+  </clipPath>
+  <clipPath id="clipPath28">
+   <path d="m186.29 108.72-164.6 313.21h82.299l164.59-313.21zm164.6 0-164.6 313.21h82.299l164.59-313.21z" fill="#fff" stroke-linecap="round" stroke-width="6.406"/>
+  </clipPath>
+  <filter id="filter32" x="-.024255" y="-.031865" width="1.0485" height="1.0637" color-interpolation-filters="sRGB">
+   <feGaussianBlur stdDeviation="4.158551"/>
+  </filter>
+ </defs>
+ <g stroke-linecap="round" stroke-width="6.406">
+  <path transform="matrix(1 0 -.26275 .96486 0 0)" d="m78.821 108.72 164.59 313.21h82.299l-2.6e-4 -156.61 82.297 156.61h82.299l-5.1e-4 -313.21h-82.297l-2e-3 156.61-82.297-156.61h-82.297l2.6e-4 156.61-82.299-156.61z" fill-opacity=".55492" filter="url(#filter32)"/>
+  <g>
+   <rect transform="matrix(1 0 -.26275 .96486 0 0)" x="408.01" y="108.72" width="82.298" height="313.21" fill="url(#linearGradient21)"/>
+   <rect transform="matrix(1 0 -.26275 .96486 0 0)" x="243.42" y="108.72" width="82.298" height="313.21" fill="#df4900"/>
+   <rect transform="matrix(1 0 .26275 .96486 0 0)" x="21.69" y="108.72" width="82.298" height="313.21" clip-path="url(#clipPath27)" fill="#862300" filter="url(#filter24)"/>
+   <rect transform="matrix(1 0 .26275 .96486 0 0)" x="186.29" y="108.72" width="82.298" height="313.21" clip-path="url(#clipPath28)" fill="#862300" filter="url(#filter25)"/>
+   <rect transform="matrix(1 0 .26275 .96486 0 0)" x="186.29" y="108.72" width="82.298" height="313.21" fill="url(#linearGradient18)"/>
+   <rect transform="matrix(1 0 .26275 .96486 0 0)" x="21.69" y="108.72" width="82.298" height="313.21" fill="url(#linearGradient17)"/>
+  </g>
+ </g>
+</svg>

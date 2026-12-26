@@ -253,10 +253,6 @@ export class FPCCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const alreadyHasDPR = path.extname(inputFilename).toLowerCase() === '.dpr';
         const dirPath = path.dirname(inputFilename);
 
@@ -295,61 +291,23 @@ export class FPCCompiler extends BaseCompiler {
         return PascalParser;
     }
 
-    getExtraAsmHint(asm: string, currentFileId: number) {
-        // FPC's source-line comments use '# [' on x86 but '// [' on ARM/AArch64.
+    // The file name or line number in an FPC source-line comment, which is '# [...]' on x86 but '// [...]' on
+    // ARM/AArch64.
+    private static sourceRef(asm: string): string | undefined {
         const prefixLen = asm.startsWith('# [') ? 3 : asm.startsWith('// [') ? 4 : 0;
-        if (prefixLen > 0) {
-            const bracketEndPos = asm.indexOf(']', prefixLen);
-            let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
-            const colonPos = valueInBrackets.indexOf(':');
-            if (colonPos !== -1) {
-                valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
-            }
+        if (prefixLen === 0) return undefined;
 
-            if (valueInBrackets.startsWith('/')) {
-                valueInBrackets = valueInBrackets.substring(1);
-            }
-
-            if (Number.isNaN(Number(valueInBrackets))) {
-                return `  .file ${currentFileId} "${valueInBrackets}"`;
-            }
-            return `  .loc ${currentFileId} ${valueInBrackets} 0`;
-        }
-        if (asm.startsWith('.Le')) {
-            return '  .cfi_endproc';
-        }
-        return false;
-    }
-
-    tryGetFilenumber(asm: string, files: Record<string, number>) {
-        // FPC's source-line comments use '# [' on x86 but '// [' on ARM/AArch64.
-        const prefixLen = asm.startsWith('# [') ? 3 : asm.startsWith('// [') ? 4 : 0;
-        if (prefixLen > 0) {
-            const bracketEndPos = asm.indexOf(']', prefixLen);
-            let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
-            const colonPos = valueInBrackets.indexOf(':');
-            if (colonPos !== -1) {
-                valueInBrackets = valueInBrackets.substring(0, colonPos - 1);
-            }
-
-            if (valueInBrackets.startsWith('/')) {
-                valueInBrackets = valueInBrackets.substring(1);
-            }
-
-            if (Number.isNaN(Number(valueInBrackets))) {
-                if (!files[valueInBrackets]) {
-                    let maxFileId = _.max(files);
-                    if (maxFileId === Number.NEGATIVE_INFINITY) {
-                        maxFileId = 0;
-                    }
-
-                    files[valueInBrackets] = maxFileId + 1;
-                    return maxFileId + 1;
-                }
-            }
+        const bracketEndPos = asm.indexOf(']', prefixLen);
+        let valueInBrackets = asm.substring(prefixLen, bracketEndPos);
+        const colonPos = valueInBrackets.indexOf(':');
+        if (colonPos !== -1) {
+            valueInBrackets = valueInBrackets.substring(0, colonPos);
         }
 
-        return false;
+        if (valueInBrackets.startsWith('/')) {
+            valueInBrackets = valueInBrackets.substring(1);
+        }
+        return valueInBrackets;
     }
 
     preProcessLines(asmLines: string[]) {
@@ -358,10 +316,22 @@ export class FPCCompiler extends BaseCompiler {
         let currentFileId = 1;
 
         while (i < asmLines.length) {
-            const newFileId = this.tryGetFilenumber(asmLines[i], files);
-            if (newFileId) currentFileId = newFileId;
+            const ref = FPCCompiler.sourceRef(asmLines[i]);
+            let extraHint: string | undefined;
+            if (ref === undefined) {
+                if (asmLines[i].startsWith('.Le')) extraHint = '  .cfi_endproc';
+            } else if (Number.isNaN(Number(ref))) {
+                if (!files[ref]) {
+                    currentFileId = Math.max(0, ...Object.values(files)) + 1;
+                    files[ref] = currentFileId;
+                } else {
+                    currentFileId = files[ref];
+                }
+                extraHint = `  .file ${currentFileId} "${ref}"`;
+            } else {
+                extraHint = `  .loc ${currentFileId} ${ref} 0`;
+            }
 
-            const extraHint = this.getExtraAsmHint(asmLines[i], currentFileId);
             if (extraHint) {
                 i++;
                 asmLines.splice(i, 0, extraHint);

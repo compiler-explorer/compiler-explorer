@@ -376,7 +376,7 @@ export class Executor extends Pane<ExecutorState> {
                 if (bypassCache) request.bypassCache = bypassCache;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
                 const upstreamError = sourceEditor?.getUpstreamError();
-                sourceEditor?.useUpstream(request, this.compiler);
+                sourceEditor?.useUpstream(request);
                 if (!this.compiler) {
                     this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {

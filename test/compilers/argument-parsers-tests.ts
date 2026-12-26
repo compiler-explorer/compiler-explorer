@@ -29,6 +29,8 @@ import {
     BaseParser,
     ClangParser,
     GCCParser,
+    GHCParser,
+    GlslangParser,
     GnuCobolParser,
     ICCParser,
     PascalParser,
@@ -101,6 +103,14 @@ describe('option parser', () => {
         const parser = new BaseParser(compiler);
         await expect(parser.getOptions('')).resolves.toEqual({});
     });
+    it('reads help from a compiler that prints it and then fails', async () => {
+        const parser = new GlslangParser(makeCompiler('--foo\n', '--bar\n', 1));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['--foo', '--bar']);
+    });
+    it('ignores stderr for a compiler whose help is only on stdout', async () => {
+        const parser = new GHCParser(makeCompiler('    -foo\n', '    -bar\n'));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['-foo']);
+    });
 });
 
 describe('gcc parser', () => {
@@ -125,6 +135,23 @@ describe('gcc parser', () => {
         const parser = new GCCParser(compiler);
         const result = await parser.parse();
         expect(result.compiler.options).toEqual('-fdiagnostics-color=always');
+    });
+    it('should prefer general help descriptions regardless of completion order', async () => {
+        const compiler = makeCompiler();
+        compiler.execCompilerCached = async (_exe: string, args: string[]) => {
+            const helpArg = args[args.length - 1];
+            await new Promise(resolve => setTimeout(resolve, helpArg === '--help' ? 0 : 10));
+            return {
+                code: 0,
+                stdout: `  -v  Description from ${helpArg}`,
+                stderr: '',
+            };
+        };
+
+        const parser = new GCCParser(compiler);
+        await parser.parse();
+
+        expect(compiler.possibleArguments.possibleArguments['-v'].description).toBe('Description from --help');
     });
 });
 

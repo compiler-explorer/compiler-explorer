@@ -31,7 +31,7 @@ import {OptPipelineBackendOptions} from '../types/compilation/opt-pipeline-outpu
 import {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../types/languages.interfaces.js';
-import {MessageWithLocation} from '../types/resultline/resultline.interfaces.js';
+import {MessageWithLocation, ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {NewToolSettings, ToolState} from './components.interfaces.js';
 import {Motd} from './motd.interfaces.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './panes/gccdump-view.interfaces.js';
@@ -52,6 +52,7 @@ export type EventMap = {
     colours: (editorId: number, colours: Record<number, number>, scheme: string) => void;
     coloursForCompiler: (compilerId: number, colours: Record<number, number>, scheme: string) => void;
     coloursForEditor: (editorId: number, colours: Record<number, number>, scheme: string) => void;
+    diagnosticsForEditor: (editorId: number, owner: string, output: (ResultLine & {sourcePane: string})[]) => void;
     compiler: (
         compilerId: number,
         compiler: CompilerInfo | null,
@@ -154,6 +155,7 @@ export type EventMap = {
     stackUsageViewOpened: (compilerId: number) => void;
     outputClosed: (compilerId: number) => void;
     outputOpened: (compilerId: number) => void;
+    revealOutput: (compilerId: number) => void;
     panesLinkLine: (
         compilerId: number,
         lineNumber: number,

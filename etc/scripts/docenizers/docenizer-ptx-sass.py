@@ -320,7 +320,7 @@ def main():
 
     export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInfo | undefined {
         if (!opcode) return;
-        switch (opcode) {
+        switch (opcode.toLowerCase()) {
     """.lstrip())
         # PTX
         for name, tooltip, body, fullname_fragments in symbol_to_doc:
@@ -341,7 +341,7 @@ def main():
 
     export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInfo | undefined {
         if (!opcode) return;
-        switch (opcode) {
+        switch (opcode.toUpperCase()) {
     """.lstrip())
         # SASS
         for name, description in sass_docs:

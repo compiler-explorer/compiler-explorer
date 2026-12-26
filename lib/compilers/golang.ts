@@ -267,10 +267,6 @@ export class GolangCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const inputDir = path.dirname(inputFilename);
         const dirPath = inputDir;
         const tempCachePath = path.join(inputDir, 'cache');

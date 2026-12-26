@@ -26,4 +26,4 @@ if ! node --no-warnings=ExperimentalWarning --import=tsx app.ts --root-dir "${ro
     exit 1
 fi
 
-python3 -I -c 'import json, sys; n = len(json.load(open(sys.argv[1]))); print(f"{n} compilers in {sys.argv[1]}"); sys.exit(n == 0)' "${out}"
+python3 -I -c 'import json, sys; n = len(json.load(open(sys.argv[1]))["compilers"]); print(f"{n} compilers in {sys.argv[1]}"); sys.exit(n == 0)' "${out}"

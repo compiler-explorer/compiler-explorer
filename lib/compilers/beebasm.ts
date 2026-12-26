@@ -59,10 +59,6 @@ export class BeebAsmCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const dirPath = path.dirname(inputFilename);
         if (!execOptions.customCwd) {
             execOptions.customCwd = dirPath;
@@ -136,9 +132,5 @@ export class BeebAsmCompiler extends BaseCompiler {
         } catch {
             // Build directory may not exist if compilation failed
         }
-    }
-
-    override isCfgCompiler(): boolean {
-        return true;
     }
 }

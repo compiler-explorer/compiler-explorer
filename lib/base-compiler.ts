@@ -49,6 +49,7 @@ import {
     CompilationCacheKey,
     CompilationInfo,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptions,
     ExecutionOptionsWithEnv,
     ExecutionParams,
@@ -73,7 +74,7 @@ import type {
     OptPipelineResults,
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
-import type {CompilerInfo, PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
+import {type CompilerInfo, canHandOn, type PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -128,7 +129,7 @@ import {InstructionSets} from './instructionsets.js';
 import {languages} from './languages.js';
 import {LlvmAstParser} from './llvm-ast.js';
 import {LlvmIrParser} from './llvm-ir.js';
-import {logger} from './logger.js';
+import {logger, quoteRequestId} from './logger.js';
 import {BaseObjdumper, getObjdumperTypeByKey} from './objdumper/index.js';
 import {LlvmObjdumper} from './objdumper/llvm.js';
 import {ClientOptionsType, OptionsHandlerLibrary, VersionInfo} from './options-handler.js';
@@ -203,6 +204,18 @@ const handoffRequestCounter = new PromClient.Counter({
     labelNames: ['compiler'],
 });
 
+// Bytecode and intermediate languages whose jumps and labels no CFG parser understands
+const instructionSetsWithoutCfg = new Set<InstructionSet | null>([
+    'beam',
+    'dex',
+    'hook',
+    'java',
+    'mpy',
+    'perl',
+    'ptx',
+    'spirv',
+]);
+
 export const c_default_target_description =
     'Change the target architecture of the compiler. ' +
     'Be aware that the architecture might not be fully supported by the compiler ' +
@@ -249,7 +262,7 @@ export type UpstreamCompile = {extraUnits?: FiledataPair[]};
 
 // The machine that runs it fetches the build from the executable cache, so without it there is nothing to send.
 function packageNotStoredMessage(execTriple: BaseExecutionTriple): string {
-    return `Could not prepare the program to run on ${execTriple.toString()}.`;
+    return quoteRequestId(`Could not prepare the program to run on ${execTriple.toString()}.`);
 }
 
 export function completedExecution(result: CompilationResult): StartedExecution {
@@ -751,10 +764,6 @@ export class BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -773,10 +782,6 @@ export class BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }
@@ -1013,7 +1018,7 @@ export class BaseCompiler {
     // Returns a list of additional options that may be required by some backend options.
     // Meant to be overloaded by compiler classes.
     // Default handles the GCC compiler with some debug dump enabled.
-    optionsForBackend(backendOptions: Record<string, any>, outputFilename: string): string[] {
+    optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string): string[] {
         let addOpts: string[] = [];
 
         if (backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump) {
@@ -1486,7 +1491,7 @@ export class BaseCompiler {
     prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],
@@ -1544,7 +1549,7 @@ export class BaseCompiler {
     protected withExtraUnits(
         args: string[],
         inputFilename: string,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
     ): string[] {
         const units: string[] = backendOptions.extraUnits ?? [];
@@ -3021,14 +3026,16 @@ export class BaseCompiler {
 
                 this.cleanupResult(result);
 
-                // Not when the build or the run failed in a way that may not happen again, timeouts included: a
-                // busy host can cause one. Nor when a requested library version did not resolve: the key holds the
-                // version asked for, not the one used.
+                // The key holds the library version asked for, not the one used, so don't cache a run without one,
+                // here or in the browser.
+                if (this.hasUnresolvedLibraries(key.libraries)) result.okToCache = false;
+
+                // Nor when the build or the run failed in a way that may not happen again, timeouts included: a
+                // busy host can cause one.
                 if (
                     !bypassExecutionCache(bypassCache) &&
                     result.buildResult?.okToCache !== false &&
-                    result.okToCache !== false &&
-                    !this.hasUnresolvedLibraries(key.libraries)
+                    result.okToCache !== false
                 ) {
                     await this.env.cachePut(execKey, result, undefined);
                 }
@@ -3040,7 +3047,7 @@ export class BaseCompiler {
     getCacheKey(
         source: string,
         options: string[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         tools: ActiveTool[],
         libraries: SelectedLibraryVersion[],
@@ -3174,7 +3181,7 @@ export class BaseCompiler {
         key: CacheKey,
         options: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         libraries: SelectedLibraryVersion[],
         tools: ActiveTool[],
     ): Promise<[any, OptRemark[], StackUsage.StackUsageInfo[]]> {
@@ -3212,13 +3219,13 @@ export class BaseCompiler {
         this.prepareExecOptionsForRequest(execOptions, key, downloads);
 
         const makeAst = backendOptions.produceAst && this.compiler.supportsAstView;
-        const makePp = backendOptions.producePp && this.compiler.supportsPpView;
+        const makePp = this.compiler.supportsPpView && backendOptions.producePp;
         const makeGnatDebug = backendOptions.produceGnatDebug && this.compiler.supportsGnatDebugViews;
         const makeGnatDebugTree = backendOptions.produceGnatDebugTree && this.compiler.supportsGnatDebugViews;
-        const makeIr = backendOptions.produceIr && this.compiler.supportsIrView;
-        const makeClangir = backendOptions.produceClangir && this.compiler.supportsClangirView;
+        const makeIr = this.compiler.supportsIrView && backendOptions.produceIr;
+        const makeClangir = this.compiler.supportsClangirView && backendOptions.produceClangir;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
-        const makeOptPipeline = backendOptions.produceOptPipeline && this.compiler.optPipeline;
+        const makeOptPipeline = this.compiler.optPipeline && backendOptions.produceOptPipeline;
         const makeRustMirOptPipeline = backendOptions.produceRustMirOptPipeline && this.compiler.rustMirOptPipeline;
         const makeRustMir = backendOptions.produceRustMir && this.compiler.supportsRustMirView;
         const makeRustMacroExp = backendOptions.produceRustMacroExp && this.compiler.supportsRustMacroExpView;
@@ -3228,8 +3235,7 @@ export class BaseCompiler {
         const makeHaskellCmm = backendOptions.produceHaskellCmm && this.compiler.supportsHaskellCmmView;
         const makeLeanC = !!backendOptions.produceLeanC && this.compiler.supportsLeanCView;
         const makeMachIr = backendOptions.produceMachIr && this.compiler.supportsMachIrView;
-        const makeGccDump = backendOptions.produceGccDump?.opened && this.compiler.supportsGccDump;
-        const makeYul = backendOptions.produceYul && this.compiler.supportsYulView;
+        const makeYul = this.compiler.supportsYulView && backendOptions.produceYul;
 
         const [
             asmResult,
@@ -3252,20 +3258,18 @@ export class BaseCompiler {
                 filters,
             ),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
-            makePp ? this.generatePP(inputFilename, options, backendOptions.producePp) : undefined,
+            makePp ? this.generatePP(inputFilename, options, makePp) : undefined,
             makeIr
                 ? this.generateIR(
                       inputFilename,
                       options,
-                      backendOptions.produceIr,
-                      backendOptions.produceCfg?.ir,
+                      makeIr,
+                      backendOptions.produceCfg ? backendOptions.produceCfg.ir : false,
                       filters,
                   )
                 : undefined,
-            makeClangir ? this.generateClangir(inputFilename, options, backendOptions.produceClangir) : undefined,
-            makeOptPipeline
-                ? this.generateOptPipeline(inputFilename, options, filters, backendOptions.produceOptPipeline)
-                : undefined,
+            makeClangir ? this.generateClangir(inputFilename, options, makeClangir) : undefined,
+            makeOptPipeline ? this.generateOptPipeline(inputFilename, options, filters, makeOptPipeline) : undefined,
             makeRustMirOptPipeline ? this.generateRustMirOptPipeline(inputFilename, options) : undefined,
             makeRustHir ? this.generateRustHir(inputFilename, options) : undefined,
             makeRustMacroExp ? this.generateRustMacroExpansion(inputFilename, options) : undefined,
@@ -3284,14 +3288,15 @@ export class BaseCompiler {
         const gnatDebugResults =
             makeGnatDebug || makeGnatDebugTree ? await this.processGnatDebugOutput(inputFilenameSafe, asmResult) : '';
 
-        const gccDumpResult = makeGccDump
-            ? await this.processGccDumpOutput(
-                  backendOptions.produceGccDump,
-                  asmResult,
-                  !!this.compiler.removeEmptyGccDump,
-                  outputFilename,
-              )
-            : null;
+        const gccDumpResult =
+            this.compiler.supportsGccDump && backendOptions.produceGccDump?.opened
+                ? await this.processGccDumpOutput(
+                      backendOptions.produceGccDump,
+                      asmResult,
+                      !!this.compiler.removeEmptyGccDump,
+                      outputFilename,
+                  )
+                : null;
         const rustMirResult = makeRustMir ? await this.processRustMirOutput(outputFilename, asmResult) : undefined;
 
         const haskellCoreResult = makeHaskellCore
@@ -3310,9 +3315,7 @@ export class BaseCompiler {
             ? await this.processLeanCOutput(outputFilename, asmResult, backendOptions.produceLeanC)
             : undefined;
 
-        const yulResult = makeYul
-            ? await this.processYulOutput(outputFilename, asmResult, backendOptions.produceYul)
-            : undefined;
+        const yulResult = makeYul ? await this.processYulOutput(outputFilename, asmResult, makeYul) : undefined;
 
         asmResult.dirPath = dirPath;
         if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
@@ -4036,7 +4039,7 @@ export class BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         // Don't run binary for unsupported compilers, even if we're asked.
         if (filters.binary && !this.compiler.supportsBinary) {
@@ -4061,7 +4064,7 @@ export class BaseCompiler {
         }
     }
 
-    fixBackendOptionsForCompiler(backendOptions: Record<string, any>) {
+    fixBackendOptionsForCompiler(backendOptions: CompilerBackendOptions) {
         // A compiler whose output is the same on either background isn't told which one it is (for a project build that
         // also lets both themes share a cache entry), and one that varies treats a request that doesn't say like one
         // asking for a light background.
@@ -4070,13 +4073,13 @@ export class BaseCompiler {
         } else {
             delete backendOptions.darkBackgroundColours;
         }
-        if (!this.compiler.handoffLanguage) delete backendOptions.produceHandoff;
+        if (!canHandOn(this.compiler)) delete backendOptions.produceHandoff;
     }
 
     async compile(
         source: string,
         options: string[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         bypassCache: BypassCache,
         tools: ActiveTool[],
@@ -4273,7 +4276,7 @@ export class BaseCompiler {
         compilationCacheKey: CacheKey,
         executeOptions: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,
@@ -4338,7 +4341,7 @@ export class BaseCompiler {
                 result = filters.demangle
                     ? await this.postProcessAsm(result, filters, result.compilationOptions ?? options)
                     : result;
-                if (this.compiler.supportsCfg && backendOptions.produceCfg?.asm) {
+                if (this.compiler.supportsCfg && backendOptions.produceCfg && backendOptions.produceCfg.asm) {
                     const isLlvmIr =
                         this.compiler.instructionSet === 'llvm' ||
                         (options && this.isOutputLikelyLlvmIr(options)) ||
@@ -4438,7 +4441,7 @@ export class BaseCompiler {
         key: CacheKey,
         executeOptions: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,
@@ -4512,6 +4515,8 @@ export class BaseCompiler {
         asUpstream?: UpstreamCompile,
     ): Promise<Handoff> {
         if (result.code !== 0) return {error: 'The compilation failed'};
+        const lang = this.getHandoffLanguage(result.compilationOptions ?? []);
+        if (typeof lang !== 'string') return lang;
         const outputs = await this.getHandoffOutputs(result, outputFilename, filters);
         if ('error' in outputs) return outputs;
         const files: FiledataPair[] = [];
@@ -4519,7 +4524,7 @@ export class BaseCompiler {
         const maxSize = this.env.ceProps('handoffMaxSize', 16 * 1024 * 1024);
         let remaining = maxSize;
         const headers = outputs.headers ?? [];
-        for (const file of [outputs.main, ...headers, ...outputs.extraUnits]) {
+        for (const file of [outputs.main, ...headers, ...outputs.extraUnits, ...(outputs.support ?? [])]) {
             const text = await this.readHandoffFile(result, file, remaining);
             if (text === undefined) return {error: `The hand-off is over ${maxSize} bytes`};
             if (typeof text !== 'string') return text;
@@ -4527,17 +4532,18 @@ export class BaseCompiler {
             files.push({filename: path.basename(file), contents: text});
         }
         const handoff: Handoff = {
-            lang: unwrap(this.compiler.handoffLanguage),
+            lang,
             files,
             mainFile: files[0].filename,
-            lineSources: this.getHandoffLineSources(files[0].contents),
+            lineSources: this.getHandoffLineSources(files[0].contents, lang),
         };
-        if (outputs.extraUnits.length > 0) {
-            // Cached apart from the result, which goes to the browser: the units can be hundreds of KB, and only a
-            // compile naming this one as its upstream needs them.
+        if (this.compiler.handoffFromOptions && handoff.lineSources) this.nameSourceApart(handoff, handoff.lineSources);
+        if (files.length > 1 + headers.length) {
+            // Cached apart from the result, which goes to the browser: the units and support files can be hundreds of KB,
+            // and only a compile naming this one as its upstream needs them.
             const units = files.slice(1 + headers.length);
             handoff.files = files.slice(0, 1 + headers.length);
-            handoff.extraUnits = units.map(file => file.filename);
+            if (outputs.extraUnits.length > 0) handoff.extraUnits = outputs.extraUnits.map(file => path.basename(file));
             handoff.extraUnitsDigest = utils.getHash(units);
             await this.env.cachePut(extraUnitsCacheKey(handoff.extraUnitsDigest), units, undefined);
             if (asUpstream) asUpstream.extraUnits = units;
@@ -4545,15 +4551,20 @@ export class BaseCompiler {
         return handoff;
     }
 
+    /** The CE language id of what a compilation with these options hands on, or why it hands on nothing. */
+    getHandoffLanguage(options: string[]): string | {error: string} {
+        return this.compiler.handoffLanguage ?? {error: "This compiler can't hand on its output"};
+    }
+
     /**
-     * The files a compilation hands on: its main output, any headers that go beside it, and any other translation
-     * units to compile and link with it.
+     * The files a compilation hands on: its main output, any headers that go beside it, any other translation units to
+     * compile and link with it, and any support files (e.g. a runtime's headers) that go beside it unseen.
      */
     protected async getHandoffOutputs(
         result: CompilationResult,
         outputFilename: string,
         filters: ParseFiltersAndOutputOptions,
-    ): Promise<{main: string; headers?: string[]; extraUnits: string[]} | {error: string}> {
+    ): Promise<{main: string; headers?: string[]; extraUnits: string[]; support?: string[]} | {error: string}> {
         if (filters.binary || filters.binaryObject) return {error: 'Binary output cannot be handed on'};
         return {main: outputFilename, extraUnits: []};
     }
@@ -4588,8 +4599,33 @@ export class BaseCompiler {
         }
     }
 
+    /** The language of a C or C++ compiler's preprocessed output (-E): its own, or the one -x names. */
+    protected preprocessedLanguage(options: string[]): string | {error: string} {
+        let lang: string = this.lang.id;
+        for (const [index, option] of options.entries()) {
+            const named = option === '-x' ? options[index + 1] : option.startsWith('-x') ? option.slice(2) : undefined;
+            // A header (-x c++-header) preprocesses to its language.
+            if (named !== undefined) lang = named === 'none' ? this.lang.id : named.replace(/-header$/, '');
+        }
+        return ['c', 'c++'].includes(lang) ? lang : {error: `Only preprocessed C or C++ can be handed on, not ${lang}`};
+    }
+
+    /**
+     * Preprocessed output's line markers name the source as example.cpp, which is also what a compiler of the hand-off
+     * calls its own input: gcc would quote that file's lines in its diagnostics. So they name it upstream.cpp instead.
+     */
+    private nameSourceApart(handoff: Handoff & {files: FiledataPair[]}, lineSources: {file: string}) {
+        const name = `upstream${path.extname(this.compileFilename)}`;
+        const marker = new RegExp(
+            `^(\\s*#(?:line)?\\s+\\d+\\s+")${this.compileFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+            'gm',
+        );
+        handoff.files[0].contents = handoff.files[0].contents.replace(marker, `$1${name}"`);
+        lineSources.file = name;
+    }
+
     /** Where each line of a hand-off came from in the user's source, if the class can tell. */
-    protected getHandoffLineSources(text: string): {file: string; lines: (number | null)[]} | undefined {
+    protected getHandoffLineSources(text: string, lang: string): {file: string; lines: (number | null)[]} | undefined {
         return undefined;
     }
 
@@ -4756,12 +4792,7 @@ export class BaseCompiler {
     }
 
     isCfgCompiler() {
-        return (
-            this.compiler.version.includes('clang') ||
-            this.compiler.version.includes('icc (ICC)') ||
-            ['amd64', 'arm32', 'aarch64', 'llvm'].includes(this.compiler.instructionSet ?? '') ||
-            /^([\w-]*-)?g((\+\+)|(cc)|(dc))/.test(this.compiler.version) !== null
-        );
+        return !instructionSetsWithoutCfg.has(this.compiler.instructionSet);
     }
 
     async processGccDumpOutput(
@@ -5080,11 +5111,16 @@ but nothing was dumped. Possible causes are:
     /**
      * Masks the temporary directory in a whole output as for other compiler output, so it reads /app/example.cpp. A
      * literal split/join, because TEMPDIR_RE backtracks on long input. On Windows the dir has backslashes but compilers
-     * may print either separator, so mask both spellings.
+     * may print either separator, or escape the backslashes (a preprocessor's line markers), so mask every spelling.
      */
     protected maskTempDir(text: string, dirPath: string, mask = '/app/'): string {
         const masked = text.split(dirPath + path.sep).join(mask);
-        return path.sep === '/' ? masked : masked.split(dirPath.replaceAll(path.sep, '/') + '/').join(mask);
+        if (path.sep === '/') return masked;
+        return masked
+            .split(dirPath.replaceAll(path.sep, '/') + '/')
+            .join(mask)
+            .split(dirPath.replaceAll('\\', '\\\\') + '\\\\')
+            .join(mask);
     }
 
     /** Throws if `filename` is not inside `dirPath`. */

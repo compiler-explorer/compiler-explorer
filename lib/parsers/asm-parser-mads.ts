@@ -32,7 +32,7 @@ import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfa
 import {assert} from '../assert.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
-import {AsmParser, ParsingContext} from './asm-parser.js';
+import {AsmParser} from './asm-parser.js';
 import {AsmRegex} from './asmregex.js';
 
 export class MadsAsmParser extends AsmParser {
@@ -48,12 +48,6 @@ export class MadsAsmParser extends AsmParser {
         this.labelDef = /^([Ll]_\d*)$/;
         this.assignmentDef = /^([A-Z_a-z][\w$.]*)\s*=/;
 
-        this.stdInLooking = /<stdin>|^-$|output\.[^/]+$|<source>/;
-
-        // not really a proper file/line annotation, but it's all we have
-        this.source6502Dbg = /^; optimize (?:OK|FAIL) \((.*)\), line = (\d*)/;
-        this.source6502DbgEnd = /\s*\.ENDL/;
-
         this.lineWithoutAddress = /[\d ]{6} (.*)/;
 
         this.asmOpcodeRe = /^[\d ]{6} (?<address>[\dA-F]+)\s(?<opcodes>([\dA-F]{2} ?)+)\s*(?<disasm>.*)/;
@@ -68,10 +62,6 @@ export class MadsAsmParser extends AsmParser {
 
         this.lineRe = /^[\d ]{6} (.*)/;
     }
-
-    override handleSource(context: ParsingContext, line: string) {}
-
-    override handleStabs(context: ParsingContext, line: string) {}
 
     getAsmLineWithOpcodeReMatch(
         line: string,
