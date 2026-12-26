@@ -162,10 +162,6 @@ export class ClangCompiler extends BaseCompiler {
         return await super.postProcessAsm(result, filters, options);
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     async addTimeTraceToResult(result: CompilationResult, dirPath: string, outputFilename: string) {
         const timeTraceJson = utils.changeExtension(outputFilename, '.json');
         const alternativeFilename =

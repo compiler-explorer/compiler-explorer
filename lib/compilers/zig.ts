@@ -274,8 +274,4 @@ export class ZigCompiler extends BaseCompiler {
     protected override getArgumentParserClass() {
         return ZigParser;
     }
-
-    override isCfgCompiler(): boolean {
-        return true;
-    }
 }
