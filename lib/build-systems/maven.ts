@@ -29,6 +29,7 @@ import {BuildSystems} from '../../shared/build-systems.js';
 import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {assert} from '../assert.js';
 import type {BaseCompiler} from '../base-compiler.js';
+import type {JavaCompiler} from '../compilers/java.js';
 import {maybeRemapJailedDir} from '../exec.js';
 import * as utils from '../utils.js';
 import {BaseBuildSystem} from './base.js';
@@ -465,15 +466,12 @@ export class MavenBuildSystem extends BaseBuildSystem {
             return {cannotRun: 'Nothing to run: maven compiled no classes.'};
         }
 
-        const mainClass = await MavenBuildSystem.findMainClass(
-            classesDir,
-            ctx.env.ceProps('max-asm-size', 64 * 1024 * 1024),
-        );
+        const mainClass = await (ctx.compiler as JavaCompiler).findMainClass(classesDir);
         if (!mainClass) {
             return {
                 cannotRun:
-                    'Nothing to run: none of the compiled classes has a `public static void main(String[])`, ' +
-                    'which is what the JVM starts a program from.',
+                    'Nothing to run: none of the compiled classes has a `main` method that the JVM can start a ' +
+                    'program from.',
             };
         }
 
@@ -497,29 +495,6 @@ export class MavenBuildSystem extends BaseBuildSystem {
             mainClass,
         ];
         return {executable: path.join(MavenBuildSystem.getJavaHome(ctx.compiler), 'bin', 'java'), args};
-    }
-
-    /** The first class with a `main`, named the way the JVM wants it: package-qualified, dots not slashes. */
-    private static async findMainClass(classesDir: string, maxSize: number): Promise<string | undefined> {
-        const entries = await fs.readdir(classesDir, {recursive: true, withFileTypes: true});
-        for (const entry of entries) {
-            if (!entry.isFile() || !entry.name.endsWith('.class')) continue;
-            const full = path.join(entry.parentPath ?? classesDir, entry.name);
-            let contents: Buffer;
-            try {
-                contents = await utils.readOutputFile(full, maxSize);
-            } catch (e) {
-                if (e instanceof utils.OutputFileTooLargeError) continue;
-                throw e;
-            }
-            // Every class carrying a main has the name and descriptor in its constant pool.
-            if (!contents.includes('([Ljava/lang/String;)V') || !contents.includes('main')) continue;
-            return path
-                .relative(classesDir, full)
-                .replace(/\.class$/, '')
-                .replaceAll(path.sep, '.');
-        }
-        return undefined;
     }
 
     override async postProcessArtifact(ctx: BuildContext, result: CompilationResult): Promise<CompilationResult> {

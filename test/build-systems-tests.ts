@@ -44,6 +44,7 @@ import {
 import {MakeBuildSystem} from '../lib/build-systems/make.js';
 import {MavenBuildSystem} from '../lib/build-systems/maven.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
+import {JavaCompiler} from '../lib/compilers/java.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
 import {Win32MingWClang} from '../lib/compilers/win32-mingw-clang.js';
 import {Win32MingWGcc} from '../lib/compilers/win32-mingw-gcc.js';
@@ -754,8 +755,8 @@ describe('Maven build system', () => {
         });
     }
 
-    function makeJavaCompiler(env: CompilationEnvironment, info: Partial<CompilerInfo> = {}): BaseCompiler {
-        return new BaseCompiler(
+    function makeJavaCompiler(env: CompilationEnvironment, info: Partial<CompilerInfo> = {}): JavaCompiler {
+        return new JavaCompiler(
             makeFakeCompilerInfo({exe: JAVAC_EXE, lang: 'java', ldPath: [], libPath: [], ...info}),
             env,
         );
@@ -1032,7 +1033,29 @@ describe('Maven build system', () => {
             const noMain = {...makeMavenContext(compiler, env, makeParsedRequest()), dirPath};
             const plan = await mavenBuildSystem.prepareExecution(noMain, path.join(dirPath, 'output.jar'));
 
-            expect('cannotRun' in plan && plan.cannotRun).toMatch(/main\(String\[\]\)/);
+            expect('cannotRun' in plan && plan.cannotRun).toMatch(/none of the compiled classes has a `main`/);
+        } finally {
+            fsSync.rmSync(dirPath, {recursive: true, force: true});
+        }
+    });
+
+    it('runs a main that needs neither `public`, `static` nor a parameter, which only JDK 25 can', async () => {
+        const env = makeJavaEnv();
+        const compiler = makeJavaCompiler(env);
+        const dirPath = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ce-maven-run-'));
+        try {
+            const packageDir = path.join(dirPath, 'target', 'classes', 'demo');
+            fsSync.mkdirSync(packageDir, {recursive: true});
+            fsSync.writeFileSync(path.join(packageDir, 'App.class'), '');
+            const javap = vi.spyOn(compiler, 'exec').mockResolvedValue({
+                code: 0,
+                stdout: 'Compiled from "App.java"\npublic class demo.App {\n  public demo.App();\n  void main();\n}\n',
+            } as any);
+            const ctx = {...makeMavenContext(compiler, env, makeParsedRequest()), dirPath};
+            const plan = await mavenBuildSystem.prepareExecution(ctx, path.join(dirPath, 'output.jar'));
+
+            expect(javap.mock.calls[0][1]).toEqual([path.join('demo', 'App.class')]);
+            expect('args' in plan && plan.args?.at(-1)).toEqual('demo.App');
         } finally {
             fsSync.rmSync(dirPath, {recursive: true, force: true});
         }
