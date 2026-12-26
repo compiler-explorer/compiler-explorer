@@ -45,6 +45,7 @@ import {
     GCC_DUMP_VIEW_COMPONENT_NAME,
     GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME,
     GNAT_DEBUG_VIEW_COMPONENT_NAME,
+    GoldenLayoutConfig,
     HASKELL_CMM_VIEW_COMPONENT_NAME,
     HASKELL_CORE_VIEW_COMPONENT_NAME,
     HASKELL_STG_VIEW_COMPONENT_NAME,
@@ -108,6 +109,7 @@ import {Tool} from './panes/tool.js';
 import {ToolInputView} from './panes/tool-input-view.js';
 import {Tree, TreeState} from './panes/tree.js';
 import {Yul as YulView} from './panes/yul-view.js';
+import {cloneWorkspaceContent, hasTreeComponent} from './workspace-clone.js';
 
 type GLC = GoldenLayout.Container;
 
@@ -469,22 +471,21 @@ export class Hub {
         }
     }
 
+    private wrapRootChild(rootFirstItem: ContentItem, type: 'row' | 'column'): ContentItem {
+        // @ts-expect-error -- GoldenLayout's types are messed up here?
+        const container: ContentItem = this.layout.createContentItem({type}, this.layout.root);
+        this.layout.root.replaceChild(rootFirstItem, container);
+        container.addChild(rootFirstItem);
+        return container;
+    }
+
     public addAtRoot(elem: GoldenLayout.ItemConfig): void {
         if (this.layout.root.contentItems.length > 0) {
             const rootFirstItem = this.layout.root.contentItems[0];
             if (rootFirstItem.isRow || rootFirstItem.isColumn) {
                 rootFirstItem.addChild(elem);
             } else {
-                // @ts-expect-error -- GoldenLayout's types are messed up here?
-                const newRow: ContentItem = this.layout.createContentItem(
-                    {
-                        type: 'row',
-                    },
-                    this.layout.root,
-                );
-                this.layout.root.replaceChild(rootFirstItem, newRow);
-                newRow.addChild(rootFirstItem);
-                newRow.addChild(elem);
+                this.wrapRootChild(rootFirstItem, 'row').addChild(elem);
             }
         } else {
             this.layout.root.addChild({
@@ -492,6 +493,49 @@ export class Hub {
                 content: [elem],
             });
         }
+    }
+
+    public cloneWorkspace(): boolean {
+        if (this.hasTree()) return false;
+        const config = this.layout.toConfig() as GoldenLayoutConfig;
+        if (!config.content || config.content.length === 0 || hasTreeComponent(config.content)) {
+            return false;
+        }
+
+        const clonedContent = cloneWorkspaceContent(config.content, {
+            nextEditorId: () => this.nextEditorId(),
+            nextCompilerId: () => this.nextCompilerId(),
+            nextExecutorId: () => this.nextExecutorId(),
+        });
+
+        const rootContent = this.layout.root.contentItems;
+        const wasDeferred = this.deferred;
+        this.deferred = true;
+        try {
+            if (rootContent.length > 0) {
+                const rootFirstItem = rootContent[0];
+                const splitType = rootFirstItem.isRow ? 'column' : 'row';
+                const wrapper = this.wrapRootChild(rootFirstItem, splitType);
+                for (const elem of clonedContent) {
+                    wrapper.addChild(elem as unknown as GoldenLayout.ItemConfig);
+                }
+            } else {
+                for (const elem of clonedContent) {
+                    this.addAtRoot(elem as unknown as GoldenLayout.ItemConfig);
+                }
+            }
+        } finally {
+            if (!wasDeferred) {
+                this.undefer();
+            }
+        }
+
+        _.defer(() => {
+            for (const editor of this.editors) {
+                if (editor.container) this.updateCloseButtons(editor.container);
+            }
+        });
+        return true;
     }
 
     public activateTabForContainer(container?: GLC) {

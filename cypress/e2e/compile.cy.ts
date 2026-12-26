@@ -220,4 +220,67 @@ describe('Editor interactions', () => {
                 .should('contain.text', 'square');
         });
     });
+
+    it('should clone the whole workspace with its editors and compiler settings', () => {
+        setupAndWaitForCompilation();
+        setMonacoEditorContent(`\
+#ifdef CLONED_WS
+int ws_opt_active(void) { return 1; }
+#else
+int ws_opt_inactive(void) { return 0; }
+#endif`);
+        monacoEditorTextShouldContain(compilerOutput(), 'ws_opt_inactive');
+        compilerPane().find('input.options').clear().type('-DCLONED_WS');
+        monacoEditorTextShouldContain(compilerOutput(), 'ws_opt_active');
+
+        cy.get('#addDropdown').click();
+        cy.get('[data-cy="clone-workspace-btn"]:visible').click();
+
+        cy.get('span.lm_title:visible').filter(':contains("source")').should('have.length', 2);
+        allCompilerTabs().should('have.length', 2);
+
+        allCompilerTabs().each($title => {
+            cy.wrap($title)
+                .closest('.lm_item.lm_stack')
+                .find('.lm_content input.options')
+                .should('have.value', '-DCLONED_WS');
+            cy.wrap($title)
+                .closest('.lm_item.lm_stack')
+                .find('.lm_content .monaco-editor .view-lines', {timeout: 10000})
+                .should('contain.text', 'ws_opt_active');
+        });
+
+        // Editing the cloned editor only updates the cloned compiler, not the original one
+        findPane('source #2')
+            .find('.monaco-editor')
+            .then($dom => {
+                cy.window().then((win: Cypress.AUTWindow) => {
+                    const editor = win.monaco.editor.getEditors().find(e => e.getDomNode() === $dom[0]);
+                    expect(Boolean(editor), 'cloned Monaco editor instance').to.be.true;
+                    editor!.getModel()!.setValue('int cloned_only(void) { return 99; }');
+                });
+            });
+
+        monacoEditorTextShouldContain(findPane('Editor #2').find('.monaco-editor'), 'cloned_only');
+        monacoEditorTextShouldContain(findPane('Editor #1').find('.monaco-editor'), 'ws_opt_active');
+        monacoEditorTextShouldNotContain(findPane('Editor #1').find('.monaco-editor'), 'cloned_only');
+    });
+
+    it('should disable Clone Workspace while Tree (IDE Mode) is open and re-enable when closed', () => {
+        setupAndWaitForCompilation();
+
+        cy.get('#addDropdown').click();
+        cy.get('#add-tree:visible').click();
+        cy.contains('span.lm_title:visible', 'Tree #', {timeout: 5000}).should('exist');
+
+        cy.get('#addDropdown').click();
+        cy.get('[data-cy="clone-workspace-btn"]:visible').should('be.disabled');
+        cy.get('#addDropdown').click();
+
+        cy.contains('span.lm_title:visible', 'Tree #').closest('.lm_tab').find('.lm_close_tab').click();
+        cy.contains('span.lm_title:visible', 'Tree #').should('not.exist');
+
+        cy.get('#addDropdown').click();
+        cy.get('[data-cy="clone-workspace-btn"]:visible').should('not.be.disabled');
+    });
 });
