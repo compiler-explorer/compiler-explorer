@@ -77,13 +77,12 @@ export class DartAsmParser extends AsmParser {
             const labelsInLine: AsmResultLabel[] = [];
 
             if (asm.length >= this.maxAsmLines && !mayRemovePreviousLabel) {
-                if (asm.length === this.maxAsmLines) {
-                    asm.push({
-                        text: '[truncated; too many lines]',
-                        source: null,
-                        labels: labelsInLine,
-                    });
-                }
+                // The function may have run past the limit while it still looked like library code
+                asm.splice(this.maxAsmLines, asm.length, {
+                    text: '[truncated; too many lines]',
+                    source: null,
+                    labels: labelsInLine,
+                });
                 continue;
             }
             let match = line.match(this.lineRe);
