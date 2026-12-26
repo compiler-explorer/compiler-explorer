@@ -106,6 +106,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected stdInLooking: RegExp;
     protected startBlock: RegExp;
     protected endBlock: RegExp;
+    protected machODebugSection: RegExp;
     protected blockComments: RegExp;
 
     private updateParsingState(line: string, context: ParsingContext) {
@@ -127,6 +128,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             context.source = null;
             context.prevLabel = '';
             this.parsingState.resetToBlockEnd();
+            this.parsingState.inMachODebugInfo = this.machODebugSection.test(line);
         }
     }
 
@@ -242,6 +244,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             this.updateParsingState(line, context);
+
+            // Its label arithmetic, e.g. `Lset0 = Ltmp3-Lfunc_begin0`, would pass for the start of data that's in use
+            if (filters.directives && this.parsingState.inMachODebugInfo) continue;
 
             if (this.shouldSkipLibraryCode(filters, context, asm, labelDefinitions)) {
                 continue;
@@ -438,6 +443,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
         this.startBlock = /\.cfi_startproc\b/;
         this.endBlock = /\.(cfi_endproc|data|text|section)\b/;
+        this.machODebugSection = /^\s*\.section\s+__DWARF,/;
         this.blockComments = /^[\t ]*\/\*(\*(?!\/)|[^*])*\*\/\s*/gm;
     }
 

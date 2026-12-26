@@ -768,6 +768,33 @@ nop
     });
 });
 
+describe('AsmParser debug info of Mach-O files', () => {
+    const input = `
+        .section        __TEXT,__text,regular,pure_instructions
+        .globl  _f
+_f:
+        ret
+        .section        __DWARF,__debug_loc,regular,debug
+Ldebug_loc0:
+Lset0 = Ltmp3-Lfunc_begin0
+        .quad   Lset0
+        .short  1
+        .section        __TEXT,__text,regular,pure_instructions
+        .globl  _g
+_g:
+        ret`;
+
+    it('is left out with the directives', () => {
+        const {asm} = new AsmParser().processAsm(input.trim(), {directives: true, labels: true});
+        expect(asm.map(line => line.text)).toEqual(['_f:', '        ret', '_g:', '        ret']);
+    });
+
+    it('is there otherwise', () => {
+        const {asm} = new AsmParser().processAsm(input.trim(), {});
+        expect(asm.map(line => line.text)).toContain('Lset0 = Ltmp3-Lfunc_begin0');
+    });
+});
+
 describe('AsmParser numeric local labels', () => {
     const parser = new AsmParser();
     const filters = {directives: true, labels: true};
