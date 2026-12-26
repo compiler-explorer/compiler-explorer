@@ -1262,3 +1262,76 @@ export class DucklingParser extends BaseParser {
         return this.compiler;
     }
 }
+
+const CSHARP_POPULAR_ARGUMENTS: PossibleArguments = {
+    '-optimize-': {
+        description: 'Disable compiler optimizations (CE enables -optimize+ by default).',
+        timesused: 0,
+    },
+    '-checked+': {
+        description: 'Generate overflow-checking arithmetic code (CE defaults to -checked-).',
+        timesused: 0,
+    },
+    '-define:TEST': {
+        description: 'Define conditional compilation symbol(s), e.g. -define:FOO;BAR.',
+        timesused: 0,
+    },
+    '-langversion:preview': {
+        description: 'Specify C# language version (e.g. preview, latest, 12, 13).',
+        timesused: 0,
+    },
+    '-nullable:disable': {
+        description: 'Disable nullable reference type context (CE defaults to -nullable:enable).',
+        timesused: 0,
+    },
+    '-unsafe-': {
+        description: 'Disallow unsafe code (CE enables -unsafe+ by default).',
+        timesused: 0,
+    },
+    '-warnaserror+': {
+        description: 'Report all warnings as errors.',
+        timesused: 0,
+    },
+    '-nowarn:': {
+        description: 'Disable specific warning messages (comma-separated, e.g. -nowarn:CS0168).',
+        timesused: 0,
+    },
+    '-warn:': {
+        description: 'Set warning level (0-9999; CE defaults to -warn:9).',
+        timesused: 0,
+    },
+    '-features:strict': {
+        description: 'Enable additional C# compiler features (e.g. strict).',
+        timesused: 0,
+    },
+    '-target:exe': {
+        description: 'Build a console executable instead of a library assembly.',
+        timesused: 0,
+    },
+    '-platform:x64': {
+        description: 'Limit which platforms this code can run on (anycpu, x86, x64, arm64).',
+        timesused: 0,
+    },
+    '-debug:embedded': {
+        description: 'Embed debug PDB information into the assembly.',
+        timesused: 0,
+    },
+    '-deterministic-': {
+        description: 'Disable deterministic compilation output (CE defaults to -deterministic+).',
+        timesused: 0,
+    },
+};
+
+export class DotNetParser extends BaseParser {
+    override async parse() {
+        if (this.compiler.lang.id === 'csharp') {
+            // Copy each entry so per-compiler S3 usage statistics don't mutate the shared template.
+            const options: PossibleArguments = Object.fromEntries(
+                Object.entries(CSHARP_POPULAR_ARGUMENTS).map(([flag, arg]) => [flag, {...arg}]),
+            );
+            this.compiler.compiler.cachedPossibleArguments = options;
+            this.compiler.possibleArguments.populateOptions(options);
+        }
+        return this.compiler;
+    }
+}
