@@ -71,4 +71,22 @@ describe('z88dk asm parser', () => {
         const result = parser.processAsm(Z88DK_ASM, {labels: false});
         expect(result.asm.map(line => line.text)).toContain('.i_4');
     });
+
+    it('links lines from an included file to that file', () => {
+        const asm = `
+        C_LINE  1,"helper.h"
+        C_LINE  1,"helper.h::g::0::0"
+._g
+        ld      hl,2    ;const
+        C_LINE  2,"example.c::f::0::1"
+._f
+        call    _g
+`;
+        const result = parser.processAsm(asm, {directives: true});
+        const sources = result.asm.filter(line => line.source).map(line => line.source);
+        expect(sources).toEqual([
+            {file: 'helper.h', line: 1},
+            {file: null, line: 2},
+        ]);
+    });
 });

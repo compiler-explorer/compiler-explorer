@@ -31,7 +31,8 @@ import {AsmParser, truncatedLine} from './asm-parser.js';
 import {SourceHandlerContext, SourceLineHandler} from './source-line-handler.js';
 
 class Z88dkSourceLineHandler extends SourceLineHandler {
-    private readonly cLine = /^\s+C_LINE\s*(\d+),"([^"]+)"/;
+    // The function's name may follow the file's: "helper.h::g::0::0"
+    private readonly cLine = /^\s+C_LINE\s*(\d+),"([^"]+?)(?:::[^"]*)?"/;
 
     override processSourceLine(line: string, context: SourceHandlerContext) {
         const match = line.match(this.cLine);
