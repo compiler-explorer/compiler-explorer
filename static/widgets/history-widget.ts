@@ -37,7 +37,7 @@ type Entry = {dt: number; name: string; load: () => void};
 export class HistoryWidget {
     private modal: JQuery | null = null;
     private srcDisplay: editor.ICodeEditor | null = null;
-    private model: ITextModel = editor.createModel('', 'c++');
+    private readonly model: ITextModel = editor.createModel('', 'c++');
     private currentList: HistoryEntry[] = [];
     private onLoadCallback: (data: HistoryEntry) => void = () => {};
 

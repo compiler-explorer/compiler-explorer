@@ -39,8 +39,8 @@ const starterScriptName = 'dump-and-parse.sh';
 export class ExternalParserBase implements IExternalParser {
     private readonly parserPath: string;
     private readonly execFunc: TypicalExecutionFunc;
-    private compilerInfo: CompilerInfo;
-    private envInfo;
+    private readonly compilerInfo: CompilerInfo;
+    private readonly envInfo;
 
     constructor(compilerInfo: CompilerInfo, envInfo: CompilationEnvironment, execFunc: TypicalExecutionFunc) {
         this.compilerInfo = compilerInfo;

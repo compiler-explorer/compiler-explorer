@@ -39,8 +39,8 @@ import {resolvePathFromAppRoot, resultLinesToText} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class NumbaCompiler extends BaseCompiler {
-    private compilerWrapperPath: string;
-    private passDumpParser: NumbaPassDumpParser;
+    private readonly compilerWrapperPath: string;
+    private readonly passDumpParser: NumbaPassDumpParser;
 
     static get key() {
         return 'numba';

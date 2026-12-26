@@ -33,7 +33,7 @@ import {PropertyGetter} from './properties.interfaces.js';
 
 export class FormattingService {
     /** Mapping of the formatter ids to the formatter implementations */
-    private registry: Map<string, BaseFormatter> = new Map();
+    private readonly registry: Map<string, BaseFormatter> = new Map();
 
     public getFormatterById(id: string): BaseFormatter | null {
         return this.registry.get(id) || null;

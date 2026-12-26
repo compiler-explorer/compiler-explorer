@@ -37,8 +37,8 @@ export type FileToDownload = {
 };
 
 export class IncludeDownloads {
-    private toDownload: FileToDownload[] = [];
-    private downloadPromises: Promise<FileToDownload>[] = [];
+    private readonly toDownload: FileToDownload[] = [];
+    private readonly downloadPromises: Promise<FileToDownload>[] = [];
 
     private async doDownload(download: FileToDownload): Promise<FileToDownload> {
         try {

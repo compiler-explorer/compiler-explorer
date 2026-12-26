@@ -29,8 +29,8 @@ import {HttpController} from './controller.interfaces.js';
 
 export class NoScriptController implements HttpController {
     public constructor(
-        private compileHandler: CompileHandler,
-        private formDataHandler: express.Handler,
+        private readonly compileHandler: CompileHandler,
+        private readonly formDataHandler: express.Handler,
     ) {}
 
     createRouter(): express.Router {
