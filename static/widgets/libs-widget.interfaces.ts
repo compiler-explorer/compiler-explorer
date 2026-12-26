@@ -22,12 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-export interface StateLib {
-    id?: string;
-    name?: string;
-    ver?: string;
-    version?: string;
-}
+import type {StateLib} from '../../types/libraries/libraries.interfaces.js';
 
 export interface WidgetState {
     libs?: StateLib[];
