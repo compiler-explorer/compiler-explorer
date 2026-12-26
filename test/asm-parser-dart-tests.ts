@@ -61,6 +61,30 @@ describe('Dart asm parser', () => {
         return asm.map(({text, source}) => [text.trim(), source && [source.file, source.line, source.mainsource]]);
     }
 
+    it('says so when it cuts a function that passed the limit before its first line in the program', () => {
+        class ShortOutputParser extends DartAsmParser {
+            protected override maxAsmLines = 3;
+        }
+        const objdump = `
+0000000000001000 <f>:
+f():
+    1000:	55                                              	push   %rbp
+    1001:	48 89 e5                                        	mov    %rsp,%rbp
+    1004:	50                                              	push   %rax
+    1005:	51                                              	push   %rcx
+file:///app/example.dart:1
+    1006:	c3                                              	ret
+
+0000000000002000 <g>:
+g():
+file:///app/example.dart:2
+    2000:	c3                                              	ret
+`;
+        const {asm} = new ShortOutputParser().process(objdump, {binary: true, libraryCode: true});
+        const lines = asm.map(({text}) => text.trim());
+        expect(lines).toEqual(['f:', 'push   %rbp', 'mov    %rsp,%rbp', '[truncated; too many lines]']);
+    });
+
     it('names the source files when they are not masked', () => {
         expect(sources(true)).toEqual([
             ['total:', null],
