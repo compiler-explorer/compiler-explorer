@@ -189,9 +189,22 @@ describe('clangd connections', () => {
 
     it('asks nothing while the user does nothing', () => {
         latest().openAndGetReady();
+        latest().receive({type: 'pong'});
         wait(200);
         expect(latest().pings).toBe(0);
         expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('has no connection while the user has left the page, and a new one when they come back', () => {
+        latest().openAndGetReady();
+        window.dispatchEvent(new Event('pagehide'));
+        expect(latest().readyState).toBe(3);
+        wait(100);
+        expect(FakeSocket.all).toHaveLength(1);
+        window.dispatchEvent(new Event('pageshow'));
+        expect(FakeSocket.all).toHaveLength(2);
+        latest().openAndGetReady();
+        expect(latest().sent[1].params.textDocument.text).toBe('int a;');
     });
 
     it('gives up on a connection that does not open', () => {
@@ -428,6 +441,163 @@ describe('clangd projects', () => {
         latest().openAndGetReady();
         expect(latest().sent.filter(message => message.type === 'files')).toHaveLength(3);
         expect(sentFiles().map(file => file.path)).toEqual(['x.h', 'y.h', 'z.h']);
+    });
+
+    it('never sends more than the service takes, and sends the rest when there is room', () => {
+        const files = Array.from({length: 120}, (_, i) => ({path: `f${i}.h`, text: ''}));
+        setProject(['src/a.cpp'], files);
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(sentFiles()).toHaveLength(99);
+        latest().sent = [];
+        setProject(['src/a.cpp'], files.slice(1));
+        expect(sentFiles()).toEqual([
+            {path: 'f0.h', text: null},
+            {path: 'f99.h', text: ''},
+        ]);
+    });
+
+    it('limits the total size', () => {
+        const files = Array.from({length: 20}, (_, i) => ({path: `f${i}.h`, text: 'x'.repeat(250_000)}));
+        setProject(['src/a.cpp'], files);
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(sentFiles()).toHaveLength(9);
+    });
+
+    it('leaves a file that is too large alone, and keeps the connection', () => {
+        editors.get('src/a.cpp')!.model.setValue('x'.repeat(300_001));
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(opened()).toEqual([]);
+        editors.get('src/b.cpp')!.focus();
+        expect(opened()).toEqual([uri('src/b.cpp')]);
+        expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('opens a file once it is no longer too large, without sending that change twice', () => {
+        const {model, focus} = editors.get('src/a.cpp')!;
+        model.setValue('x'.repeat(300_001));
+        focus();
+        latest().openAndGetReady();
+        model.setValue('int small;');
+        expect(applyMessages(latest().sent)['src/a.cpp']).toBe('int small;');
+        expect(latest().sent.filter(message => message.method === 'textDocument/didChange')).toEqual([]);
+    });
+
+    /** What the service would have after these messages. It ends the connection over what this throws for. */
+    function applyMessages(messages: any[]) {
+        const texts = new Map<string, string>();
+        const open = new Set<string>();
+        for (const {type, files, method, params} of messages) {
+            for (const {path, text} of files ?? []) {
+                if (open.has(path)) throw new Error(`${path} is open`);
+                if (text === null) texts.delete(path);
+                else texts.set(path, text);
+            }
+            if (type || method === '$/cancelRequest') continue;
+            const path = decodeURIComponent(params.textDocument.uri.slice(uri('').length));
+            if (open.has(path) === (method === 'textDocument/didOpen')) throw new Error(`${method} for ${path}`);
+            if (method === 'textDocument/didOpen') {
+                open.add(path);
+                texts.set(path, params.textDocument.text);
+            } else if (method === 'textDocument/didClose') {
+                open.delete(path);
+            } else if (method === 'textDocument/didChange') {
+                for (const {range, text} of params.contentChanges) {
+                    const lines = texts.get(path)!.split('\n');
+                    const offset = ({line, character}: {line: number; character: number}) =>
+                        lines.slice(0, line).reduce((sum, previous) => sum + previous.length + 1, 0) + character;
+                    const before = texts.get(path)!;
+                    texts.set(path, before.slice(0, offset(range.start)) + text + before.slice(offset(range.end)));
+                }
+            }
+            if (open.size > 3) throw new Error('Too many open');
+        }
+        return Object.fromEntries([...texts].sort());
+    }
+
+    it.each([1, 2, 3, 4, 5, 6, 7, 8])('has the same files on both sides, whatever happens (%i)', seed => {
+        let state = seed * 7919;
+        const random = (max: number) => {
+            state = (state * 48271) % 2147483647;
+            return state % max;
+        };
+        const paths = [...editors.keys()];
+        const closed = new Map([['x.h', 'int x;']]);
+        const names = new Map(paths.map(path => [path, path]));
+        const included = new Set(paths);
+        const update = () =>
+            client.setProject(
+                new Map([...included].map(path => [editors.get(path)!.editor, names.get(path)!])),
+                [...closed].map(([path, text]) => ({path, text})),
+            );
+        update();
+        editors.get(paths[0])!.focus();
+        let connections = 0;
+        let reconnected = 0;
+        for (let step = 0; step < 400; step++) {
+            const path = paths[random(paths.length)];
+            const {model, focus} = editors.get(path)!;
+            const action = random(12);
+            if (action < 6) {
+                if (random(4) > 0) focus();
+                const end = random(model.getValueLength() + 1);
+                const range = monaco.Range.fromPositions(
+                    model.getPositionAt(random(end + 1)),
+                    model.getPositionAt(end),
+                );
+                model.applyEdits([{range, text: ['a', 'bc\n', '', '{\n}\n', '\u00e9\u{1f600}'][random(5)]}]);
+            } else if (action === 6) {
+                if (!included.delete(path)) included.add(path);
+                update();
+            } else if (action === 7) {
+                names.set(path, `renamed/${step % 5}-${path}`);
+                update();
+            } else if (action === 8) {
+                const name = `h${random(4)}.h`;
+                if (!closed.delete(name)) closed.set(name, `int h${step};`);
+                update();
+            } else if (action === 9) {
+                closed.set('x.h', `int x${step};`);
+                update();
+            } else if (action === 10) {
+                wait(random(3));
+            } else if (latest().readyState !== 3) {
+                // Also in the middle of starting.
+                if (random(2) && latest().readyState === 0) latest().open();
+                latest().readyState = 3;
+                latest().onclose({code: 1006});
+            }
+            if (latest().readyState === 0 && random(2)) {
+                latest().openAndGetReady();
+                connections++;
+            }
+            if (step % 20 !== 19) continue;
+            // Give it a chance to catch up, as a user does by working on.
+            included.add(paths[0]);
+            update();
+            for (let i = 0; i < 80 && latest().readyState !== FakeSocket.OPEN; i++) {
+                wait(1);
+                editors.get(paths[0])!.model.applyEdits([{range: new monaco.Range(1, 1, 1, 1), text: ' '}]);
+                editors.get(paths[0])!.focus();
+                if (latest().readyState === 0) {
+                    latest().openAndGetReady();
+                    connections++;
+                }
+            }
+            if (!latest().sent.some(message => message.method || message.type === 'files')) {
+                latest().receive({type: 'ready', unsupportedLibraries: []});
+            }
+            editors.get(paths[0])!.focus();
+            wait(0.3);
+            const expected = new Map(closed);
+            for (const name of included) expected.set(names.get(name)!, editors.get(name)!.model.getValue());
+            expect(applyMessages(latest().sent)).toEqual(Object.fromEntries([...expected].sort()));
+            latest().receive({type: 'pong'});
+            reconnected = connections;
+        }
+        expect(reconnected).toBeGreaterThan(5);
     });
 });
 

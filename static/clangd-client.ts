@@ -104,6 +104,11 @@ const maxOpenDocuments = 2;
 const syncDelayMs = 300;
 // The service doesn't accept messages of more than 1 MiB, and a character can take three bytes.
 const maxFileLength = 300_000;
+// It also has limits for a project, open files included. Going over them can end the connection, and so would every
+// attempt to get it back.
+const maxProjectFiles = 100;
+const maxProjectLength = 2_500_000;
+const tooLargeMessage = 'This project is too large for code completion to know all its files';
 const clangdSingleFile = 'example.cpp';
 // The headers of a C++ project can be open as C, because of their extension.
 const clangdModes = ['cppp', 'nc'];
@@ -355,7 +360,13 @@ export class ClangdClient {
         private readonly notify: (message: string) => void,
     ) {
         ClangdClient.registerProviders();
+        window.addEventListener('pagehide', this.handlePageHide);
+        window.addEventListener('pageshow', this.handlePageShow);
     }
+
+    // Browsers can keep a page that the user has left for the back button, and its connection with it.
+    private readonly handlePageHide = () => this.disconnect();
+    private readonly handlePageShow = () => this.connectIfFocused();
 
     addEditor(editor: monaco.editor.IStandaloneCodeEditor, path = clangdSingleFile) {
         const model = editor.getModel()!;
@@ -444,6 +455,11 @@ export class ClangdClient {
 
     private openDocument(document: Document) {
         if (document.opened) return;
+        const text = document.model.getValue();
+        if (text.length > maxFileLength) {
+            this.notifyOnce('This file is too large for code completion');
+            return;
+        }
         // What it includes has to be there first.
         this.sendFiles(document);
         for (const other of this.documents.values()) {
@@ -458,9 +474,10 @@ export class ClangdClient {
                 uri: clangdUri(document.path),
                 languageId: 'cpp',
                 version: document.model.getVersionId(),
-                text: document.model.getValue(),
+                text,
             },
         });
+        this.connection!.expectSignOfLife();
         document.opened = true;
         document.directives = null;
         this.sentFiles.delete(document.path);
@@ -480,36 +497,53 @@ export class ClangdClient {
         this.syncTimer = setTimeout(() => this.sendFiles(), syncDelayMs);
     }
 
+    /** The files that clangd should have as text only, as far as there is room, with those that others need most first. */
+    private getWantedFiles(aboutToOpen?: Document): Map<string, string> {
+        const files = new Map(this.files.map(({path, text}) => [path, text]));
+        for (const document of this.documents.values()) files.set(document.path, document.model.getValue());
+        let count = 0;
+        let length = 0;
+        // The service doesn't accept these here. By path, as nothing keeps two files from having the same one.
+        for (const document of this.documents.values()) {
+            if (!document.opened && document !== aboutToOpen) continue;
+            if (files.delete(document.path)) count++;
+            length += document.model.getValueLength();
+        }
+        const wanted = new Map<string, string>();
+        for (const [path, text] of _.sortBy([...files], ([path]) => (/\.(c|cc|cpp|cxx)$/i.test(path) ? 1 : 0))) {
+            if (text.length > maxFileLength || count >= maxProjectFiles || length + text.length > maxProjectLength) {
+                this.notifyOnce(tooLargeMessage);
+                continue;
+            }
+            wanted.set(path, text);
+            count++;
+            length += text.length;
+        }
+        return wanted;
+    }
+
     /** Sends the text of the files that aren't open in clangd, as far as it has changed. */
     private sendFiles(aboutToOpen?: Document) {
         if (!this.connection?.isReady || this.connection.closed) return;
-        const wanted = new Map(this.files.map(({path, text}) => [path, text]));
-        for (const document of this.documents.values()) wanted.set(document.path, document.model.getValue());
-        // The service doesn't accept these here. By path, as nothing keeps two files from having the same one.
-        for (const document of this.documents.values()) {
-            if (document.opened || document === aboutToOpen) wanted.delete(document.path);
-        }
+        const wanted = this.getWantedFiles(aboutToOpen);
+        // Removals first, to make room.
         const changes: ClangdProjectFile[] = [];
         for (const path of this.sentFiles.keys()) {
             if (!wanted.has(path) && path !== aboutToOpen?.path) changes.push({path, text: null});
         }
         for (const [path, text] of wanted) {
-            if (text.length <= maxFileLength && this.sentFiles.get(path) !== text) changes.push({path, text});
+            if (this.sentFiles.get(path) !== text) changes.push({path, text});
         }
         if (changes.length === 0) return;
         for (const {path, text} of changes) {
             if (text === null) this.sentFiles.delete(path);
             else this.sentFiles.set(path, text);
         }
-        // There is a limit to how many files the service takes, so first make room, and then send what others need most.
-        const sorted = _.sortBy(changes, ({path, text}) => {
-            if (text === null) return 0;
-            return /\.(c|cc|cpp|cxx)$/i.test(path) ? 2 : 1;
-        });
-        for (const files of splitFiles(sorted)) {
+        for (const files of splitFiles(changes)) {
             const message: ClangdFilesMessage = {type: 'files', files};
             this.connection.send(message);
         }
+        this.connection.expectSignOfLife();
         this.noteHeaderChange();
     }
 
@@ -543,7 +577,7 @@ export class ClangdClient {
             this.url,
             this.context,
             unsupportedLibraries => this.handleReady(unsupportedLibraries),
-            () => this.notifyOnce('This project is too large for code completion to know all its files'),
+            () => this.notifyOnce(tooLargeMessage),
             reason => {
                 if (Date.now() - started > goodSessionMs) this.retries = 0;
                 this.forgetWhatWasSent();
@@ -580,6 +614,7 @@ export class ClangdClient {
         if (!(await connection?.ready) || token.isCancellationRequested || connection !== this.connection) return null;
         if (connection!.closed || !this.documents.has(document.model)) return null;
         this.openDocument(document);
+        if (!document.opened) return null;
         return connection!.request(method, {textDocument: {uri: clangdUri(document.path)}, ...params}, token);
     }
 
@@ -672,6 +707,8 @@ export class ClangdClient {
         this.disconnect();
         for (const {editor} of [...this.documents.values()]) this.removeEditor(editor);
         clearTimeout(this.syncTimer);
+        window.removeEventListener('pagehide', this.handlePageHide);
+        window.removeEventListener('pageshow', this.handlePageShow);
     }
 
     private static registerProviders() {
