@@ -44,6 +44,8 @@ export class SourceLineHandler {
     private source6502DbgEnd: RegExp;
     private sourceStab: RegExp;
     private stdInLooking: RegExp;
+    // `file:line[:column]`; lazy, so a colon in the path (C:\...) stays in the file
+    private inlinedAtFrame = /^(.*?):(\d+)(?::(\d+))?$/;
 
     constructor() {
         this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;
@@ -75,16 +77,49 @@ export class SourceLineHandler {
         return source;
     }
 
+    private isUserFile(file: string): boolean {
+        return this.stdInLooking.test(file) || utils.isProgramFile(file);
+    }
+
+    // LLVM's verbose asm follows the `.loc` of inlined code with the call sites it was inlined at, innermost first:
+    //   .loc 2 89 1 prologue_end # int.jl:89:1 @[ /app/example.jl:2 ]
+    // The comment character varies by target (`#`, `//`, `@`), so this keys on the ` @[ ` separators only.
+    private findUserCallSite(locOperands: string): {file: string; line: number; column?: number} | undefined {
+        for (const frame of locOperands.split(' @[ ').slice(1)) {
+            const match = frame.replace(/[\s\]]+$/, '').match(this.inlinedAtFrame);
+            if (match && this.isUserFile(match[1])) {
+                return {
+                    file: match[1],
+                    line: Number.parseInt(match[2], 10),
+                    column: match[3] ? Number.parseInt(match[3], 10) : undefined,
+                };
+            }
+        }
+        return undefined;
+    }
+
     handleSourceTag(line: string, context: SourceHandlerContext): AsmResultSource | null {
         const match = line.match(this.sourceTag);
         if (!match) return null;
 
-        const file = utils.maskRootdir(context.files[Number.parseInt(match[1], 10)]);
-        const sourceLine = Number.parseInt(match[2], 10);
-
+        const file = context.files[Number.parseInt(match[1], 10)];
         if (!file) return null;
 
-        return this.createSource(file, sourceLine, context, Number.parseInt(match[3], 10));
+        // Code inlined from outside the user's program is shown at the call site it was inlined at, as the IR view
+        // does, which is the line the user wrote.
+        if (!this.isUserFile(file)) {
+            const callSite = this.findUserCallSite(match[3]);
+            if (callSite) {
+                return this.createSource(utils.maskRootdir(callSite.file), callSite.line, context, callSite.column);
+            }
+        }
+
+        return this.createSource(
+            utils.maskRootdir(file),
+            Number.parseInt(match[2], 10),
+            context,
+            Number.parseInt(match[3], 10),
+        );
     }
 
     handleD2Tag(line: string): AsmResultSource | null {
