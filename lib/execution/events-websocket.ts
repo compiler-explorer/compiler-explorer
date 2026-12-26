@@ -401,8 +401,7 @@ export class PersistentEventsSender extends EventsWsBase {
             const error = new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`);
             this.giveUp(guid, pending, error);
         } else if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
-            // The result stays in pendingAcks, to be sent again after reconnecting
-            pending.reject(new Error('WebSocket not connected'));
+            // The result stays in pendingAcks: reconnecting sends it again, and failing to reconnect or closing rejects it
         } else {
             pending.retryCount++;
             logger.warn(`No acknowledgment for ${guid}, retry ${pending.retryCount}/${this.maxRetries}`);
