@@ -32,8 +32,8 @@ import {HttpController} from './controller.interfaces.js';
 
 export class FormattingController implements HttpController {
     public constructor(
-        private formattingService: FormattingService,
-        private compilationQueue: CompilationQueue,
+        private readonly formattingService: FormattingService,
+        private readonly compilationQueue: CompilationQueue,
     ) {}
 
     createRouter(): express.Router {

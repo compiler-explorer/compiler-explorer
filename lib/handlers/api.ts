@@ -382,7 +382,7 @@ export class ApiHandler {
             return;
         }
 
-        if (!req.body.ExecutionParams) {
+        if (!req.body?.ExecutionParams) {
             next({statusCode: 404, message: 'No ExecutionParams'});
             return;
         }

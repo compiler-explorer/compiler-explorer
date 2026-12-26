@@ -42,8 +42,8 @@ import {allSettledOrThrow, resolvePathFromAppRoot} from '../utils.js';
 import {BaseParser} from './argument-parsers.js';
 
 export class CuteDslCompiler extends BaseCompiler {
-    private compilerWrapperPath: string;
-    private parserMap: Record<string, IAsmParser>;
+    private readonly compilerWrapperPath: string;
+    private readonly parserMap: Record<string, IAsmParser>;
 
     static get key() {
         return 'cutedsl';

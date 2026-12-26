@@ -87,7 +87,7 @@ export class CompilationEnvironment {
     baseEnv: Record<string, string>;
     possibleToolchains?: CompilerOverrideOptions;
     statsNoter: IStatsNoter;
-    private logCompilerCacheAccesses: boolean;
+    private readonly logCompilerCacheAccesses: boolean;
     readonly logCompilationCacheAccesses: boolean;
     private readonly loggedCompilerInfoHashes = new Set<string>();
     private readonly compilerExecsInFlight = new Map<string, Promise<UnprocessedExecResult>>();

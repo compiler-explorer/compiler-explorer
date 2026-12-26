@@ -35,6 +35,7 @@ import type {
     CacheKey,
     CompilationInfo,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
@@ -162,10 +163,6 @@ export class ClangCompiler extends BaseCompiler {
         return await super.postProcessAsm(result, filters, options);
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     async addTimeTraceToResult(result: CompilationResult, dirPath: string, outputFilename: string) {
         const timeTraceJson = utils.changeExtension(outputFilename, '.json');
         const alternativeFilename =
@@ -265,7 +262,7 @@ export class ClangCompiler extends BaseCompiler {
         compilationCacheKey: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         tools: ActiveTool[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         optOutput: OptRemark[] | undefined,

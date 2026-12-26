@@ -24,7 +24,12 @@
 
 import path from 'node:path';
 
-import type {CacheKey, CompilationCacheKey, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    CacheKey,
+    CompilationCacheKey,
+    CompilerBackendOptions,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 
@@ -38,7 +43,7 @@ export class H0Compiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
         filters.binary = true;

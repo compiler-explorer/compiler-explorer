@@ -210,7 +210,9 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         const executionPackageHash = this.getExecutablePackageHash(key);
         return await this.withBuiltExecutable(key, BypassCache.None, executionPackageHash, async compileResult => {
             if (compileResult.code === 0) {
-                const extraXXFlags: string[] = [];
+                const extraXXFlags: string[] = [
+                    ...utils.jdk10RuntimeWorkaroundFlags(this.lang.id, this.compiler.semver),
+                ];
                 if (Semver.gte(utils.asSafeVer(this.compiler.semver), '11.0.0', true)) {
                     extraXXFlags.push('-XX:-UseDynamicNumberOfCompilerThreads');
                 }

@@ -43,8 +43,8 @@ import {logger} from '../logger.js';
 import {RacketPassDumpParser} from '../parsers/racket-pass-dump-parser.js';
 
 export class RacketCompiler extends BaseCompiler {
-    private raco: string;
-    private passDumpParser: RacketPassDumpParser;
+    private readonly raco: string;
+    private readonly passDumpParser: RacketPassDumpParser;
 
     static get key() {
         return 'racket';
