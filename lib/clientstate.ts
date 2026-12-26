@@ -23,26 +23,33 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {TreeBuildSystem} from '../shared/build-systems.js';
+import type {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
+import type {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
+import type {StateLib} from '../types/libraries/libraries.interfaces.js';
 
+export type ClientStateFilters = Partial<Omit<ClientStateCompilerOptions, 'fromJsonData'>>;
+
+// Optional because normalizing a layout copies its compiler panes' filters as they are, so a pane opened from the
+// result takes its own defaults for any its layout left out.
 export class ClientStateCompilerOptions {
-    binary = false;
-    binaryObject = false;
-    commentOnly = true;
-    demangle = true;
-    directives = true;
-    execute = false;
-    intel = true;
-    labels = true;
-    libraryCode = false;
-    trim = false;
-    debugCalls = false;
+    binary?: boolean = false;
+    binaryObject?: boolean = false;
+    commentOnly?: boolean = true;
+    demangle?: boolean = true;
+    directives?: boolean = true;
+    execute?: boolean = false;
+    intel?: boolean = true;
+    labels?: boolean = true;
+    libraryCode?: boolean = false;
+    trim?: boolean = false;
+    debugCalls?: boolean = false;
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateFilters) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateFilters) {
         if (jsondata.binary !== undefined) this.binary = jsondata.binary;
         if (jsondata.binaryObject !== undefined) this.binaryObject = jsondata.binaryObject;
         if (jsondata.commentOnly !== undefined) this.commentOnly = jsondata.commentOnly;
@@ -57,31 +64,40 @@ export class ClientStateCompilerOptions {
     }
 }
 
+export type ClientStateTool = {id: string; args?: string; stdin?: string};
+
+export type ClientStateCompilerJson = {
+    _internalid?: number;
+    id?: string;
+    /** What a conformance view calls `id`. */
+    compilerId?: string;
+    options?: string;
+    filters?: ClientStateFilters;
+    libs?: StateLib[];
+    specialoutputs?: string[];
+    tools?: ClientStateTool[];
+    overrides?: ConfiguredOverrides;
+    downstream?: ClientStateSessionJson[];
+};
+
 export class ClientStateCompiler {
     _internalid: number | undefined = undefined;
-    id: string | number | undefined = undefined;
-    compiler?: string;
-    options = '';
-    filters: ClientStateCompilerOptions;
-    libs: any[] = [];
+    id: string | undefined = undefined;
+    // A pane given no options or libs takes its language's defaults, which needn't be none.
+    options: string | undefined = '';
+    filters = new ClientStateCompilerOptions();
+    libs: StateLib[] | undefined = [];
     specialoutputs: string[] = [];
-    tools: any[] = [];
-    overrides: any[] = [];
-    source?: number;
-    tree?: number;
+    tools: ClientStateTool[] = [];
+    overrides: ConfiguredOverrides = [];
     /** Sessions whose source is this compiler's hand-off: chained compilers, each with a derived editor. */
     downstream?: ClientStateSession[];
 
-    constructor(jsondata?: any) {
-        if (jsondata) {
-            this.filters = undefined as any as ClientStateCompilerOptions;
-            this.fromJsonData(jsondata);
-        } else {
-            this.filters = new ClientStateCompilerOptions();
-        }
+    constructor(jsondata?: ClientStateCompilerJson) {
+        if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateCompilerJson) {
         if (jsondata._internalid !== undefined) {
             this._internalid = jsondata._internalid;
         }
@@ -120,9 +136,33 @@ export class ClientStateCompiler {
         }
 
         if (Array.isArray(jsondata.downstream)) {
-            this.downstream = jsondata.downstream.map((session: any) => new ClientStateSession(session));
+            this.downstream = jsondata.downstream.map(session => new ClientStateSession(session));
         }
     }
+}
+
+export type ClientStateExecutorJson = {
+    compilerVisible?: boolean;
+    compilerOutputVisible?: boolean;
+    arguments?: string;
+    argumentsVisible?: boolean;
+    stdin?: string;
+    stdinVisible?: boolean;
+    wrap?: boolean;
+    runtimeTools?: ConfiguredRuntimeTools;
+    overrides?: ConfiguredOverrides;
+    benchmark?: ClientStateBenchmarkSettings;
+    compiler?: ClientStateCompilerJson;
+};
+
+function findOrCreateCompiler(compilers: ClientStateCompiler[], id: number) {
+    let compiler = compilers.findLast(compiler => compiler._internalid === id);
+    if (!compiler) {
+        compiler = new ClientStateCompiler();
+        compiler._internalid = id;
+        compilers.push(compiler);
+    }
+    return compiler;
 }
 
 export class ClientStateExecutor {
@@ -132,27 +172,24 @@ export class ClientStateExecutor {
     argumentsVisible = false;
     stdin = '';
     stdinVisible = false;
-    compiler: ClientStateCompiler;
+    compiler = new ClientStateCompiler();
     wrap?: boolean;
-    runtimeTools: any[] = [];
-    overrides: any[] = [];
+    runtimeTools: ConfiguredRuntimeTools = [];
+    overrides: ConfiguredOverrides = [];
     // Present when the executor is a benchmark pane, holding that pane's display settings.
     benchmark?: ClientStateBenchmarkSettings;
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateExecutorJson) {
         if (jsondata) {
-            // hack so TS doesn't think this.compiler is accessed before assignment below
-            this.compiler = undefined as any as ClientStateCompiler;
             this.fromJsonData(jsondata);
         } else {
-            this.compiler = new ClientStateCompiler();
             this.wrap = false;
         }
 
         delete this.compiler._internalid;
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateExecutorJson) {
         if (jsondata.compilerVisible !== undefined) this.compilerVisible = jsondata.compilerVisible;
         if (jsondata.compilerOutputVisible !== undefined) this.compilerOutputVisible = jsondata.compilerOutputVisible;
         if (jsondata.arguments !== undefined) this.arguments = jsondata.arguments;
@@ -199,7 +236,7 @@ export type ClientStateBenchmarkSettings = {
     archivedCode?: string;
 };
 
-export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings {
+export function benchmarkSettingsFrom(state: ClientStateBenchmarkSettings): ClientStateBenchmarkSettings {
     const {chartMode, normalisation, baseline, showNoop, timeMetric, perfEvent} = state;
     const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
     return {
@@ -216,15 +253,20 @@ export function benchmarkSettingsFrom(state: any): ClientStateBenchmarkSettings 
     };
 }
 
+export type ClientStateConformanceViewJson = {
+    libs: StateLib[];
+    compilers?: ClientStateCompilerJson[];
+};
+
 export class ClientStateConformanceView {
-    libs: any[] = [];
+    libs: StateLib[] = [];
     compilers: ClientStateCompiler[] = [];
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateConformanceViewJson) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateConformanceViewJson) {
         this.libs = jsondata.libs;
         if (jsondata.compilers) {
             for (const compilerdata of jsondata.compilers) {
@@ -236,8 +278,18 @@ export class ClientStateConformanceView {
     }
 }
 
+export type MultifileFileJson = {
+    fileId: number;
+    isIncluded: boolean;
+    isOpen: boolean;
+    isMainSource: boolean;
+    filename?: string;
+    content: string;
+    editorId: number;
+    langId: string;
+};
+
 export class MultifileFile {
-    id: any = undefined;
     fileId = 0;
     isIncluded = false;
     isOpen = false;
@@ -247,11 +299,11 @@ export class MultifileFile {
     editorId = -1;
     langId = 'c++';
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: MultifileFileJson) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: MultifileFileJson) {
         this.fileId = jsondata.fileId;
         this.isIncluded = jsondata.isIncluded;
         this.isOpen = jsondata.isOpen;
@@ -262,6 +314,19 @@ export class MultifileFile {
         this.langId = jsondata.langId;
     }
 }
+
+export type ClientStateTreeJson = {
+    id: number;
+    cmakeArgs: string;
+    customOutputFilename: string;
+    isCMakeProject?: boolean;
+    buildSystem?: TreeBuildSystem;
+    compilerLanguageId: LanguageKey;
+    files: MultifileFileJson[];
+    newFileId?: number;
+    compilers?: ClientStateCompilerJson[];
+    executors?: ClientStateExecutorJson[];
+};
 
 export class ClientStateTree {
     id = 1;
@@ -276,11 +341,11 @@ export class ClientStateTree {
     compilers: ClientStateCompiler[] = [];
     executors: ClientStateExecutor[] = [];
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateTreeJson) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateTreeJson) {
         this.id = jsondata.id;
         this.cmakeArgs = jsondata.cmakeArgs;
         this.customOutputFilename = jsondata.customOutputFilename;
@@ -315,40 +380,38 @@ export class ClientStateTree {
     }
 
     findOrCreateCompiler(id: number) {
-        let foundCompiler;
-        for (const compiler of this.compilers) {
-            if (compiler._internalid === id) {
-                foundCompiler = compiler;
-            }
-        }
-
-        if (!foundCompiler) {
-            foundCompiler = new ClientStateCompiler();
-            foundCompiler._internalid = id;
-            this.compilers.push(foundCompiler);
-        }
-
-        return foundCompiler;
+        return findOrCreateCompiler(this.compilers, id);
     }
 }
+
+export type ClientStateSessionJson = {
+    id?: number | null;
+    language: string;
+    source?: string;
+    conformanceview?: ClientStateConformanceViewJson | false;
+    compilers?: ClientStateCompilerJson[];
+    executors?: ClientStateExecutorJson[];
+    filename?: string;
+};
 
 export class ClientStateSession {
     id: number | null = null;
     language = '';
-    source = '';
+    // A derived editor has none, and any other editor without one opens with its language's example.
+    source: string | undefined = '';
     // Should default to 'null' but still afraid to break existing links
     conformanceview: ClientStateConformanceView | false = false;
     compilers: ClientStateCompiler[] = [];
     executors: ClientStateExecutor[] = [];
-    filename = undefined;
+    filename: string | undefined = undefined;
     /** For a layout only: the compiler whose hand-off is this session's source. */
     upstream?: ClientStateCompiler;
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateSessionJson) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateSessionJson) {
         if (jsondata.id !== undefined) this.id = jsondata.id;
         this.language = jsondata.language;
         this.source = jsondata.source;
@@ -379,20 +442,7 @@ export class ClientStateSession {
     }
 
     findOrCreateCompiler(id: number) {
-        let foundCompiler: ClientStateCompiler | undefined;
-        for (const compiler of this.compilers) {
-            if (compiler._internalid === id) {
-                foundCompiler = compiler;
-            }
-        }
-
-        if (!foundCompiler) {
-            foundCompiler = new ClientStateCompiler();
-            foundCompiler._internalid = id;
-            this.compilers.push(foundCompiler);
-        }
-
-        return foundCompiler;
+        return findOrCreateCompiler(this.compilers, id);
     }
 
     countNumberOfSpecialOutputsAndTools() {
@@ -409,15 +459,20 @@ export class ClientStateSession {
     }
 }
 
+export type ClientStateJson = {
+    sessions: ClientStateSessionJson[];
+    trees?: ClientStateTreeJson[];
+};
+
 export class ClientState {
     sessions: ClientStateSession[] = [];
     trees: ClientStateTree[] = [];
 
-    constructor(jsondata?: any) {
+    constructor(jsondata?: ClientStateJson) {
         if (jsondata) this.fromJsonData(jsondata);
     }
 
-    fromJsonData(jsondata: any) {
+    fromJsonData(jsondata: ClientStateJson) {
         for (const sessiondata of jsondata.sessions) {
             const session = new ClientStateSession(sessiondata);
             this.numberCompilersIfNeeded(session);
@@ -465,7 +520,7 @@ export class ClientState {
         }
     }
 
-    findSessionById(id: number) {
+    findSessionById(id: number | null) {
         for (const session of this.sessions) {
             if (session.id === id) {
                 return session;
@@ -487,7 +542,7 @@ export class ClientState {
         return false;
     }
 
-    findOrCreateSession(id: number) {
+    findOrCreateSession(id: number | null) {
         let session = this.findSessionById(id);
         if (session) return session;
 

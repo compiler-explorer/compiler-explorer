@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs';
+
 import {describe, expect, it} from 'vitest';
 
 import {AsmParser} from '../lib/parsers/asm-parser.js';
@@ -31,6 +33,7 @@ import {PTXAsmParser} from '../lib/parsers/asm-parser-ptx.js';
 import {ResolcRiscVAsmParser} from '../lib/parsers/asm-parser-resolc-riscv.js';
 import {SassAsmParser} from '../lib/parsers/asm-parser-sass.js';
 import type {PropertyGetter} from '../lib/properties.interfaces.js';
+import {parseProperties} from '../lib/properties.js';
 import type {ParsedAsmResult} from '../types/asmresult/asmresult.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 
@@ -570,6 +573,98 @@ describe('AsmParser library code filtering of statically linked code in binary a
     it('should filter out a function whose code all comes from library headers', () => {
         const asm = functionFrom('/opt/compiler-explorer/gcc-15.1.0/include/c++/15.1.0/bits/vector.tcc').join('\n');
         expect(texts(new AsmParser(), asm, {libraryCode: true})).toEqual([]);
+    });
+});
+
+describe('AsmParser binary AVR interrupt handlers', () => {
+    // avr-gcc names an ISR after its vector, e.g. ISR(TIMER0_COMP_vect) becomes __vector_10, while avr-libc's crt
+    // (__vectors, __bad_interrupt) and libgcc use other __ names that should stay hidden.
+    const objdump = [
+        '00000000 <__vectors>:',
+        '   0:\t0c 94 2a 00 \tjmp\t0x54\t; 0x54 <__ctors_end>',
+        '',
+        '0000005e <__bad_interrupt>:',
+        '  5e:\t0c 94 00 00 \tjmp\t0\t; 0x0 <__vectors>',
+        '',
+        '00000062 <__vector_10>:',
+        '__vector_10():',
+        '/app/example.c:13',
+        '  62:\t2f 93       \tpush\tr18',
+        '  64:\t2f b7       \tin\tr18, 0x3f\t; 63',
+        '/app/example.c:14',
+        '  66:\t01 96       \tadiw\tr24, 0x01\t; 1',
+        '/app/example.c:19',
+        '  68:\t2f bf       \tout\t0x3f, r18\t; 63',
+        '  6a:\t2f 91       \tpop\tr18',
+        '  6c:\t18 95       \treti',
+        '',
+        '000000ae <main>:',
+        'main():',
+        '/app/example.c:21',
+        '  ae:\tb8 9a       \tsbi\t0x17, 0\t; 23',
+    ].join('\n');
+
+    describe.each([
+        'c.defaults.properties',
+        'c++.defaults.properties',
+        'objc.defaults.properties',
+        'objc++.defaults.properties',
+        'gimple.defaults.properties',
+    ])('with the binaryHideFuncRe of %s', file => {
+        const props = parseProperties(fs.readFileSync(`etc/config/${file}`, 'utf8'), file);
+        const parser = new AsmParser(((property: string, defaultValue?: unknown) =>
+            property === 'binaryHideFuncRe' ? props.binaryHideFuncRe : defaultValue) as PropertyGetter);
+
+        it.each([false, true])('should keep the handler with library code filtering %s', libraryCode => {
+            expect(parser.processBinaryAsm(objdump, {libraryCode}).asm.map(line => line.text)).toEqual([
+                '__vector_10:',
+                ' push\tr18',
+                ' in\tr18, 0x3f\t; 63',
+                ' adiw\tr24, 0x01\t; 1',
+                ' out\t0x3f, r18\t; 63',
+                ' pop\tr18',
+                ' reti',
+                'main:',
+                ' sbi\t0x17, 0\t; 23',
+            ]);
+        });
+    });
+});
+
+describe('AsmParser source lines of inlined code', () => {
+    // Julia nightly: `y = x * x` on line 2 inlines `*` from Base's int.jl
+    const juliaAsm = `	.text
+	.file	"square_generic"
+	.globl	julia_square_generic_0
+	.type	julia_square_generic_0,@function
+julia_square_generic_0:                 # @julia_square_generic_0
+; Function Signature: square_generic(Int32)
+; ┌ @ /app/example.jl:1 within \`square_generic\`
+	.file	0 "." "julia"
+	.file	1 "/app" "/app/example.jl"
+	.loc	1 1 0                           # /app/example.jl:1:0
+	.cfi_startproc
+	push	rbp
+	mov	rbp, rsp
+	mov	eax, edi
+; │ @ /app/example.jl:2 within \`square_generic\`
+; │┌ @ int.jl:89 within \`*\`
+	.file	2 "/cefs/8a/8a63_julia-nightly/share/julia/base" "int.jl"
+	.loc	2 89 1 prologue_end             # int.jl:89:1 @[ /app/example.jl:2 ]
+	imul	eax, edi
+; │└
+; │ @ /app/example.jl:3 within \`square_generic\`
+	.loc	1 3 2 epilogue_begin            # /app/example.jl:3:2
+	pop	rbp
+	ret
+.Lfunc_end0:
+	.cfi_endproc
+; └`;
+
+    it('should map an instruction inlined from Base to the line that calls it', () => {
+        const result = new AsmParser().processAsm(juliaAsm, {directives: true, commentOnly: true, labels: true});
+        const imul = result.asm.find(line => line.text.includes('imul'));
+        expect(imul?.source).toEqual({file: null, line: 2});
     });
 });
 
@@ -1336,11 +1431,12 @@ describe('Text asm line limit', () => {
         expect(result.asm[100].text).toEqual(truncatedLine);
     });
 
+    // Parsing 300000 lines takes about 4s alone, and over vitest's 5s default with the rest of the suite running
     it('should limit text asm output to 200000 lines by default', () => {
         const result = new AsmParser().process(x86Asm(300000), {});
         expect(result.asm).toHaveLength(200001);
         expect(result.asm.at(-1)?.text).toEqual(truncatedLine);
-    });
+    }, 30_000);
 });
 
 describe('Binary asm of a Go program', () => {

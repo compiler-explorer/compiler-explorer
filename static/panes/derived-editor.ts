@@ -94,7 +94,7 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
     // The diagnostics passed on to the upstream's source editor, by owner, to move or take them back.
-    private passedOn = new Map<string, ResultLineWithSourcePane[]>();
+    private readonly passedOn = new Map<string, ResultLineWithSourcePane[]>();
 
     override get isDerived(): boolean {
         return true;

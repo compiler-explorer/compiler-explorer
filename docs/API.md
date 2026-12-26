@@ -502,7 +502,9 @@ base64-encoded in the URL rather than sent in a POST body).
 
 You may optionally wrap the state object under a top-level `config` key (`{"config": <state>}`); only the value of
 `config` is stored. This wrapper is what the site itself sends when you create a short link from the UI (its state is a
-GoldenLayout captured from the current layout), and it is accepted for both forms.
+GoldenLayout captured from the current layout), and it is accepted for both forms. The value of `config` must be the
+state object itself: a JSON-encoded string of it (`{"config": "{\"sessions\": ...}"}`) or an array is rejected with
+status 400.
 
 To save a client state _with a layout_, post a GoldenLayout. This one stacks an editor above its compiler in a single
 column (the compiler's `source` refers to the editor's `id`):

@@ -492,6 +492,7 @@ export class MavenBuildSystem extends BaseBuildSystem {
             '-XX:CICompilerCount=2',
             '-XX:-UseDynamicNumberOfGCThreads',
             '-XX:+UseSerialGC',
+            ...utils.jdk10RuntimeWorkaroundFlags(ctx.compiler.lang?.id, ctx.compiler.compiler.semver),
             '-cp',
             classpath,
             mainClass,

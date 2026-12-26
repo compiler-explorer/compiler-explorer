@@ -41,6 +41,7 @@ import {
     BypassCache,
     CompilationRequestOptions,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -150,7 +151,7 @@ type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: st
 export type ParsedRequest = {
     source: string;
     options: string[];
-    backendOptions: Record<string, any>;
+    backendOptions: CompilerBackendOptions;
     filters: ParseFiltersAndOutputOptions;
     bypassCache: BypassCache;
     tools: ActiveTool[];
@@ -228,7 +229,7 @@ const compilerOptionsSchema = z.object({
     darkBackgroundColours: z.boolean().nullish(),
 } satisfies CompilerOptionsShape);
 
-export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+export function parseCompilerOptions(compilerOptions: unknown): CompilerBackendOptions {
     const input = compilerOptions ?? {};
     const result = compilerOptionsSchema.safeParse(input);
     if (!result.success) {
@@ -609,7 +610,7 @@ export class CompileHandler implements ICompileHandler {
     ): ParsedRequest {
         let source: string;
         let options: string;
-        let backendOptions: Record<string, any> = {};
+        let backendOptions: CompilerBackendOptions = {};
         let filters: ParseFiltersAndOutputOptions;
         let bypassCache = BypassCache.None;
         let inputTools: LegacyCompatibleActiveTool[] = [];
@@ -1079,7 +1080,7 @@ export class CompileHandler implements ICompileHandler {
         this.logCompileRequest(req, compiler, buildSystem);
 
         try {
-            if (req.body.files === undefined) throw new Error('Missing files property');
+            if (req.body?.files === undefined) throw new Error('Missing files property');
 
             if (buildSystem.id === 'cmake') this.cmakeCounter.inc({language: compiler.lang.id});
             this.projectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
@@ -1140,9 +1141,9 @@ export class CompileHandler implements ICompileHandler {
         const {source, backendOptions} = parsedRequest;
 
         let files: FiledataPair[] = [];
-        if (req.body.files) files = req.body.files;
+        if (req.body?.files) files = req.body.files;
 
-        if (source === undefined || Object.keys(req.body).length === 0) {
+        if (source === undefined || Object.keys(req.body ?? {}).length === 0) {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 

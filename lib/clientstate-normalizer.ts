@@ -24,15 +24,23 @@
 
 import zlib from 'node:zlib';
 
+import type {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
+import type {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js';
+import type {StateLib} from '../types/libraries/libraries.interfaces.js';
 import {assert} from './assert.js';
 import {
     benchmarkSettingsFrom,
     ClientState,
+    ClientStateBenchmarkSettings,
     ClientStateCompiler,
+    ClientStateCompilerJson,
     ClientStateConformanceView,
     ClientStateExecutor,
+    ClientStateFilters,
+    ClientStateJson,
     ClientStateSession,
     ClientStateTree,
+    ClientStateTreeJson,
 } from './clientstate.js';
 import {logger} from './logger.js';
 
@@ -42,35 +50,101 @@ type BasicGoldenLayoutStruct = {
     height?: number;
     isClosable?: boolean;
     reorderEnabled?: boolean;
-    content: Array<BasicGoldenLayoutStruct | GoldenLayoutComponentStruct>;
-};
-
-type GoldenLayoutComponentStruct = {
-    type: string;
-    title?: string;
-    componentName: string;
-    componentState: any;
-    isClosable: boolean;
-    reorderEnabled: boolean;
+    activeItemIndex?: number;
+    content: GoldenLayoutItem[];
 };
 
 /** The editor or tree a compiler or executor pane takes its source from, and its language. */
 type PaneOwner = {source?: number | null; tree?: number; lang: string};
 
+type SpecialOutputPaneState = {id: number; editorid?: number | null};
+
+/** The state of each pane the normalizer reads or the goldenifier writes, as CE saves it. */
+type PaneStates = {
+    codeEditor: {id: number | null; lang: string; source?: string; filename?: string};
+    derivedEditor: {id: number | null; lang: string; upstream?: {compiler?: number; output?: string}};
+    tree: ClientStateTreeJson;
+    compiler: PaneOwner & {
+        id?: number;
+        compiler?: string;
+        options?: string;
+        filters?: ClientStateFilters;
+        libs?: StateLib[];
+        overrides?: ConfiguredOverrides;
+    };
+    executor: ExecutorPaneState;
+    benchmark: ExecutorPaneState;
+    ast: SpecialOutputPaneState;
+    opt: SpecialOutputPaneState;
+    stackusage: SpecialOutputPaneState;
+    cfg: SpecialOutputPaneState & {selectedFunction: string | null; narrowtreelayout: boolean};
+    gccdump: {_compilerid: number; _editorid?: number | null};
+    output: {compiler: number; editor?: number | null; wrap?: boolean; fontScale?: number};
+    conformance: {editorid: number | null; langId: string; compilers: ClientStateCompilerJson[]; libs: StateLib[]};
+    tool: {editor?: number | null; tree?: number; id: number; toolId: string; args?: string; stdin?: string};
+};
+
+type ExecutorPaneState = PaneOwner &
+    ClientStateBenchmarkSettings & {
+        compiler?: string;
+        options?: string;
+        execArgs: string;
+        execStdin: string;
+        libs?: StateLib[];
+        compilationPanelShown: boolean;
+        compilerOutShown: boolean;
+        argsPanelShown: boolean;
+        stdinPanelShown: boolean;
+        wrap?: boolean;
+        overrides?: ConfiguredOverrides;
+        runtimeTools?: ConfiguredRuntimeTools;
+    };
+
+type PaneName = keyof PaneStates;
+
+type PaneComponent<N extends PaneName> = {
+    type: string;
+    title?: string;
+    componentName: N;
+    componentState: PaneStates[N];
+    isClosable: boolean;
+    reorderEnabled: boolean;
+};
+
+type KnownPaneComponent = {[N in PaneName]: PaneComponent<N>}[PaneName];
+
+/** A pane of a layout. Panes not in PaneStates can hold anything. */
+type GoldenLayoutComponentStruct =
+    | KnownPaneComponent
+    | {
+          type: string;
+          title?: string;
+          componentName: string;
+          componentState: unknown;
+          isClosable: boolean;
+          reorderEnabled: boolean;
+      };
+
+type GoldenLayoutItem = BasicGoldenLayoutStruct | GoldenLayoutComponentStruct;
+
 export type GoldenLayoutRootStruct = {
-    settings?: any;
+    settings?: Record<string, unknown>;
     dimensions?: Record<string, number>;
     labels?: Record<string, string>;
     content?: Array<BasicGoldenLayoutStruct>;
 };
 
+function isPane<N extends PaneName>(item: GoldenLayoutItem, name: N): item is PaneComponent<N> {
+    return 'componentName' in item && item.componentName === name;
+}
+
 export class ClientStateNormalizer {
     normalized = new ClientState();
     // Each derived editor's id, and the id of the compiler whose hand-off it shows, or null if it can't be chained.
-    private derivedEditors = new Map<number, number | null>();
-    rootContent: Array<BasicGoldenLayoutStruct> | undefined;
+    private readonly derivedEditors = new Map<number, number | null>();
+    rootContent: GoldenLayoutItem[] | undefined;
 
-    fromGoldenLayoutContent(content: BasicGoldenLayoutStruct[]) {
+    fromGoldenLayoutContent(content: GoldenLayoutItem[]) {
         if (!this.rootContent) this.rootContent = content;
 
         for (const component of content) {
@@ -78,7 +152,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    setFilterSettingsFromComponentState(compiler: ClientStateCompiler, componentState) {
+    setFilterSettingsFromComponentState(compiler: ClientStateCompiler, componentState: {filters?: ClientStateFilters}) {
         if (!componentState.filters) return;
         compiler.filters.binary = componentState.filters.binary;
         compiler.filters.binaryObject = componentState.filters.binaryObject;
@@ -93,14 +167,11 @@ export class ClientStateNormalizer {
         compiler.filters.debugCalls = componentState.filters.debugCalls;
     }
 
-    findCompilerInGoldenLayout(
-        content: Array<BasicGoldenLayoutStruct | GoldenLayoutComponentStruct>,
-        id: number,
-    ): GoldenLayoutComponentStruct | null {
-        let result: GoldenLayoutComponentStruct | null = null;
+    findCompilerInGoldenLayout(content: GoldenLayoutItem[], id: number): PaneComponent<'compiler'> | null {
+        let result: PaneComponent<'compiler'> | null = null;
 
         for (const component of content) {
-            if ('componentName' in component && component.componentName === 'compiler') {
+            if (isPane(component, 'compiler')) {
                 if (component.componentState.id === id) {
                     return component;
                 }
@@ -113,10 +184,10 @@ export class ClientStateNormalizer {
         return result;
     }
 
-    addSpecialOutputToCompiler(compilerId: number, name: string, editorId: number) {
+    addSpecialOutputToCompiler(compilerId: number, name: string, editorId: number | null | undefined) {
         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent!, compilerId);
         if (glCompiler) {
-            let compiler;
+            let compiler: ClientStateCompiler;
             if (glCompiler.componentState.source) {
                 const session = this.normalized.findOrCreateSession(glCompiler.componentState.source);
                 compiler = session.findOrCreateCompiler(compilerId);
@@ -134,7 +205,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    addToolToCompiler(compilerId: number, toolId: string, args: string[], stdin: string) {
+    addToolToCompiler(compilerId: number, toolId: string, args: string | undefined, stdin: string | undefined) {
         const glCompiler = this.findCompilerInGoldenLayout(this.rootContent!, compilerId);
         if (glCompiler) {
             let compiler: ClientStateCompiler;
@@ -155,7 +226,7 @@ export class ClientStateNormalizer {
         }
     }
 
-    addExecutorFromComponentState(componentState, isBenchmark = false) {
+    addExecutorFromComponentState(componentState: ExecutorPaneState, isBenchmark = false) {
         const executor = new ClientStateExecutor();
         executor.compiler.id = componentState.compiler;
         executor.compiler.options = componentState.options;
@@ -186,15 +257,15 @@ export class ClientStateNormalizer {
         }
     }
 
-    addCompilerFromComponentState(componentState: ClientStateCompiler) {
-        let compiler;
+    addCompilerFromComponentState(componentState: PaneStates['compiler']) {
+        let compiler: ClientStateCompiler;
         if (componentState.id) {
             if (componentState.source) {
                 const session = this.normalized.findOrCreateSession(componentState.source);
-                compiler = session.findOrCreateCompiler(componentState.id as number);
+                compiler = session.findOrCreateCompiler(componentState.id);
             } else if (componentState.tree) {
                 const tree = this.normalized.findOrCreateTree(componentState.tree);
-                compiler = tree.findOrCreateCompiler(componentState.id as number);
+                compiler = tree.findOrCreateCompiler(componentState.id);
             } else {
                 return;
             }
@@ -225,9 +296,10 @@ export class ClientStateNormalizer {
         this.setFilterSettingsFromComponentState(compiler, componentState);
     }
 
-    fromGoldenLayoutComponent(component: BasicGoldenLayoutStruct | GoldenLayoutComponentStruct) {
-        if ('componentName' in component) {
-            // handle GoldenLayoutComponentStruct
+    fromGoldenLayoutComponent(item: GoldenLayoutItem) {
+        if ('componentName' in item) {
+            // Any pane not in PaneStates falls through the switch.
+            const component = item as KnownPaneComponent;
             switch (component.componentName) {
                 case 'tree': {
                     const tree = this.normalized.findOrCreateTree(component.componentState.id);
@@ -328,9 +400,8 @@ export class ClientStateNormalizer {
                     break;
                 }
             }
-        } else if ('content' in component) {
-            // handle BasicGoldenLayoutStruct
-            this.fromGoldenLayoutContent(component.content as unknown as BasicGoldenLayoutStruct[]);
+        } else if ('content' in item) {
+            this.fromGoldenLayoutContent(item.content);
         }
 
         this.fixFilesInTrees();
@@ -344,7 +415,7 @@ export class ClientStateNormalizer {
                 if (file.editorId) {
                     const session = this.normalized.findSessionById(file.editorId);
                     if (session) {
-                        file.content = session.source;
+                        file.content = session.source ?? '';
                         if (!file.filename && session.filename) {
                             // it's fine if the session doesn't contain the filename, the filename in the tree is always leading
                             file.filename = session.filename;
@@ -367,12 +438,13 @@ export class ClientStateNormalizer {
     // A derived editor's session goes in its upstream compiler's downstream. One whose chain of upstreams doesn't lead to
     // an ordinary editor or a tree is left out: as an ordinary session, it would compile the wrong code.
     private nestDerivedSessions(content: BasicGoldenLayoutStruct[]) {
-        const panes = new Map<number, GoldenLayoutComponentStruct>();
-        const collect = (items: Array<BasicGoldenLayoutStruct | GoldenLayoutComponentStruct>) => {
+        const panes = new Map<number | undefined, PaneComponent<'compiler'>>();
+        const collect = (items: GoldenLayoutItem[]) => {
             for (const item of items) {
                 if ('componentName' in item) {
+                    if (!isPane(item, 'compiler')) continue;
                     const id = item.componentState?.id;
-                    if (item.componentName === 'compiler' && !panes.has(id)) panes.set(id, item);
+                    if (!panes.has(id)) panes.set(id, item);
                 } else if ('content' in item && Array.isArray(item.content)) {
                     collect(item.content);
                 }
@@ -417,7 +489,7 @@ export class ClientStateNormalizer {
             const {source: editorId, tree: treeId} = upstream.componentState;
             const owner = editorId
                 ? this.normalized.findOrCreateSession(editorId)
-                : this.normalized.findOrCreateTree(treeId);
+                : this.normalized.findOrCreateTree(treeId!);
             const compiler = owner.findOrCreateCompiler(compilerId);
             const session = this.normalized.findSessionById(sessionId);
             if (session) (compiler.downstream ??= []).push(session);
@@ -428,7 +500,7 @@ export class ClientStateNormalizer {
     }
 }
 
-function paneComponent(componentName: string, componentState: any): GoldenLayoutComponentStruct {
+function paneComponent<N extends PaneName>(componentName: N, componentState: PaneStates[N]): PaneComponent<N> {
     return {type: 'component', componentName, componentState, isClosable: true, reorderEnabled: true};
 }
 
@@ -467,8 +539,8 @@ class GoldenLayoutComponents {
         editorId: number | null,
         compilerIndex: number,
         toolId: string,
-        args: string[],
-        stdin: string,
+        args: string | undefined,
+        stdin: string | undefined,
     ): GoldenLayoutComponentStruct {
         return paneComponent('tool', {editor: editorId, id: compilerIndex, toolId, args, stdin});
     }
@@ -477,8 +549,8 @@ class GoldenLayoutComponents {
         tree: ClientStateTree,
         compilerIndex: number,
         toolId: string,
-        args: string[],
-        stdin: string,
+        args: string | undefined,
+        stdin: string | undefined,
         customTreeId?: number,
     ): GoldenLayoutComponentStruct {
         return paneComponent('tool', {tree: customTreeId || tree.id, id: compilerIndex, toolId, args, stdin});
@@ -487,7 +559,7 @@ class GoldenLayoutComponents {
     createConformanceViewComponent(
         session: ClientStateSession,
         conformanceview: ClientStateConformanceView,
-    ): GoldenLayoutComponentStruct {
+    ): PaneComponent<'conformance'> {
         return paneComponent('conformance', {
             editorid: session.id,
             langId: session.language,
@@ -641,8 +713,8 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         session: ClientStateSession,
         compilerIndex: number,
         toolId: string,
-        args: string[],
-        stdin: string,
+        args: string | undefined,
+        stdin: string | undefined,
         width: number,
     ): BasicGoldenLayoutStruct {
         return this.newStackWithOneComponent(
@@ -699,7 +771,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
         ];
     }
 
-    getPresentationModeEmptyLayout() {
+    getPresentationModeEmptyLayout(): GoldenLayoutRootStruct & {content: BasicGoldenLayoutStruct[]} {
         return {
             settings: {
                 hasHeaders: true,
@@ -737,7 +809,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             content: [
                 {
                     type: 'column',
-                    content: [] as any[],
+                    content: [],
                 },
             ],
         };
@@ -770,6 +842,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
 
         this.closeAllEditors(tree);
 
+        const stack = this.newEmptyStack(100);
         gl.content[0].content = [
             {
                 type: 'column',
@@ -783,19 +856,11 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
                     {
                         type: 'row',
                         height: 50,
-                        content: [
-                            {
-                                type: 'stack',
-                                width: 100,
-                                content: [],
-                            },
-                        ],
+                        content: [stack],
                     },
                 ],
             },
         ];
-
-        const stack = gl.content[0].content[0].content[1].content[0];
 
         for (let idxCompiler = 0; idxCompiler < tree.compilers.length; idxCompiler++) {
             const compiler = tree.compilers[idxCompiler];
@@ -830,11 +895,11 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
 
     createPresentationModeComponents(session: ClientStateSession, customSessionId?: number, customWidth?: number) {
         const editorId = customSessionId || session.id;
-        const stack = {
+        const stack: BasicGoldenLayoutStruct = {
             type: 'stack',
             width: customWidth || 50,
             activeItemIndex: 0,
-            content: [this.createSourceComponent(session, customSessionId)] as any[],
+            content: [this.createSourceComponent(session, customSessionId)],
         };
 
         for (let idxCompiler = 0; idxCompiler < session.compilers.length; idxCompiler++) {
@@ -858,7 +923,7 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
     }
 
     generatePresentationModeMobileViewerSlides(state: ClientState) {
-        const slides: any[] = [];
+        const slides: GoldenLayoutRootStruct[] = [];
 
         if (state.trees.length > 0) {
             for (let idxTree = 0; idxTree < state.trees.length; idxTree++) {
@@ -885,9 +950,9 @@ export class ClientStateGoldenifier extends GoldenLayoutComponents {
             middle.content.push(this.createSourceComponent(session));
         }
 
-        let rightSide;
-        let contentRow;
-        let extraRow;
+        let rightSide: BasicGoldenLayoutStruct;
+        let contentRow: BasicGoldenLayoutStruct;
+        let extraRow: BasicGoldenLayoutStruct | undefined;
 
         // A stack may only ever hold components; putting a row in one renders as a blank, untitled tab.
         if (leaveSomeSpace) {
@@ -1267,7 +1332,7 @@ function withDownstreamSessions(state: ClientState): ClientState {
 
 // Decode a base64/inline client-state buffer into a raw config object, transparently
 // inflating it first if it was compressed with zlib deflate (as used by gzip).
-export function extractJsonFromBufferAndInflateIfRequired(buffer: Buffer): any {
+export function extractJsonFromBufferAndInflateIfRequired(buffer: Buffer): unknown {
     const firstByte = buffer.at(0); // for uncompressed data this is probably '{'
     const isGzipUsed = firstByte !== undefined && (firstByte & 0x0f) === 0x8; // https://datatracker.ietf.org/doc/html/rfc1950, https://datatracker.ietf.org/doc/html/rfc1950, for '{' this yields 11
 
@@ -1303,22 +1368,25 @@ export function goldenLayoutFromClientState(state: ClientState): GoldenLayoutRoo
     return goldenifier.golden;
 }
 
-// Interpret a raw config (either GoldenLayout `{content}` or ClientState `{sessions}`)
-// as a GoldenLayout, passing GoldenLayout through unchanged.
-export function configToGoldenLayout(config: any): GoldenLayoutRootStruct {
-    if (config.content) {
-        return config;
-    }
-    return goldenLayoutFromClientState(new ClientState(config));
+// A raw config is either a GoldenLayout `{content}` or else a ClientState `{sessions}`.
+function isGoldenLayout(config: unknown): config is GoldenLayoutRootStruct {
+    return !!(config as GoldenLayoutRootStruct).content;
 }
 
-// Interpret a raw config (either GoldenLayout `{content}` or ClientState `{sessions}`)
-// as a ClientState, normalizing GoldenLayout back into sessions.
-export function configToClientState(config: any): ClientState {
-    if (config.content) {
+// Interpret a raw config as a GoldenLayout, passing GoldenLayout through unchanged.
+export function configToGoldenLayout(config: unknown): GoldenLayoutRootStruct {
+    if (isGoldenLayout(config)) {
+        return config;
+    }
+    return goldenLayoutFromClientState(new ClientState(config as ClientStateJson));
+}
+
+// Interpret a raw config as a ClientState, normalizing GoldenLayout back into sessions.
+export function configToClientState(config: unknown): ClientState {
+    if (isGoldenLayout(config)) {
         const normalizer = new ClientStateNormalizer();
         normalizer.fromGoldenLayout(config);
         return normalizer.normalized;
     }
-    return new ClientState(config);
+    return new ClientState(config as ClientStateJson);
 }

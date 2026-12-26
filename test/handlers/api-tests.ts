@@ -491,3 +491,40 @@ describe('API libraries field filtering', () => {
         expect(body).not.toContain('/secret/include/path');
     });
 });
+
+describe('Local execution endpoint', () => {
+    let app: express.Express;
+
+    beforeAll(() => {
+        const handler = () => {};
+        const apiHandler = new ApiHandler(
+            {
+                handle: handler,
+                handleCmake: handler,
+                handleBuildProject: handler,
+                handleJob: handler,
+                handlePopularArguments: handler,
+                handleOptimizationArguments: handler,
+            } as unknown as CompileHandler,
+            fakeProps({}),
+            new StorageNull('/', new CompilerProps(languages, fakeProps({}))),
+            'default',
+            {ceProps: fakeProps({localexecutionEndpoint: true})} as unknown as CompilationEnvironment,
+        );
+        app = express();
+        app.use(express.json());
+        app.use('/api', apiHandler.handle);
+    });
+
+    it('answers 404 without ExecutionParams', async () => {
+        await request(app).post('/api/localexecution/somehash').send({}).expect(404);
+    });
+
+    it('answers 404 to a body not sent as JSON', async () => {
+        await request(app)
+            .post('/api/localexecution/somehash')
+            .type('text/plain')
+            .send(JSON.stringify({ExecutionParams: {}}))
+            .expect(404);
+    });
+});

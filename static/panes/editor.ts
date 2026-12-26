@@ -169,7 +169,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private conformanceViewerButton: JQuery<HTMLElement>;
     private cppInsightsButton: JQuery<HTMLElement>;
     private abiExplorerButton: JQuery<HTMLElement>;
-    private abiExplorerCompilers = new Map<string, CompilerInfo>();
+    private readonly abiExplorerCompilers = new Map<string, CompilerInfo>();
     private abiExplorerUpdate = 0;
     private languageInfoButton: JQuery;
     private nothingCtrlSSince?: number;

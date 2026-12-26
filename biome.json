@@ -17,7 +17,8 @@
       "!test/**/*.json",
       "!**/*.svg",
       "!**/*.scss",
-      "!**/*.md"
+      "!**/*.md",
+      "!!**/.claude/worktrees"
     ]
   },
   "overrides": [
@@ -46,7 +47,8 @@
         "noParameterAssign": "off",
         "noNonNullAssertion": "off",
         "useImportType": "off",
-        "useTemplate": "off"
+        "useTemplate": "off",
+        "useReadonlyClassProperties": "error"
       },
       "correctness": {
         "noUnsafeOptionalChaining": "off",
