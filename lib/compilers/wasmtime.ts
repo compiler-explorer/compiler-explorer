@@ -26,6 +26,7 @@ import path from 'node:path';
 
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import * as utils from '../utils.js';
 import {WasmtimeParser} from './argument-parsers.js';
 
 export class WasmtimeCompiler extends BaseCompiler {
@@ -65,5 +66,28 @@ export class WasmtimeCompiler extends BaseCompiler {
         // Wasmtime does not have an equivalent to -Wl,-rpath in its driver, return
         // an empty list.
         return [];
+    }
+
+    // Functions are aligned with zeros, which llvm-objdump only skips in long runs. It decodes the rest as instructions,
+    // the last of which can run into the next function. Only x86-64 is cleaned up: zeros are a trap on RISC-V and s390x.
+    override postProcessObjdumpOutput(output: string) {
+        if (!/file format elf64-x86-64$/m.test(output)) return output;
+
+        const lines: string[] = [];
+        let nextFunction: number | null = null;
+        for (const line of utils.splitLines(output).reverse()) {
+            const label = line.match(/^([\da-f]+) <.+>:$/);
+            if (label) nextFunction = Number.parseInt(label[1], 16);
+
+            const instruction = line.match(/^\s*([\da-f]+):\s*((?:[\da-f]{2} ?)+)/);
+            if (instruction && nextFunction !== null) {
+                const opcodes = instruction[2].replaceAll(' ', '');
+                const end = Number.parseInt(instruction[1], 16) + opcodes.length / 2;
+                if (/^0+$/.test(opcodes) || (opcodes.startsWith('00') && end > nextFunction)) continue;
+                nextFunction = null;
+            }
+            lines.push(line);
+        }
+        return lines.reverse().join('\n');
     }
 }
