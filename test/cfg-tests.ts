@@ -290,6 +290,73 @@ describe('Cfg test cases', () => {
                 await DoCfgTest('python', path.join(testcasespath, filename), false, pythonCompilerInfo);
             });
         }
+
+        async function getPythonCfg(instructions: string[]) {
+            const asm = ['Disassembly of <code object f at 0x7f0, file "example.py", line 1>:', ...instructions];
+            const cfg = await generateStructure(
+                pythonCompilerInfo,
+                asm.map(text => ({text})),
+                false,
+            );
+            const {edges} = cfg['Function #0'];
+            return {edges: edges.map(({from, to, color}) => `${from} ${color} ${to}`)};
+        }
+
+        it('keeps both paths through forward and backward conditional jumps', async () => {
+            // python 3.11, `while a: a -= 1` followed by `return a`
+            const {edges} = await getPythonCfg([
+                '  2           2 LOAD_FAST                0 (a)',
+                '              4 POP_JUMP_FORWARD_IF_FALSE     7 (to 20)',
+                '  3     >>    6 LOAD_FAST                0 (a)',
+                '              8 LOAD_CONST               1 (1)',
+                '             10 BINARY_OP               23 (-=)',
+                '             14 STORE_FAST               0 (a)',
+                '  2          16 LOAD_FAST                0 (a)',
+                '             18 POP_JUMP_BACKWARD_IF_TRUE     7 (to 6)',
+                '  4     >>   20 LOAD_FAST                0 (a)',
+                '             22 RETURN_VALUE',
+            ]);
+            expect(edges).toEqual(['Function #0 green 20', 'Function #0 red 6', '6 green 6', '6 red 20']);
+        });
+
+        it.each([
+            '              2 JUMP_IF_FALSE_OR_POP     6', // python 3.8, `return a and b`
+            '              2 JUMP_IF_FALSE_OR_POP     3 (to 6)', // python 3.10, `return a and b`
+            '              2 JUMP_IF_TRUE_OR_POP      3 (to 6)', // python 3.10, `return a or b`
+        ])('keeps both paths through a short-circuit expression: %s', async jump => {
+            const {edges} = await getPythonCfg([
+                '  2           0 LOAD_FAST                0 (a)',
+                jump,
+                '              4 LOAD_FAST                1 (b)',
+                '        >>    6 RETURN_VALUE',
+            ]);
+            expect(edges).toEqual(['Function #0 green 6', 'Function #0 red 4', '4 grey 6']);
+        });
+
+        it('falls through to the handler when the exception matches', async () => {
+            // python 3.10, `except ValueError: return 0`
+            const {edges} = await getPythonCfg([
+                '  4     >>   12 DUP_TOP',
+                '             14 LOAD_GLOBAL              1 (ValueError)',
+                '             16 JUMP_IF_NOT_EXC_MATCH    15 (to 30)',
+                '             18 POP_TOP',
+                '             20 POP_TOP',
+                '             22 POP_TOP',
+                '  5          24 POP_EXCEPT',
+                '             26 LOAD_CONST               1 (0)',
+                '             28 RETURN_VALUE',
+                '  4     >>   30 RERAISE                  0',
+            ]);
+            expect(edges).toEqual(['Function #0 grey 12', '12 green 30', '12 red 18']);
+        });
+
+        it("doesn't take a conditional jump name in a string operand for a branch", async () => {
+            const {edges} = await getPythonCfg([
+                "  2           2 LOAD_CONST               1 ('POP_JUMP_FORWARD_IF_FALSE')",
+                '              4 RETURN_VALUE',
+            ]);
+            expect(edges).toEqual([]);
+        });
     });
 
     describe('xtensa', () => {
