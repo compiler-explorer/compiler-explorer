@@ -253,7 +253,7 @@ describe('Server Config Module', () => {
 
     describe('bits pages', () => {
         // Renders each view as its file name, so what is checked is which views the route serves.
-        async function getBits(page: string) {
+        async function get(url: string) {
             const webServer = express();
             const router = express.Router();
             const options = {httpRoot: '/', trustProxy: false} as ServerOptions;
@@ -268,21 +268,24 @@ describe('Server Config Module', () => {
                 {} as ClientOptionsSource,
             );
             webServer.engine('pug', (file, _options, callback) => callback(null, path.basename(file)));
-            return await request(webServer).get(`/bits/${page}.html`);
+            return await request(webServer).get(url);
         }
 
         it.each(['icons', 'sponsors'])('renders %s', async page => {
-            const res = await getBits(page);
+            const res = await get(`/bits/${page}.html`);
             expect(res.status).toBe(200);
             expect(res.text).toBe(`${page}.pug`);
         });
 
-        it.each(['privacy', 'sponsors-content'])('answers 404 for %s, uncached', async page => {
-            const res = await getBits(page);
-            expect(res.status).toBe(404);
-            expect(res.text).toBe('error.pug');
-            expect(res.headers['cache-control']).toBeUndefined();
-        });
+        it.each(['/bits/privacy.html', '/bits/sponsors-content.html', '/bits/icons.html/x'])(
+            'answers 404 for %s, uncached',
+            async url => {
+                const res = await get(url);
+                expect(res.status).toBe(404);
+                expect(res.text).toBe('error.pug');
+                expect(res.headers['cache-control']).toBeUndefined();
+            },
+        );
     });
 
     // Note: setupLoggingMiddleware is challenging to test due to issues with mocking morgan.token
