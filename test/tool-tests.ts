@@ -43,6 +43,7 @@ import {ClangFormatTool} from '../lib/tooling/clang-format-tool.js';
 import {ClangQueryTool} from '../lib/tooling/clang-query-tool.js';
 import {ClangTidyTool} from '../lib/tooling/clang-tidy-tool.js';
 import {CompilerDropinTool} from '../lib/tooling/compiler-dropin-tool.js';
+import {LLVMPDBUtilTool} from '../lib/tooling/llvm-pdbutil-tool.js';
 import {PvsStudioTool} from '../lib/tooling/pvs-studio-tool.js';
 import {SonarTool} from '../lib/tooling/sonar-tool.js';
 import {CompilationInfo} from '../types/compilation/compilation.interfaces.js';
@@ -417,8 +418,29 @@ describe('BinaryTool', () => {
 
     it('Should refuse to run without a binary', async () => {
         const {result, args} = await run({});
-        expect(result.stderr[0].text).toBe('nm requires an executable or binary object');
+        expect(result.stderr[0].text).toBe(
+            'nm requires an executable or binary object: ' +
+                'enable "Link to binary" or "Compile to binary object" in the compiler\'s Output menu',
+        );
         expect(args).toBeUndefined();
+    });
+});
+
+describe('LLVMPDBUtilTool', () => {
+    it('Should say which option to enable when there is no executable', async () => {
+        const tool = new LLVMPDBUtilTool(
+            {id: 'llvm-pdbutil', name: 'llvm-pdbutil', options: []} as unknown as ToolInfo,
+            {
+                ceProps: () => undefined,
+                compilerProps: () => undefined,
+            } as unknown as ToolEnv,
+        );
+        const exec = vi.spyOn(tool, 'exec');
+        const result = await tool.runTool({filters: {binaryObject: true}} as unknown as CompilationInfo);
+        expect(result.stderr[0].text).toBe(
+            'llvm-pdbutil requires an executable: enable "Link to binary" in the compiler\'s Output menu',
+        );
+        expect(exec).not.toHaveBeenCalled();
     });
 });
 
