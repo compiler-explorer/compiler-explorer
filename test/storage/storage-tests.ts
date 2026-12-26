@@ -22,12 +22,24 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {once} from 'node:events';
+import type {Server} from 'node:http';
+import type {AddressInfo} from 'node:net';
+
 import express from 'express';
 import request from 'supertest';
-import {describe, expect, it} from 'vitest';
+import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 
 import * as properties from '../../lib/properties.js';
-import {configFor, encodeBuffer, getSafeHash, isCleanText, StorageNull} from '../../lib/storage/index.js';
+import {
+    configFor,
+    encodeBuffer,
+    getSafeHash,
+    isCleanText,
+    StorageBase,
+    StorageNull,
+    StorageRemote,
+} from '../../lib/storage/index.js';
 
 describe('Hash tests', () => {
     // afterEach(() => restore());
@@ -110,11 +122,15 @@ describe('configFor', () => {
     });
 });
 
-describe('StorageBase.handler', () => {
+function shortenerApp(storage: StorageBase) {
     const app = express();
     app.use(express.json());
-    const storage = new StorageNull('/', properties.fakeProps({}));
     app.post('/api/shortener', (req, res) => storage.handler(req, res));
+    return app;
+}
+
+describe('StorageBase.handler', () => {
+    const app = shortenerApp(new StorageNull('/', properties.fakeProps({})));
 
     it('stores a config-wrapped state object', async () => {
         await request(app)
@@ -139,6 +155,40 @@ describe('StorageBase.handler', () => {
     });
 
     it('rejects a body without state with 400', async () => {
+        await request(app).post('/api/shortener').send({something: 'else'}).expect(400, 'Missing config parameter');
+    });
+});
+
+describe('StorageRemote.handler', () => {
+    let remote: Server;
+    let app: express.Express;
+
+    beforeAll(async () => {
+        remote = shortenerApp(new StorageNull('/', properties.fakeProps({}))).listen(0, '127.0.0.1');
+        await once(remote, 'listening');
+        const {port} = remote.address() as AddressInfo;
+        const compilerProps = {ceProps: properties.fakeProps({remoteStorageServer: `http://127.0.0.1:${port}`})};
+        app = shortenerApp(new StorageRemote('/', compilerProps as any));
+    });
+
+    afterAll(() => new Promise<void>(resolve => remote.close(() => resolve())));
+
+    it('returns a short link on this host for the remote one', async () => {
+        await request(app)
+            .post('/api/shortener')
+            .send({config: {sessions: []}})
+            .expect(200)
+            .expect(res => expect(res.body.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/z\/null$/));
+    });
+
+    it("passes on the remote's 400 for a string config", async () => {
+        await request(app)
+            .post('/api/shortener')
+            .send({config: JSON.stringify({sessions: []})})
+            .expect(400, /config must be a JSON object, not a string/);
+    });
+
+    it("passes on the remote's 400 for a body without state", async () => {
         await request(app).post('/api/shortener').send({something: 'else'}).expect(400, 'Missing config parameter');
     });
 });

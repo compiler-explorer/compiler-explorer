@@ -55,15 +55,19 @@ export class StorageRemote extends StorageBase {
     }
 
     override async handler(req: express.Request, res: express.Response) {
-        let resp: Response;
         let responseBody: any;
         try {
-            resp = await this.post('/api/shortener', {
+            const resp = await this.post('/api/shortener', {
                 headers: {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(req.body),
             });
+            if (!resp.ok) {
+                res.status(resp.status);
+                res.send(await resp.text());
+                return;
+            }
             responseBody = await resp.json();
         } catch (err: any) {
             logger.error(err);
@@ -74,8 +78,8 @@ export class StorageRemote extends StorageBase {
 
         const url = responseBody.url;
         if (!url) {
-            res.status(resp.status);
-            res.send(resp.body);
+            res.status(502);
+            res.send('Remote shortener response has no url');
             return;
         }
 
