@@ -30,13 +30,27 @@ export class PythonInstructionSetInfo extends BaseInstructionSetInfo {
         return 'python';
     }
 
-    // Jump opcodes obtained on python 3.12 via:
-    //   import dis
-    //   import opcode
-    //   print([opcode.opname[op] for op in dis.hasjump])
-
     static conditionalJumps = new RegExp(
-        ['POP_JUMP_IF_FALSE', 'POP_JUMP_IF_NONE', 'POP_JUMP_IF_NOT_NONE', 'POP_JUMP_IF_TRUE', 'FOR_ITER'].join('|'),
+        [
+            'FOR_ITER',
+            'POP_JUMP_IF_FALSE',
+            'POP_JUMP_IF_NONE',
+            'POP_JUMP_IF_NOT_NONE',
+            'POP_JUMP_IF_TRUE',
+            // Python 3.11 includes the jump direction in the opcode.
+            'POP_JUMP_FORWARD_IF_FALSE',
+            'POP_JUMP_FORWARD_IF_NONE',
+            'POP_JUMP_FORWARD_IF_NOT_NONE',
+            'POP_JUMP_FORWARD_IF_TRUE',
+            'POP_JUMP_BACKWARD_IF_FALSE',
+            'POP_JUMP_BACKWARD_IF_NONE',
+            'POP_JUMP_BACKWARD_IF_NOT_NONE',
+            'POP_JUMP_BACKWARD_IF_TRUE',
+            // Short-circuit expressions through Python 3.11 and exception matching in 3.9 and 3.10.
+            'JUMP_IF_FALSE_OR_POP',
+            'JUMP_IF_TRUE_OR_POP',
+            'JUMP_IF_NOT_EXC_MATCH',
+        ].join('|'),
     );
     static unconditionalJumps = new RegExp(
         ['JUMP_BACKWARD', 'JUMP_BACKWARD_NO_INTERRUPT', 'JUMP_FORWARD', 'JUMP', 'JUMP_NO_INTERRUPT'].join('|'),
@@ -45,13 +59,16 @@ export class PythonInstructionSetInfo extends BaseInstructionSetInfo {
         ['RETURN_VALUE', 'RETURN_CONST', 'RETURN_GENERATOR', 'YIELD_VALUE', 'SEND'].join('|'),
     );
     override isJmpInstruction(instruction: string) {
-        return instruction.includes('JUMP') || instruction.includes('FOR_ITER');
+        const type = this.getInstructionType(instruction);
+        return type === InstructionType.jmp || type === InstructionType.conditionalJmpInst;
     }
 
     override getInstructionType(instruction: string) {
-        if (PythonInstructionSetInfo.conditionalJumps.test(instruction)) return InstructionType.conditionalJmpInst;
-        if (PythonInstructionSetInfo.unconditionalJumps.test(instruction)) return InstructionType.jmp;
-        if (PythonInstructionSetInfo.returnInstruction.test(instruction)) return InstructionType.retInst;
+        // dis prints operand descriptions in parentheses, including strings that can contain opcode names.
+        const [inst] = instruction.split('(', 1);
+        if (PythonInstructionSetInfo.conditionalJumps.test(inst)) return InstructionType.conditionalJmpInst;
+        if (PythonInstructionSetInfo.unconditionalJumps.test(inst)) return InstructionType.jmp;
+        if (PythonInstructionSetInfo.returnInstruction.test(inst)) return InstructionType.retInst;
         return InstructionType.notRetInst;
     }
 }

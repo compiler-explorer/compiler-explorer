@@ -116,7 +116,8 @@ export class PythonCFGParser extends BaseCFGParser {
     // In python >= 3.13:
     //         POP_JUMP_IF_FALSE        4 (to L1)   ===> captures label "L1"
     override extractJmpTargetName(inst: string) {
-        const candidateName = inst.match(/\(to (\w+)\)$/);
+        // Before Python 3.10, dis prints absolute jumps with just the target byte offset.
+        const candidateName = inst.match(/\(to (\w+)\)$/) ?? inst.match(/\s(\d+)$/);
         return candidateName ? candidateName[1] : '';
     }
 
