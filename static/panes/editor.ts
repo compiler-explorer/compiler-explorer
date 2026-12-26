@@ -1449,12 +1449,14 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     onTreeCompilerEditorIncludeChange(treeId: number, editorId: number, compilerId: number): void {
         if (this.id === editorId) {
             this.onCompilerOpen(compilerId, editorId, treeId);
+            this.updateClangd();
         }
     }
 
     onTreeCompilerEditorExcludeChange(treeId: number, editorId: number, compilerId: number): void {
         if (this.id === editorId) {
             this.onCompilerClose(compilerId);
+            this.updateClangd();
         }
     }
 
@@ -2110,17 +2112,20 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             window.compilerExplorerOptions.clangdUrl &&
             this.settings.enableClangd &&
             this.currentLanguage?.id === 'c++' &&
-            !this.isDerived;
+            !this.isDerived &&
+            // The project has one for all its files.
+            !this.hub.getTree()?.hasClangdFor(this.id);
         if (!wanted) {
             this.clangdClient?.dispose();
             this.clangdClient = null;
             return;
         }
-        this.clangdClient ??= new ClangdClient(
-            getClangdUrl(window.compilerExplorerOptions.clangdUrl),
-            this.editor,
-            message => this.alertSystem.notify(message, {group: 'clangd', dismissTime: 5000}),
-        );
+        if (!this.clangdClient) {
+            this.clangdClient = new ClangdClient(getClangdUrl(window.compilerExplorerOptions.clangdUrl), message =>
+                this.alertSystem.notify(message, {group: 'clangd', dismissTime: 5000}),
+            );
+            this.clangdClient.addEditor(this.editor);
+        }
         // With several compilers on one editor, the one that was there first.
         const [first] = [...this.clangdCompilers].sort(([a], [b]) => a - b);
         if (!first) {

@@ -39,14 +39,28 @@ export type ClangdStartMessage = {
  */
 export type ClangdPingMessage = {type: 'ping'};
 
+/** A file of a project, by its name in it, such as `src/shape.h`. Without a text it is removed. */
+export type ClangdProjectFile = {path: string; text: string | null};
+
+/**
+ * Allowed after `ready`: files that the user doesn't work in, for others to include. A file that is open, by
+ * `textDocument/didOpen`, can't be in here. After its `textDocument/didClose` it remains, with the text it had.
+ */
+export type ClangdFilesMessage = {type: 'files'; files: ClangdProjectFile[]};
+
 export type ClangdServerMessage =
     | {type: 'ready'; unsupportedLibraries: string[]}
+    /** Only sent if a `files` message was too much. These files are not there now, not even with an older text. */
+    | {type: 'files-ignored'; paths: string[]}
     | {type: 'unavailable'; reason: ClangdUnavailableReason}
     | {type: 'pong'};
 
 export type ClangdUnavailableReason = 'busy' | 'unsupported-compiler' | 'failed';
 
-/** The one document a session has. The path only exists as a name: nothing is written there. */
+/** Followed by the name of a project's file, percent-encoded. These only exist as names: nothing is written there. */
+export const clangdRootUri = 'file:///app/';
+
+/** The one document of an editor that isn't part of a project. */
 export const clangdDocumentUri = 'file:///app/example.cpp';
 
 /** WebSocket close code for a session ended because nobody was using it, or because it got too old. */

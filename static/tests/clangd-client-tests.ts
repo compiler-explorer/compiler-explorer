@@ -25,7 +25,14 @@
 import * as monaco from 'monaco-editor';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {ClangdClient, isCompletionTrigger, type LspCompletionItem, toMonacoCompletion} from '../clangd-client.js';
+import {
+    ClangdClient,
+    getCMakeStandardOption,
+    isClangdPath,
+    isCompletionTrigger,
+    type LspCompletionItem,
+    toMonacoCompletion,
+} from '../clangd-client.js';
 
 const wordRange = {startLineNumber: 4, startColumn: 3, endLineNumber: 4, endColumn: 3};
 
@@ -132,7 +139,8 @@ describe('clangd connections', () => {
             onDidFocusEditorText: () => ({dispose: () => {}}),
             hasTextFocus: () => true,
         };
-        client = new ClangdClient('ws://localhost/', editor as any, message => notifications.push(message));
+        client = new ClangdClient('ws://localhost/', message => notifications.push(message));
+        client.addEditor(editor as any);
         client.setContext(start);
         wait(0.5);
     });
@@ -224,5 +232,228 @@ describe('clangd connections', () => {
         client.setContext({...start, compiler: 'g151'});
         wait(0.5);
         expect(FakeSocket.all).toHaveLength(2);
+    });
+});
+
+describe('clangd projects', () => {
+    let client: ClangdClient;
+    const editors = new Map<string, {model: monaco.editor.ITextModel; focus: () => void; editor: any}>();
+    let focused = '';
+
+    const latest = () => FakeSocket.all.at(-1)!;
+    const wait = (seconds: number) => vi.advanceTimersByTime(seconds * 1000);
+    const uri = (path: string) => `file:///app/${path}`;
+    const sentFiles = () => latest().sent.flatMap(message => (message.type === 'files' ? message.files : []));
+    const opened = () => {
+        const open: string[] = [];
+        for (const {method, params} of latest().sent) {
+            if (method === 'textDocument/didOpen') open.push(params.textDocument.uri);
+            if (method === 'textDocument/didClose') open.splice(open.indexOf(params.textDocument.uri), 1);
+        }
+        return open;
+    };
+
+    function makeEditor(path: string, text: string) {
+        const model = monaco.editor.createModel(text, 'cpp');
+        const listeners: (() => void)[] = [];
+        const editor = {
+            getModel: () => model,
+            hasTextFocus: () => focused === path,
+            onDidFocusEditorText: (listener: () => void) => {
+                listeners.push(listener);
+                return {dispose: () => listeners.splice(listeners.indexOf(listener), 1)};
+            },
+        };
+        const focus = () => {
+            focused = path;
+            for (const listener of listeners) listener();
+        };
+        editors.set(path, {model, focus, editor});
+    }
+
+    function setProject(paths: string[], files: {path: string; text: string}[] = []) {
+        client.setProject(new Map(paths.map(path => [editors.get(path)!.editor, path])), files);
+        wait(0.3);
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.stubGlobal('WebSocket', FakeSocket);
+        FakeSocket.all = [];
+        focused = '';
+        for (const name of ['a', 'b', 'c', 'd']) makeEditor(`src/${name}.cpp`, `int ${name};`);
+        client = new ClangdClient('ws://localhost/', () => {});
+        client.setContext(start);
+        setProject(['src/a.cpp', 'src/b.cpp'], [{path: 'closed.h', text: 'int closed;'}]);
+    });
+
+    afterEach(() => {
+        client.dispose();
+        for (const {model} of editors.values()) model.dispose();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    it('starts only when the user works in one of the files', () => {
+        wait(10);
+        expect(FakeSocket.all).toHaveLength(0);
+        editors.get('src/a.cpp')!.focus();
+        expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('sends the other files before it opens the one the user works in', () => {
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(latest().sent.slice(1)).toMatchObject([
+            {
+                type: 'files',
+                files: [
+                    {path: 'closed.h', text: 'int closed;'},
+                    {path: 'src/b.cpp', text: 'int b;'},
+                ],
+            },
+            {method: 'textDocument/didOpen', params: {textDocument: {uri: uri('src/a.cpp'), text: 'int a;'}}},
+        ]);
+    });
+
+    it('uses one connection, and keeps few files open', () => {
+        const all = ['src/a.cpp', 'src/b.cpp', 'src/c.cpp', 'src/d.cpp'];
+        setProject(all);
+        editors.get(all[0])!.focus();
+        latest().openAndGetReady();
+        for (const path of all) editors.get(path)!.focus();
+        expect(FakeSocket.all).toHaveLength(1);
+        expect(opened()).toEqual(all.slice(2).map(uri));
+    });
+
+    it('sends changes of an open file as changes, and of others as text', () => {
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        latest().sent = [];
+        editors.get('src/a.cpp')!.model.setValue('int a2;');
+        editors.get('src/b.cpp')!.model.setValue('int b2;');
+        wait(0.3);
+        expect(latest().sent).toMatchObject([
+            {method: 'textDocument/didChange', params: {textDocument: {uri: uri('src/a.cpp')}}},
+            {type: 'files', files: [{path: 'src/b.cpp', text: 'int b2;'}]},
+        ]);
+    });
+
+    it('only sends what has changed in the project', () => {
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        latest().sent = [];
+        setProject(['src/a.cpp', 'src/b.cpp'], [{path: 'closed.h', text: 'int closed;'}]);
+        expect(latest().sent).toEqual([]);
+        setProject(['src/a.cpp'], [{path: 'renamed.h', text: 'int closed;'}]);
+        expect(sentFiles()).toEqual([
+            {path: 'closed.h', text: null},
+            {path: 'src/b.cpp', text: null},
+            {path: 'renamed.h', text: 'int closed;'},
+        ]);
+    });
+
+    it('keeps the text of a file whose editor is closed', () => {
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        latest().sent = [];
+        setProject(
+            ['src/b.cpp'],
+            [
+                {path: 'closed.h', text: 'int closed;'},
+                {path: 'src/a.cpp', text: 'int a;'},
+            ],
+        );
+        expect(latest().sent).toMatchObject([
+            {method: 'textDocument/didClose', params: {textDocument: {uri: uri('src/a.cpp')}}},
+        ]);
+    });
+
+    it('sends everything again on a new connection', () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        latest().onclose({code: 1006});
+        wait(1);
+        expect(FakeSocket.all).toHaveLength(2);
+        latest().openAndGetReady();
+        expect(sentFiles().map(file => file.path)).toEqual(['closed.h', 'src/b.cpp']);
+        expect(opened()).toEqual([uri('src/a.cpp')]);
+        vi.restoreAllMocks();
+    });
+
+    it('never sends the text of a file that is open, whatever else has its name', () => {
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        client.setProject(
+            new Map([
+                [editors.get('src/a.cpp')!.editor, 'same.cpp'],
+                [editors.get('src/b.cpp')!.editor, 'same.cpp'],
+            ]),
+            [{path: 'same.cpp', text: 'int other;'}],
+        );
+        latest().sent = [];
+        editors.get('src/a.cpp')!.focus();
+        wait(1);
+        editors.get('src/b.cpp')!.focus();
+        wait(1);
+        expect(sentFiles().filter(file => file.path === 'same.cpp' && file.text !== null)).toEqual([]);
+        expect(opened()).toEqual([uri('same.cpp')]);
+    });
+
+    it('sends headers first', () => {
+        setProject(
+            [],
+            [
+                {path: 'x.cpp', text: ''},
+                {path: 'x.h', text: ''},
+            ],
+        );
+        setProject(
+            ['src/a.cpp'],
+            [
+                {path: 'x.cpp', text: ''},
+                {path: 'x.h', text: ''},
+            ],
+        );
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(sentFiles().map(file => file.path)).toEqual(['x.h', 'x.cpp']);
+    });
+
+    it('splits large projects over messages', () => {
+        const files = ['x', 'y', 'z'].map(name => ({path: `${name}.h`, text: name.repeat(200_000)}));
+        setProject(['src/a.cpp'], [...files, {path: 'huge.h', text: 'h'.repeat(300_001)}]);
+        editors.get('src/a.cpp')!.focus();
+        latest().openAndGetReady();
+        expect(latest().sent.filter(message => message.type === 'files')).toHaveLength(3);
+        expect(sentFiles().map(file => file.path)).toEqual(['x.h', 'y.h', 'z.h']);
+    });
+});
+
+describe('clangd project settings', () => {
+    it.each([
+        ['set(CMAKE_CXX_STANDARD 20)', '-std=gnu++20'],
+        ['-DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=23', '-std=gnu++23'],
+        ['target_compile_features(app PUBLIC cxx_std_17)', '-std=gnu++17'],
+        ['set_target_properties(app PROPERTIES CXX_STANDARD 14)', '-std=gnu++14'],
+        ['# set(CMAKE_CXX_STANDARD 20)', undefined],
+        ['set(CMAKE_CXX_STANDARD_REQUIRED ON)', undefined],
+    ])('%s', (text, expected) => {
+        expect(getCMakeStandardOption(text)).toBe(expected);
+    });
+
+    it.each([
+        ['src/a.h', true],
+        ['/etc/passwd', false],
+        ['../a.h', false],
+        ['src//a.h', false],
+        ['src\\a.h', false],
+        ['a\nb.h', false],
+        ['a'.repeat(256), false],
+        ['my file é.h', true],
+        ['', false],
+    ])('path %s', (path, expected) => {
+        expect(isClangdPath(path)).toBe(expected);
     });
 });

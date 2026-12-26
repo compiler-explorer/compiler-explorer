@@ -23,14 +23,17 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import * as monaco from 'monaco-editor';
+import _ from 'underscore';
 
 import {
+    ClangdFilesMessage,
     ClangdLibrary,
     ClangdPingMessage,
+    ClangdProjectFile,
     ClangdServerMessage,
     ClangdStartMessage,
     ClangdUnavailableReason,
-    clangdDocumentUri,
+    clangdRootUri,
     clangdSessionExpired,
 } from '../types/clangd.interfaces.js';
 
@@ -96,6 +99,14 @@ const goodSessionMs = 60_000;
 // While clangd reads and indexes new headers, it answers with nothing, or with what it knew from the previous ones.
 const emptyCompletionRetryMs = 250;
 const maxHeaderReadMs = 15_000;
+// Each takes clangd as long, and as much of its memory, as compiling it. Two make going back and forth quick.
+const maxOpenDocuments = 2;
+const syncDelayMs = 300;
+// The service doesn't accept messages of more than 1 MiB, and a character can take three bytes.
+const maxFileLength = 300_000;
+const clangdSingleFile = 'example.cpp';
+// The headers of a C++ project can be open as C, because of their extension.
+const clangdModes = ['cppp', 'nc'];
 
 // A machine that disappears doesn't close its sockets, and clangd can be silent for long while it reads headers. So after
 // some silence the service itself is asked for a sign of life.
@@ -116,6 +127,38 @@ function toMonacoRange(range: LspRange): monaco.IRange {
         endLineNumber: range.end.line + 1,
         endColumn: range.end.character + 1,
     };
+}
+
+function clangdUri(path: string): string {
+    return clangdRootUri + path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Whether the service accepts it: it ends the connection over a name that it doesn't. */
+export function isClangdPath(path: string): boolean {
+    if (path.length > 255 || /[\\\p{Cc}]/u.test(path)) return false;
+    return path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+}
+
+function splitFiles(files: ClangdProjectFile[]): ClangdProjectFile[][] {
+    const messages: ClangdProjectFile[][] = [];
+    let length = Number.POSITIVE_INFINITY;
+    for (const file of files) {
+        const fileLength = file.path.length + (file.text?.length ?? 0);
+        if (length + fileLength > maxFileLength) {
+            messages.push([]);
+            length = 0;
+        }
+        messages.at(-1)!.push(file);
+        length += fileLength;
+    }
+    return messages;
+}
+
+/** The C++ standard a CMake project asks for, as an option. We can't run CMake to find out. */
+export function getCMakeStandardOption(cmakeText: string): string | undefined {
+    const uncommented = cmakeText.replace(/#.*/g, '');
+    const year = /(?:CXX_STANDARD(?::\w+)?[\s=]+|cxx_std_)(\d\d)\b/.exec(uncommented)?.[1];
+    return year && `-std=gnu++${year}`;
 }
 
 /** Whether a trigger character ends something that can have members: the first colon of `::` doesn't, nor `a > b`. */
@@ -160,28 +203,27 @@ export function toMonacoCompletion(
 class ClangdConnection {
     private readonly socket: WebSocket;
     private readonly pending = new Map<number, (result: any) => void>();
-    private readonly modelListener: monaco.IDisposable;
     private lastId = 0;
     private resolveReady: (ready: boolean) => void;
     readonly ready = new Promise<boolean>(resolve => {
         this.resolveReady = resolve;
     });
-    private isReady = false;
     private lifeTimer: ReturnType<typeof setTimeout> | undefined;
+    isReady = false;
     closed = false;
 
     constructor(
         url: string,
-        private readonly model: monaco.editor.ITextModel,
         context: ClangdContext,
-        private readonly onUnsupportedLibraries: (libraries: string[]) => void,
+        private readonly onReady: (unsupportedLibraries: string[]) => void,
+        private readonly onFilesIgnored: (paths: string[]) => void,
         private readonly onEnd: (reason: ConnectionEnd) => void,
     ) {
         this.socket = new WebSocket(url);
         const start: ClangdStartMessage = {type: 'start', lang: 'c++', ...context};
         this.lifeTimer = setTimeout(() => this.end('lost'), openTimeoutMs);
         this.socket.onopen = () => {
-            this.socket.send(JSON.stringify(start));
+            this.send(start);
             this.stopLifeTimer();
             this.expectSignOfLife();
         };
@@ -191,27 +233,14 @@ class ClangdConnection {
             if (!this.isReady || this.pending.size > 0) this.expectSignOfLife();
         };
         this.socket.onclose = event => this.end(event.code === clangdSessionExpired ? 'expired' : 'lost');
-        this.modelListener = model.onDidChangeContent(event => {
-            if (!this.isReady) return;
-            this.notify('textDocument/didChange', {
-                textDocument: {uri: clangdDocumentUri, version: event.versionId},
-                contentChanges: event.changes.map(change => ({
-                    range: {
-                        start: toLspPosition(monaco.Range.getStartPosition(change.range)),
-                        end: toLspPosition(monaco.Range.getEndPosition(change.range)),
-                    },
-                    text: change.text,
-                })),
-            });
-            this.expectSignOfLife();
-        });
     }
 
-    private expectSignOfLife() {
+    /** To be called after sending something, as a service that is gone doesn't say so. */
+    expectSignOfLife() {
         if (this.closed || this.lifeTimer !== undefined) return;
         this.lifeTimer = setTimeout(() => {
             const ping: ClangdPingMessage = {type: 'ping'};
-            this.socket.send(JSON.stringify(ping));
+            this.send(ping);
             this.lifeTimer = setTimeout(() => this.end('lost'), pongTimeoutMs);
         }, silenceBeforePingMs);
     }
@@ -227,28 +256,27 @@ class ClangdConnection {
             if (typeof resolve === 'function') resolve(message.result ?? null);
             this.pending.delete(message.id);
         } else if (message.type === 'ready') {
-            this.notify('textDocument/didOpen', {
-                textDocument: {
-                    uri: clangdDocumentUri,
-                    languageId: 'cpp',
-                    version: this.model.getVersionId(),
-                    text: this.model.getValue(),
-                },
-            });
             this.isReady = true;
+            // Before anything that waits for it, as clangd needs the documents before it is asked about them.
+            this.onReady(message.unsupportedLibraries);
             this.resolveReady(true);
-            if (message.unsupportedLibraries.length > 0) this.onUnsupportedLibraries(message.unsupportedLibraries);
+        } else if (message.type === 'files-ignored') {
+            this.onFilesIgnored(message.paths);
         } else if (message.type === 'unavailable') {
             this.end(message.reason);
         }
     }
 
-    private notify(method: string, params: object) {
-        if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({method, params}));
+    send(message: object) {
+        if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    }
+
+    notify(method: string, params: object) {
+        this.send({method, params});
     }
 
     async request(method: string, params: object, token: monaco.CancellationToken): Promise<any> {
-        if (!(await this.ready) || this.closed || token.isCancellationRequested) return null;
+        if (this.closed || token.isCancellationRequested) return null;
         const id = ++this.lastId;
         return new Promise(resolve => {
             const cancellation = token.onCancellationRequested(() => {
@@ -261,7 +289,7 @@ class ClangdConnection {
                 cancellation.dispose();
                 resolve(result);
             });
-            this.socket.send(JSON.stringify({id, method, params: {textDocument: {uri: clangdDocumentUri}, ...params}}));
+            this.send({id, method, params});
             this.expectSignOfLife();
         });
     }
@@ -274,7 +302,6 @@ class ClangdConnection {
         if (this.closed) return;
         this.closed = true;
         this.stopLifeTimer();
-        this.modelListener.dispose();
         this.resolveReady(false);
         for (const resolve of this.pending.values()) resolve(null);
         this.pending.clear();
@@ -283,13 +310,37 @@ class ClangdConnection {
     }
 }
 
-/** Code completion and hover for one editor, from a clangd that is started when the user first works in the editor. */
+/** A file of a project that is not open in an editor. */
+export type ClangdFile = {path: string; text: string};
+
+type Document = {
+    path: string;
+    editor: monaco.editor.IStandaloneCodeEditor;
+    model: monaco.editor.ITextModel;
+    listeners: monaco.IDisposable[];
+    /** Whether this is one of the documents that clangd parses with all their headers. */
+    opened: boolean;
+    lastUsed: number;
+    directives: string | null;
+    headersChanged: number;
+};
+
+/**
+ * Code completion and hover for an editor, or for all the editors of a project, from one clangd that is started when the
+ * user first works in any of them. Of a project it opens only what the user works in, since every open document costs it
+ * the time and memory of parsing all its headers. The other files it only knows the text of, for the open ones to include.
+ */
 export class ClangdClient {
     private static readonly clients = new Map<monaco.editor.ITextModel, ClangdClient>();
     private static providersRegistered = false;
 
-    private readonly model: monaco.editor.ITextModel;
-    private readonly listeners: monaco.IDisposable[];
+    private readonly documents = new Map<monaco.editor.ITextModel, Document>();
+    /** The files that aren't in an editor. */
+    private files: ClangdFile[] = [];
+    /** What the service has as text only, by path. */
+    private readonly sentFiles = new Map<string, string>();
+    private syncTimer: ReturnType<typeof setTimeout> | undefined;
+    private useCount = 0;
     private connection: ClangdConnection | null = null;
     private context: ClangdContext | null = null;
     private contextKey = '';
@@ -297,23 +348,169 @@ export class ClangdClient {
     private restartTimer: ReturnType<typeof setTimeout> | undefined;
     private waitingToRetry = false;
     private retries = 0;
-    private directives: string | null = null;
-    private directivesChanged = 0;
+    private readonly notified = new Set<string>();
 
     constructor(
         private readonly url: string,
-        private readonly editor: monaco.editor.IStandaloneCodeEditor,
         private readonly notify: (message: string) => void,
     ) {
-        this.model = editor.getModel()!;
-        ClangdClient.clients.set(this.model, this);
         ClangdClient.registerProviders();
-        this.listeners = [
-            editor.onDidFocusEditorText(() => this.connect()),
-            this.model.onDidChangeContent(() => {
-                if (editor.hasTextFocus()) this.connect();
-            }),
-        ];
+    }
+
+    addEditor(editor: monaco.editor.IStandaloneCodeEditor, path = clangdSingleFile) {
+        const model = editor.getModel()!;
+        ClangdClient.clients.set(model, this);
+        const known = this.documents.get(model);
+        if (known?.path === path) return;
+        if (known) this.removeEditor(editor);
+        ClangdClient.clients.set(model, this);
+        const document: Document = {
+            path,
+            editor,
+            model,
+            listeners: [],
+            opened: false,
+            lastUsed: 0,
+            directives: null,
+            headersChanged: 0,
+        };
+        document.listeners.push(
+            editor.onDidFocusEditorText(() => this.use(document)),
+            model.onDidChangeContent(event => this.handleChange(document, event)),
+        );
+        this.documents.set(model, document);
+        this.scheduleSync();
+        if (editor.hasTextFocus()) this.use(document);
+    }
+
+    removeEditor(editor: monaco.editor.IStandaloneCodeEditor) {
+        for (const document of this.documents.values()) {
+            if (document.editor !== editor) continue;
+            for (const listener of document.listeners) listener.dispose();
+            this.closeDocument(document);
+            this.documents.delete(document.model);
+            if (ClangdClient.clients.get(document.model) === this) ClangdClient.clients.delete(document.model);
+            this.scheduleSync();
+        }
+    }
+
+    /** All the editors and other files of a project. Can be called whenever something may have changed. */
+    setProject(editors: Map<monaco.editor.IStandaloneCodeEditor, string>, files: ClangdFile[]) {
+        for (const {editor} of [...this.documents.values()]) {
+            if (!editors.has(editor)) this.removeEditor(editor);
+        }
+        for (const [editor, path] of editors) this.addEditor(editor, path);
+        this.files = files;
+        this.scheduleSync();
+    }
+
+    private handleChange(document: Document, event: monaco.editor.IModelContentChangedEvent) {
+        const wasOpened = document.opened;
+        if (document.editor.hasTextFocus()) this.use(document);
+        if (!document.opened) {
+            this.scheduleSync();
+            return;
+        }
+        // Opening it has sent the new text.
+        if (!wasOpened) return;
+        this.connection!.notify('textDocument/didChange', {
+            textDocument: {uri: clangdUri(document.path), version: event.versionId},
+            contentChanges: event.changes.map(change => ({
+                range: {
+                    start: toLspPosition(monaco.Range.getStartPosition(change.range)),
+                    end: toLspPosition(monaco.Range.getEndPosition(change.range)),
+                },
+                text: change.text,
+            })),
+        });
+        this.connection!.expectSignOfLife();
+        this.noteHeaderChange(document);
+    }
+
+    /** The other documents may include the one that changed. */
+    private noteHeaderChange(changed?: Document) {
+        for (const document of this.documents.values()) {
+            if (document !== changed) document.headersChanged = Date.now();
+        }
+    }
+
+    /** Connects if there is no connection yet, and has clangd open the document if there is one. */
+    private use(document: Document): ClangdConnection | null {
+        document.lastUsed = ++this.useCount;
+        const connection = this.connect();
+        if (connection?.isReady) this.openDocument(document);
+        return connection;
+    }
+
+    private openDocument(document: Document) {
+        if (document.opened) return;
+        // What it includes has to be there first.
+        this.sendFiles(document);
+        for (const other of this.documents.values()) {
+            if (other.path === document.path) this.closeDocument(other);
+        }
+        const opened = [...this.documents.values()].filter(other => other.opened);
+        if (opened.length >= maxOpenDocuments) {
+            this.closeDocument(opened.reduce((oldest, other) => (other.lastUsed < oldest.lastUsed ? other : oldest)));
+        }
+        this.connection!.notify('textDocument/didOpen', {
+            textDocument: {
+                uri: clangdUri(document.path),
+                languageId: 'cpp',
+                version: document.model.getVersionId(),
+                text: document.model.getValue(),
+            },
+        });
+        document.opened = true;
+        document.directives = null;
+        this.sentFiles.delete(document.path);
+    }
+
+    /** The service keeps the text, for other files to include. */
+    private closeDocument(document: Document) {
+        if (!document.opened) return;
+        document.opened = false;
+        if (!this.connection || this.connection.closed) return;
+        this.connection.notify('textDocument/didClose', {textDocument: {uri: clangdUri(document.path)}});
+        this.sentFiles.set(document.path, document.model.getValue());
+    }
+
+    private scheduleSync() {
+        clearTimeout(this.syncTimer);
+        this.syncTimer = setTimeout(() => this.sendFiles(), syncDelayMs);
+    }
+
+    /** Sends the text of the files that aren't open in clangd, as far as it has changed. */
+    private sendFiles(aboutToOpen?: Document) {
+        if (!this.connection?.isReady || this.connection.closed) return;
+        const wanted = new Map(this.files.map(({path, text}) => [path, text]));
+        for (const document of this.documents.values()) wanted.set(document.path, document.model.getValue());
+        // The service doesn't accept these here. By path, as nothing keeps two files from having the same one.
+        for (const document of this.documents.values()) {
+            if (document.opened || document === aboutToOpen) wanted.delete(document.path);
+        }
+        const changes: ClangdProjectFile[] = [];
+        for (const path of this.sentFiles.keys()) {
+            if (!wanted.has(path) && path !== aboutToOpen?.path) changes.push({path, text: null});
+        }
+        for (const [path, text] of wanted) {
+            if (text.length <= maxFileLength && this.sentFiles.get(path) !== text) changes.push({path, text});
+        }
+        if (changes.length === 0) return;
+        for (const {path, text} of changes) {
+            if (text === null) this.sentFiles.delete(path);
+            else this.sentFiles.set(path, text);
+        }
+        // There is a limit to how many files the service takes, so first make room, and then send what others need most.
+        const sorted = _.sortBy(changes, ({path, text}) => {
+            if (text === null) return 0;
+            return /\.(c|cc|cpp|cxx)$/i.test(path) ? 2 : 1;
+        });
+        for (const files of splitFiles(sorted)) {
+            const message: ClangdFilesMessage = {type: 'files', files};
+            this.connection.send(message);
+        }
+        this.noteHeaderChange();
     }
 
     /** Null while there is no compiler that clangd could stand in for. */
@@ -328,46 +525,94 @@ export class ClangdClient {
         this.disconnect();
         clearTimeout(this.restartTimer);
         this.restartTimer = setTimeout(() => {
-            if (this.editor.hasTextFocus()) this.connect();
+            this.connectIfFocused();
         }, restartDelayMs);
+    }
+
+    private connectIfFocused() {
+        for (const document of this.documents.values()) {
+            if (document.editor.hasTextFocus()) this.use(document);
+        }
     }
 
     private connect(): ClangdConnection | null {
         if (this.connection && !this.connection.closed) return this.connection;
         if (!this.context || Date.now() < this.unavailableUntil || this.waitingToRetry) return null;
         const started = Date.now();
-        this.directives = null;
         this.connection = new ClangdConnection(
             this.url,
-            this.model,
             this.context,
-            libraries => this.notify(`Code completion doesn't know about these libraries yet: ${libraries.join(', ')}`),
+            unsupportedLibraries => this.handleReady(unsupportedLibraries),
+            () => this.notifyOnce('This project is too large for code completion to know all its files'),
             reason => {
                 if (Date.now() - started > goodSessionMs) this.retries = 0;
+                this.forgetWhatWasSent();
                 this.handleEnd(reason);
             },
         );
         return this.connection;
     }
 
+    private notifyOnce(message: string) {
+        if (this.notified.has(message)) return;
+        this.notified.add(message);
+        this.notify(message);
+    }
+
+    private handleReady(unsupportedLibraries: string[]) {
+        const latest = [...this.documents.values()].reduce<Document | undefined>(
+            (best, document) => (document.lastUsed > (best?.lastUsed ?? 0) ? document : best),
+            undefined,
+        );
+        if (latest) this.openDocument(latest);
+        if (unsupportedLibraries.length > 0) {
+            this.notify(`Code completion doesn't know about these libraries yet: ${unsupportedLibraries.join(', ')}`);
+        }
+    }
+
+    private forgetWhatWasSent() {
+        this.sentFiles.clear();
+        for (const document of this.documents.values()) document.opened = false;
+    }
+
+    private async request(document: Document, method: string, params: object, token: monaco.CancellationToken) {
+        const connection = this.connection;
+        if (!(await connection?.ready) || token.isCancellationRequested || connection !== this.connection) return null;
+        if (connection!.closed || !this.documents.has(document.model)) return null;
+        this.openDocument(document);
+        return connection!.request(method, {textDocument: {uri: clangdUri(document.path)}, ...params}, token);
+    }
+
+    private async hover(model: monaco.editor.ITextModel, position: monaco.Position, token: monaco.CancellationToken) {
+        const document = this.documents.get(model);
+        // Moving the mouse over an editor isn't working in it, so this doesn't start a clangd.
+        if (!document || !this.connection) return null;
+        return this.request(document, 'textDocument/hover', {position: toLspPosition(position)}, token);
+    }
+
     private async complete(
+        model: monaco.editor.ITextModel,
         position: monaco.Position,
         context: monaco.languages.CompletionContext,
         token: monaco.CancellationToken,
     ): Promise<LspCompletionList | null> {
+        const document = this.documents.get(model);
+        if (!document) return null;
         const params = {
             position: toLspPosition(position),
             // LSP counts these from 1, and Monaco from 0.
             context: {triggerKind: context.triggerKind + 1, triggerCharacter: context.triggerCharacter},
         };
         for (;;) {
-            const result: LspCompletionList | null | undefined = await this.connect()?.request(
+            if (!this.use(document)) return null;
+            const result: LspCompletionList | null = await this.request(
+                document,
                 'textDocument/completion',
                 params,
                 token,
             );
             if (!result) return null;
-            const isProvisional = this.mayBeReadingHeaders();
+            const isProvisional = this.mayBeReadingHeaders(document);
             if (result.items.length > 0 || !isProvisional) {
                 return {items: result.items, isIncomplete: result.isIncomplete || isProvisional};
             }
@@ -376,16 +621,16 @@ export class ClangdClient {
         }
     }
 
-    private mayBeReadingHeaders(): boolean {
-        const directives = this.model
+    private mayBeReadingHeaders(document: Document): boolean {
+        const directives = document.model
             .getLinesContent()
             .filter(line => /^\s*#/.test(line))
             .join('\n');
-        if (directives !== this.directives) {
-            this.directives = directives;
-            this.directivesChanged = Date.now();
+        if (directives !== document.directives) {
+            document.directives = directives;
+            document.headersChanged = Date.now();
         }
-        return Date.now() - this.directivesChanged < maxHeaderReadMs;
+        return Date.now() - document.headersChanged < maxHeaderReadMs;
     }
 
     private handleEnd(reason: ConnectionEnd) {
@@ -413,7 +658,7 @@ export class ClangdClient {
         clearTimeout(this.restartTimer);
         this.restartTimer = setTimeout(() => {
             this.waitingToRetry = false;
-            if (this.editor.hasTextFocus()) this.connect();
+            this.connectIfFocused();
         }, delay);
     }
 
@@ -425,20 +670,20 @@ export class ClangdClient {
     dispose() {
         clearTimeout(this.restartTimer);
         this.disconnect();
-        for (const listener of this.listeners) listener.dispose();
-        ClangdClient.clients.delete(this.model);
+        for (const {editor} of [...this.documents.values()]) this.removeEditor(editor);
+        clearTimeout(this.syncTimer);
     }
 
     private static registerProviders() {
         if (ClangdClient.providersRegistered) return;
         ClangdClient.providersRegistered = true;
-        monaco.languages.registerCompletionItemProvider('cppp', {
+        monaco.languages.registerCompletionItemProvider(clangdModes, {
             triggerCharacters: ['.', '>', ':'],
             provideCompletionItems: async (model, position, context, token) => {
                 const lineText = model.getLineContent(position.lineNumber);
                 const textBefore = lineText.substring(0, position.column - 1);
                 if (!isCompletionTrigger(textBefore, context.triggerCharacter)) return undefined;
-                const result = await ClangdClient.clients.get(model)?.complete(position, context, token);
+                const result = await ClangdClient.clients.get(model)?.complete(model, position, context, token);
                 if (!result) return undefined;
                 const word = model.getWordUntilPosition(position);
                 const range = monaco.Range.fromPositions(position.with(undefined, word.startColumn), position);
@@ -448,12 +693,9 @@ export class ClangdClient {
                 };
             },
         });
-        monaco.languages.registerHoverProvider('cppp', {
+        monaco.languages.registerHoverProvider(clangdModes, {
             provideHover: async (model, position, token) => {
-                // Moving the mouse over an editor isn't working in it, so this doesn't start a clangd.
-                const result = await ClangdClient.clients
-                    .get(model)
-                    ?.connection?.request('textDocument/hover', {position: toLspPosition(position)}, token);
+                const result = await ClangdClient.clients.get(model)?.hover(model, position, token);
                 if (!result) return undefined;
                 return {
                     contents: [{value: result.contents.value}],
