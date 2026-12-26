@@ -116,4 +116,20 @@ file:///app/example.dart:2
             'helper.dart',
         ]);
     });
+
+    it('links calls only to functions that are not hidden', () => {
+        const callToPrint = '   9407a:	e8 0d b4 ff ff                                  	call   8f48c <print>\n';
+        const objdump = DART_OBJDUMP.replace('dart:_internal', `${callToPrint}dart:_internal`);
+        const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+
+        expect(labelDefinitions).toEqual({'93ff8': 1, '940d4': 8});
+        const calls = asm.filter(line => line.text.includes('call'));
+        expect(calls.map(line => line.labels?.map(label => label.name))).toEqual([['cube'], []]);
+    });
+
+    it('keeps the link to a function when a hidden one has the same name', () => {
+        const objdump = DART_OBJDUMP.replaceAll('print', 'cube');
+        const {labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+        expect(labelDefinitions).toEqual({'93ff8': 1, '940d4': 7});
+    });
 });

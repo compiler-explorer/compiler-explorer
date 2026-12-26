@@ -54,15 +54,14 @@ export class DartAsmParser extends AsmParser {
         let func: string | null = null;
         // A program can hold several functions with the same name, so links go by the address the target starts at.
         let functionAddress = '';
+        let functionStart: number | null = null;
         let mayRemovePreviousLabel = filters.libraryCode;
 
-        function maybeRemovePreviousLabel() {
-            if (mayRemovePreviousLabel && func) {
-                const previousLabelStart = labelDefinitions[functionAddress];
-                if (previousLabelStart) {
-                    asm.splice(previousLabelStart - 1);
-                }
-            }
+        // Only a function that stays in the output gets a label definition, so that calls to the others aren't links.
+        function finishFunction() {
+            if (functionStart === null) return;
+            if (mayRemovePreviousLabel) asm.splice(functionStart);
+            else labelDefinitions[functionAddress] = functionStart + 1;
         }
 
         // Handle "error" documents.
@@ -105,18 +104,19 @@ export class DartAsmParser extends AsmParser {
 
             match = line.match(this.labelRe);
             if (match) {
-                maybeRemovePreviousLabel();
+                finishFunction();
                 mayRemovePreviousLabel = filters.libraryCode;
                 source = null;
                 func = match[2];
                 functionAddress = Number.parseInt(match[1], 16).toString(16);
+                functionStart = null;
                 if (this.isUserFunction(func)) {
+                    functionStart = asm.length;
                     asm.push({
                         text: func + ':',
                         source: null,
                         labels: labelsInLine,
                     });
-                    labelDefinitions[functionAddress] = asm.length;
                 }
                 continue;
             }
@@ -155,7 +155,7 @@ export class DartAsmParser extends AsmParser {
             }
         }
 
-        maybeRemovePreviousLabel();
+        finishFunction();
 
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 

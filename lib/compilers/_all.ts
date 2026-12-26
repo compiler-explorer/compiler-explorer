@@ -200,6 +200,7 @@ export {V8Compiler} from './v8.js';
 export {ValaCompiler} from './vala.js';
 export {VyperCompiler} from './vyper.js';
 export {WangCompiler} from './wang.js';
+export {WasiClangCompiler} from './wasi-clang.js';
 export {WasmtimeCompiler} from './wasmtime.js';
 export {Win32Compiler} from './win32.js';
 export {Win32MingWClang} from './win32-mingw-clang.js';
