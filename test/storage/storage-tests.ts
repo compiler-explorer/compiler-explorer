@@ -157,6 +157,14 @@ describe('StorageBase.handler', () => {
     it('rejects a body without state with 400', async () => {
         await request(app).post('/api/shortener').send({something: 'else'}).expect(400, 'Missing config parameter');
     });
+
+    it('rejects a body not sent as JSON with 400', async () => {
+        await request(app)
+            .post('/api/shortener')
+            .type('text/plain')
+            .send(JSON.stringify({config: {sessions: []}}))
+            .expect(400, 'Missing config parameter');
+    });
 });
 
 describe('StorageRemote.handler', () => {
@@ -190,5 +198,13 @@ describe('StorageRemote.handler', () => {
 
     it("passes on the remote's 400 for a body without state", async () => {
         await request(app).post('/api/shortener').send({something: 'else'}).expect(400, 'Missing config parameter');
+    });
+
+    it("passes on the remote's 400 for a body not sent as JSON", async () => {
+        await request(app)
+            .post('/api/shortener')
+            .type('text/plain')
+            .send(JSON.stringify({config: {sessions: []}}))
+            .expect(400, 'Missing config parameter');
     });
 });
