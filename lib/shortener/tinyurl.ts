@@ -28,6 +28,10 @@ import {BaseShortener} from './base.js';
 
 export class TinyUrlShortener extends BaseShortener {
     override async handle(req: express.Request, res: express.Response) {
+        if (!req.body?.config) {
+            res.status(400).send('Missing config parameter');
+            return;
+        }
         const url = `${req.protocol}://${req.get('host')}#${req.body.config}`;
         const tinyUrlApi = `https://tinyurl.com/api-create.php?url=${encodeURIComponent(url)}`;
         try {
