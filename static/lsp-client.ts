@@ -69,8 +69,15 @@ const languages: Partial<Record<string, LspLanguage>> = {
     },
 };
 
-export function hasLspSupport(languageId: string | undefined): languageId is string {
-    return languageId !== undefined && Object.hasOwn(languages, languageId);
+/** Where to find the language server of a language, if it has one here. */
+export function getLspUrl(languageId: string | undefined): string | undefined {
+    if (languageId === undefined || !Object.hasOwn(languages, languageId)) return undefined;
+    const configured = window.compilerExplorerOptions.lspUrls?.[languageId];
+    if (!configured) return undefined;
+    const url = new URL(configured, window.location.href);
+    if (url.protocol === 'https:') url.protocol = 'wss:';
+    else if (url.protocol === 'http:') url.protocol = 'ws:';
+    return url.href;
 }
 
 /** Whether a file of a project in the one language can be opened in the server when it is in the other. */
@@ -789,11 +796,4 @@ export class LspClient {
             },
         });
     }
-}
-
-export function getLspUrl(configured: string): string {
-    const url = new URL(configured, window.location.href);
-    if (url.protocol === 'https:') url.protocol = 'wss:';
-    else if (url.protocol === 'http:') url.protocol = 'ws:';
-    return url.href;
 }

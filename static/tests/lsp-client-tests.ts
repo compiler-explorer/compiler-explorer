@@ -27,7 +27,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
     getCMakeStandardOption,
-    hasLspSupport,
+    getLspUrl,
     isCppCompletionTrigger,
     isLspFileLanguage,
     isLspPath,
@@ -604,11 +604,24 @@ describe('language server projects', () => {
 });
 
 describe('language server languages', () => {
-    it('knows which languages have one', () => {
-        expect(hasLspSupport('c++')).toBe(true);
-        expect(hasLspSupport('rust')).toBe(false);
-        expect(hasLspSupport('constructor')).toBe(false);
-        expect(hasLspSupport(undefined)).toBe(false);
+    const setUrls = (lspUrls: Record<string, string>) => {
+        window.compilerExplorerOptions = {lspUrls} as typeof window.compilerExplorerOptions;
+    };
+
+    it('finds the server of a language', () => {
+        setUrls({'c++': '/lsp/c++/ws'});
+        expect(getLspUrl('c++')).toBe(`ws://${window.location.host}/lsp/c++/ws`);
+        setUrls({'c++': 'https://example.com/lsp/c++/ws'});
+        expect(getLspUrl('c++')).toBe('wss://example.com/lsp/c++/ws');
+    });
+
+    it('has none for languages that are not configured, or that it does not know', () => {
+        setUrls({});
+        expect(getLspUrl('c++')).toBeUndefined();
+        setUrls({rust: '/lsp/rust/ws'});
+        expect(getLspUrl('rust')).toBeUndefined();
+        expect(getLspUrl('constructor')).toBeUndefined();
+        expect(getLspUrl(undefined)).toBeUndefined();
     });
 
     it('opens the headers of a C++ project that look like C', () => {

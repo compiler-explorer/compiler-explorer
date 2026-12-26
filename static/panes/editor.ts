@@ -46,7 +46,7 @@ import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
-import {getLspUrl, hasLspSupport, LspClient} from '../lsp-client.js';
+import {getLspUrl, LspClient} from '../lsp-client.js';
 import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
@@ -2109,19 +2109,19 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     private updateLsp(): void {
         const languageId = this.currentLanguage?.id;
+        const url = getLspUrl(languageId);
         const wanted =
-            window.compilerExplorerOptions.lspUrl &&
             this.settings.enableLsp &&
             !this.isDerived &&
             // The project has one for all its files.
             !this.hub.getTree()?.hasLspFor(this.id);
-        if (!wanted || !hasLspSupport(languageId) || this.lspClient?.languageId !== languageId) {
+        if (!wanted || !url || this.lspClient?.languageId !== languageId) {
             this.lspClient?.dispose();
             this.lspClient = null;
         }
-        if (!wanted || !hasLspSupport(languageId)) return;
+        if (!wanted || !url || !languageId) return;
         if (!this.lspClient) {
-            this.lspClient = new LspClient(getLspUrl(window.compilerExplorerOptions.lspUrl), languageId, message =>
+            this.lspClient = new LspClient(url, languageId, message =>
                 this.alertSystem.notify(message, {group: 'lsp', dismissTime: 5000}),
             );
             this.lspClient.addEditor(this.editor);

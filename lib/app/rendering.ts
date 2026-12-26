@@ -59,7 +59,7 @@ const FRONTEND_INLINE_OPTION_KEYS = [
     'formatStyles',
     'doCache',
     'thirdPartyIntegrationEnabled',
-    'lspUrl',
+    'lspUrls',
     'statusTrackingEnabled',
     'compilerVersionsUrl',
     'policies',

@@ -43,7 +43,6 @@ import {LineColouring} from '../line-colouring.js';
 import {
     getCMakeStandardOption,
     getLspUrl,
-    hasLspSupport,
     isLspFileLanguage,
     isLspPath,
     LspClient,
@@ -255,24 +254,24 @@ export class Tree {
     /** Whether an editor gets its code completion from the project, rather than from a compiler of its own. */
     hasLspFor(editorId: number): boolean {
         return (
-            hasLspSupport(this.multifileService.getLanguageId()) &&
+            getLspUrl(this.multifileService.getLanguageId()) !== undefined &&
             Object.keys(this.ourCompilers).length > 0 &&
             this.multifileService.isEditorPartOfProject(editorId)
         );
     }
 
     private updateLsp() {
-        const url = window.compilerExplorerOptions.lspUrl;
         const languageId = this.multifileService.getLanguageId();
+        const url = getLspUrl(languageId);
         // With several compilers on the project, the one that was there first.
         const [first] = [...this.lspCompilers].sort(([a], [b]) => a - b);
-        const wanted = url && this.lspEnabled && first && hasLspSupport(languageId);
+        const wanted = url && this.lspEnabled && first;
         if (!wanted || this.lspClient?.languageId !== languageId) {
             this.lspClient?.dispose();
             this.lspClient = null;
         }
         if (!wanted) return;
-        this.lspClient ??= new LspClient(getLspUrl(url), languageId, message =>
+        this.lspClient ??= new LspClient(url, languageId, message =>
             this.alertSystem.notify(message, {group: 'lsp', dismissTime: 5000}),
         );
 
