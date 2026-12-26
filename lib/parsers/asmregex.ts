@@ -28,7 +28,7 @@ import * as utils from '../utils.js';
 const findQuotes = /(.*?)("(?:[^"\\]|\\.)*")(.*)/;
 
 export class AsmRegex {
-    protected labelDef: RegExp;
+    labelDef: RegExp;
 
     constructor() {
         this.labelDef = /^(?:.proc\s+)?([\w$.@]+|"[\w$.@]+"):/i;

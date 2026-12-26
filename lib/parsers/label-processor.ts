@@ -23,13 +23,14 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {AsmResultLabel, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
+import type {AsmParser} from './asm-parser.js';
 
 class FindLabelsState {
     public labelsUsed = new Set<string>();
     public weakUsages = new Map<string, Set<string>>();
     public currentLabelSet: string[] = [];
     public inLabelGroup = false;
-    public inCustomAssembly = 0;
+    public customAssemblyDepth = 0;
     public inFunction = false;
     public inNvccCode = false;
     public inVLIWpacket = false;
@@ -60,50 +61,26 @@ class FindLabelsState {
     }
 }
 
-export type LabelContext = {
-    hasOpcode: (line: string, inNvccCode?: boolean, inVLIWpacket?: boolean) => boolean;
-    checkVLIWpacket: (line: string, inVLIWpacket: boolean) => boolean;
-    labelDef: RegExp;
-    dataDefn: RegExp;
-    commentRe: RegExp;
-    instructionRe: RegExp;
-    identifierFindRe: RegExp;
-    definesGlobal: RegExp;
-    definesWeak: RegExp;
-    definesAlias: RegExp;
-    definesFunction: RegExp;
-    cudaBeginDef: RegExp;
-    startAppBlock: RegExp;
-    endAppBlock: RegExp;
-    startAsmNesting: RegExp;
-    endAsmNesting: RegExp;
-    mipsLabelDefinition: RegExp;
-    labelFindNonMips: RegExp;
-    labelFindMips: RegExp;
-    numericLocalLabelRef: RegExp;
-    startBlock: RegExp;
-    endBlock: RegExp;
-    fixLabelIndentation: (line: string) => string;
-    fixLocalLabelIndentation: (line: string) => string;
-};
-
+/** Finds the labels a parser's asm uses, going by that parser's patterns. */
 export class LabelProcessor {
-    getLabelFind(asmLines: string[], context: LabelContext): RegExp {
-        const isMips = asmLines.some(line => context.mipsLabelDefinition.test(line));
-        return isMips ? context.labelFindMips : context.labelFindNonMips;
+    constructor(private readonly parser: AsmParser) {}
+
+    getLabelFind(asmLines: string[]): RegExp {
+        const isMips = asmLines.some(line => this.parser.mipsLabelDefinition.test(line));
+        return isMips ? this.parser.labelFindMips : this.parser.labelFindNonMips;
     }
 
-    getUsedLabelsInLine(line: string, context: LabelContext): AsmResultLabel[] {
+    getUsedLabelsInLine(line: string): AsmResultLabel[] {
         const labelsInLine: AsmResultLabel[] = [];
 
         // Strip any comments
-        const instruction = line.split(context.commentRe, 1)[0];
+        const instruction = line.split(this.parser.commentRe, 1)[0];
 
         // Remove the instruction
-        const params = instruction.replace(context.instructionRe, '');
+        const params = instruction.replace(this.parser.instructionRe, '');
 
         const removedCol = instruction.length - params.length + 1;
-        params.replace(context.identifierFindRe, (symbol, target, index) => {
+        params.replace(this.parser.identifierFindRe, (symbol, target, index) => {
             const startCol = removedCol + index;
             const label: AsmResultLabel = {
                 name: symbol,
@@ -128,72 +105,69 @@ export class LabelProcessor {
         }
     }
 
-    private updateAssemblyContext(line: string, context: LabelContext, state: FindLabelsState): void {
-        const trimmedLine = line.trim();
-        if (context.startAppBlock.test(trimmedLine) || context.startAsmNesting.test(trimmedLine)) {
-            state.inCustomAssembly++;
-        } else if (context.endAppBlock.test(trimmedLine) || context.endAsmNesting.test(trimmedLine)) {
-            state.inCustomAssembly--;
-        } else if (context.startBlock.test(line)) {
+    private updateAssemblyContext(line: string, state: FindLabelsState): void {
+        const depthChange = this.parser.customAssemblyDepthChange(line.trim());
+        if (depthChange !== 0) {
+            state.customAssemblyDepth += depthChange;
+        } else if (this.parser.startBlock.test(line)) {
             state.inFunction = true;
-        } else if (context.endBlock.test(line)) {
+        } else if (this.parser.endBlock.test(line)) {
             state.inFunction = false;
             state.currentLabelSet = [];
-        } else if (context.cudaBeginDef.test(line)) {
+        } else if (this.parser.cudaBeginDef.test(line)) {
             state.inNvccCode = true;
         } else {
-            state.inVLIWpacket = context.checkVLIWpacket(line, state.inVLIWpacket);
+            state.inVLIWpacket = this.parser.checkVLIWpacket(line, state.inVLIWpacket);
         }
     }
 
-    private preprocessLine(originalLine: string, context: LabelContext, state: FindLabelsState): string {
-        return state.inCustomAssembly > 0
-            ? context.fixLabelIndentation(originalLine)
-            : context.fixLocalLabelIndentation(originalLine);
+    private preprocessLine(originalLine: string, state: FindLabelsState): string {
+        return state.customAssemblyDepth > 0
+            ? this.parser.fixLabelIndentation(originalLine)
+            : this.parser.fixLocalLabelIndentation(originalLine);
     }
 
-    private processLabelDefinition(line: string, context: LabelContext, state: FindLabelsState): void {
-        const match = line.match(context.labelDef);
+    private processLabelDefinition(line: string, state: FindLabelsState): void {
+        const match = line.match(this.parser.labelDef);
         if (match) {
             state.enterLabelGroup(match[1]);
         } else if (state.inLabelGroup) state.exitLabelGroup();
     }
 
-    private processGlobalWeakDefinitions(line: string, context: LabelContext, state: FindLabelsState): void {
+    private processGlobalWeakDefinitions(line: string, state: FindLabelsState): void {
         const match =
-            line.match(context.definesGlobal) ?? line.match(context.definesWeak) ?? line.match(context.cudaBeginDef);
+            line.match(this.parser.definesGlobal) ??
+            line.match(this.parser.definesWeak) ??
+            line.match(this.parser.cudaBeginDef);
         if (match) state.labelsUsed.add(match[1]);
 
-        const definesAlias = line.match(context.definesAlias);
+        const definesAlias = line.match(this.parser.definesAlias);
         if (definesAlias) state.definingAlias = definesAlias[1];
     }
 
     private processLabelUsages(
         line: string,
-        context: LabelContext,
         state: FindLabelsState,
         filterDirectives: boolean,
         labelFind: RegExp,
     ): void {
-        const definesFunction = line.match(context.definesFunction);
+        const definesFunction = line.match(this.parser.definesFunction);
         if (!definesFunction && (!line || line[0] === '.')) return;
 
-        const match = this.findLabelsInLine(line, context, labelFind);
+        const match = this.findLabelsInLine(line, labelFind);
         if (match.length === 0) return;
 
-        if (!filterDirectives || context.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) || definesFunction) {
+        const isDataDefinition = this.parser.dataDefn.test(line);
+        if (
+            !filterDirectives ||
+            definesFunction ||
+            this.parser.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) ||
+            (isDataDefinition && state.inFunction)
+        ) {
             for (const label of match) state.labelsUsed.add(label);
-        } else {
-            const isDataDefinition = context.dataDefn.test(line);
-            const isOpcode = context.hasOpcode(line, state.inNvccCode, state.inVLIWpacket);
-            if (isDataDefinition || isOpcode) {
-                if (state.inFunction && isDataDefinition) {
-                    for (const label of match) state.labelsUsed.add(label);
-                } else {
-                    for (const currentLabel of state.currentLabelSet) {
-                        for (const label of match) state.markWeak(currentLabel, label);
-                    }
-                }
+        } else if (isDataDefinition) {
+            for (const currentLabel of state.currentLabelSet) {
+                for (const label of match) state.markWeak(currentLabel, label);
             }
         }
     }
@@ -203,9 +177,9 @@ export class LabelProcessor {
      * referred to as `1f` or `1b`, which the label finders do not match because they only accept
      * names starting with a letter, a dot or an underscore. Those references name the label `1`.
      */
-    private findLabelsInLine(line: string, context: LabelContext, labelFind: RegExp): string[] {
+    private findLabelsInLine(line: string, labelFind: RegExp): string[] {
         const labels = line.match(labelFind) ?? [];
-        const localRefs = line.match(context.numericLocalLabelRef);
+        const localRefs = line.match(this.parser.numericLocalLabelRef);
         if (!localRefs) return labels;
         return [...labels, ...localRefs.map(ref => ref.slice(0, -1))];
     }
@@ -224,30 +198,20 @@ export class LabelProcessor {
         for (const label of new Set(state.labelsUsed)) recurseMarkUsed(label);
     }
 
-    findUsedLabels(asmLines: string[], filterDirectives: boolean, context: LabelContext): Set<string> {
+    findUsedLabels(asmLines: string[], filterDirectives: boolean): Set<string> {
         const state = new FindLabelsState();
-        const labelFind = this.getLabelFind(asmLines, context);
+        const labelFind = this.getLabelFind(asmLines);
 
         for (const originalLine of asmLines) {
-            this.updateAssemblyContext(originalLine, context, state);
-            const line = this.preprocessLine(originalLine, context, state);
+            this.updateAssemblyContext(originalLine, state);
+            const line = this.preprocessLine(originalLine, state);
 
-            this.processLabelDefinition(line, context, state);
-            this.processGlobalWeakDefinitions(line, context, state);
-            this.processLabelUsages(line, context, state, filterDirectives, labelFind);
+            this.processLabelDefinition(line, state);
+            this.processGlobalWeakDefinitions(line, state);
+            this.processLabelUsages(line, state, filterDirectives, labelFind);
         }
 
         this.resolveWeakUsages(state);
         return state.labelsUsed;
-    }
-
-    isLabelUsed(labelName: string, usedLabels: Set<string>, match: RegExpMatchArray, line: string): boolean {
-        return usedLabels.has(labelName) && (match[0] !== line || (match[2] !== undefined && match[2].trim() !== '.'));
-    }
-
-    shouldFilterLabel(match: RegExpMatchArray, line: string, labelsUsed: Set<string>, filtersLabels: boolean): boolean {
-        if (!filtersLabels) return false;
-
-        return !labelsUsed.has(match[1]) && match[0] === line && (match[2] === undefined || match[2].trim() === '.');
     }
 }
