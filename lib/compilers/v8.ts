@@ -22,12 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import {V8AsmParser} from '../parsers/asm-parser-v8.js';
+import * as utils from '../utils.js';
 
 export class V8Compiler extends BaseCompiler {
     static get key() {
@@ -60,5 +65,14 @@ export class V8Compiler extends BaseCompiler {
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
         return [];
+    }
+
+    override async processAsm(result: CompilationResult, filters: ParseFiltersAndOutputOptions) {
+        const filename = unwrap(result.inputFilename);
+        const script = await fs.readFile(filename, 'utf8');
+        return new V8AsmParser(this.compilerProps, utils.maskRootdir(filename), script).process(
+            result.asm as string,
+            filters,
+        );
     }
 }
