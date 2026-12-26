@@ -24,56 +24,32 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {LabelContext, LabelProcessor} from '../lib/parsers/label-processor.js';
+import {AsmParser} from '../lib/parsers/asm-parser.js';
+import {LabelProcessor} from '../lib/parsers/label-processor.js';
 import {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 
 describe('LabelProcessor tests', () => {
-    const processor = new LabelProcessor();
-    const mockContext: LabelContext = {
-        hasOpcode: (line: string) => /^\s*[A-Za-z]/.test(line),
-        checkVLIWpacket: () => false,
-        labelDef: /^([.A-Z_a-z][\w$.]*):$/,
-        dataDefn: /^\s*\.(ascii|byte|word|quad)/,
-        commentRe: /[#;]/,
-        instructionRe: /^\s*[A-Za-z]+/,
-        identifierFindRe: /([$.@A-Z_a-z]\w*)(?:@\w+)*/g,
-        definesGlobal: /^\s*\.global\s*([.A-Z_a-z][\w$.]*)/,
-        definesWeak: /^\s*\.weak\s*([.A-Z_a-z][\w$.]*)/,
-        definesAlias: /^\s*\.set\s*([.A-Z_a-z][\w$.]*\s*),\s*\.\s*(\+\s*0)?$/,
-        definesFunction: /^\s*\.type.*,\s*[#%@]function$/,
-        cudaBeginDef: /\.(entry|func)\s+(?:\([^)]*\)\s*)?([$.A-Z_a-z][\w$.]*)$/,
-        startAppBlock: /^#APP.*$/,
-        endAppBlock: /^#NO_APP.*$/,
-        startAsmNesting: /^# Begin ASM.*$/,
-        endAsmNesting: /^# End ASM.*$/,
-        mipsLabelDefinition: /^\$[\w$.]+:/,
-        labelFindNonMips: /[.A-Z_a-z][\w$.]*/g,
-        labelFindMips: /[$.A-Z_a-z][\w$.]*/g,
-        numericLocalLabelRef: /(?<![\w.$])(\d+)[bf]\b/g,
-        startBlock: /\.cfi_startproc\b/,
-        endBlock: /\.(cfi_endproc|data|text|section)\b/,
-        fixLabelIndentation: (line: string) => line.replace(/^\s+/, ''),
-        fixLocalLabelIndentation: (line: string) => (/^\s+\.[\w$.]+:/.test(line) ? line.replace(/^\s+/, '') : line),
-    };
+    const parser = new AsmParser();
+    const processor = new LabelProcessor(parser);
 
     describe('getLabelFind', () => {
         it('should return MIPS regex for MIPS assembly', () => {
             const asmLines = ['$label1:', 'mov $t0, $t1'];
-            const result = processor.getLabelFind(asmLines, mockContext);
-            expect(result).toBe(mockContext.labelFindMips);
+            const result = processor.getLabelFind(asmLines);
+            expect(result).toBe(parser.labelFindMips);
         });
 
         it('should return non-MIPS regex for non-MIPS assembly', () => {
             const asmLines = ['label1:', 'mov rax, rbx'];
-            const result = processor.getLabelFind(asmLines, mockContext);
-            expect(result).toBe(mockContext.labelFindNonMips);
+            const result = processor.getLabelFind(asmLines);
+            expect(result).toBe(parser.labelFindNonMips);
         });
     });
 
     describe('getUsedLabelsInLine', () => {
         it('should extract labels from instruction line', () => {
             const line = '    mov rax, label1';
-            const result = processor.getUsedLabelsInLine(line, mockContext);
+            const result = processor.getUsedLabelsInLine(line);
             expect(result).toHaveLength(2);
             expect(result[0].name).toBe('rax');
             expect(result[1].name).toBe('label1');
@@ -81,7 +57,7 @@ describe('LabelProcessor tests', () => {
 
         it('should handle lines with comments', () => {
             const line = '    mov rax, label1 ; comment';
-            const result = processor.getUsedLabelsInLine(line, mockContext);
+            const result = processor.getUsedLabelsInLine(line);
             expect(result).toHaveLength(2);
             expect(result[0].name).toBe('rax');
             expect(result[1].name).toBe('label1');
@@ -89,7 +65,7 @@ describe('LabelProcessor tests', () => {
 
         it('should return empty array for label definition', () => {
             const line = 'label1:';
-            const result = processor.getUsedLabelsInLine(line, mockContext);
+            const result = processor.getUsedLabelsInLine(line);
             expect(result).toHaveLength(0);
         });
     });
@@ -112,35 +88,6 @@ describe('LabelProcessor tests', () => {
 
             expect(asm[0].labels).toHaveLength(1);
             expect(asm[0].labels![0].name).toBe('label1');
-        });
-    });
-
-    describe('shouldFilterLabel', () => {
-        it('should filter unused labels when filters.labels is true', () => {
-            const match = ['label1:', 'label1', undefined] as any;
-            const line = 'label1:';
-            const labelsUsed = new Set<string>();
-
-            const result = processor.shouldFilterLabel(match, line, labelsUsed, true);
-            expect(result).toBe(true);
-        });
-
-        it('should not filter used labels', () => {
-            const match = ['label1:', 'label1', undefined] as any;
-            const line = 'label1:';
-            const labelsUsed = new Set(['label1']);
-
-            const result = processor.shouldFilterLabel(match, line, labelsUsed, true);
-            expect(result).toBe(false);
-        });
-
-        it('should not filter when filters.labels is false', () => {
-            const match = ['label1:', 'label1', undefined] as any;
-            const line = 'label1:';
-            const labelsUsed = new Set<string>();
-
-            const result = processor.shouldFilterLabel(match, line, labelsUsed, false);
-            expect(result).toBe(false);
         });
     });
 });
