@@ -39,7 +39,13 @@ import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
-import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
+import {
+    describeRequestStatus,
+    executionStatusWording,
+    RequestProgress,
+    reportMissingCompiler,
+    StatusWording,
+} from '../compiler-service.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
@@ -266,6 +272,9 @@ export class Executor extends Pane<ExecutorState> {
         const result = await this.hub.compilerService.processFromLangAndCompiler(langId, compilerId);
         this.compiler = result?.compiler ?? null;
         this.currentLangId = result?.langId ?? '';
+        if (this.compiler && result?.missingCompilerId) {
+            reportMissingCompiler(this.alertSystem, result.missingCompilerId, this.compiler);
+        }
         await this.updateLibraries();
     }
 
