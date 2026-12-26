@@ -99,6 +99,19 @@ objdumper=objdump
 
 _Note that the 32 bit version of MingW does not support 64 bit binaries._
 
+## Using the EDG frontend (`/BE`)
+
+`cl.exe /BE` checks code with EDG instead of MSVC's own frontend. It needs `cpfe.dll`, which Visual Studio installs
+with the IDE in `Common7\IDE\VC\vcpackages` rather than with the toolset. A developer command prompt puts that
+directory on the PATH, but Compiler Explorer doesn't run `cl.exe` from one, so add it to `extraPath` in your properties
+file:
+
+```
+extraPath=C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/VC/vcpackages
+```
+
+`/BE` only checks the code: you get EDG's diagnostics, but no assembly.
+
 ## Running a Production Build
 
 For a production deployment, you'll want to build a distribution package and run it with more control over node parameters.
