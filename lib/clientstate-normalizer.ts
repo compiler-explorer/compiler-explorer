@@ -312,13 +312,8 @@ export class ClientStateNormalizer {
                     const session = this.normalized.findOrCreateSession(id);
                     session.language = lang;
                     const output = upstream?.output ?? 'handoff';
-                    if (output === 'displayed') session.upstreamOutput = output;
-                    this.derivedEditors.set(
-                        id,
-                        (output === 'handoff' || output === 'displayed') && isPaneId(upstream?.compiler)
-                            ? upstream.compiler
-                            : null,
-                    );
+                    if (output !== 'handoff') session.upstreamOutput = output;
+                    this.derivedEditors.set(id, isPaneId(upstream?.compiler) ? upstream.compiler : null);
                     break;
                 }
                 case 'codeEditor': {

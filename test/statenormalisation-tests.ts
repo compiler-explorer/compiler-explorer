@@ -204,7 +204,7 @@ describe('Normalizing clientstate', () => {
         expect(downstream[0].compilers.map(compiler => compiler.id)).toEqual(['g142']);
     });
 
-    it('Should leave out derived editors whose upstream is missing, a cycle or not a hand-off', () => {
+    it('Should leave out derived editors whose upstream is missing or a cycle, and keep any output they name', () => {
         const normalizer = new ClientStateNormalizer();
         normalizer.fromGoldenLayout(
             chainLayout(
@@ -218,7 +218,8 @@ describe('Normalizing clientstate', () => {
         );
 
         expect(normalizer.normalized.sessions.map(session => session.id)).toEqual([1]);
-        expect(normalizer.normalized.sessions[0].compilers[0].downstream!.length).toEqual(1);
+        const downstream = normalizer.normalized.sessions[0].compilers[0].downstream!;
+        expect(downstream.map(session => session.upstreamOutput)).toEqual([undefined, 'other']);
     });
 
     it("Should keep that a derived editor takes the upstream's displayed asm, through a layout and back", () => {

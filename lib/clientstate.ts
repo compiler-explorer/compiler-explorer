@@ -392,7 +392,7 @@ export type ClientStateSessionJson = {
     compilers?: ClientStateCompilerJson[];
     executors?: ClientStateExecutorJson[];
     filename?: string;
-    upstreamOutput?: 'displayed';
+    upstreamOutput?: string;
 };
 
 export class ClientStateSession {
@@ -407,8 +407,11 @@ export class ClientStateSession {
     filename: string | undefined = undefined;
     /** For a layout only: the compiler whose hand-off is this session's source. */
     upstream?: ClientStateCompiler;
-    /** For a downstream session: `'displayed'` when its source is the upstream's asm as shown, not its hand-off. */
-    upstreamOutput?: 'displayed';
+    /**
+     * For a downstream session: which output of the upstream it takes when not the hand-off, e.g. `'displayed'` for its
+     * asm as shown. A link from a newer site may name one this site doesn't know, which the editor then says.
+     */
+    upstreamOutput?: string;
 
     constructor(jsondata?: ClientStateSessionJson) {
         if (jsondata) this.fromJsonData(jsondata);
@@ -439,7 +442,7 @@ export class ClientStateSession {
             }
         }
 
-        if (jsondata.upstreamOutput === 'displayed') this.upstreamOutput = 'displayed';
+        if (typeof jsondata.upstreamOutput === 'string') this.upstreamOutput = jsondata.upstreamOutput;
 
         if (jsondata.filename !== undefined) {
             this.filename = jsondata.filename;

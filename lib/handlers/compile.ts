@@ -842,6 +842,8 @@ export class CompileHandler implements ICompileHandler {
         // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
         if (displayed) {
             parsed.filters = {...parsed.filters, demangle: false};
+            // A hand-off editor on the same pane may have asked for one, which this has no use for.
+            delete parsed.backendOptions.produceHandoff;
             const result = await CompileHandler.compileParsed(
                 env,
                 compiler,
