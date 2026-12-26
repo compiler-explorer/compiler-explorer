@@ -25,12 +25,14 @@
 import {saveAs} from 'file-saver';
 import {Container, Header, Tab} from 'golden-layout';
 import $ from 'jquery';
+import type * as monaco from 'monaco-editor';
 import TomSelect from 'tom-select';
 import _ from 'underscore';
 
 import {assert, unwrap, unwrapString} from '../../shared/assert.js';
 import type {BuildSystemId, TreeBuildSystem} from '../../shared/build-systems.js';
 import {escapeHTML} from '../../shared/common-utils.js';
+import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import * as Components from '../components.js';
@@ -38,6 +40,14 @@ import {createDragSource} from '../components.js';
 import {EventHub} from '../event-hub.js';
 import {Hub} from '../hub.js';
 import {LineColouring} from '../line-colouring.js';
+import {
+    getCMakeStandardOption,
+    getLspUrl,
+    isLspFileLanguage,
+    isLspPath,
+    LspClient,
+    type LspFile,
+} from '../lsp-client.js';
 import {MultifileFile, MultifileService, MultifileServiceState} from '../multifile-service.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
@@ -45,6 +55,7 @@ import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {PaneRenaming} from '../widgets/pane-renaming.js';
+import type {Compiler} from './compiler.js';
 
 export interface TreeState extends MultifileServiceState {
     id: number;
@@ -91,6 +102,9 @@ export class Tree {
     paneName: string | undefined;
     private readonly paneRenaming: PaneRenaming;
     private unguardClosing?: () => void;
+    private lspClient: LspClient | null = null;
+    private readonly lspCompilers: Map<number, {compiler: CompilerInfo; options: string}> = new Map();
+    private lspEnabled = false;
 
     constructor(hub: Hub, container: Container, state: TreeState) {
         this.id = state.id || hub.nextTreeId();
@@ -217,6 +231,74 @@ export class Tree {
         this.container.setState(state);
 
         this.updateButtons(state);
+        this.updateLsp();
+    }
+
+    private onCompiler(
+        compilerId: number,
+        compiler: CompilerInfo | null,
+        options: string,
+        editorId: number,
+        treeId: number,
+    ) {
+        if (compiler && treeId === this.id) this.lspCompilers.set(compilerId, {compiler, options});
+        else this.lspCompilers.delete(compilerId);
+        this.updateLsp();
+    }
+
+    private onLspSettingChange(newSettings: SiteSettings) {
+        this.lspEnabled = newSettings.enableLsp;
+        this.updateLsp();
+    }
+
+    /** Whether an editor gets its code completion from the project, rather than from a compiler of its own. */
+    hasLspFor(editorId: number): boolean {
+        return (
+            getLspUrl(this.multifileService.getLanguageId()) !== undefined &&
+            Object.keys(this.ourCompilers).length > 0 &&
+            this.multifileService.isEditorPartOfProject(editorId)
+        );
+    }
+
+    private updateLsp() {
+        const languageId = this.multifileService.getLanguageId();
+        const url = getLspUrl(languageId);
+        // With several compilers on the project, the one that was there first.
+        const [first] = [...this.lspCompilers].sort(([a], [b]) => a - b);
+        const wanted = url && this.lspEnabled && first;
+        if (!wanted || this.lspClient?.languageId !== languageId) {
+            this.lspClient?.dispose();
+            this.lspClient = null;
+        }
+        if (!wanted) return;
+        this.lspClient ??= new LspClient(url, languageId, message =>
+            this.alertSystem.notify(message, {group: 'lsp', dismissTime: 5000}),
+        );
+
+        const editors = new Map<monaco.editor.IStandaloneCodeEditor, string>();
+        const files: LspFile[] = [];
+        let cmakeText = this.getCmakeArgs();
+        this.multifileService.forEachFile((file: MultifileFile) => {
+            if (!file.isIncluded || !isLspPath(file.filename)) return;
+            const editor = file.isOpen ? this.hub.getEditorById(file.editorId) : undefined;
+            const langId = editor?.currentLanguage?.id ?? file.langId;
+            if (langId === 'cmake') cmakeText += `\n${this.multifileService.getFileContents(file)}`;
+            else if (editor && isLspFileLanguage(languageId, langId)) editors.set(editor.editor, file.filename);
+            else files.push({path: file.filename, text: this.multifileService.getFileContents(file)});
+        });
+        this.lspClient.setProject(editors, files);
+
+        const [paneId, {compiler, options}] = first;
+        const pane: Compiler | undefined = _.find(
+            this.container.layoutManager.root.getComponentsByName('compiler'),
+            component => component.id === paneId,
+        );
+        const standard = this.multifileService.getBuildSystem() === 'cmake' && getCMakeStandardOption(cmakeText);
+        this.lspClient.setContext({
+            compiler: compiler.id,
+            options: standard ? `${standard} ${options}` : options,
+            libraries: pane?.getSelectedLibraries() ?? [],
+        });
     }
 
     private paneRenamedExternally() {
@@ -241,6 +323,12 @@ export class Tree {
         this.eventHub.on('compilerClose', this.onCompilerClose, this);
 
         this.eventHub.on('compileResult', this.onCompileResponse, this);
+
+        this.eventHub.on('compiler', this.onCompiler, this);
+        // A change of libraries is only announced by the compilation it causes.
+        this.eventHub.on('compiling', this.updateLsp, this);
+        this.eventHub.on('settingsChange', this.onLspSettingChange, this);
+        this.lspEnabled = this.settings.enableLsp;
 
         this.cmakeArgsInput.on('change', this.updateCMakeArgs.bind(this));
         this.customOutputFilenameInput.on('change', this.updateCustomOutputFilename.bind(this));
@@ -347,6 +435,8 @@ export class Tree {
     private onCompilerClose(compilerId: number, treeId: number | boolean) {
         if (treeId === this.id) {
             delete this.ourCompilers[compilerId];
+            this.lspCompilers.delete(compilerId);
+            this.updateLsp();
         }
     }
 
@@ -851,6 +941,7 @@ export class Tree {
 
     private close() {
         this.unguardClosing?.();
+        this.lspClient?.dispose();
         this.eventHub.unsubscribe();
         this.eventHub.emit('treeClose', this.id);
         this.hub.removeTree(this.id);

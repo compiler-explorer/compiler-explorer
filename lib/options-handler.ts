@@ -131,6 +131,7 @@ export type ClientOptionsType = {
     pageloadUrl: string;
     benchmarkWarning: string;
     benchmarkPerfEvents: string[];
+    lspUrls: Partial<Record<LanguageKey, string>>;
     explainApiEndpoint: string;
 };
 
@@ -243,6 +244,7 @@ export class ClientOptionsHandler implements ClientOptionsSource {
             benchmarkPerfEvents: ceProps<string>('benchmarkPerfEvents', '')
                 .split(':')
                 .filter(event => event !== ''),
+            lspUrls: _.pick(this.compilerProps(languages, 'lspUrl', ''), url => url !== ''),
         };
         // Replaced with real values by the first setCompilers() call, which
         // always happens before the server starts listening.
