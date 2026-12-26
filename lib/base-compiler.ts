@@ -649,10 +649,8 @@ export class BaseCompiler {
 
         try {
             const cached = await this.env.compilerCacheGet(key);
-            if (cached) {
-                if (!exec.hasNsjailPermissionsIssue(cached)) return cached;
-                logger.info(`Throwing out faulty cached result with nsjail permissions issue for ${compiler}`);
-            }
+            // No check for nsjail permission failures: exec.ts never marks those as cacheable.
+            if (cached) return cached;
 
             return unwrap(
                 await this.env.enqueue(async () => {
