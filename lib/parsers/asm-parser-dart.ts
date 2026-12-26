@@ -46,15 +46,14 @@ export class DartAsmParser extends AsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | null = null;
         let func: string | null = null;
-        let mayRemovePreviousLabel = filters.libraryCode;
+        let functionStart: number | null = null;
+        let isLibraryFunction = filters.libraryCode;
 
-        function maybeRemovePreviousLabel() {
-            if (mayRemovePreviousLabel && func) {
-                const previousLabelStart = labelDefinitions[func];
-                if (previousLabelStart) {
-                    asm.splice(previousLabelStart - 1);
-                }
-            }
+        // Only a function that stays in the output gets a label definition, so that calls to the others aren't links.
+        function finishFunction() {
+            if (func === null || functionStart === null) return;
+            if (isLibraryFunction) asm.splice(functionStart);
+            else labelDefinitions[func] = functionStart + 1;
         }
 
         // Handle "error" documents.
@@ -69,7 +68,7 @@ export class DartAsmParser extends AsmParser {
         }
 
         for (const line of asmLines) {
-            if (asm.length >= this.maxAsmLines && !mayRemovePreviousLabel) {
+            if (asm.length >= this.maxAsmLines && !isLibraryFunction) {
                 if (asm.length === this.maxAsmLines) {
                     asm.push(truncatedLine());
                 }
@@ -85,23 +84,24 @@ export class DartAsmParser extends AsmParser {
                     line: Number.parseInt(match.groups.line, 10),
                     mainsource,
                 };
-                if (mainsource || this.isProgramFile(file)) mayRemovePreviousLabel = false;
+                if (mainsource || this.isProgramFile(file)) isLibraryFunction = false;
                 continue;
             }
 
             match = line.match(this.labelRe);
             if (match) {
-                maybeRemovePreviousLabel();
-                mayRemovePreviousLabel = filters.libraryCode;
+                finishFunction();
+                isLibraryFunction = filters.libraryCode;
                 source = null;
                 func = match[2];
+                functionStart = null;
                 if (this.isUserFunction(func)) {
+                    functionStart = asm.length;
                     asm.push({
                         text: func + ':',
                         source: null,
                         labels: [],
                     });
-                    labelDefinitions[func] = asm.length;
                 }
                 continue;
             }
@@ -117,7 +117,7 @@ export class DartAsmParser extends AsmParser {
             }
         }
 
-        maybeRemovePreviousLabel();
+        finishFunction();
 
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 
