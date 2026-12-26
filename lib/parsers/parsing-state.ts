@@ -57,3 +57,40 @@ export class ParsingState {
         this.prevLabel = '';
     }
 }
+
+/** Everything the parser keeps track of while it looks for the labels that some text output uses. */
+export class FindLabelsState {
+    public labelsUsed = new Set<string>();
+    public weakUsages = new Map<string, Set<string>>();
+    public currentLabelSet: string[] = [];
+    public inLabelGroup = false;
+    public customAssemblyDepth = 0;
+    public inFunction = false;
+    public inNvccCode = false;
+    public inVLIWpacket = false;
+    public definingAlias: string | undefined;
+
+    markWeak(fromLabel: string, toLabel: string): void {
+        const usageSet = this.weakUsages.get(fromLabel) ?? new Set<string>();
+        if (!this.weakUsages.has(fromLabel)) this.weakUsages.set(fromLabel, usageSet);
+        usageSet.add(toLabel);
+    }
+
+    enterLabelGroup(label: string): void {
+        if (this.inLabelGroup) {
+            this.currentLabelSet.push(label);
+        } else {
+            this.currentLabelSet = [label];
+        }
+        this.inLabelGroup = true;
+
+        if (this.definingAlias) {
+            this.markWeak(this.definingAlias, label);
+        }
+    }
+
+    exitLabelGroup(): void {
+        this.inLabelGroup = false;
+        this.definingAlias = undefined;
+    }
+}
