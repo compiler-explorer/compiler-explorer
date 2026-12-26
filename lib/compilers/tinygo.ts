@@ -24,7 +24,11 @@
 
 import path from 'node:path';
 
-import type {ExecutionOptionsWithEnv, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    CompilerBackendOptions,
+    ExecutionOptionsWithEnv,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -79,7 +83,7 @@ export class TinyGoCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         // TinyGo is LLVM-based and always produces a binary — force binary mode
         // to avoid the base compiler adding -S (which TinyGo doesn't understand).

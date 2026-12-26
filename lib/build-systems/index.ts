@@ -24,6 +24,7 @@
 
 import {type BuildSystemId, isBuildSystemId} from '../../shared/build-systems.js';
 import {splitArguments} from '../../shared/common-utils.js';
+import {type CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import type {BuildSystemDriver} from './build-system.interfaces.js';
 import {CargoBuildSystem} from './cargo.js';
 import {CMakeBuildSystem} from './cmake.js';
@@ -58,6 +59,6 @@ export function getBuildSystem(id: string): BuildSystemDriver | undefined {
  * The arguments the user gave the build system. `cmakeArgs` is the original name for this and is still what the
  * frontend sends and what shared links contain, so it stays supported.
  */
-export function getBuildSystemArgs(backendOptions: Record<string, any>): string[] {
+export function getBuildSystemArgs(backendOptions: CompilerBackendOptions): string[] {
     return splitArguments(backendOptions.buildSystemArgs ?? backendOptions.cmakeArgs);
 }

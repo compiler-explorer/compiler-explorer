@@ -27,6 +27,7 @@ import _ from 'underscore';
 import {
     ActiveTool,
     BypassCache,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -84,7 +85,7 @@ export class FakeCompiler {
     compile(
         source: string,
         options: string[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         filters: ParseFiltersAndOutputOptions,
         bypassCache: BypassCache,
         tools: ActiveTool[],

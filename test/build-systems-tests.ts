@@ -57,7 +57,8 @@ import {
     isBuildSystemId,
     isManifestLanguageId,
 } from '../shared/build-systems.js';
-import {BypassCache} from '../types/compilation/compilation.interfaces.js';
+import {BypassCache, CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType, ConfiguredOverrideEnv} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
 
@@ -86,11 +87,11 @@ function makeCompiler(env: CompilationEnvironment, info: Partial<CompilerInfo> =
 }
 
 /** An `env` compiler override, as the overrides widget produces. */
-function envOverride(vars: Record<string, string>) {
-    return {name: 'env', values: Object.entries(vars).map(([name, value]) => ({name, value}))};
+function envOverride(vars: Record<string, string>): ConfiguredOverrideEnv {
+    return {name: CompilerOverrideType.env, values: Object.entries(vars).map(([name, value]) => ({name, value}))};
 }
 
-function makeParsedRequest(backendOptions: Record<string, any> = {}): ParsedRequest {
+function makeParsedRequest(backendOptions: CompilerBackendOptions = {}): ParsedRequest {
     return {
         source: 'project(test)',
         options: [],
@@ -1351,7 +1352,7 @@ describe('Project build cache key', () => {
         }
     }
 
-    async function executableHash(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+    async function executableHash(supportsDarkBackgroundColours: boolean, backendOptions: CompilerBackendOptions) {
         const env = makeCompilationEnvironment({languages, props: {make: '/usr/bin/make'}});
         const compiler = makeCompiler(env, {supportsDarkBackgroundColours});
         const getExecutableHash = vi.spyOn(env, 'getExecutableHash');

@@ -30,6 +30,7 @@ import {Counter, Histogram} from '@prometheus-io/client';
 
 import {
     CompilationResult,
+    CompilerBackendOptions,
     FiledataPair,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -55,7 +56,7 @@ export type RemoteCompilationRequest = {
     compilerId: string;
     source: string;
     options: any;
-    backendOptions: any;
+    backendOptions: CompilerBackendOptions;
     filters: any;
     bypassCache: any;
     tools: any;
