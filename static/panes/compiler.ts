@@ -37,6 +37,7 @@ import {
     CompilationResult,
     FiledataPair,
     GccDumpFlags,
+    type UpstreamOutput,
 } from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
@@ -609,6 +610,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.addNewPaneButton(this.handoffButton, createDerivedEditor);
         this.addOnOutputButton(this.domRoot.find('.compile-output'), Components.getCompiler);
         this.addOnOutputButton(this.domRoot.find('.execute-output'), Components.getExecutor);
+        this.addNewPaneButton(this.domRoot.find('.analyse-output'), () =>
+            Components.getCompiler(this.openOutputEditor('analysis', 'displayed'), 'analysis'),
+        );
 
         this.initToolButtons();
 
@@ -1591,11 +1595,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     /** The id of the editor that shows this compiler's output, which opens behind this pane if it isn't open. */
-    private openOutputEditor(lang: string): number {
-        const open = this.hub.derivedEditorId(this.id);
+    private openOutputEditor(lang: string, output: UpstreamOutput = 'handoff'): number {
+        const open = this.hub.derivedEditorId(this.id, output);
         if (open !== undefined) return open;
         const id = this.hub.nextEditorId();
-        const editor = Components.getDerivedEditor(this.id, lang);
+        const editor = Components.getDerivedEditor(this.id, lang, output);
         const stack = this.container.parent.parent;
         stack.addChild({...editor, componentState: {...editor.componentState, id}});
         stack.setActiveContentItem(this.container.parent);
@@ -2251,6 +2255,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
         this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
+        // Our server takes the asm from the same request, which it can't for another environment's compiler.
+        this.domRoot
+            .find('.analyse-output')
+            .toggle(!this.compiler.remote && 'analysis' in languagesService.getLanguagesOrFail());
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,

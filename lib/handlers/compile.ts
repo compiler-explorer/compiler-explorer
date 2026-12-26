@@ -707,7 +707,8 @@ export class CompileHandler implements ICompileHandler {
 
     /**
      * Compiles a parsed request, first resolving the `upstream` it names, if any: the main file of that compile's
-     * hand-off is the source, and its other files follow the request's own. The upstream is compiled as its own request
+     * hand-off is the source, and its other files follow the request's own. Or, for `output: 'displayed'`, the
+     * upstream's asm as its request shows it. The upstream is compiled as its own request
      * asked, so it is usually a cache hit. The cache key holds the resolved text, not the upstream's request, so a newer
      * upstream compiler can't leave the result stale, and upstreams that hand on the same text share it.
      */
@@ -828,12 +829,30 @@ export class CompileHandler implements ICompileHandler {
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
         const name = compiler.getInfo().name;
-        if (!canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
+        const displayed = upstream.output === 'displayed';
+        if (!displayed && !canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
         let parsed: ParsedRequest;
         try {
             parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
         } catch (error) {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
+        }
+        // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
+        // labels an assembler or analyser can read.
+        if (displayed) {
+            parsed.filters = {...parsed.filters, demangle: false};
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypassCache,
+                depth + 1,
+            );
+            if (result.code !== 0) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            const asm = result.asm ?? [];
+            return {main: typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'), others: []};
         }
         parsed.backendOptions.produceHandoff = true;
         const handOn = async (bypass: BypassCache) => {

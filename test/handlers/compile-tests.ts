@@ -819,6 +819,35 @@ describe('Compiler tests', () => {
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
         });
 
+        it("takes the upstream's displayed asm, from any compiler, with no hand-off", async () => {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        lang: 'a',
+                        fakeResult: {code: 0, asm: [{text: 'square:'}, {text: '  ret'}]},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'analysis', fakeResult: {code: 0}},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'analysis',
+                    source: '',
+                    options: {compilerOptions: {upstream: {...upstream, output: 'displayed'}}},
+                })
+                .expect(200);
+            expect(res.body.input.source).toEqual('square:\n  ret');
+            expect(upstreamCompile.mock.lastCall?.[2]).not.toHaveProperty('produceHandoff');
+            expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({demangle: false});
+        });
+
         it('resolves the upstream for a remote compiler, and sends it the result', async () => {
             vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
             vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
