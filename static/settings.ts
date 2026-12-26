@@ -51,7 +51,7 @@ export interface SiteSettings {
     defaultLanguage?: LanguageKey;
     autoDelayBeforeCompile: boolean;
     delayAfterChange: number;
-    enableClangd: boolean;
+    enableLsp: boolean;
     enableCodeLens: boolean;
     colouriseBrackets: boolean;
     enableCommunityAds: boolean;
@@ -294,7 +294,7 @@ export class Settings {
             ['.compileOnChange', 'compileOnChange', true],
             ['.autoDelayBeforeCompile', 'autoDelayBeforeCompile', true],
             ['.editorsFLigatures', 'editorsFLigatures', false],
-            ['.enableClangd', 'enableClangd', false],
+            ['.enableLsp', 'enableLsp', false],
             ['.enableCodeLens', 'enableCodeLens', true],
             ['.enableCommunityAds', 'enableCommunityAds', true],
             ['.enableCtrlStree', 'enableCtrlStree', true],

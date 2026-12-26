@@ -26,18 +26,59 @@ import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
 import {
-    ClangdFilesMessage,
-    ClangdLibrary,
-    ClangdPingMessage,
-    ClangdProjectFile,
-    ClangdServerMessage,
-    ClangdStartMessage,
-    ClangdUnavailableReason,
-    clangdRootUri,
-    clangdSessionExpired,
-} from '../types/clangd.interfaces.js';
+    LspFilesMessage,
+    LspLibrary,
+    LspPingMessage,
+    LspProjectFile,
+    LspServerMessage,
+    LspStartMessage,
+    LspUnavailableReason,
+    lspRootUri,
+    lspSessionExpired,
+} from '../types/lsp.interfaces.js';
 
-export type ClangdContext = {compiler: string; options: string; libraries: ClangdLibrary[]};
+type LspLanguage = {
+    /** Monaco's names for the languages that this server answers for. */
+    modes: string[];
+    /** The languages, by our ids, of the files that are opened in the server when the user works in them. */
+    fileLanguages: string[];
+    /** LSP's name for the language. */
+    lspLanguageId: string;
+    /** What the file of an editor that isn't part of a project is called. */
+    singleFile: string;
+    triggerCharacters: string[];
+    isCompletionTrigger: (textBeforeCursor: string, triggerCharacter: string | undefined) => boolean;
+    /** Lines that make the server read other files, which can take it long. */
+    includeLine: RegExp;
+    /** Files that other files don't include, so the first to be left out of a project that is too large. */
+    notIncluded: RegExp;
+};
+
+/** What differs by language, by our language id. The service has to know the language as well. */
+const languages: Partial<Record<string, LspLanguage>> = {
+    'c++': {
+        // The headers of a C++ project can be open as C, because of their extension.
+        modes: ['cppp', 'nc'],
+        fileLanguages: ['c++', 'c'],
+        lspLanguageId: 'cpp',
+        singleFile: 'example.cpp',
+        triggerCharacters: ['.', '>', ':'],
+        isCompletionTrigger: isCppCompletionTrigger,
+        includeLine: /^\s*#/,
+        notIncluded: /\.(c|cc|cpp|cxx)$/i,
+    },
+};
+
+export function hasLspSupport(languageId: string | undefined): languageId is string {
+    return languageId !== undefined && Object.hasOwn(languages, languageId);
+}
+
+/** Whether a file of a project in the one language can be opened in the server when it is in the other. */
+export function isLspFileLanguage(projectLanguageId: string, languageId: string): boolean {
+    return languages[projectLanguageId]?.fileLanguages.includes(languageId) ?? false;
+}
+
+export type LspContext = {compiler: string; options: string; libraries: LspLibrary[]};
 
 type LspPosition = {line: number; character: number};
 type LspRange = {start: LspPosition; end: LspPosition};
@@ -96,10 +137,11 @@ const firstRetryDelayMs = 1000;
 const pauseAfterRetriesMs = 60_000;
 // A session that lasted this long was a good one, so what ended it isn't likely to end the next one too.
 const goodSessionMs = 60_000;
-// While clangd reads and indexes new headers, it answers with nothing, or with what it knew from the previous ones.
+// While clangd reads and indexes new headers, it answers with nothing, or with what it knew from the previous ones. Other
+// servers do the same while they start.
 const emptyCompletionRetryMs = 250;
-const maxHeaderReadMs = 15_000;
-// Each takes clangd as long, and as much of its memory, as compiling it. Two make going back and forth quick.
+const maxIncludeReadMs = 15_000;
+// Each takes the server as long, and as much of its memory, as compiling it. Two make going back and forth quick.
 const maxOpenDocuments = 2;
 const syncDelayMs = 300;
 // The service doesn't accept messages of more than 1 MiB, and a character can take three bytes.
@@ -109,17 +151,14 @@ const maxFileLength = 300_000;
 const maxProjectFiles = 100;
 const maxProjectLength = 2_500_000;
 const tooLargeMessage = 'This project is too large for code completion to know all its files';
-const clangdSingleFile = 'example.cpp';
-// The headers of a C++ project can be open as C, because of their extension.
-const clangdModes = ['cppp', 'nc'];
 
-// A machine that disappears doesn't close its sockets, and clangd can be silent for long while it reads headers. So after
+// A machine that disappears doesn't close its sockets, and the server can be silent for long while it is busy. So after
 // some silence the service itself is asked for a sign of life.
 const openTimeoutMs = 10_000;
 const silenceBeforePingMs = 5000;
 const pongTimeoutMs = 5000;
 
-type ConnectionEnd = ClangdUnavailableReason | 'lost' | 'expired' | 'closed-by-us';
+type ConnectionEnd = LspUnavailableReason | 'lost' | 'expired' | 'closed-by-us';
 
 function toLspPosition(position: monaco.IPosition): LspPosition {
     return {line: position.lineNumber - 1, character: position.column - 1};
@@ -134,18 +173,18 @@ function toMonacoRange(range: LspRange): monaco.IRange {
     };
 }
 
-function clangdUri(path: string): string {
-    return clangdRootUri + path.split('/').map(encodeURIComponent).join('/');
+function lspUri(path: string): string {
+    return lspRootUri + path.split('/').map(encodeURIComponent).join('/');
 }
 
 /** Whether the service accepts it: it ends the connection over a name that it doesn't. */
-export function isClangdPath(path: string): boolean {
+export function isLspPath(path: string): boolean {
     if (path.length > 255 || /[\\\p{Cc}]/u.test(path)) return false;
     return path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
 }
 
-function splitFiles(files: ClangdProjectFile[]): ClangdProjectFile[][] {
-    const messages: ClangdProjectFile[][] = [];
+function splitFiles(files: LspProjectFile[]): LspProjectFile[][] {
+    const messages: LspProjectFile[][] = [];
     let length = Number.POSITIVE_INFINITY;
     for (const file of files) {
         const fileLength = file.path.length + (file.text?.length ?? 0);
@@ -167,7 +206,7 @@ export function getCMakeStandardOption(cmakeText: string): string | undefined {
 }
 
 /** Whether a trigger character ends something that can have members: the first colon of `::` doesn't, nor `a > b`. */
-export function isCompletionTrigger(textBeforeCursor: string, triggerCharacter: string | undefined): boolean {
+export function isCppCompletionTrigger(textBeforeCursor: string, triggerCharacter: string | undefined): boolean {
     if (triggerCharacter === ':') return textBeforeCursor.endsWith('::');
     if (triggerCharacter === '>') return textBeforeCursor.endsWith('->');
     return true;
@@ -204,8 +243,8 @@ export function toMonacoCompletion(
     };
 }
 
-/** One socket, and so one clangd. Never reconnects: whoever owns it makes another. */
-class ClangdConnection {
+/** One socket, and so one language server. Never reconnects: whoever owns it makes another. */
+class LspConnection {
     private readonly socket: WebSocket;
     private readonly pending = new Map<number, (result: any) => void>();
     private lastId = 0;
@@ -219,13 +258,14 @@ class ClangdConnection {
 
     constructor(
         url: string,
-        context: ClangdContext,
+        lang: string,
+        context: LspContext,
         private readonly onReady: (unsupportedLibraries: string[]) => void,
         private readonly onFilesIgnored: (paths: string[]) => void,
         private readonly onEnd: (reason: ConnectionEnd) => void,
     ) {
         this.socket = new WebSocket(url);
-        const start: ClangdStartMessage = {type: 'start', lang: 'c++', ...context};
+        const start: LspStartMessage = {type: 'start', lang, ...context};
         this.lifeTimer = setTimeout(() => this.end('lost'), openTimeoutMs);
         this.socket.onopen = () => {
             this.send(start);
@@ -237,14 +277,14 @@ class ClangdConnection {
             this.handleMessage(JSON.parse(event.data));
             if (!this.isReady || this.pending.size > 0) this.expectSignOfLife();
         };
-        this.socket.onclose = event => this.end(event.code === clangdSessionExpired ? 'expired' : 'lost');
+        this.socket.onclose = event => this.end(event.code === lspSessionExpired ? 'expired' : 'lost');
     }
 
     /** To be called after sending something, as a service that is gone doesn't say so. */
     expectSignOfLife() {
         if (this.closed || this.lifeTimer !== undefined) return;
         this.lifeTimer = setTimeout(() => {
-            const ping: ClangdPingMessage = {type: 'ping'};
+            const ping: LspPingMessage = {type: 'ping'};
             this.send(ping);
             this.lifeTimer = setTimeout(() => this.end('lost'), pongTimeoutMs);
         }, silenceBeforePingMs);
@@ -255,14 +295,14 @@ class ClangdConnection {
         this.lifeTimer = undefined;
     }
 
-    private handleMessage(message: ClangdServerMessage | {id: number; result?: any}) {
+    private handleMessage(message: LspServerMessage | {id: number; result?: any}) {
         if ('id' in message) {
             const resolve = this.pending.get(message.id);
             if (typeof resolve === 'function') resolve(message.result ?? null);
             this.pending.delete(message.id);
         } else if (message.type === 'ready') {
             this.isReady = true;
-            // Before anything that waits for it, as clangd needs the documents before it is asked about them.
+            // Before anything that waits for it, as the server needs the documents before it is asked about them.
             this.onReady(message.unsupportedLibraries);
             this.resolveReady(true);
         } else if (message.type === 'files-ignored') {
@@ -316,38 +356,39 @@ class ClangdConnection {
 }
 
 /** A file of a project that is not open in an editor. */
-export type ClangdFile = {path: string; text: string};
+export type LspFile = {path: string; text: string};
 
 type Document = {
     path: string;
     editor: monaco.editor.IStandaloneCodeEditor;
     model: monaco.editor.ITextModel;
     listeners: monaco.IDisposable[];
-    /** Whether this is one of the documents that clangd parses with all their headers. */
+    /** Whether this is one of the documents that the server parses with all they include. */
     opened: boolean;
     lastUsed: number;
-    directives: string | null;
-    headersChanged: number;
+    includeLines: string | null;
+    includesChanged: number;
 };
 
 /**
- * Code completion and hover for an editor, or for all the editors of a project, from one clangd that is started when the
- * user first works in any of them. Of a project it opens only what the user works in, since every open document costs it
- * the time and memory of parsing all its headers. The other files it only knows the text of, for the open ones to include.
+ * Code completion and hover for an editor, or for all the editors of a project, from one language server that is
+ * started when the user first works in any of them. Of a project it opens only what the user works in, since every open document costs
+ * it the time and memory of parsing all that it includes. The other files it only knows the text of, for the open ones to include.
  */
-export class ClangdClient {
-    private static readonly clients = new Map<monaco.editor.ITextModel, ClangdClient>();
+export class LspClient {
+    private static readonly clients = new Map<monaco.editor.ITextModel, LspClient>();
     private static providersRegistered = false;
 
+    private readonly language: LspLanguage;
     private readonly documents = new Map<monaco.editor.ITextModel, Document>();
     /** The files that aren't in an editor. */
-    private files: ClangdFile[] = [];
+    private files: LspFile[] = [];
     /** What the service has as text only, by path. */
     private readonly sentFiles = new Map<string, string>();
     private syncTimer: ReturnType<typeof setTimeout> | undefined;
     private useCount = 0;
-    private connection: ClangdConnection | null = null;
-    private context: ClangdContext | null = null;
+    private connection: LspConnection | null = null;
+    private context: LspContext | null = null;
     private contextKey = '';
     private unavailableUntil = 0;
     private restartTimer: ReturnType<typeof setTimeout> | undefined;
@@ -357,9 +398,11 @@ export class ClangdClient {
 
     constructor(
         private readonly url: string,
+        readonly languageId: string,
         private readonly notify: (message: string) => void,
     ) {
-        ClangdClient.registerProviders();
+        this.language = languages[languageId]!;
+        LspClient.registerProviders();
         window.addEventListener('pagehide', this.handlePageHide);
         window.addEventListener('pageshow', this.handlePageShow);
     }
@@ -368,13 +411,13 @@ export class ClangdClient {
     private readonly handlePageHide = () => this.disconnect();
     private readonly handlePageShow = () => this.connectIfFocused();
 
-    addEditor(editor: monaco.editor.IStandaloneCodeEditor, path = clangdSingleFile) {
+    addEditor(editor: monaco.editor.IStandaloneCodeEditor, path = this.language.singleFile) {
         const model = editor.getModel()!;
-        ClangdClient.clients.set(model, this);
+        LspClient.clients.set(model, this);
         const known = this.documents.get(model);
         if (known?.path === path) return;
         if (known) this.removeEditor(editor);
-        ClangdClient.clients.set(model, this);
+        LspClient.clients.set(model, this);
         const document: Document = {
             path,
             editor,
@@ -382,8 +425,8 @@ export class ClangdClient {
             listeners: [],
             opened: false,
             lastUsed: 0,
-            directives: null,
-            headersChanged: 0,
+            includeLines: null,
+            includesChanged: 0,
         };
         document.listeners.push(
             editor.onDidFocusEditorText(() => this.use(document)),
@@ -400,13 +443,13 @@ export class ClangdClient {
             for (const listener of document.listeners) listener.dispose();
             this.closeDocument(document);
             this.documents.delete(document.model);
-            if (ClangdClient.clients.get(document.model) === this) ClangdClient.clients.delete(document.model);
+            if (LspClient.clients.get(document.model) === this) LspClient.clients.delete(document.model);
             this.scheduleSync();
         }
     }
 
     /** All the editors and other files of a project. Can be called whenever something may have changed. */
-    setProject(editors: Map<monaco.editor.IStandaloneCodeEditor, string>, files: ClangdFile[]) {
+    setProject(editors: Map<monaco.editor.IStandaloneCodeEditor, string>, files: LspFile[]) {
         for (const {editor} of [...this.documents.values()]) {
             if (!editors.has(editor)) this.removeEditor(editor);
         }
@@ -425,7 +468,7 @@ export class ClangdClient {
         // Opening it has sent the new text.
         if (!wasOpened) return;
         this.connection!.notify('textDocument/didChange', {
-            textDocument: {uri: clangdUri(document.path), version: event.versionId},
+            textDocument: {uri: lspUri(document.path), version: event.versionId},
             contentChanges: event.changes.map(change => ({
                 range: {
                     start: toLspPosition(monaco.Range.getStartPosition(change.range)),
@@ -435,18 +478,18 @@ export class ClangdClient {
             })),
         });
         this.connection!.expectSignOfLife();
-        this.noteHeaderChange(document);
+        this.noteIncludeChange(document);
     }
 
     /** The other documents may include the one that changed. */
-    private noteHeaderChange(changed?: Document) {
+    private noteIncludeChange(changed?: Document) {
         for (const document of this.documents.values()) {
-            if (document !== changed) document.headersChanged = Date.now();
+            if (document !== changed) document.includesChanged = Date.now();
         }
     }
 
-    /** Connects if there is no connection yet, and has clangd open the document if there is one. */
-    private use(document: Document): ClangdConnection | null {
+    /** Connects if there is no connection yet, and has the server open the document if there is one. */
+    private use(document: Document): LspConnection | null {
         document.lastUsed = ++this.useCount;
         const connection = this.connect();
         if (connection?.isReady) this.openDocument(document);
@@ -471,15 +514,15 @@ export class ClangdClient {
         }
         this.connection!.notify('textDocument/didOpen', {
             textDocument: {
-                uri: clangdUri(document.path),
-                languageId: 'cpp',
+                uri: lspUri(document.path),
+                languageId: this.language.lspLanguageId,
                 version: document.model.getVersionId(),
                 text,
             },
         });
         this.connection!.expectSignOfLife();
         document.opened = true;
-        document.directives = null;
+        document.includeLines = null;
         this.sentFiles.delete(document.path);
     }
 
@@ -488,7 +531,7 @@ export class ClangdClient {
         if (!document.opened) return;
         document.opened = false;
         if (!this.connection || this.connection.closed) return;
-        this.connection.notify('textDocument/didClose', {textDocument: {uri: clangdUri(document.path)}});
+        this.connection.notify('textDocument/didClose', {textDocument: {uri: lspUri(document.path)}});
         this.sentFiles.set(document.path, document.model.getValue());
     }
 
@@ -497,7 +540,7 @@ export class ClangdClient {
         this.syncTimer = setTimeout(() => this.sendFiles(), syncDelayMs);
     }
 
-    /** The files that clangd should have as text only, as far as there is room, with those that others need most first. */
+    /** The files that the server should have as text only, as far as there is room, with those that others need most first. */
     private getWantedFiles(aboutToOpen?: Document): Map<string, string> {
         const files = new Map(this.files.map(({path, text}) => [path, text]));
         for (const document of this.documents.values()) files.set(document.path, document.model.getValue());
@@ -510,7 +553,7 @@ export class ClangdClient {
             length += document.model.getValueLength();
         }
         const wanted = new Map<string, string>();
-        for (const [path, text] of _.sortBy([...files], ([path]) => (/\.(c|cc|cpp|cxx)$/i.test(path) ? 1 : 0))) {
+        for (const [path, text] of _.sortBy([...files], ([path]) => (this.language.notIncluded.test(path) ? 1 : 0))) {
             if (text.length > maxFileLength || count >= maxProjectFiles || length + text.length > maxProjectLength) {
                 this.notifyOnce(tooLargeMessage);
                 continue;
@@ -522,12 +565,12 @@ export class ClangdClient {
         return wanted;
     }
 
-    /** Sends the text of the files that aren't open in clangd, as far as it has changed. */
+    /** Sends the text of the files that aren't open in the server, as far as it has changed. */
     private sendFiles(aboutToOpen?: Document) {
         if (!this.connection?.isReady || this.connection.closed) return;
         const wanted = this.getWantedFiles(aboutToOpen);
         // Removals first, to make room.
-        const changes: ClangdProjectFile[] = [];
+        const changes: LspProjectFile[] = [];
         for (const path of this.sentFiles.keys()) {
             if (!wanted.has(path) && path !== aboutToOpen?.path) changes.push({path, text: null});
         }
@@ -540,15 +583,15 @@ export class ClangdClient {
             else this.sentFiles.set(path, text);
         }
         for (const files of splitFiles(changes)) {
-            const message: ClangdFilesMessage = {type: 'files', files};
+            const message: LspFilesMessage = {type: 'files', files};
             this.connection.send(message);
         }
         this.connection.expectSignOfLife();
-        this.noteHeaderChange();
+        this.noteIncludeChange();
     }
 
-    /** Null while there is no compiler that clangd could stand in for. */
-    setContext(context: ClangdContext | null) {
+    /** Null while there is no compiler that the server could stand in for. */
+    setContext(context: LspContext | null) {
         const key = JSON.stringify(context);
         if (key === this.contextKey) return;
         this.contextKey = key;
@@ -569,12 +612,13 @@ export class ClangdClient {
         }
     }
 
-    private connect(): ClangdConnection | null {
+    private connect(): LspConnection | null {
         if (this.connection && !this.connection.closed) return this.connection;
         if (!this.context || Date.now() < this.unavailableUntil || this.waitingToRetry) return null;
         const started = Date.now();
-        this.connection = new ClangdConnection(
+        this.connection = new LspConnection(
             this.url,
+            this.languageId,
             this.context,
             unsupportedLibraries => this.handleReady(unsupportedLibraries),
             () => this.notifyOnce(tooLargeMessage),
@@ -615,12 +659,12 @@ export class ClangdClient {
         if (connection!.closed || !this.documents.has(document.model)) return null;
         this.openDocument(document);
         if (!document.opened) return null;
-        return connection!.request(method, {textDocument: {uri: clangdUri(document.path)}, ...params}, token);
+        return connection!.request(method, {textDocument: {uri: lspUri(document.path)}, ...params}, token);
     }
 
     private async hover(model: monaco.editor.ITextModel, position: monaco.Position, token: monaco.CancellationToken) {
         const document = this.documents.get(model);
-        // Moving the mouse over an editor isn't working in it, so this doesn't start a clangd.
+        // Moving the mouse over an editor isn't working in it, so this doesn't start a server.
         if (!document || !this.connection) return null;
         return this.request(document, 'textDocument/hover', {position: toLspPosition(position)}, token);
     }
@@ -647,7 +691,7 @@ export class ClangdClient {
                 token,
             );
             if (!result) return null;
-            const isProvisional = this.mayBeReadingHeaders(document);
+            const isProvisional = this.mayBeReadingIncludes(document);
             if (result.items.length > 0 || !isProvisional) {
                 return {items: result.items, isIncomplete: result.isIncomplete || isProvisional};
             }
@@ -656,16 +700,16 @@ export class ClangdClient {
         }
     }
 
-    private mayBeReadingHeaders(document: Document): boolean {
-        const directives = document.model
+    private mayBeReadingIncludes(document: Document): boolean {
+        const includeLines = document.model
             .getLinesContent()
-            .filter(line => /^\s*#/.test(line))
+            .filter(line => this.language.includeLine.test(line))
             .join('\n');
-        if (directives !== document.directives) {
-            document.directives = directives;
-            document.headersChanged = Date.now();
+        if (includeLines !== document.includeLines) {
+            document.includeLines = includeLines;
+            document.includesChanged = Date.now();
         }
-        return Date.now() - document.headersChanged < maxHeaderReadMs;
+        return Date.now() - document.includesChanged < maxIncludeReadMs;
     }
 
     private handleEnd(reason: ConnectionEnd) {
@@ -712,15 +756,19 @@ export class ClangdClient {
     }
 
     private static registerProviders() {
-        if (ClangdClient.providersRegistered) return;
-        ClangdClient.providersRegistered = true;
-        monaco.languages.registerCompletionItemProvider(clangdModes, {
-            triggerCharacters: ['.', '>', ':'],
+        if (LspClient.providersRegistered) return;
+        LspClient.providersRegistered = true;
+        for (const language of Object.values(languages)) LspClient.registerProvidersFor(language!);
+    }
+
+    private static registerProvidersFor(language: LspLanguage) {
+        monaco.languages.registerCompletionItemProvider(language.modes, {
+            triggerCharacters: language.triggerCharacters,
             provideCompletionItems: async (model, position, context, token) => {
                 const lineText = model.getLineContent(position.lineNumber);
                 const textBefore = lineText.substring(0, position.column - 1);
-                if (!isCompletionTrigger(textBefore, context.triggerCharacter)) return undefined;
-                const result = await ClangdClient.clients.get(model)?.complete(model, position, context, token);
+                if (!language.isCompletionTrigger(textBefore, context.triggerCharacter)) return undefined;
+                const result = await LspClient.clients.get(model)?.complete(model, position, context, token);
                 if (!result) return undefined;
                 const word = model.getWordUntilPosition(position);
                 const range = monaco.Range.fromPositions(position.with(undefined, word.startColumn), position);
@@ -730,9 +778,9 @@ export class ClangdClient {
                 };
             },
         });
-        monaco.languages.registerHoverProvider(clangdModes, {
+        monaco.languages.registerHoverProvider(language.modes, {
             provideHover: async (model, position, token) => {
-                const result = await ClangdClient.clients.get(model)?.hover(model, position, token);
+                const result = await LspClient.clients.get(model)?.hover(model, position, token);
                 if (!result) return undefined;
                 return {
                     contents: [{value: result.contents.value}],
@@ -743,7 +791,7 @@ export class ClangdClient {
     }
 }
 
-export function getClangdUrl(configured: string): string {
+export function getLspUrl(configured: string): string {
     const url = new URL(configured, window.location.href);
     if (url.protocol === 'https:') url.protocol = 'wss:';
     else if (url.protocol === 'http:') url.protocol = 'ws:';

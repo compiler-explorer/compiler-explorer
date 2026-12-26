@@ -26,13 +26,15 @@ import * as monaco from 'monaco-editor';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
-    ClangdClient,
     getCMakeStandardOption,
-    isClangdPath,
-    isCompletionTrigger,
+    hasLspSupport,
+    isCppCompletionTrigger,
+    isLspFileLanguage,
+    isLspPath,
+    LspClient,
     type LspCompletionItem,
     toMonacoCompletion,
-} from '../clangd-client.js';
+} from '../lsp-client.js';
 
 const wordRange = {startLineNumber: 4, startColumn: 3, endLineNumber: 4, endColumn: 3};
 
@@ -41,8 +43,8 @@ function edit(startCharacter: number, newText: string): LspCompletionItem {
     return {label: ' px', filterText: 'px', textEdit: {range, newText}};
 }
 
-describe('clangd completions', () => {
-    it('uses the range that clangd gives', () => {
+describe('language server completions', () => {
+    it('uses the range that the server gives', () => {
         const item = toMonacoCompletion(edit(2, 'px'), wordRange, 's.');
         expect(item).toMatchObject({label: 'px', insertText: 'px', filterText: 'px', range: wordRange});
     });
@@ -62,7 +64,7 @@ describe('clangd completions', () => {
     });
 });
 
-describe('clangd completion triggers', () => {
+describe('C++ completion triggers', () => {
     it.each([
         ['std:', ':', false],
         ['std::', ':', true],
@@ -71,7 +73,7 @@ describe('clangd completion triggers', () => {
         ['v.', '.', true],
         ['ve', undefined, true],
     ])('%s typed with %s', (text, character, expected) => {
-        expect(isCompletionTrigger(text, character)).toBe(expected);
+        expect(isCppCompletionTrigger(text, character)).toBe(expected);
     });
 });
 
@@ -117,9 +119,9 @@ class FakeSocket {
     }
 }
 
-describe('clangd connections', () => {
+describe('language server connections', () => {
     let model: monaco.editor.ITextModel;
-    let client: ClangdClient;
+    let client: LspClient;
     let notifications: string[];
 
     const latest = () => FakeSocket.all.at(-1)!;
@@ -139,7 +141,7 @@ describe('clangd connections', () => {
             onDidFocusEditorText: () => ({dispose: () => {}}),
             hasTextFocus: () => true,
         };
-        client = new ClangdClient('ws://localhost/', message => notifications.push(message));
+        client = new LspClient('ws://localhost/', 'c++', message => notifications.push(message));
         client.addEditor(editor as any);
         client.setContext(start);
         wait(0.5);
@@ -177,7 +179,7 @@ describe('clangd connections', () => {
         expect(FakeSocket.all).toHaveLength(2);
     });
 
-    it('keeps a connection that answers, however long clangd takes', () => {
+    it('keeps a connection that answers, however long the server takes', () => {
         latest().open();
         for (let i = 0; i < 20; i++) {
             wait(5);
@@ -248,8 +250,8 @@ describe('clangd connections', () => {
     });
 });
 
-describe('clangd projects', () => {
-    let client: ClangdClient;
+describe('language server projects', () => {
+    let client: LspClient;
     const editors = new Map<string, {model: monaco.editor.ITextModel; focus: () => void; editor: any}>();
     let focused = '';
 
@@ -295,7 +297,7 @@ describe('clangd projects', () => {
         FakeSocket.all = [];
         focused = '';
         for (const name of ['a', 'b', 'c', 'd']) makeEditor(`src/${name}.cpp`, `int ${name};`);
-        client = new ClangdClient('ws://localhost/', () => {});
+        client = new LspClient('ws://localhost/', 'c++', () => {});
         client.setContext(start);
         setProject(['src/a.cpp', 'src/b.cpp'], [{path: 'closed.h', text: 'int closed;'}]);
     });
@@ -601,7 +603,22 @@ describe('clangd projects', () => {
     });
 });
 
-describe('clangd project settings', () => {
+describe('language server languages', () => {
+    it('knows which languages have one', () => {
+        expect(hasLspSupport('c++')).toBe(true);
+        expect(hasLspSupport('rust')).toBe(false);
+        expect(hasLspSupport('constructor')).toBe(false);
+        expect(hasLspSupport(undefined)).toBe(false);
+    });
+
+    it('opens the headers of a C++ project that look like C', () => {
+        expect(isLspFileLanguage('c++', 'c')).toBe(true);
+        expect(isLspFileLanguage('c++', 'cmake')).toBe(false);
+        expect(isLspFileLanguage('rust', 'rust')).toBe(false);
+    });
+});
+
+describe('language server project settings', () => {
     it.each([
         ['set(CMAKE_CXX_STANDARD 20)', '-std=gnu++20'],
         ['-DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=23', '-std=gnu++23'],
@@ -624,6 +641,6 @@ describe('clangd project settings', () => {
         ['my file é.h', true],
         ['', false],
     ])('path %s', (path, expected) => {
-        expect(isClangdPath(path)).toBe(expected);
+        expect(isLspPath(path)).toBe(expected);
     });
 });

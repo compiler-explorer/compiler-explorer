@@ -35,12 +35,20 @@ import {escapeHTML} from '../../shared/common-utils.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {ClangdClient, type ClangdFile, getClangdUrl, getCMakeStandardOption, isClangdPath} from '../clangd-client.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import {EventHub} from '../event-hub.js';
 import {Hub} from '../hub.js';
 import {LineColouring} from '../line-colouring.js';
+import {
+    getCMakeStandardOption,
+    getLspUrl,
+    hasLspSupport,
+    isLspFileLanguage,
+    isLspPath,
+    LspClient,
+    type LspFile,
+} from '../lsp-client.js';
 import {MultifileFile, MultifileService, MultifileServiceState} from '../multifile-service.js';
 import {languagesService} from '../services/languages.service.js';
 import {Settings, SiteSettings} from '../settings.js';
@@ -95,9 +103,9 @@ export class Tree {
     private paneName: string;
     private paneRenaming: PaneRenaming;
     private unguardClosing?: () => void;
-    private clangdClient: ClangdClient | null = null;
-    private readonly clangdCompilers: Map<number, {compiler: CompilerInfo; options: string}> = new Map();
-    private clangdEnabled = false;
+    private lspClient: LspClient | null = null;
+    private readonly lspCompilers: Map<number, {compiler: CompilerInfo; options: string}> = new Map();
+    private lspEnabled = false;
 
     constructor(hub: Hub, container: Container, state: TreeState) {
         this.id = state.id || hub.nextTreeId();
@@ -224,7 +232,7 @@ export class Tree {
         this.container.setState(state);
 
         this.updateButtons(state);
-        this.updateClangd();
+        this.updateLsp();
     }
 
     private onCompiler(
@@ -234,50 +242,52 @@ export class Tree {
         editorId: number,
         treeId: number,
     ) {
-        if (compiler && treeId === this.id) this.clangdCompilers.set(compilerId, {compiler, options});
-        else this.clangdCompilers.delete(compilerId);
-        this.updateClangd();
+        if (compiler && treeId === this.id) this.lspCompilers.set(compilerId, {compiler, options});
+        else this.lspCompilers.delete(compilerId);
+        this.updateLsp();
     }
 
-    private onClangdSettingChange(newSettings: SiteSettings) {
-        this.clangdEnabled = newSettings.enableClangd;
-        this.updateClangd();
+    private onLspSettingChange(newSettings: SiteSettings) {
+        this.lspEnabled = newSettings.enableLsp;
+        this.updateLsp();
     }
 
     /** Whether an editor gets its code completion from the project, rather than from a compiler of its own. */
-    hasClangdFor(editorId: number): boolean {
+    hasLspFor(editorId: number): boolean {
         return (
-            this.multifileService.getLanguageId() === 'c++' &&
+            hasLspSupport(this.multifileService.getLanguageId()) &&
             Object.keys(this.ourCompilers).length > 0 &&
             this.multifileService.isEditorPartOfProject(editorId)
         );
     }
 
-    private updateClangd() {
-        const url = window.compilerExplorerOptions.clangdUrl;
+    private updateLsp() {
+        const url = window.compilerExplorerOptions.lspUrl;
+        const languageId = this.multifileService.getLanguageId();
         // With several compilers on the project, the one that was there first.
-        const [first] = [...this.clangdCompilers].sort(([a], [b]) => a - b);
-        if (!url || !this.clangdEnabled || !first || this.multifileService.getLanguageId() !== 'c++') {
-            this.clangdClient?.dispose();
-            this.clangdClient = null;
-            return;
+        const [first] = [...this.lspCompilers].sort(([a], [b]) => a - b);
+        const wanted = url && this.lspEnabled && first && hasLspSupport(languageId);
+        if (!wanted || this.lspClient?.languageId !== languageId) {
+            this.lspClient?.dispose();
+            this.lspClient = null;
         }
-        this.clangdClient ??= new ClangdClient(getClangdUrl(url), message =>
-            this.alertSystem.notify(message, {group: 'clangd', dismissTime: 5000}),
+        if (!wanted) return;
+        this.lspClient ??= new LspClient(getLspUrl(url), languageId, message =>
+            this.alertSystem.notify(message, {group: 'lsp', dismissTime: 5000}),
         );
 
         const editors = new Map<monaco.editor.IStandaloneCodeEditor, string>();
-        const files: ClangdFile[] = [];
+        const files: LspFile[] = [];
         let cmakeText = this.getCmakeArgs();
         this.multifileService.forEachFile((file: MultifileFile) => {
-            if (!file.isIncluded || !isClangdPath(file.filename)) return;
+            if (!file.isIncluded || !isLspPath(file.filename)) return;
             const editor = file.isOpen ? this.hub.getEditorById(file.editorId) : undefined;
             const langId = editor?.currentLanguage?.id ?? file.langId;
             if (langId === 'cmake') cmakeText += `\n${this.multifileService.getFileContents(file)}`;
-            else if (editor && (langId === 'c++' || langId === 'c')) editors.set(editor.editor, file.filename);
+            else if (editor && isLspFileLanguage(languageId, langId)) editors.set(editor.editor, file.filename);
             else files.push({path: file.filename, text: this.multifileService.getFileContents(file)});
         });
-        this.clangdClient.setProject(editors, files);
+        this.lspClient.setProject(editors, files);
 
         const [paneId, {compiler, options}] = first;
         const pane: Compiler | undefined = _.find(
@@ -285,7 +295,7 @@ export class Tree {
             component => component.id === paneId,
         );
         const standard = this.multifileService.getBuildSystem() === 'cmake' && getCMakeStandardOption(cmakeText);
-        this.clangdClient.setContext({
+        this.lspClient.setContext({
             compiler: compiler.id,
             options: standard ? `${standard} ${options}` : options,
             libraries: pane?.getSelectedLibraries() ?? [],
@@ -317,9 +327,9 @@ export class Tree {
 
         this.eventHub.on('compiler', this.onCompiler, this);
         // A change of libraries is only announced by the compilation it causes.
-        this.eventHub.on('compiling', this.updateClangd, this);
-        this.eventHub.on('settingsChange', this.onClangdSettingChange, this);
-        this.clangdEnabled = this.settings.enableClangd;
+        this.eventHub.on('compiling', this.updateLsp, this);
+        this.eventHub.on('settingsChange', this.onLspSettingChange, this);
+        this.lspEnabled = this.settings.enableLsp;
 
         this.cmakeArgsInput.on('change', this.updateCMakeArgs.bind(this));
         this.customOutputFilenameInput.on('change', this.updateCustomOutputFilename.bind(this));
@@ -426,8 +436,8 @@ export class Tree {
     private onCompilerClose(compilerId: number, treeId: number | boolean) {
         if (treeId === this.id) {
             delete this.ourCompilers[compilerId];
-            this.clangdCompilers.delete(compilerId);
-            this.updateClangd();
+            this.lspCompilers.delete(compilerId);
+            this.updateLsp();
         }
     }
 
@@ -932,7 +942,7 @@ export class Tree {
 
     private close() {
         this.unguardClosing?.();
-        this.clangdClient?.dispose();
+        this.lspClient?.dispose();
         this.eventHub.unsubscribe();
         this.eventHub.emit('treeClose', this.id);
         this.hub.removeTree(this.id);
