@@ -1394,11 +1394,12 @@ describe('Text asm line limit', () => {
         expect(result.asm[100].text).toEqual(truncatedLine);
     });
 
+    // Parsing 300000 lines takes about 4s alone, and over vitest's 5s default with the rest of the suite running
     it('should limit text asm output to 200000 lines by default', () => {
         const result = new AsmParser().process(x86Asm(300000), {});
         expect(result.asm).toHaveLength(200001);
         expect(result.asm.at(-1)?.text).toEqual(truncatedLine);
-    });
+    }, 30_000);
 });
 
 describe('Binary asm of a Go program', () => {
