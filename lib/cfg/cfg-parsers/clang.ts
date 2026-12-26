@@ -25,17 +25,28 @@
 import _ from 'underscore';
 
 import type {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
-import {BaseCFGParser} from './base.js';
+import {AssemblyLine, BaseCFGParser} from './base.js';
+
+// LLVM's name for a basic block: `.LBB0_2`, without the dot on macOS and 32-bit Windows, or `$BB0_2` on MIPS o32
+const blockLabel = /(?:\.?L|\$)BB\d+_\d+/;
+const blockLabelDefinition = new RegExp(`^${blockLabel.source}:`);
 
 export class ClangCFGParser extends BaseCFGParser {
     static override get key() {
         return 'clang';
     }
 
+    static hasBlockLabels(asm: AssemblyLine[]) {
+        return asm.some(line => blockLabelDefinition.test(line.text));
+    }
+
+    protected override isLocalLabelOrDirective(text: string) {
+        return blockLabelDefinition.test(text) || super.isLocalLabelOrDirective(text);
+    }
+
     override filterData(assembly: ResultLine[]) {
-        const jmpLabelRegex = /(?:\.L|\$)BB\d+_\d+:/;
         const isCode = (x: ResultLine) =>
-            x?.text && (x.source !== null || jmpLabelRegex.test(x.text) || this.isFunctionName(x));
+            x?.text && (x.source !== null || blockLabelDefinition.test(x.text) || this.isFunctionName(x));
 
         const removeComments = (x: ResultLine) => {
             const pos_x86 = x.text.indexOf('# ');
@@ -53,6 +64,6 @@ export class ClangCFGParser extends BaseCFGParser {
     }
 
     override extractJmpTargetName(inst: string) {
-        return inst.match(/(?:\.L|\$)BB\d+_\d+/) + ':';
+        return inst.match(blockLabel) + ':';
     }
 }
