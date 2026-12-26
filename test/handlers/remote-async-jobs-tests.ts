@@ -50,6 +50,7 @@ function makeApp(asyncRequests: boolean) {
     const api = express.Router();
     api.post('/compiler/:compiler/compile', compileHandler.handle.bind(compileHandler));
     api.get('/job/:jobId', compileHandler.handleJob.bind(compileHandler));
+    api.delete('/job/:jobId', compileHandler.handleJob.bind(compileHandler));
     const app = express();
     app.use(express.json());
     app.use('/api', api);
@@ -78,6 +79,7 @@ describe('Compiles handed on to a remote', () => {
     let seenPrefer: (string | undefined)[];
     let polls: number;
     let pollStatuses: number[];
+    const deleted: string[] = [];
 
     beforeAll(async () => {
         // A remote that answers every compile asynchronously, and is done on the second poll.
@@ -101,6 +103,10 @@ describe('Compiles handed on to a remote', () => {
             if (status === 202) res.status(202).set('Location', '/remote-env/api/job/remote-id').end();
             else if (status === 200) res.json({code: 0, async: true});
             else res.status(status).end();
+        });
+        remoteApp.delete('/remote-env/api/job/:jobId', (req, res) => {
+            deleted.push(req.params.jobId);
+            res.status(204).end();
         });
         remote = remoteApp.listen(0, '127.0.0.1');
         await new Promise<void>(resolve => remote.once('listening', () => resolve()));
@@ -151,6 +157,20 @@ describe('Compiles handed on to a remote', () => {
         await request(app).get(accepted.headers.location).expect(502);
         const done = await request(app).get(accepted.headers.location).expect(200);
         expect(done.body).toEqual({code: 0, async: true});
+    });
+
+    it('passes a cancel on, and forgets the job', async () => {
+        const {app, compileHandler} = makeApp(true);
+        await addRemoteCompiler(compileHandler, target);
+
+        const accepted = await request(app)
+            .post('/api/compiler/remote/compile')
+            .set('Prefer', 'respond-async, wait=20')
+            .send({source: 'x', options: {}})
+            .expect(202);
+        await request(app).delete(accepted.headers.location).expect(204);
+        expect(deleted).toEqual(['remote-id']);
+        await request(app).get(accepted.headers.location).expect(404);
     });
 
     it('takes the preference off when it does not do async itself', async () => {

@@ -28,6 +28,7 @@ import {Gauge} from '@prometheus-io/client';
 
 import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
+import {currentCancelSignal} from '../cancellation.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {currentRequestId, logger, quoteRequestId} from '../logger.js';
 import * as utils from '../utils.js';
@@ -141,6 +142,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         const finish = (outcome: BasicExecutionResult) => {
             if (settled) return;
             settled = true;
+            cancelSignal?.removeEventListener('abort', cancel);
             listeners.length = 0;
             remoteExecutionsWaiting.dec();
             waiter.close().catch(() => {});
@@ -151,6 +153,10 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             logger.warn(`Remote execution ${this.guid} failed: ${e instanceof Error ? e.message : String(e)}`);
             finish(this.failureResult(e));
         };
+        // Closing the socket leaves the waiter's own promise pending for good, so cancelling settles ours.
+        const cancel = () => fail(new Error('Remote execution cancelled'));
+        const cancelSignal = currentCancelSignal();
+        cancelSignal?.addEventListener('abort', cancel, {once: true});
 
         remoteExecutionsWaiting.inc();
         try {
@@ -162,6 +168,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
             }
             await waiter.subscribe(this.guid);
 
+            cancelSignal?.throwIfAborted();
             await this.queueRemoteExecution(params);
             // A fast host may already have said it is running.
             queueDepth.then(
@@ -187,8 +194,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         } catch (e) {
             fail(e);
         }
-        // Closing the socket leaves the waiter's own promise pending for good, so cancelling settles ours.
-        return {result, cancel: () => fail(new Error('Remote execution cancelled')), watch};
+        return {result, cancel, watch};
     }
 
     async execute(params: ExecutionParams): Promise<BasicExecutionResult> {

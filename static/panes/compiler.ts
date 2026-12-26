@@ -46,7 +46,13 @@ import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
 import * as colour from '../colour.js';
-import {CompilerService, describeRequestStatus, executionStatusWording, RequestProgress} from '../compiler-service.js';
+import {
+    CompilerService,
+    describeRequestStatus,
+    executionStatusWording,
+    PendingJob,
+    RequestProgress,
+} from '../compiler-service.js';
 import {
     COMPILER_COMPONENT_NAME,
     ComponentConfig,
@@ -190,6 +196,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     // The request in flight, and its "Compiling..." timer. A response to any other request is no longer wanted.
     private pendingRequest?: CompilationRequest;
     private pendingProgress?: ReturnType<typeof setTimeout>;
+    private pendingJob?: PendingJob;
+    private pendingBuildJob?: PendingJob;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     private decorations: Decorations;
     private prevDecorations: string[];
@@ -1105,8 +1113,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
-    private requestProgress(isCurrent = () => true): RequestProgress {
+    private requestProgress(job: PendingJob, isCurrent = () => true): RequestProgress {
         return {
+            onJob: cancel => job.started(cancel),
             onStatus: status => {
                 if (!isCurrent()) return;
                 const description = describeRequestStatus(status, executionStatusWording);
@@ -1118,8 +1127,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     sendBuildCompile(buildSystem: BuildSystemId, request: CompilationRequest) {
         if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
-            // previous request completes.
+            // previous request completes or is cancelled.
             this.nextBuildRequest = {buildSystem, request};
+            this.pendingBuildJob?.supersede();
             return;
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
@@ -1127,8 +1137,15 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // After a short delay, give the user some indication that we're working on their
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
+        const job = new PendingJob(() => {
+            if (this.pendingBuildJob !== job) return;
+            clearTimeout(progress);
+            this.pendingBuildRequestSentAt = 0;
+            this.doNextBuildRequest();
+        });
+        this.pendingBuildJob = job;
         this.compilerService
-            .submitBuild(buildSystem, request, this.requestProgress())
+            .submitBuild(buildSystem, request, this.requestProgress(job))
             .then((x: any) => {
                 clearTimeout(progress);
                 this.onBuildResponse(request, x?.result, x?.localCacheHit ?? false);
@@ -1163,6 +1180,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.pendingRequest = undefined;
         this.pendingRequestSentAt = 0;
         this.nextRequest = null;
+        this.pendingJob?.supersede();
         this.onCompileResponse(request, result, false);
     }
 
@@ -1175,8 +1193,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
-            // previous request completes.
+            // previous request completes or is cancelled.
             this.nextRequest = request;
+            this.pendingJob?.supersede();
             return;
         }
         if (this.compiler) this.eventHub.emit('compiling', this.id, this.compiler);
@@ -1186,10 +1205,18 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // compilation.
         const progress = this.makeCompilingPlaceholderTimeout();
         this.pendingProgress = progress;
+        const job = new PendingJob(() => {
+            if (request !== this.pendingRequest) return;
+            clearTimeout(progress);
+            this.pendingRequest = undefined;
+            this.pendingRequestSentAt = 0;
+            this.doNextCompileRequest();
+        });
+        this.pendingJob = job;
         this.compilerService
             .submit(
                 request,
-                this.requestProgress(() => request === this.pendingRequest),
+                this.requestProgress(job, () => request === this.pendingRequest),
             )
             .then((x: any) => {
                 clearTimeout(progress);

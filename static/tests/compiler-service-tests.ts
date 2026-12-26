@@ -25,7 +25,7 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
+import {CompilerService, describeRequestStatus, executionStatusWording, PendingJob} from '../compiler-service.js';
 import {options} from '../options.js';
 
 describe('Describing how a request is getting on', () => {
@@ -143,6 +143,85 @@ describe('A request answered asynchronously', () => {
             calls[5].error({status: 404, responseText: ''}, 'error', 'Not Found');
             await expect(lost).rejects.toBeDefined();
             expect(calls).toHaveLength(6);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each([
+        ['stops polling once the job is cancelled', true],
+        ['goes on polling when the server cannot cancel', false],
+    ])('%s', async (_name, serverCancels) => {
+        vi.useFakeTimers();
+        try {
+            const calls: any[] = [];
+            vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+                calls.push(settings);
+                return undefined as any;
+            }) as any);
+            const onCancelled = vi.fn();
+            const job = new PendingJob(onCancelled);
+            const settled = vi.fn();
+            new CompilerService({on: () => {}} as any)
+                .submit(
+                    {compiler: 'g', source: 'x', bypassCache: 1},
+                    {onStatus: () => {}, onJob: cancel => job.started(cancel)},
+                )
+                .then(settled, settled);
+
+            // Superseded before there is a job to cancel, so the cancel goes out with the 202.
+            job.supersede();
+            job.supersede();
+            expect(calls).toHaveLength(1);
+            answer(calls[0], 202, {jobId: 'j', state: 'pending'}, {Location: '/api/job/j', 'Retry-After': '1'});
+            expect(calls).toHaveLength(2);
+            expect(calls[1].type).toEqual('DELETE');
+            expect(calls[1].url).toMatch(/\/api\/job\/j$/);
+
+            // A poll finds the job gone before the cancel is answered.
+            await vi.advanceTimersByTimeAsync(1000);
+            if (serverCancels) {
+                calls[2].error({status: 404}, 'error', 'Not Found');
+                calls[1].success();
+                await vi.advanceTimersByTimeAsync(60_000);
+                expect(onCancelled).toHaveBeenCalledOnce();
+                expect(settled).not.toHaveBeenCalled();
+                expect(calls).toHaveLength(3);
+            } else {
+                calls[1].error({status: 405}, 'error', 'Method Not Allowed');
+                answer(calls[2], 200, {code: 0});
+                await vi.advanceTimersByTimeAsync(0);
+                expect(onCancelled).not.toHaveBeenCalled();
+                expect(settled.mock.calls[0][0].result).toEqual({code: 0});
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('drops the answer to a poll that was on its way when the job was cancelled', async () => {
+        vi.useFakeTimers();
+        try {
+            const calls: any[] = [];
+            vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+                calls.push(settings);
+                return undefined as any;
+            }) as any);
+            const job = new PendingJob(() => {});
+            const settled = vi.fn();
+            new CompilerService({on: () => {}} as any)
+                .submit(
+                    {compiler: 'g', source: 'x', bypassCache: 1},
+                    {onStatus: () => {}, onJob: cancel => job.started(cancel)},
+                )
+                .then(settled, settled);
+            answer(calls[0], 202, {jobId: 'j', state: 'pending'}, {Location: '/api/job/j', 'Retry-After': '1'});
+            await vi.advanceTimersByTimeAsync(1000);
+            job.supersede();
+            calls[2].success();
+            answer(calls[1], 200, {code: 0});
+            await vi.advanceTimersByTimeAsync(0);
+            expect(settled).not.toHaveBeenCalled();
         } finally {
             vi.useRealTimers();
         }

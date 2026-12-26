@@ -59,6 +59,7 @@ import {unwrapString} from '../assert.js';
 import {BaseCompiler, extraUnitsCacheKey, OnWaiting, UpstreamCompile} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
+import {currentCancelSignal} from '../cancellation.js';
 import {
     parseExecutionParameters,
     parseTools,
@@ -793,11 +794,13 @@ export class CompileHandler implements ICompileHandler {
         };
         // From here this request needs no worker thread.
         onWaiting?.();
+        const timeout = AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000));
+        const cancelSignal = currentCancelSignal();
         const response = await fetch(`${remote.target}${remote.path}`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json', Accept: 'application/json'},
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+            signal: cancelSignal ? AbortSignal.any([timeout, cancelSignal]) : timeout,
         });
         if (!response.ok)
             throw new Error(
@@ -983,7 +986,8 @@ export class CompileHandler implements ICompileHandler {
             (req as ProxiedRequest).ceRemoteJobId = jobId;
             this.proxyToRemote(req, res, next, remote.target, remote.path);
         } else {
-            this.asyncJobs.handleGet(req, res);
+            if (req.method === 'DELETE') this.asyncJobs.handleDelete(req, res);
+            else this.asyncJobs.handleGet(req, res);
         }
     }
 
@@ -999,7 +1003,7 @@ export class CompileHandler implements ICompileHandler {
         (req as ProxiedRequest).ceJobBase = req.baseUrl;
         (req as ProxiedRequest).ceRemoteTarget = target;
         req.url = url;
-        // A poll should be answered at once; don't let a stalled remote hold it.
+        // A poll or a cancel should be answered at once; don't let a stalled remote hold it.
         const proxyTimeout = (req as ProxiedRequest).ceRemoteJobId === undefined ? undefined : 10_000;
         this.proxy.web(req, res, {target, changeOrigin: true, proxyTimeout}, (e: any) => {
             logger.error('Proxy error: ', e);
@@ -1013,9 +1017,9 @@ export class CompileHandler implements ICompileHandler {
         if (polledId !== undefined) {
             const status = proxyRes.statusCode ?? 0;
             if (status === 202) proxyRes.headers.location = `${req.ceJobBase}/job/${polledId}`;
-            // Only the remote not knowing the job ends it. An answer is passed on again if its first copy was lost on
-            // the way, and a gateway error just means poll again.
-            else if (status === 404) this.remoteJobs.delete(polledId);
+            // Only the remote not knowing the job, or cancelling it, ends it. An answer is passed on again if its first
+            // copy was lost on the way, and a gateway error just means poll again.
+            else if (status === 404 || status === 204) this.remoteJobs.delete(polledId);
             return;
         }
         const location = proxyRes.headers.location;
@@ -1090,23 +1094,24 @@ export class CompileHandler implements ICompileHandler {
                 req.body.files as FiledataPair[],
                 buildSystem.id,
             );
-            const work = compiler
-                // Backwards compatibility: bypassCache used to be a boolean.
-                // Convert a boolean input to an enum's underlying numeric value
-                .buildProject(buildSystem, req.body.files, parsedRequest, req.body.bypassCache * 1)
-                .then(result => {
-                    if (result.didExecute || result.execResult?.didExecute) {
-                        if (buildSystem.id === 'cmake') this.cmakeExecuteCounter.inc({language: compiler.lang.id});
-                        this.projectBuildExecuteCounter.inc({
-                            language: compiler.lang.id,
-                            build_system: buildSystem.id,
-                        });
-                    }
-                    delete result.s3Key; // Remove s3Key before sending to user
-                    return jsonResponse(result);
-                })
-                .catch(apiErrorResponse);
-            this.asyncJobs.respond(req, res, next, work);
+            const start = () =>
+                compiler
+                    // Backwards compatibility: bypassCache used to be a boolean.
+                    // Convert a boolean input to an enum's underlying numeric value
+                    .buildProject(buildSystem, req.body.files, parsedRequest, req.body.bypassCache * 1)
+                    .then(result => {
+                        if (result.didExecute || result.execResult?.didExecute) {
+                            if (buildSystem.id === 'cmake') this.cmakeExecuteCounter.inc({language: compiler.lang.id});
+                            this.projectBuildExecuteCounter.inc({
+                                language: compiler.lang.id,
+                                build_system: buildSystem.id,
+                            });
+                        }
+                        delete result.s3Key; // Remove s3Key before sending to user
+                        return jsonResponse(result);
+                    })
+                    .catch(apiErrorResponse);
+            this.asyncJobs.respond(req, res, next, start);
         } catch (e) {
             this.handleApiError(e, res, next);
             return;
@@ -1157,43 +1162,46 @@ export class CompileHandler implements ICompileHandler {
             );
         }
 
-        const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
-            .then((result): RenderedResponse => {
-                if (!remote && (result.didExecute || result.execResult?.didExecute))
-                    this.executeCounter.inc({language: compiler.lang.id});
-                if (req.accepts(['text', 'json']) === 'json') {
-                    delete result.s3Key; // Remove s3Key before sending to user
-                    return jsonResponse(result);
-                }
-                return {status: 200, type: 'text', body: this.textResponse(result, backendOptions.filterAnsi)};
-            })
-            .catch((error): RenderedResponse => {
-                if (typeof error === 'string') {
-                    logger.error('Error during compilation 1: ', {error});
-                } else {
-                    if (error.stack) {
-                        logger.error('Error during compilation 2: ', error);
-                        SentryCapture(error, 'compile failed');
-                    } else if (error.code) {
-                        logger.error('Error during compilation 3: ', error.code);
-                        if (typeof error.stderr === 'string') {
-                            error.stdout = utils.parseOutput(error.stdout);
-                            error.stderr = utils.parseOutput(error.stderr);
-                        }
-                        return {status: 200, type: 'json', body: JSON.stringify(error)};
-                    } else {
-                        logger.error('Error during compilation 4: ', error);
+        const start = () =>
+            CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
+                .then((result): RenderedResponse => {
+                    if (!remote && (result.didExecute || result.execResult?.didExecute))
+                        this.executeCounter.inc({language: compiler.lang.id});
+                    if (req.accepts(['text', 'json']) === 'json') {
+                        delete result.s3Key; // Remove s3Key before sending to user
+                        return jsonResponse(result);
                     }
+                    return {status: 200, type: 'text', body: this.textResponse(result, backendOptions.filterAnsi)};
+                })
+                .catch((error): RenderedResponse => {
+                    // Nobody is waiting for this, so it is neither reported nor logged as a failure.
+                    if (currentCancelSignal()?.aborted) return jsonResponse(failedResult('<Compilation cancelled>'));
+                    if (typeof error === 'string') {
+                        logger.error('Error during compilation 1: ', {error});
+                    } else {
+                        if (error.stack) {
+                            logger.error('Error during compilation 2: ', error);
+                            SentryCapture(error, 'compile failed');
+                        } else if (error.code) {
+                            logger.error('Error during compilation 3: ', error.code);
+                            if (typeof error.stderr === 'string') {
+                                error.stdout = utils.parseOutput(error.stdout);
+                                error.stderr = utils.parseOutput(error.stderr);
+                            }
+                            return {status: 200, type: 'json', body: JSON.stringify(error)};
+                        } else {
+                            logger.error('Error during compilation 4: ', error);
+                        }
 
-                    error = `${quoteRequestId('Internal Compiler Explorer error')}: ${error.stack || error}`;
-                }
-                return {
-                    status: 200,
-                    type: 'json',
-                    body: JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]}),
-                };
-            });
-        this.asyncJobs.respond(req, res, next, work);
+                        error = `${quoteRequestId('Internal Compiler Explorer error')}: ${error.stack || error}`;
+                    }
+                    return {
+                        status: 200,
+                        type: 'json',
+                        body: JSON.stringify({code: -1, stdout: [], stderr: [{text: error}]}),
+                    };
+                });
+        this.asyncJobs.respond(req, res, next, start);
     }
 
     private textResponse(result: CompilationResult, filterAnsi: boolean | undefined): string {

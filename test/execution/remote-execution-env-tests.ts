@@ -25,6 +25,7 @@
 import * as PromClient from '@prometheus-io/client';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {withCancelSignal} from '../../lib/cancellation.js';
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from '../../lib/execution/events-websocket.js';
 import {
@@ -157,6 +158,19 @@ describe('Starting a remote execution', () => {
 
         expect(calls).toEqual(['push', 'listen']);
         expect((await result).code).toEqual(0);
+        expect(await waiting()).toEqual(0);
+        expect(close).toHaveBeenCalledOnce();
+    });
+
+    it('is cancelled with the request that started it', async () => {
+        const controller = new AbortController();
+        const {close, started} = withCancelSignal(controller.signal, () => startWith(new Promise(() => {})));
+        const {result} = await started;
+
+        expect(await waiting()).toEqual(1);
+        controller.abort();
+
+        expect((await result).okToCache).toBe(false);
         expect(await waiting()).toEqual(0);
         expect(close).toHaveBeenCalledOnce();
     });

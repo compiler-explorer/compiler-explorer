@@ -348,6 +348,13 @@ and for a run on another machine `{"state": "waiting-for-host", "queueDepth": 1}
 Ignore states you don't recognise. Results are kept for a while after they finish; an unknown or
 expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
 
+### `DELETE /api/job/<job-id>` - cancel an asynchronous request
+
+Answers `204`, or `404` for an unknown or expired id. The job is forgotten, so polling it afterwards gives a `404`. Work
+that hasn't started is dropped, and a run on another machine is no longer waited for, but a compile that is already
+running may finish. Anyone who knows the job's id can cancel it. Not every server supports this: one that doesn't
+answers with another error status, and the job goes on.
+
 ### `GET /api/formats` - return available code formatters
 
 Returns a list of code formatters. The API returns an array of formatter objects which have the following object
