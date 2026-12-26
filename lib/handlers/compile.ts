@@ -346,7 +346,12 @@ export class CompileHandler implements ICompileHandler {
             let contentType: string = proxyReq.getHeader('Content-Type') as string;
             let bodyData;
 
-            if (contentType === 'application/json') {
+            if (typeof body === 'string') {
+                // The API's plain text request: the remote reads the source and the query string just as we would.
+                bodyData = body;
+                // It was decoded on the way in, and is written as UTF-8 whatever it came as.
+                contentType = contentType?.replace(/(charset\s*=\s*)("[^"]*"|[^\s;]+)/i, '$1utf-8');
+            } else if (contentType === 'application/json') {
                 bodyData = JSON.stringify(body);
             } else if (contentType === 'application/x-www-form-urlencoded') {
                 // Reshape the form body into what a json request looks like
@@ -384,8 +389,11 @@ export class CompileHandler implements ICompileHandler {
 
             try {
                 if (bodyData) {
+                    // The body parser has already undone these.
+                    proxyReq.removeHeader('Content-Encoding');
+                    proxyReq.removeHeader('Transfer-Encoding');
                     proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));
-                    proxyReq.setHeader('Content-Type', contentType);
+                    if (contentType) proxyReq.setHeader('Content-Type', contentType);
                     proxyReq.write(bodyData);
                 }
             } catch (e: any) {
@@ -999,7 +1007,10 @@ export class CompileHandler implements ICompileHandler {
         if (!this.asyncRequests) delete req.headers.prefer;
         (req as ProxiedRequest).ceJobBase = req.baseUrl;
         (req as ProxiedRequest).ceRemoteTarget = target;
-        req.url = url;
+        // The API's plain text request takes its options and filters from the query string.
+        const queryStart = req.url.indexOf('?');
+        if (queryStart === -1) req.url = url;
+        else req.url = url + (url.includes('?') ? '&' : '?') + req.url.slice(queryStart + 1);
         // A poll should be answered at once; don't let a stalled remote hold it.
         const proxyTimeout = (req as ProxiedRequest).ceRemoteJobId === undefined ? undefined : 10_000;
         this.proxy.web(req, res, {target, changeOrigin: true, proxyTimeout}, (e: any) => {
