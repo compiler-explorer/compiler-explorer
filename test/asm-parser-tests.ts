@@ -308,6 +308,26 @@ describe('AsmParser binary source corner cases', () => {
             [{name: 'helper', range: {startCol: 13, endCol: 19}}],
         ]);
     });
+
+    it('should link calls to functions whose names contain + or >', () => {
+        const asm = [
+            '0000000000001129 <operator+(P, P)>:',
+            '    1129: c3                           \tret',
+            '0000000000001158 <int sq<int>(int)>:',
+            '    1158: c3                           \tret',
+            '0000000000001160 <main>:',
+            '    1160: e8 c4 ff ff ff               \tcall   1129 <operator+(P, P)>',
+            '    1165: e8 ee ff ff ff               \tcall   1158 <int sq<int>(int)>',
+            '    116a: eb c1                        \tjmp    112d <operator+(P, P)+0x4>',
+        ].join('\n');
+        const result = parser.processBinaryAsm(asm, {binary: true});
+        const calls = result.asm.filter(line => line.address !== undefined).slice(2);
+        expect(calls.map(line => line.labels?.map(label => label.name))).toEqual([
+            ['operator+(P, P)'],
+            ['int sq<int>(int)'],
+            ['operator+(P, P)'],
+        ]);
+    });
 });
 
 describe('AsmParser binary source lines', () => {
