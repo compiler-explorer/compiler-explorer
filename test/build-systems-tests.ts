@@ -1044,6 +1044,40 @@ describe('Maven build system', () => {
         expect(MavenBuildSystem.explainFailure(offline)).toMatch(/cannot download from Maven Central/);
         expect(MavenBuildSystem.explainFailure('BUILD FAILURE: compilation error')).toBeUndefined();
     });
+
+    it('passes -XX:UseAVX=2 when running a Maven project on JDK 10 on x86-64', async () => {
+        const dirPath = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ce-maven-jdk10-'));
+        try {
+            const pkgDir = path.join(dirPath, 'target', 'classes', 'pkg');
+            fsSync.mkdirSync(pkgDir, {recursive: true});
+            fsSync.writeFileSync(path.join(pkgDir, 'Main.class'), 'main([Ljava/lang/String;)V', 'latin1');
+
+            const env = makeJavaEnv();
+            vi.spyOn(os, 'arch').mockReturnValue('x64');
+            const jdk10 = makeJavaCompiler(env, {semver: '10.0.2'});
+            const jdk10Plan = await mavenBuildSystem.prepareExecution(
+                {...makeMavenContext(jdk10, env, makeParsedRequest()), dirPath},
+                path.join(dirPath, 'output.jar'),
+            );
+            expect('args' in jdk10Plan && jdk10Plan.args).toContain('-XX:UseAVX=2');
+
+            const jdk11 = makeJavaCompiler(env, {semver: '11.0.2'});
+            const jdk11Plan = await mavenBuildSystem.prepareExecution(
+                {...makeMavenContext(jdk11, env, makeParsedRequest()), dirPath},
+                path.join(dirPath, 'output.jar'),
+            );
+            expect('args' in jdk11Plan && jdk11Plan.args).not.toContain('-XX:UseAVX=2');
+
+            vi.spyOn(os, 'arch').mockReturnValue('arm64');
+            const arm64Plan = await mavenBuildSystem.prepareExecution(
+                {...makeMavenContext(jdk10, env, makeParsedRequest()), dirPath},
+                path.join(dirPath, 'output.jar'),
+            );
+            expect('args' in arm64Plan && arm64Plan.args).not.toContain('-XX:UseAVX=2');
+        } finally {
+            fsSync.rmSync(dirPath, {recursive: true, force: true});
+        }
+    });
 });
 
 describe('Make build system', () => {

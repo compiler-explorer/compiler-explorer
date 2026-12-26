@@ -24,6 +24,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Buffer} from 'buffer';
@@ -697,6 +698,26 @@ export function asSafeVer(semver: string | number | null | undefined): string {
         }
     }
     return magic_semver.non_trunk;
+}
+
+/**
+ * JDK 10 enables AVX-512 by default (JDK-8185415) with an uninitialized k1 opmask in arraycopy stubs
+ * (fixed in JDK 11 via JDK-8209735 / JDK-8211251), corrupting byte[] copies on AVX-512 CPUs when
+ * glibc EVEX string functions clobber k1. Restricting x86 HotSpot to AVX2 avoids those stubs.
+ */
+export function jdk10RuntimeWorkaroundFlags(
+    langId: string | undefined,
+    semver: string | number | null | undefined,
+): string[] {
+    const arch = os.arch();
+    if (langId !== 'java' || (arch !== 'x64' && arch !== 'ia32')) {
+        return [];
+    }
+    const ver = asSafeVer(semver);
+    if (semverParser.gte(ver, '10.0.0', true) && semverParser.lt(ver, '11.0.0', true)) {
+        return ['-XX:UseAVX=2'];
+    }
+    return [];
 }
 
 export function processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
