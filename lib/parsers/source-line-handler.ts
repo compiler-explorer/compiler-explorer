@@ -37,13 +37,13 @@ const STAB_N_SO = 100; // Source file: marks beginning of source file debugging 
 const STAB_N_SOL = 132; // Included file: tracks #included files
 
 export class SourceLineHandler {
-    private sourceTag: RegExp;
-    private sourceD2Tag: RegExp;
-    private sourceCVTag: RegExp;
-    private source6502Dbg: RegExp;
-    private source6502DbgEnd: RegExp;
-    private sourceStab: RegExp;
-    private stdInLooking: RegExp;
+    private readonly sourceTag: RegExp;
+    private readonly sourceD2Tag: RegExp;
+    private readonly sourceCVTag: RegExp;
+    private readonly source6502Dbg: RegExp;
+    private readonly source6502DbgEnd: RegExp;
+    private readonly sourceStab: RegExp;
+    private readonly stdInLooking: RegExp;
 
     constructor() {
         this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;

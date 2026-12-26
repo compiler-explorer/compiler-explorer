@@ -106,7 +106,7 @@ type LibraryAnnotationDetail = {
 };
 
 class LibraryAnnotations {
-    private all: Record<string, LibraryAnnotationDetail[]> = {};
+    private readonly all: Record<string, LibraryAnnotationDetail[]> = {};
 
     private async get(library: string, version: string): Promise<LibraryAnnotationDetail[]> {
         const libver = `${library}/${version}`;
@@ -171,13 +171,13 @@ function shortenMachineName(name: string): string {
 const lib_annotations = new LibraryAnnotations();
 
 export class LibsWidget {
-    private domRoot: JQuery;
+    private readonly domRoot: JQuery;
 
     private currentLangId: string;
     private currentCompilerId: string;
     private currentCompilerName: string = '';
 
-    private dropdownButton: JQuery;
+    private readonly dropdownButton: JQuery;
     private searchResults: JQuery;
 
     private readonly onChangeCallback: () => void;

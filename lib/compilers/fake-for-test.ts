@@ -41,8 +41,8 @@ import {CompilerArguments} from '../compiler-arguments.js';
 export class FakeCompiler {
     public possibleArguments: CompilerArguments;
     public lang: any;
-    private compiler: any;
-    private info: any;
+    private readonly compiler: any;
+    private readonly info: any;
 
     static get key() {
         return 'fake-for-test';

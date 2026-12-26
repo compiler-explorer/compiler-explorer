@@ -38,7 +38,7 @@ export class ParsingState {
         public prevLabel: string,
         public prevLabelIsUserFunction: boolean,
         public dontMaskFilenames: boolean,
-        private asmLines: string[],
+        private readonly asmLines: string[],
     ) {}
 
     getCurrentLineIndex(): number {

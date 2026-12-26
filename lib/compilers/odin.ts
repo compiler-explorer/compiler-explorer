@@ -75,7 +75,7 @@ class OdinVersion {
 }
 
 export class OdinCompiler extends BaseCompiler {
-    private clangPath?: string;
+    private readonly clangPath?: string;
 
     static get key() {
         return 'odin';
