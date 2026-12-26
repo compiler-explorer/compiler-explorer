@@ -27,6 +27,7 @@ import $ from 'jquery';
 import {unwrapString} from '../../shared/assert.js';
 import {parseLibraryVersions} from '../../shared/common-utils.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
+import type {StateLib} from '../../types/libraries/libraries.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {localStorage} from '../local.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
@@ -35,7 +36,7 @@ import {compilersService} from '../services/compilers.service.js';
 import {languagesService} from '../services/languages.service.js';
 import {libsService} from '../services/libs.service.js';
 import {Alert} from './alert.js';
-import {Lib, StateLib, WidgetState} from './libs-widget.interfaces.js';
+import {Lib, WidgetState} from './libs-widget.interfaces.js';
 
 const FAV_LIBS_STORE_KEY = 'favlibs';
 

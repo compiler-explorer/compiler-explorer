@@ -54,3 +54,11 @@ export type SelectedLibraryVersion = {
     // has no Release package for the compiler (MSVC falls back to Debug).
     buildType?: LibraryBuildType;
 };
+
+/** A library as a saved state names it: `{name, ver}` today, `{id, version}` in older links. */
+export interface StateLib {
+    id?: string;
+    name?: string;
+    ver?: string;
+    version?: string;
+}
