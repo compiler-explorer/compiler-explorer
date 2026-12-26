@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import * as Sentry from '@sentry/node';
 import type {NextFunction, Request, Response, Router} from 'express';
 import express from 'express';
@@ -31,8 +33,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import type {TrustProxySetting} from '../../lib/app/config.interfaces.js';
 import {ServerOptions} from '../../lib/app/server.interfaces.js';
-import {setupBaseServerConfig} from '../../lib/app/server-config.js';
+import {setupBaseServerConfig, setupBasicRoutes} from '../../lib/app/server-config.js';
 import * as logger from '../../lib/logger.js';
+import type {ClientOptionsSource} from '../../lib/options-handler.interfaces.js';
+import {fakeProps} from '../../lib/properties.js';
 
 vi.mock('@sentry/node', () => {
     return {
@@ -247,9 +251,43 @@ describe('Server Config Module', () => {
         });
     });
 
+    describe('bits pages', () => {
+        // Renders each view as its file name, so what is checked is which views the route serves.
+        async function get(url: string) {
+            const webServer = express();
+            const router = express.Router();
+            const options = {httpRoot: '/', trustProxy: false} as ServerOptions;
+            setupBaseServerConfig(options, vi.fn(), webServer, router);
+            setupBasicRoutes(
+                router,
+                vi.fn(),
+                vi.fn(),
+                fakeProps({}),
+                fakeProps({}),
+                options,
+                {} as ClientOptionsSource,
+            );
+            webServer.engine('pug', (file, _options, callback) => callback(null, path.basename(file)));
+            return await request(webServer).get(url);
+        }
+
+        it.each(['icons', 'sponsors'])('renders %s', async page => {
+            const res = await get(`/bits/${page}.html`);
+            expect(res.status).toBe(200);
+            expect(res.text).toBe(`${page}.pug`);
+        });
+
+        it.each(['/bits/privacy.html', '/bits/sponsors-content.html', '/bits/icons.html/x'])(
+            'answers 404 for %s, uncached',
+            async url => {
+                const res = await get(url);
+                expect(res.status).toBe(404);
+                expect(res.text).toBe('error.pug');
+                expect(res.headers['cache-control']).toBeUndefined();
+            },
+        );
+    });
+
     // Note: setupLoggingMiddleware is challenging to test due to issues with mocking morgan.token
     // and dependencies. The morgan token setup for GDPR IP anonymization requires complex mocking.
-
-    // Note: setupBasicRoutes is challenging to test due to issues with mocking serve-favicon
-    // and the complex interactions with express routes and middleware.
 });

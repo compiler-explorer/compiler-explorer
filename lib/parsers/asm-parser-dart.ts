@@ -97,7 +97,7 @@ export class DartAsmParser extends AsmParser {
                     line: Number.parseInt(match.groups.line, 10),
                     mainsource,
                 };
-                if (mainsource || this.isProgramFile(file)) mayRemovePreviousLabel = false;
+                if (mainsource || utils.isProgramFile(file)) mayRemovePreviousLabel = false;
                 continue;
             }
 

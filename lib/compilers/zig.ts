@@ -27,7 +27,11 @@ import path from 'node:path';
 import Semver from 'semver';
 import _ from 'underscore';
 
-import type {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    CompilationResult,
+    CompilerBackendOptions,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {CompilerOutputOptions, ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
@@ -76,7 +80,7 @@ export class ZigCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
         if (this.writesC(options)) {
@@ -89,7 +93,7 @@ export class ZigCompiler extends BaseCompiler {
     override prepareArguments(
         userOptions: string[],
         filters: ParseFiltersAndOutputOptions,
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
         inputFilename: string,
         outputFilename: string,
         libraries: SelectedLibraryVersion[],
@@ -273,9 +277,5 @@ export class ZigCompiler extends BaseCompiler {
 
     protected override getArgumentParserClass() {
         return ZigParser;
-    }
-
-    override isCfgCompiler(): boolean {
-        return true;
     }
 }

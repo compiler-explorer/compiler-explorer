@@ -24,7 +24,11 @@
 
 import path from 'node:path';
 
-import type {CompilationResult, FiledataPair} from '../../types/compilation/compilation.interfaces.js';
+import type {
+    CompilationResult,
+    CompilerBackendOptions,
+    FiledataPair,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
@@ -59,7 +63,7 @@ export class LLVMMOSCompiler extends ClangCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         filters.binary = false;
         super.fixFiltersForCompiler(filters, options, files, backendOptions);

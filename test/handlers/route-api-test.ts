@@ -45,8 +45,7 @@ describe('extractJsonFromBufferAndInflateIfRequired test cases', () => {
         const buffer = Buffer.from('{"a":"test","b":1}');
         expect(possibleCompression(buffer)).toBeFalsy();
         const data = extractJsonFromBufferAndInflateIfRequired(buffer);
-        expect(data.a).toBe('test');
-        expect(data.b).toBe(1);
+        expect(data).toMatchObject({a: 'test', b: 1});
     });
     it('check that data extraction works (crirical case - first char indicates possible compression, no compression)', () => {
         const buffer = Buffer.from('810');
@@ -60,8 +59,7 @@ describe('extractJsonFromBufferAndInflateIfRequired test cases', () => {
         expect(buffer.length).lessThan(text.length);
         expect(possibleCompression(buffer)).toBeTruthy();
         const data = extractJsonFromBufferAndInflateIfRequired(buffer);
-        expect(data.a).toBe('test test test test test test test test test test test test test');
-        expect(data.b).toBe(1);
+        expect(data).toMatchObject({a: 'test test test test test test test test test test test test test', b: 1});
     });
     it('check that data extraction fails (bad case)', () => {
         const buffer = Buffer.from('no json');

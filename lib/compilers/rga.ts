@@ -44,7 +44,7 @@ interface ASICSelection {
 
 // RGA := Radeon GPU Analyzer
 export class RGACompiler extends BaseCompiler {
-    private dxcPath: string;
+    private readonly dxcPath: string;
 
     static get key() {
         return 'rga';

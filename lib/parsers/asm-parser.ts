@@ -533,12 +533,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return !this.binaryHideFuncRe.test(func);
     }
 
-    // The temp dir matcher only knows forward slashes, but a Windows build records e.g. C:\Temp\<tempdir>\src\helper.cpp
-    protected isProgramFile(file: string) {
-        const normalised = file.replaceAll('\\', '/');
-        return utils.maskRootdir(normalised) !== normalised;
-    }
-
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -613,7 +607,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     line: Number.parseInt(match.groups.line, 10),
                     mainsource,
                 };
-                if (!functionHasUserCode && (mainsource || this.isProgramFile(file))) keepFunction();
+                if (!functionHasUserCode && (mainsource || utils.isProgramFile(file))) keepFunction();
                 continue;
             }
 

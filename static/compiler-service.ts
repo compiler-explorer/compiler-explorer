@@ -87,8 +87,9 @@ type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 
 
 export class CompilerService {
     private readonly base = window.httpRoot;
+    // biome-ignore lint/style/useReadonlyClassProperties: reassigned by the settingsChange handler
     private allowStoreCodeDebug: boolean;
-    private cache: LRUCache<string, CompilationResult>;
+    private readonly cache: LRUCache<string, CompilationResult>;
 
     constructor(eventHub: EventEmitter) {
         this.allowStoreCodeDebug = true;

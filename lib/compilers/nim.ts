@@ -149,10 +149,6 @@ export class NimCompiler extends BaseCompiler {
         return NimParser;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override orderArguments(
         options: string[],
         inputFilename: string,

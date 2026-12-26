@@ -40,6 +40,7 @@ import {MachIrParser} from '../lib/parsers/mach-ir.js';
 import {parseProperties} from '../lib/properties.js';
 import * as utils from '../lib/utils.js';
 import {unwrap} from '../shared/assert.js';
+import {CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType} from '../types/compilation/compiler-overrides.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, makeFakeParseFiltersAndOutputOptions} from './utils.js';
@@ -387,7 +388,9 @@ describe('Mach targets and entry build', () => {
             asked: {binary?: boolean; binaryObject?: boolean} = {},
             options: string[] = [],
         ) => {
-            const backendOptions = {overrides: [{name: CompilerOverrideType.arch, value: target}]};
+            const backendOptions: CompilerBackendOptions = {
+                overrides: [{name: CompilerOverrideType.arch, value: target}],
+            };
             const filters = makeFakeParseFiltersAndOutputOptions(asked);
             compiler.fixFiltersForCompiler(filters, options, [], backendOptions);
             const key = {compiler: compiler.getInfo(), source: '', options, backendOptions, filters} as any;

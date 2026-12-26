@@ -29,10 +29,10 @@ import {Hub} from '../hub.js';
 import {Alert} from './alert.js';
 
 export class PaneRenaming {
-    private pane: any;
-    private alertSystem: any;
-    private state: any;
-    private hub: Hub;
+    private readonly pane: any;
+    private readonly alertSystem: any;
+    private readonly state: any;
+    private readonly hub: Hub;
 
     constructor(pane: any, state: any, hub: Hub) {
         this.pane = pane;
