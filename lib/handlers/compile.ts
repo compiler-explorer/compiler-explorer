@@ -1080,7 +1080,7 @@ export class CompileHandler implements ICompileHandler {
         this.logCompileRequest(req, compiler, buildSystem);
 
         try {
-            if (req.body.files === undefined) throw new Error('Missing files property');
+            if (req.body?.files === undefined) throw new Error('Missing files property');
 
             if (buildSystem.id === 'cmake') this.cmakeCounter.inc({language: compiler.lang.id});
             this.projectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
@@ -1141,9 +1141,9 @@ export class CompileHandler implements ICompileHandler {
         const {source, backendOptions} = parsedRequest;
 
         let files: FiledataPair[] = [];
-        if (req.body.files) files = req.body.files;
+        if (req.body?.files) files = req.body.files;
 
-        if (source === undefined || Object.keys(req.body).length === 0) {
+        if (source === undefined || Object.keys(req.body ?? {}).length === 0) {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 

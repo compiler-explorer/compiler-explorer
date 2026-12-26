@@ -107,12 +107,13 @@ export function getSafeHash(inputConfig: Record<string, any>) {
 // Extract the state object to store from a shortener POST. The state may be a
 // ClientState ({sessions}) or a GoldenLayout ({content}), posted either bare or
 // wrapped under an optional `config` key. It is the (unwrapped) state object
-// that gets stored and later delivered via /z/ and /clientstate.
+// that gets stored and later delivered via /z/ and /clientstate. There is no
+// body at all when the request wasn't sent as JSON.
 export function configFor(req: express.Request) {
-    if (req.body.config) {
+    if (req.body?.config) {
         return req.body.config;
     }
-    if (req.body.sessions || req.body.content) {
+    if (req.body?.sessions || req.body?.content) {
         return req.body;
     }
     return null;
