@@ -25,31 +25,27 @@
 import {describe, expect, it} from 'vitest';
 
 import {AsmParser} from '../lib/parsers/asm-parser.js';
-import {LabelProcessor} from '../lib/parsers/label-processor.js';
 import {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 
-describe('LabelProcessor tests', () => {
+describe('AsmParser labels', () => {
     const parser = new AsmParser();
-    const processor = new LabelProcessor(parser);
 
-    describe('getLabelFind', () => {
-        it('should return MIPS regex for MIPS assembly', () => {
-            const asmLines = ['$label1:', 'mov $t0, $t1'];
-            const result = processor.getLabelFind(asmLines);
-            expect(result).toBe(parser.labelFindMips);
+    describe('findUsedLabels', () => {
+        it('should accept labels that start with $ in MIPS assembly', () => {
+            expect(parser.findUsedLabels(['$label1:', '    b $label1'])).toContain('$label1');
         });
 
-        it('should return non-MIPS regex for non-MIPS assembly', () => {
-            const asmLines = ['label1:', 'mov rax, rbx'];
-            const result = processor.getLabelFind(asmLines);
-            expect(result).toBe(parser.labelFindNonMips);
+        it('should not take $ as part of a label in other assembly', () => {
+            const labels = parser.findUsedLabels(['label1:', '    mov $label1, %eax']);
+            expect(labels).toContain('label1');
+            expect(labels).not.toContain('$label1');
         });
     });
 
     describe('getUsedLabelsInLine', () => {
         it('should extract labels from instruction line', () => {
             const line = '    mov rax, label1';
-            const result = processor.getUsedLabelsInLine(line);
+            const result = parser.getUsedLabelsInLine(line);
             expect(result).toHaveLength(2);
             expect(result[0].name).toBe('rax');
             expect(result[1].name).toBe('label1');
@@ -57,7 +53,7 @@ describe('LabelProcessor tests', () => {
 
         it('should handle lines with comments', () => {
             const line = '    mov rax, label1 ; comment';
-            const result = processor.getUsedLabelsInLine(line);
+            const result = parser.getUsedLabelsInLine(line);
             expect(result).toHaveLength(2);
             expect(result[0].name).toBe('rax');
             expect(result[1].name).toBe('label1');
@@ -65,7 +61,7 @@ describe('LabelProcessor tests', () => {
 
         it('should return empty array for label definition', () => {
             const line = 'label1:';
-            const result = processor.getUsedLabelsInLine(line);
+            const result = parser.getUsedLabelsInLine(line);
             expect(result).toHaveLength(0);
         });
     });
@@ -84,7 +80,7 @@ describe('LabelProcessor tests', () => {
             ];
             const labelDefinitions = {label1: 1};
 
-            processor.removeLabelsWithoutDefinition(asm, labelDefinitions);
+            parser.removeLabelsWithoutDefinition(asm, labelDefinitions);
 
             expect(asm[0].labels).toHaveLength(1);
             expect(asm[0].labels![0].name).toBe('label1');
