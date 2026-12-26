@@ -1227,4 +1227,26 @@ describe('process() end-to-end', () => {
         expect(result['foo'].some(p => p.name.includes('GlobalOptPass'))).toBe(true);
         expect(result['bar'].some(p => p.name.includes('GlobalOptPass'))).toBe(true);
     });
+
+    it.each(['constructor', 'toString', 'valueOf', '__proto__'])(
+        'should handle a function named %s in both dump modes',
+        name => {
+            const output: ResultLine[] = [
+                {text: `; *** IR Dump Before InstCombinePass on ${name} ***  (function: ${name})`},
+                {text: `define i32 @${name}(i32 %x) {`},
+                {text: '  ret i32 %x'},
+                {text: '}'},
+                {text: `; *** IR Dump After InstCombinePass on ${name} ***  (function: ${name})`},
+                {text: `define i32 @${name}(i32 %x) {`},
+                {text: '  ret i32 %x'},
+                {text: '}'},
+            ];
+            for (const fullModule of [false, true]) {
+                const result = parser.process(deepCopy(output), {} as any, {fullModule});
+                expect(Object.keys(result).filter(key => key !== '<Full Module>')).toEqual([name]);
+                expect(result[name]).toHaveLength(1);
+                expect(result[name][0].name.startsWith(`InstCombinePass on ${name}`)).toBe(true);
+            }
+        },
+    );
 });
