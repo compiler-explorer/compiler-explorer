@@ -3538,6 +3538,9 @@ export class BaseCompiler {
      */
     async prepareArtifactExecution(_artifactFilename: string): Promise<void> {}
 
+    /** Takes out of the environment what getExtraCMakeArgs() gives CMake in another way. */
+    adjustCMakeEnvironment(_env: Record<string, string>): void {}
+
     getExtraCMakeArgs(key: ParsedRequest): string[] {
         if (this.lang.id === 'assembly' && this.compiler.exe) {
             return [`-DCMAKE_ASM_COMPILER=${this.compiler.exe}`];
@@ -3563,11 +3566,11 @@ export class BaseCompiler {
         return process.platform === 'win32' || this.lang.id === 'rust';
     }
 
-    private joinFlagsForEnvironment(options: string[]): string {
+    protected joinFlagsForEnvironment(options: string[]): string {
         return this.usesPlainFlagJoin() ? options.join(' ') : utils.joinArgumentsForShellEnvironment(options);
     }
 
-    private splitFlagsFromEnvironment(flags: string | undefined): string[] {
+    protected splitFlagsFromEnvironment(flags: string | undefined): string[] {
         return this.usesPlainFlagJoin() ? splitArguments(flags) : utils.splitArgumentsFromShellEnvironment(flags);
     }
 

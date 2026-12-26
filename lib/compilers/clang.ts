@@ -397,6 +397,16 @@ function isGpuArchOption(option: string): boolean {
     return option.startsWith('--cuda-gpu-arch=') || option.startsWith('--offload-arch=');
 }
 
+/** The GPU architectures as CMake lists them: 75;80 for --offload-arch=sm_75,sm_80. */
+function getCMakeGpuArchs(options: string[]): string {
+    return options
+        .filter(isGpuArchOption)
+        .flatMap(option => option.substring(option.indexOf('=') + 1).split(','))
+        .filter(Boolean)
+        .map(arch => arch.replace(/^sm_/, ''))
+        .join(';');
+}
+
 export class ClangCudaCompiler extends ClangCompiler {
     static override get key() {
         return 'clang-cuda';
@@ -417,8 +427,18 @@ export class ClangCudaCompiler extends ClangCompiler {
         // where it is with --cuda-path, which CMake reads neither from the flags nor from the
         // compiler, and it refuses to enable the CUDA language for Clang without a toolkit.
         const args = super.getExtraCMakeArgs(key);
-        const cudaPath = getCudaPath(key.options) ?? getCudaPath(splitArguments(this.compiler.options));
-        return cudaPath ? [...args, `-DCUDAToolkit_ROOT=${cudaPath}`] : args;
+        const compilerOptions = splitArguments(this.compiler.options);
+        const cudaPath = getCudaPath(key.options) ?? getCudaPath(compilerOptions);
+        if (cudaPath) args.push(`-DCUDAToolkit_ROOT=${cudaPath}`);
+        const gpuArchs = getCMakeGpuArchs(key.options) || getCMakeGpuArchs(compilerOptions);
+        if (gpuArchs) args.push(`-DCMAKE_CUDA_ARCHITECTURES=${gpuArchs}`);
+        return args;
+    }
+
+    override adjustCMakeEnvironment(env: Record<string, string>) {
+        // CMake always names an architecture itself, and clang refuses to write two to a single output file.
+        const flags = this.splitFlagsFromEnvironment(env.CUDAFLAGS).filter(flag => !isGpuArchOption(flag));
+        env.CUDAFLAGS = this.joinFlagsForEnvironment(flags);
     }
 
     override fixIncompatibleOptions(
