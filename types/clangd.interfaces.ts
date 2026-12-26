@@ -33,9 +33,16 @@ export type ClangdStartMessage = {
     libraries: ClangdLibrary[];
 };
 
+/**
+ * Allowed at any time after `start`, and answered with `pong` straight away, even while clangd is busy. Browsers can't
+ * send or see WebSocket pings. Must be exactly `{"type":"ping"}`. It does not keep an idle session going.
+ */
+export type ClangdPingMessage = {type: 'ping'};
+
 export type ClangdServerMessage =
     | {type: 'ready'; unsupportedLibraries: string[]}
-    | {type: 'unavailable'; reason: ClangdUnavailableReason};
+    | {type: 'unavailable'; reason: ClangdUnavailableReason}
+    | {type: 'pong'};
 
 export type ClangdUnavailableReason = 'busy' | 'unsupported-compiler' | 'failed';
 

@@ -26,6 +26,7 @@ import * as monaco from 'monaco-editor';
 
 import {
     ClangdLibrary,
+    ClangdPingMessage,
     ClangdServerMessage,
     ClangdStartMessage,
     ClangdUnavailableReason,
@@ -96,6 +97,12 @@ const goodSessionMs = 60_000;
 const emptyCompletionRetryMs = 250;
 const maxHeaderReadMs = 15_000;
 
+// A machine that disappears doesn't close its sockets, and clangd can be silent for long while it reads headers. So after
+// some silence the service itself is asked for a sign of life.
+const openTimeoutMs = 10_000;
+const silenceBeforePingMs = 5000;
+const pongTimeoutMs = 5000;
+
 type ConnectionEnd = ClangdUnavailableReason | 'lost' | 'expired' | 'closed-by-us';
 
 function toLspPosition(position: monaco.IPosition): LspPosition {
@@ -160,6 +167,7 @@ class ClangdConnection {
         this.resolveReady = resolve;
     });
     private isReady = false;
+    private lifeTimer: ReturnType<typeof setTimeout> | undefined;
     closed = false;
 
     constructor(
@@ -171,8 +179,17 @@ class ClangdConnection {
     ) {
         this.socket = new WebSocket(url);
         const start: ClangdStartMessage = {type: 'start', lang: 'c++', ...context};
-        this.socket.onopen = () => this.socket.send(JSON.stringify(start));
-        this.socket.onmessage = event => this.handleMessage(JSON.parse(event.data));
+        this.lifeTimer = setTimeout(() => this.end('lost'), openTimeoutMs);
+        this.socket.onopen = () => {
+            this.socket.send(JSON.stringify(start));
+            this.stopLifeTimer();
+            this.expectSignOfLife();
+        };
+        this.socket.onmessage = event => {
+            this.stopLifeTimer();
+            this.handleMessage(JSON.parse(event.data));
+            if (!this.isReady || this.pending.size > 0) this.expectSignOfLife();
+        };
         this.socket.onclose = event => this.end(event.code === clangdSessionExpired ? 'expired' : 'lost');
         this.modelListener = model.onDidChangeContent(event => {
             if (!this.isReady) return;
@@ -186,12 +203,28 @@ class ClangdConnection {
                     text: change.text,
                 })),
             });
+            this.expectSignOfLife();
         });
+    }
+
+    private expectSignOfLife() {
+        if (this.closed || this.lifeTimer !== undefined) return;
+        this.lifeTimer = setTimeout(() => {
+            const ping: ClangdPingMessage = {type: 'ping'};
+            this.socket.send(JSON.stringify(ping));
+            this.lifeTimer = setTimeout(() => this.end('lost'), pongTimeoutMs);
+        }, silenceBeforePingMs);
+    }
+
+    private stopLifeTimer() {
+        clearTimeout(this.lifeTimer);
+        this.lifeTimer = undefined;
     }
 
     private handleMessage(message: ClangdServerMessage | {id: number; result?: any}) {
         if ('id' in message) {
-            this.pending.get(message.id)?.(message.result ?? null);
+            const resolve = this.pending.get(message.id);
+            if (typeof resolve === 'function') resolve(message.result ?? null);
             this.pending.delete(message.id);
         } else if (message.type === 'ready') {
             this.notify('textDocument/didOpen', {
@@ -205,7 +238,7 @@ class ClangdConnection {
             this.isReady = true;
             this.resolveReady(true);
             if (message.unsupportedLibraries.length > 0) this.onUnsupportedLibraries(message.unsupportedLibraries);
-        } else {
+        } else if (message.type === 'unavailable') {
             this.end(message.reason);
         }
     }
@@ -229,6 +262,7 @@ class ClangdConnection {
                 resolve(result);
             });
             this.socket.send(JSON.stringify({id, method, params: {textDocument: {uri: clangdDocumentUri}, ...params}}));
+            this.expectSignOfLife();
         });
     }
 
@@ -239,6 +273,7 @@ class ClangdConnection {
     private end(reason: ConnectionEnd) {
         if (this.closed) return;
         this.closed = true;
+        this.stopLifeTimer();
         this.modelListener.dispose();
         this.resolveReady(false);
         for (const resolve of this.pending.values()) resolve(null);
