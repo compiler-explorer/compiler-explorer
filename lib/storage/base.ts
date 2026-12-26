@@ -129,8 +129,16 @@ export abstract class StorageBase {
         const origConfig = configFor(req);
         if (!origConfig) {
             logger.error('No configuration found');
-            res.status(500);
+            res.status(400);
             res.send('Missing config parameter');
+            return;
+        }
+        if (typeof origConfig !== 'object' || Array.isArray(origConfig)) {
+            const kind = Array.isArray(origConfig) ? 'an array' : `a ${typeof origConfig}`;
+            const hint =
+                typeof origConfig === 'string' ? '; post the state object itself, not a JSON-encoded string of it' : '';
+            res.status(400);
+            res.send(`config must be a JSON object, not ${kind}${hint}`);
             return;
         }
         const {config, configHash} = getSafeHash(origConfig);
