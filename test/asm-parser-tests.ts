@@ -631,6 +631,43 @@ describe('AsmParser binary AVR interrupt handlers', () => {
     });
 });
 
+describe('AsmParser source lines of inlined code', () => {
+    // Julia nightly: `y = x * x` on line 2 inlines `*` from Base's int.jl
+    const juliaAsm = `	.text
+	.file	"square_generic"
+	.globl	julia_square_generic_0
+	.type	julia_square_generic_0,@function
+julia_square_generic_0:                 # @julia_square_generic_0
+; Function Signature: square_generic(Int32)
+; ┌ @ /app/example.jl:1 within \`square_generic\`
+	.file	0 "." "julia"
+	.file	1 "/app" "/app/example.jl"
+	.loc	1 1 0                           # /app/example.jl:1:0
+	.cfi_startproc
+	push	rbp
+	mov	rbp, rsp
+	mov	eax, edi
+; │ @ /app/example.jl:2 within \`square_generic\`
+; │┌ @ int.jl:89 within \`*\`
+	.file	2 "/cefs/8a/8a63_julia-nightly/share/julia/base" "int.jl"
+	.loc	2 89 1 prologue_end             # int.jl:89:1 @[ /app/example.jl:2 ]
+	imul	eax, edi
+; │└
+; │ @ /app/example.jl:3 within \`square_generic\`
+	.loc	1 3 2 epilogue_begin            # /app/example.jl:3:2
+	pop	rbp
+	ret
+.Lfunc_end0:
+	.cfi_endproc
+; └`;
+
+    it('should map an instruction inlined from Base to the line that calls it', () => {
+        const result = new AsmParser().processAsm(juliaAsm, {directives: true, commentOnly: true, labels: true});
+        const imul = result.asm.find(line => line.text.includes('imul'));
+        expect(imul?.source).toEqual({file: null, line: 2});
+    });
+});
+
 describe('AsmParser directive filtering', () => {
     const parser = new AsmParser();
     // GCC wraps inline asm in #APP/#NO_APP and interleaves its own .loc markers there.
@@ -1394,11 +1431,12 @@ describe('Text asm line limit', () => {
         expect(result.asm[100].text).toEqual(truncatedLine);
     });
 
+    // Parsing 300000 lines takes about 4s alone, and over vitest's 5s default with the rest of the suite running
     it('should limit text asm output to 200000 lines by default', () => {
         const result = new AsmParser().process(x86Asm(300000), {});
         expect(result.asm).toHaveLength(200001);
         expect(result.asm.at(-1)?.text).toEqual(truncatedLine);
-    });
+    }, 30_000);
 });
 
 describe('Binary asm of a Go program', () => {

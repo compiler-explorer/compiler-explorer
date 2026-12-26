@@ -129,6 +129,13 @@ export function maskRootdir(filepath: string): string {
     return maskRootdirKeepingAppPrefix(filepath).replace(/^\/app\//, '');
 }
 
+/** Whether a path is in the directory the user's program was built in, rather than a library's or the compiler's. */
+export function isProgramFile(file: string): boolean {
+    // The temp dir matcher only knows forward slashes, but a Windows build records e.g. C:\Temp\<tempdir>\src\helper.cpp
+    const normalised = file.replaceAll('\\', '/');
+    return maskRootdir(normalised) !== normalised;
+}
+
 export function changeExtension(filename: string, newExtension: string): string {
     const lastDot = filename.lastIndexOf('.');
     if (lastDot === -1) return filename + newExtension;
