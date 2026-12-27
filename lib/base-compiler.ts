@@ -2823,6 +2823,11 @@ export class BaseCompiler {
         (executeParameters.args as string[]).unshift(outputFilename);
     }
 
+    /** The program that runs the source in handleInterpreting. */
+    protected getInterpreterExe(): string {
+        return this.compiler.exe;
+    }
+
     async handleInterpreting(key: CacheKey, executeParameters: ExecutableExecutionOptions): Promise<CompilationResult> {
         const source = key.source;
         return await this.withTempDir(async dirPath => {
@@ -2838,7 +2843,7 @@ export class BaseCompiler {
 
             this.fixExecuteParametersForInterpreting(executeParameters, outputFilename);
 
-            const result = await this.runExecutable(this.compiler.exe, executeParameters, dirPath);
+            const result = await this.runExecutable(this.getInterpreterExe(), executeParameters, dirPath);
             return {
                 ...result,
                 didExecute: true,
