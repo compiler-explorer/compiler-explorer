@@ -138,6 +138,19 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toContain('compiles on another server');
     });
 
+    it("can't be detached while it shows demangled asm, which its analysers don't read", () => {
+        const {editor} = makeEditor();
+        const prop = vi.fn();
+        Object.assign(editor, {upstreamOutput: 'displayed', domRoot: {find: () => ({prop})}});
+        const result = {code: 0, asm: [{text: 'square(int):'}]} as any;
+        const withDemangle = (demangle: boolean) =>
+            ({...upstreamRequest, options: {...upstreamRequest.options, filters: {demangle}}}) as CompilationRequest;
+        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, result, '', undefined, withDemangle(true));
+        expect(prop).toHaveBeenLastCalledWith('disabled', true);
+        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, result, '', undefined, withDemangle(false));
+        expect(prop).toHaveBeenLastCalledWith('disabled', false);
+    });
+
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {
         const {editor} = makeEditor();
         editor.onCompiler(1, cppfront, '', 1);
