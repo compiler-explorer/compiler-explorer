@@ -446,13 +446,7 @@ but nothing was dumped. Possible causes are:
     showGccDumpResults(results: string) {
         this.editor.setValue(results);
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     override onCompiler(

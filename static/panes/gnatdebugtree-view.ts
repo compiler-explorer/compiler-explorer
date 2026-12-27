@@ -22,104 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
+import {TextView, TextViewDescription} from './text-view.js';
 
-import {unwrap} from '../../shared/assert.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
-import {GnatDebugTreeState} from './gnatdebugtree-view.interfaces.js';
-import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
-
-export class GnatDebugTree extends MonacoPane<monaco.editor.IStandaloneCodeEditor, GnatDebugTreeState> {
-    override initialize(state: GnatDebugTreeState & MonacoPaneState): void {
-        super.initialize(state);
-        if (state.gnatDebugTreeOutput) {
-            this.showGnatDebugTreeResults(state.gnatDebugTreeOutput);
-        }
-    }
-
-    override getInitialHTML(): string {
-        return $('#gnatdebugtree').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'plainText',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'Gnat Debug Tree Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'GNAT Debug Tree Viewer';
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('gnatDebugTreeViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.gnatDebugTreeOutput) {
-            this.showGnatDebugTreeResults(unwrap(result.gnatDebugTreeOutput));
-        } else if (compiler.supportsGnatDebugViews) {
-            this.showGnatDebugTreeResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsGnatDebugViews) {
-                this.showGnatDebugTreeResults([{text: '<GNAT Debug Tree output is not supported for this compiler>'}]);
-            }
-        }
-    }
-
-    showGnatDebugTreeResults(result: any[]): void {
-        this.editor
-            .getModel()
-            ?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No GNAT Debug Tree generated>');
-
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('gnatDebugTreeViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
-    }
+export class GnatDebugTree extends TextView {
+    protected override readonly description: TextViewDescription = {
+        name: 'gnatDebugTree',
+        title: 'GNAT Debug Tree',
+        templateId: 'gnatdebugtree',
+        language: 'plainText',
+        supportedBy: 'supportsGnatDebugViews',
+    };
 }

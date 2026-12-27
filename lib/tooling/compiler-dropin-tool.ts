@@ -26,21 +26,16 @@ import path from 'node:path';
 
 import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {ToolInfo, ToolResult} from '../../types/tool.interfaces.js';
+import {ToolResult} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
 import {getToolchainPath} from '../toolchain-utils.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class CompilerDropinTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'compiler-dropin-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     getToolchainPath(compilationInfo: CompilationInfo): string | undefined {

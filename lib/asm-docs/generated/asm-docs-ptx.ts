@@ -2,7 +2,7 @@ import type {AssemblyInstructionInfo} from '../../../types/assembly-docs.interfa
 
     export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInfo | undefined {
         if (!opcode) return;
-        switch (opcode) {
+        switch (opcode.toLowerCase()) {
             case "@":
             return {
                 "html": "<p>Execute an instruction or instruction block for threads that have the guard predicate\n<code class=\"docutils literal notranslate\"><span class=\"pre\">True</span></code>. Threads with a <code class=\"docutils literal notranslate\"><span class=\"pre\">False</span></code> guard predicate do nothing.</p>\nFor more information, visit <a href=\"https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#control-flow-instructions-at\" target=\"_blank\" rel=\"noopener noreferrer\">@ <sup><small class=\"fas fa-external-link-alt opens-new-window\" title=\"Opens in a new window\"></small></sup></a>.",

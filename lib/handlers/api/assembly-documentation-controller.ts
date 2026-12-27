@@ -46,7 +46,7 @@ export class AssemblyDocumentationController implements HttpController {
             // If there is no opcode, we should just fail with 404 anyways... Assumes that no assembly language has
             // a __unknown_opcode instruction.
             const instruction = (unwrapString(req.params.opcode) || '__UNKNOWN_OPCODE').toUpperCase();
-            const information = provider.getInstructionInformation(instruction);
+            const information = provider.findInstructionInformation(instruction);
             if (information === null) {
                 res.status(404).send({error: `Unknown opcode '${instruction}'`});
                 return;
