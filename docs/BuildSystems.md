@@ -62,7 +62,8 @@ The compiler to use is injected through environment variables rather than a comm
 - `createCmakeExecParams()` sets `LDFLAGS` and `ldPath`.
 
 Compilers that need to deviate override `getExtraCMakeArgs()` (`win32-vc`, `llvm-mos`), `getCMakeExtToolchainParam()`
-(`llvm-mos`) or the environment (`cc65`). These hooks live on `BaseCompiler` and are called by `CMakeBuildSystem`.
+(`llvm-mos`) or the environment (`cc65`, and `clang-cuda` in `adjustCMakeEnvironment()`, as CMake has its own setting for
+the GPU architecture). These hooks live on `BaseCompiler` and are called by `CMakeBuildSystem`.
 
 Note the configure and build steps deliberately share one `env` object — `createCmakeExecParams()` takes a shallow copy
 — which is how the build step sees `CXXFLAGS` at all.

@@ -75,6 +75,8 @@ export class CMakeBuildSystem extends BaseBuildSystem {
         const useNinja = ctx.env.ceProps('useninja');
         const fullArgs: string[] = useNinja ? ['-GNinja'].concat(partArgs) : partArgs;
 
+        compiler.adjustCMakeEnvironment(makeExecParams.env);
+
         const cmd = ctx.env.ceProps('cmake') as string;
         assert(cmd, 'No cmake command found');
 
