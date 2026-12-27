@@ -133,13 +133,15 @@ import {logger, quoteRequestId} from './logger.js';
 import {BaseObjdumper, getObjdumperTypeByKey} from './objdumper/index.js';
 import {LlvmObjdumper} from './objdumper/llvm.js';
 import {ClientOptionsType, OptionsHandlerLibrary, VersionInfo} from './options-handler.js';
+import {watchOutputDir} from './output-dir-limit.js';
 import {Packager} from './packager.js';
 import type {IAsmParser} from './parsers/asm-parser.interfaces.js';
 import {AsmParser} from './parsers/asm-parser.js';
 import {AsmParserCpp} from './parsers/asm-parser-cpp.js';
 import {LlvmPassDumpParser} from './parsers/llvm-pass-dump-parser.js';
-import {MirDumpTooLargeError, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
+import {MirDumpTooLargeError, mirPassDumpFiles, parseMirPassDump} from './parsers/rust-mir-pass-dump-parser.js';
 import type {PropertyGetter} from './properties.interfaces.js';
+import {defaultSweepLimits} from './request-dir-sweep.js';
 import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
@@ -604,7 +606,7 @@ export class BaseCompiler {
         options: ExecutionOptionsWithEnv,
     ): CompilationCacheKey {
         // timeoutSubject only changes the wording of the timeout message, and a run that timed out is never cached.
-        const {timeoutSubject, ...optionsForKey} = options;
+        const {timeoutSubject, abortSignal, ...optionsForKey} = options;
         return {mtime: this.mtime, compiler, args, options: optionsForKey};
     }
 
@@ -1980,17 +1982,29 @@ export class BaseCompiler {
     }
 
     async generateRustMirOptPipeline(inputFilename: string, options: string[]): Promise<OptPipelineOutput> {
-        const mirDumpDir = await fs.mkdtemp(path.join(path.dirname(this.filename(inputFilename)), 'mir_dump'));
-        const newOptions = [
-            ...options,
-            '-Zdump-mir=all',
-            `-Zdump-mir-dir=${mirDumpDir}`,
-            `-Cextra-filename=${path.basename(mirDumpDir)}`,
-        ];
-        const execOptions = this.getDefaultExecOptions();
-
-        const compileStart = performance.now();
+        const requestDir = path.dirname(this.filename(inputFilename));
+        const mirDumpDir = await fs.mkdtemp(path.join(requestDir, 'mir_dump'));
+        let outputDir: string | undefined;
+        let watcher: ReturnType<typeof watchOutputDir> | undefined;
         try {
+            outputDir = await fs.mkdtemp(path.join(requestDir, 'mir_output'));
+            const newOptions = [
+                ...this.rustMirOptPipelineOptions(options, outputDir),
+                '-Zdump-mir=all',
+                `-Zdump-mir-dir=${mirDumpDir}`,
+                `-Cextra-filename=${path.basename(mirDumpDir)}`,
+            ];
+            const execOptions = this.getDefaultExecOptions();
+            const maxSize = this.maxOutputSize();
+            watcher = watchOutputDir(mirDumpDir, {
+                maxEntries: this.maxRustMirDumpFiles,
+                maxBytes: maxSize,
+                counts: mirPassDumpFiles,
+                alsoCounted: outputDir,
+            });
+            execOptions.abortSignal = watcher.signal;
+
+            const compileStart = performance.now();
             const output = await this.runCompiler(
                 this.compiler.exe,
                 newOptions,
@@ -1998,8 +2012,18 @@ export class BaseCompiler {
                 execOptions,
             );
             const compileEnd = performance.now();
+            const exceeded = await watcher.finish();
 
             const result = {code: output.code, compilationOptions: newOptions};
+
+            if (exceeded) {
+                return {
+                    error: 'Exceeded max output limit',
+                    results: {},
+                    compileTime: output.execTime || compileEnd - compileStart,
+                    ...result,
+                };
+            }
 
             // ignore `output.truncated` because we are not interested in `stdout`/`stderr`
 
@@ -2022,7 +2046,6 @@ export class BaseCompiler {
             }
 
             try {
-                const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
                 const parseStart = performance.now();
                 const results = await this.processRustMirOptPipeline(mirDumpDir, maxSize);
                 return {
@@ -2048,8 +2071,15 @@ export class BaseCompiler {
                 };
             }
         } finally {
+            await watcher?.stop();
             await fs.rm(mirDumpDir, {recursive: true, force: true}).catch(() => {});
+            if (outputDir) await fs.rm(outputDir, {recursive: true, force: true}).catch(() => {});
         }
+    }
+
+    /** The options for the MIR pipeline run, whose own outputs belong in `outputDir`. */
+    protected rustMirOptPipelineOptions(options: string[], outputDir: string): string[] {
+        return options;
     }
 
     async processRustMirOptPipeline(mirDumpDir: string, maxBytes?: number): Promise<OptPipelineResults> {
@@ -5024,6 +5054,10 @@ but nothing was dumped. Possible causes are:
 
     /** Optimisation pipeline dumps hold the whole IR after every pass, so are allowed far more than other output. */
     protected readonly maxOptPipelineSize = 1024 * 1024 * 1024;
+
+    // Half of what the request directory sweep walks, leaving room for dumps written between polls and for the
+    // request's other files.
+    protected readonly maxRustMirDumpFiles = defaultSweepLimits.maxEntries / 2;
 
     /** The most of any one output file a compilation reads back. */
     protected maxOutputSize(): number {

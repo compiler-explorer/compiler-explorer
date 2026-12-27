@@ -164,6 +164,11 @@ export async function executeDirect(
             streams.stderr.push(Buffer.from(`\n${timeoutMessage(options)}\n`, 'utf8'));
         }, timeoutMs);
 
+    const abortSignal = options.abortSignal;
+    const onAbort = () => kill();
+    if (abortSignal?.aborted) onAbort();
+    else abortSignal?.addEventListener('abort', onAbort, {once: true});
+
     function setupStream(stream: Stream, name: 'stdout' | 'stderr') {
         if (stream === undefined) return;
         let currentLength = 0;
@@ -195,6 +200,7 @@ export async function executeDirect(
     });
     return new Promise((resolve, reject) => {
         child.on('error', e => {
+            abortSignal?.removeEventListener('abort', onAbort);
             logger.debug(`Execution error with ${command} args: ${args}:`, e);
             reject(e);
         });
@@ -202,6 +208,7 @@ export async function executeDirect(
             // Being killed externally gives a NULL error code. Synthesize something different here.
             if (code === null) code = -1;
             if (timeout !== undefined) clearTimeout(timeout);
+            abortSignal?.removeEventListener('abort', onAbort);
             const endTime = process.hrtime.bigint();
             const result: UnprocessedExecResult = {
                 code,

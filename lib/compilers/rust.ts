@@ -58,11 +58,11 @@ function isAsmOrMirEmitKind(kind: string): boolean {
 }
 
 /**
- * Removes the emit kinds matching `shouldRemove` from `--emit KINDS` and `--emit=KINDS` arguments, where KINDS is a
- * comma-separated list. Other kinds in the same list are kept, and an `--emit` left with no kinds is dropped entirely.
+ * Rewrites the emit kinds of `--emit KINDS` and `--emit=KINDS` arguments, where KINDS is a comma-separated list.
+ * A kind `rewrite` returns undefined for is removed, and an `--emit` left with no kinds is dropped entirely.
  * Arguments that are not an `--emit` value are never touched, even if they look like an emit kind.
  */
-function removeEmitKinds(options: string[], shouldRemove: (kind: string) => boolean): string[] {
+function rewriteEmitKinds(options: string[], rewrite: (kind: string) => string | undefined): string[] {
     const result: string[] = [];
     for (let idx = 0; idx < options.length; idx++) {
         const opt = options[idx];
@@ -73,12 +73,16 @@ function removeEmitKinds(options: string[], shouldRemove: (kind: string) => bool
         }
         const value = isSeparate ? options[idx + 1] : opt.slice('--emit='.length);
         if (isSeparate) idx++;
-        const kept = value.split(',').filter(kind => !shouldRemove(kind));
+        const kept = value.split(',').flatMap(kind => rewrite(kind) ?? []);
         if (kept.length === 0) continue;
         if (isSeparate) result.push('--emit', kept.join(','));
         else result.push(`--emit=${kept.join(',')}`);
     }
     return result;
+}
+
+function removeEmitKinds(options: string[], shouldRemove: (kind: string) => boolean): string[] {
+    return rewriteEmitKinds(options, kind => (shouldRemove(kind) ? undefined : kind));
 }
 
 export class RustCompiler extends BaseCompiler {
@@ -145,6 +149,27 @@ export class RustCompiler extends BaseCompiler {
         // See https://github.com/compiler-explorer/compiler-explorer/issues/7012 for example
         newOptions.push('--codegen', 'extra-filename=llvm-ir-gen');
         return await super.generateIR(inputFilename, newOptions, irOptions, produceCfg, filters);
+    }
+
+    // rustc writes `--emit mir` while it dumps, so stopping this run would leave the main compilation's output cut
+    // short. Every emit kind is kept, as they decide how far rustc compiles.
+    protected override rustMirOptPipelineOptions(options: string[], outputDir: string): string[] {
+        const inOutputDir = (file: string) => (file === '-' ? file : path.join(outputDir, path.basename(file)));
+        const newOptions = rewriteEmitKinds(options, kind => {
+            if (isMirEmitKind(kind) && kind !== 'mir=-') return `mir=${path.join(outputDir, 'out.mir')}`;
+            const eq = kind.indexOf('=');
+            return eq === -1 ? kind : `${kind.slice(0, eq)}=${inOutputDir(kind.slice(eq + 1))}`;
+        });
+        for (let idx = 0; idx < newOptions.length; idx++) {
+            const opt = newOptions[idx];
+            if (opt === '-o' && idx + 1 < newOptions.length) {
+                newOptions[idx + 1] = inOutputDir(newOptions[idx + 1]);
+                idx++;
+            } else if (opt.startsWith('-o') && opt.length > 2) {
+                newOptions[idx] = `-o${inOutputDir(opt.slice(2))}`;
+            }
+        }
+        return newOptions;
     }
 
     private isNightly() {

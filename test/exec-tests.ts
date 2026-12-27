@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {getEventListeners} from 'node:events';
 import path from 'node:path';
 
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
@@ -549,6 +550,37 @@ describe('Execution tests', async () => {
         it('should refuse to replace an existing backend', () => {
             expect(() => exec.registerExecutionBackend('test-backend', backend)).toThrow(/already registered/);
             expect(() => exec.registerExecutionBackend('nsjail', backend)).toThrow(/already registered/);
+        });
+    });
+
+    describe('abortSignal', () => {
+        const sleeper = ['-e', 'setTimeout(() => {}, 20000)'];
+
+        it('kills a running process when aborted', async () => {
+            const controller = new AbortController();
+            const run = exec.execute(process.execPath, sleeper, {abortSignal: controller.signal, timeoutMs: 10000});
+            setTimeout(() => controller.abort(), 100);
+            const result = await run;
+            expect(result.code).not.toBe(0);
+            expect(result.timedOut).toBe(false);
+            expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+        }, 15000);
+
+        it('kills a process whose signal was aborted before it started', async () => {
+            const result = await exec.execute(process.execPath, sleeper, {
+                abortSignal: AbortSignal.abort(),
+                timeoutMs: 10000,
+            });
+            expect(result.code).not.toBe(0);
+            expect(result.timedOut).toBe(false);
+        }, 15000);
+
+        it('stops listening once the process has exited or failed to start', async () => {
+            const {signal} = new AbortController();
+            await exec.execute(process.execPath, ['-e', ''], {abortSignal: signal});
+            expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+            await expect(exec.execute('__not_a_command__', [], {abortSignal: signal})).rejects.toThrow('ENOENT');
+            expect(getEventListeners(signal, 'abort')).toHaveLength(0);
         });
     });
 });
