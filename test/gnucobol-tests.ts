@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {GnuCobolCompiler} from '../lib/compilers/gnucobol.js';
 import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
     cobol: {id: 'cobol'},
@@ -82,5 +85,32 @@ describe('GnuCOBOL control flow graph function order', () => {
     it('should accept a result without a control flow graph', () => {
         const result = {code: 0} as unknown as CompilationResult;
         expect(compiler.postCompilationPreCacheHook(result)).toBe(result);
+    });
+});
+
+describe('GnuCOBOL hand-off', () => {
+    it('has cobc write its C again, apart, and hands it on with its two headers', async () => {
+        const info = {exe: '/opt/gnucobol/bin/cobc', lang: 'cobol' as const, handoffLanguage: 'c'};
+        const compiler = new GnuCobolCompiler(makeFakeCompilerInfo(info), makeCompilationEnvironment({languages}));
+        const dir = newTempDir();
+        const outputFilename = path.join(dir, 'output.s');
+        const exec = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            const main = args[args.indexOf('-o') + 1];
+            for (const file of [main, `${main}.h`, `${main}.l.h`]) await fs.writeFile(file, path.basename(file));
+            return {code: 0} as any;
+        });
+        const compilationOptions = ['-o', outputFilename, '-S', '-free', 'example.cob'];
+        const handoff = await (compiler as any).getHandoff(
+            {code: 0, dirPath: dir, compilationOptions},
+            outputFilename,
+            {},
+        );
+        const main = path.join(dir, 'handoff', 'example.c');
+        expect(exec.mock.calls[0][1]).toEqual(['-o', main, '-C', '-free', 'example.cob']);
+        expect(handoff.files.map((file: {filename: string}) => file.filename)).toEqual([
+            'example.c',
+            'example.c.h',
+            'example.c.l.h',
+        ]);
     });
 });

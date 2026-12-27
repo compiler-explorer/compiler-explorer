@@ -36,12 +36,14 @@ import {AsmParser} from './asm-parser.js';
 import {AsmRegex} from './asmregex.js';
 
 export class AsmParserZ88dk extends AsmParser {
+    protected sourceTag: RegExp;
+
     constructor(compilerProps: PropertyGetter) {
         super(compilerProps);
 
         this.asmOpcodeRe = /^(?<disasm>.*);\[(?<address>[\da-f]+)]\s*(?<opcodes>([\da-f]{2} ?)+)/;
 
-        this.sourceTag = /^\s+C_LINE\s*(\d+),"([^"]+)(::\w*::\d*::\d*)?"/;
+        this.sourceTag = /^\s+C_LINE\s*(\d+),"([^"]+?)(::\w*::\d*::\d*)?"/;
         this.labelDef = /^\.([\w$.@]+)$/i;
         this.definesGlobal = /^\s*GLOBAL\s*([.A-Z_a-z][\w$.]*)/;
         this.directive = /^\s*(C_LINE|MODULE|INCLUDE|SECTION|GLOBAL|EXTERN|IF|ENDIF)/;
@@ -168,7 +170,7 @@ export class AsmParserZ88dk extends AsmParser {
             if (!match) match = line.match(this.assignmentDef);
             if (match) {
                 // It's a label definition.
-                if (labelsUsed[match[1]] === undefined) {
+                if (!labelsUsed.has(match[1])) {
                     // It's an unused label.
                     if (filters.labels) {
                         continue;

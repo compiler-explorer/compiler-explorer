@@ -124,10 +124,6 @@ class DotNetCompiler extends BaseCompiler {
     }
 
     setCompilerExecOptions(execOptions: ExecutionOptionsWithEnv, programDir: string) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         // See https://github.com/dotnet/runtime/issues/50391 - the .NET runtime tries to make a 2TB memfile if we have
         // this feature enabled (which is on by default on .NET 7) This blows out our nsjail sandbox limit, so for now
         // we disable it.

@@ -63,10 +63,6 @@ export class Ca65Compiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const dirPath = path.dirname(inputFilename);
         if (!execOptions.customCwd) {
             execOptions.customCwd = dirPath;
@@ -86,9 +82,5 @@ export class Ca65Compiler extends BaseCompiler {
         result.forceBinaryView = true;
 
         return result;
-    }
-
-    override isCfgCompiler(): boolean {
-        return true;
     }
 }

@@ -22,9 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import type {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -63,6 +64,28 @@ export class KokaCompiler extends BaseCompiler {
     override getOutputFilename(dirPath: string): string {
         // Koka names its output after the module, which is the input file's name.
         return path.join(dirPath, `${path.parse(this.compileFilename).name}.s`);
+    }
+
+    // Koka writes a C file and a header for each module, the standard library's included, into the output directory.
+    // The user's module's C goes with its own header, and the other modules' headers unseen beside it. Their C isn't
+    // handed on: a library has no main, so its C compiles but doesn't link.
+    protected override async getHandoffOutputs(
+        result: CompilationResult,
+        outputFilename: string,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        const outputs = await super.getHandoffOutputs(result, outputFilename, filters);
+        if ('error' in outputs) return outputs;
+        const dirPath = path.dirname(outputFilename);
+        const module = path.parse(this.compileFilename).name;
+        const ownHeader = `${module}.h`;
+        const support = (await fs.readdir(dirPath)).sort().filter(file => file.endsWith('.h') && file !== ownHeader);
+        return {
+            main: path.join(dirPath, `${module}.c`),
+            headers: [path.join(dirPath, ownHeader)],
+            extraUnits: [],
+            support: support.map(file => path.join(dirPath, file)),
+        };
     }
 
     override getExecutableFilename(dirPath: string, outputFilebase: string) {

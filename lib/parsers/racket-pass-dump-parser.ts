@@ -22,29 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {
-    OptPipelineBackendOptions,
-    OptPipelineResults,
-    Pass,
-} from '../../types/compilation/opt-pipeline-output.interfaces.js';
-import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import type {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
-import {PropertyGetter} from '../properties.interfaces.js';
 
 type PassDump = {
     header: string;
-    group: string | undefined;
-    machine: boolean;
+    group: string;
     lines: ResultLine[];
 };
 
 export class RacketPassDumpParser {
-    filters: RegExp[];
-    lineFilters: RegExp[];
-    debugInfoFilters: RegExp[];
-    debugInfoLineFilters: RegExp[];
-    metadataLineFilters: RegExp[];
     moduleHeader: RegExp;
     linkletPhaseHeader: RegExp;
     linkletHeader: RegExp;
@@ -52,18 +40,7 @@ export class RacketPassDumpParser {
     passHeader: RegExp;
     mainModule: RegExp;
 
-    constructor(compilerProps: PropertyGetter) {
-        // Filters that are always enabled
-        this.filters = [];
-        this.lineFilters = [];
-
-        // Additional filters conditionally enabled by `filterDebugInfo`
-        this.debugInfoFilters = [];
-        this.debugInfoLineFilters = [];
-
-        // Conditionally enabled by `filterIRMetadata`
-        this.metadataLineFilters = [];
-
+    constructor() {
         // Racket's compilation pipeline (and thus its pass output)
         // works on one module at a time.
         this.moduleHeader = /^[ ;]*?compile-linklet: module: (.+)$/;
@@ -139,7 +116,6 @@ export class RacketPassDumpParser {
                 pass = {
                     header: name,
                     group: moduleAndLinkletName,
-                    machine: false,
                     lines: [],
                 };
                 lastWasBlank = true; // skip leading newlines after the header
@@ -177,35 +153,9 @@ export class RacketPassDumpParser {
 
     associatePassDumpsWithGroups(passDumps: PassDump[]) {
         const passDumpsByGroup: Record<string, PassDump[]> = {};
-        // First figure out what all the groups are
         for (const pass of passDumps) {
-            if (pass.group) {
-                passDumpsByGroup[pass.group] = [];
-            }
-        }
-        for (const pass of passDumps) {
-            const {header, group, machine, lines} = pass;
-            if (group) {
-                assert(group in passDumpsByGroup);
-                [passDumpsByGroup[group]].map(entry =>
-                    entry.push({
-                        header,
-                        group,
-                        machine,
-                        lines,
-                    }),
-                );
-            } else {
-                // applies to everything
-                for (const [_, entry] of Object.entries(passDumpsByGroup)) {
-                    entry.push({
-                        header,
-                        group: undefined,
-                        machine,
-                        lines,
-                    });
-                }
-            }
+            passDumpsByGroup[pass.group] ??= [];
+            passDumpsByGroup[pass.group].push(pass);
         }
         return passDumpsByGroup;
     }
@@ -243,51 +193,10 @@ export class RacketPassDumpParser {
         return finalOutput;
     }
 
-    breakdownOutput(ir: ResultLine[], llvmOptPipelineOptions: OptPipelineBackendOptions) {
-        const rawPasses = this.breakdownOutputIntoPassDumps(ir);
+    process(output: ResultLine[]) {
+        const rawPasses = this.breakdownOutputIntoPassDumps(output);
         const passDumpsByGroup = this.associatePassDumpsWithGroups(rawPasses);
         // Match before / after pass dumps and we're done
         return this.matchPassDumps(passDumpsByGroup);
-    }
-
-    applyIrFilters(ir: ResultLine[], optPipelineOptions: OptPipelineBackendOptions) {
-        // Additional filters conditionally enabled by `filterDebugInfo`/`filterIRMetadata`
-        let filters = this.filters;
-        let lineFilters = this.lineFilters;
-        if (optPipelineOptions.filterDebugInfo) {
-            filters = filters.concat(this.debugInfoFilters);
-            lineFilters = lineFilters.concat(this.debugInfoLineFilters);
-        }
-        if (optPipelineOptions.filterIRMetadata) {
-            lineFilters = lineFilters.concat(this.metadataLineFilters);
-        }
-
-        return (
-            ir
-                // whole-line filters
-                .filter(line => filters.every(re => line.text.match(re) === null))
-                // intra-line filters
-                .map(resultLine => {
-                    let line = resultLine.text;
-
-                    while (true) {
-                        let newLine = line;
-                        for (const re of lineFilters) {
-                            newLine = newLine.replace(re, '');
-                        }
-                        if (newLine === line) {
-                            break;
-                        }
-                        line = newLine;
-                    }
-                    resultLine.text = line;
-                    return resultLine;
-                })
-        );
-    }
-
-    process(output: ResultLine[], _: ParseFiltersAndOutputOptions, optPipelineOptions: OptPipelineBackendOptions) {
-        const preprocessedLines = this.applyIrFilters(output, optPipelineOptions);
-        return this.breakdownOutput(preprocessedLines, optPipelineOptions);
     }
 }

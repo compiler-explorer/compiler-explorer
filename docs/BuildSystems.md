@@ -292,7 +292,7 @@ The same driver, with `kotlin` added to the descriptor's languages. Three things
 - **Running a Kotlin program needs its standard library beside the classes.** Maven leaves dependencies in the shared
   repository, which the execution sandbox cannot see, so `prepareExecution` has maven copy them into the project
   first — named in full, since resolving the `dependency:` prefix would need metadata from Maven Central. It also
-  needs a bigger stack than the Java compiler's `-Xss136K`: reaching Kotlin's collections overflows it during the
+  needs a bigger stack than `-Xss136K`: reaching Kotlin's collections overflows that during the
   nested class loading before `main` is entered.
 
 ### Phase 6 — Make (done)
