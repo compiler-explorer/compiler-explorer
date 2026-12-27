@@ -583,11 +583,18 @@ function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmit
 export class Themer {
     private currentTheme: Theme | null = null;
     private isSystemTheme = false;
+    private disposed = false;
     private systemColorSchemeQuery: MediaQueryList | null = null;
     private readonly onSystemColorSchemeChange = () => {
         if (this.isSystemTheme) {
             this.setTheme(themes.system);
         }
+    };
+    private readonly onSettingsChangeHandler = (newSettings: SiteSettings) => {
+        this.onSettingsChange(newSettings);
+    };
+    private readonly onRequestTheme = () => {
+        this.eventHub.emit('themeChange', this.currentTheme);
     };
 
     constructor(
@@ -601,15 +608,8 @@ export class Themer {
 
         this.onSettingsChange(initialSettings);
 
-        this.eventHub.on('settingsChange', this.onSettingsChange, this);
-
-        this.eventHub.on(
-            'requestTheme',
-            () => {
-                this.eventHub.emit('themeChange', this.currentTheme);
-            },
-            this,
-        );
+        this.eventHub.on('settingsChange', this.onSettingsChangeHandler, this);
+        this.eventHub.on('requestTheme', this.onRequestTheme, this);
     }
 
     public setTheme(theme: Theme) {
@@ -634,8 +634,12 @@ export class Themer {
     }
 
     public dispose() {
+        if (this.disposed) return;
+        this.disposed = true;
         this.systemColorSchemeQuery?.removeEventListener?.('change', this.onSystemColorSchemeChange);
         this.systemColorSchemeQuery = null;
+        this.eventHub.off('settingsChange', this.onSettingsChangeHandler, this);
+        this.eventHub.off('requestTheme', this.onRequestTheme, this);
     }
 
     public getCurrentTheme() {
