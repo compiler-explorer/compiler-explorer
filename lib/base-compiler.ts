@@ -2208,7 +2208,7 @@ export class BaseCompiler {
      * Get the LLVM IR output filename.
      *
      * @param inputFilename Input filename.
-     * @param filters Can be used if this base method is overridden. E.g. in order to know whether a binary is being produced (used by Rust).
+     * @param filters Can be used if this base method is overridden. E.g. in order to know whether a binary is being produced (used by TypeScript Native).
      * @param irOptions Can be used if this base method is overridden. E.g. in order return an output file based on `irOptions` (used by Resolc).
      * @param options The options the IR was generated with, when known. E.g. Spice names its IR file after the optimisation level.
      */
