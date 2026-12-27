@@ -143,9 +143,9 @@ interface SliderSettings {
 
 class Slider extends BaseSetting {
     private readonly formatter: (arg: number) => string;
-    private display: JQuery;
-    private max: number;
-    private min: number;
+    private readonly display: JQuery;
+    private readonly max: number;
+    private readonly min: number;
 
     constructor(elem: JQuery, name: string, sliderSettings: SliderSettings) {
         super(elem, name);
@@ -207,19 +207,19 @@ class Numeric extends BaseSetting {
 
 export class Settings {
     private readonly settingsObjs: BaseSetting[];
-    private eventHub: EventHub;
+    private readonly eventHub: EventHub;
 
     // The delay between a change and re-compilation is a substantial factor in site traffic load.
     // We want to be able to control it centrally - but only for users that didn't explicitly set it.
     // This is the place.
-    private defaultDelayAfterChange = 2000;
+    private readonly defaultDelayAfterChange = 2000;
 
     constructor(
         hub: Hub,
-        private root: JQuery,
+        private readonly root: JQuery,
         private settings: SiteSettings,
-        private onChange: (siteSettings: SiteSettings) => void,
-        private subLangId: string | undefined,
+        private readonly onChange: (siteSettings: SiteSettings) => void,
+        private readonly subLangId: string | undefined,
     ) {
         this.eventHub = hub.createEventHub();
         this.settings = settings;

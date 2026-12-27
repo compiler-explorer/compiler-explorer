@@ -37,7 +37,7 @@ export class PTXAsmParser extends AsmParser {
     protected visibleDirective: RegExp;
     protected functionHeader: RegExp;
     protected override fileFind: RegExp;
-    protected override sourceTag: RegExp;
+    protected sourceTag: RegExp;
     protected externFuncStart: RegExp;
     protected openParen: RegExp;
     protected closeParen: RegExp;

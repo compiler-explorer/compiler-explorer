@@ -77,10 +77,6 @@ export class LeanCompiler extends BaseCompiler {
         this.compiler.supportsLeanCView = true;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
         return [`--c=${this.getLeanCOutputFilename(outputFilename)}`];
     }
@@ -175,10 +171,6 @@ export class LeanCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const tmpDir = path.dirname(inputFilename);
         if (!execOptions.customCwd) {
             execOptions.customCwd = tmpDir;

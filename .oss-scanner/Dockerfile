@@ -3,7 +3,7 @@
 # so everything needed to build, test and run Compiler Explorer is fetched here.
 # The full (non-slim) node image already has gcc, g++, make, python3 and git, so a local instance
 # started from this image has real compilers to run.
-FROM node:22-bookworm
+FROM node:26-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CYPRESS_INSTALL_BINARY=0

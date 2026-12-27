@@ -98,7 +98,7 @@ if (process.platform === 'linux' && child_process.execSync('uname -a').toString(
 
         it('Can set working directory', () => {
             return compiler
-                .runCompiler('pwd', [], 'c:/this-should-be-run-in-mnt-c')
+                .runCompiler('pwd', [], 'c:/this-should-be-run-in-mnt-c', compiler.getDefaultExecOptions())
                 .then(testExecOutput)
                 .should.eventually.deep.equals({
                     code: 0,

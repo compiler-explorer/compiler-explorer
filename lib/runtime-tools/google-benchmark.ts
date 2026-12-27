@@ -70,7 +70,7 @@ export function closeTruncatedOutput(text: string): string | undefined {
     return lastEntryEnd < 0 ? undefined : text.slice(0, lastEntryEnd + 6) + '\n  ]\n}\n';
 }
 
-export function parseJson(text: string): unknown {
+function parseJson(text: string): unknown {
     try {
         // Google Benchmark writes non-finite values (e.g. the cv of a counter that is always 0) as bare NaN or Infinity.
         return JSON.parse(text.replace(/:\s*-?(?:NaN|Infinity)\b/g, ': null'));

@@ -23,11 +23,14 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
-import {Dex2OatCompiler} from '../lib/compilers/index.js';
+import {D8Compiler, Dex2OatCompiler, JavaCompiler, KotlinCompiler, R8Compiler} from '../lib/compilers/index.js';
 import * as utils from '../lib/utils.js';
 import {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
@@ -49,6 +52,49 @@ const androidKotlinInfo = {
     remote: true,
     lang: languages.androidKotlin.id,
 } as unknown as CompilerInfo;
+
+describe('classes in a package', () => {
+    const env = makeCompilationEnvironment({languages});
+    let dir: string;
+
+    beforeEach(async () => {
+        dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ce-android-'));
+        await fsp.mkdir(path.join(dir, 'com/example'), {recursive: true});
+    });
+
+    afterEach(() => fsp.rm(dir, {recursive: true}));
+
+    it.each([D8Compiler, R8Compiler])('are compiled and shown by %o', async Compiler => {
+        const compiler = new Compiler({...androidKotlinInfo, envVars: []}, env);
+        const java = new JavaCompiler({...androidJavaInfo, lang: 'java', envVars: []} as any, env);
+        const kotlin = new KotlinCompiler({...androidJavaInfo, lang: 'kotlin', envVars: []} as any, env);
+        vi.spyOn(env, 'findCompiler').mockImplementation(lang => (lang === 'java' ? java : kotlin));
+        vi.spyOn(kotlin, 'runCompiler').mockImplementation(async () => {
+            await fsp.writeFile(path.join(dir, 'com/example/Square.class'), '');
+            return {code: 0} as any;
+        });
+        const exec = vi.spyOn(compiler, 'exec').mockImplementation(async (_exe, args) => {
+            const isBaksmali = args.includes('--code-offsets');
+            await fsp.writeFile(path.join(dir, isBaksmali ? 'com/example/Square.smali' : 'classes.dex'), 'smali text');
+            return {code: 0, stdout: '', stderr: '', filenameTransform: (f: string) => f} as any;
+        });
+
+        const input = path.join(dir, 'example.kt');
+        await compiler.runCompiler('', [input], input, {} as any);
+        expect(exec.mock.calls[0][1].at(-1)).toEqual(path.join('com', 'example', 'Square.class'));
+        const result = await compiler.objdump(path.join(dir, 'example.dex'), {}, 1000);
+        expect(result.asm[0].text).toContain('smali text');
+    });
+
+    it("are in dex2oat's default profile", async () => {
+        const compiler = new Dex2OatCompiler(androidJavaInfo, env) as any;
+        const smali = '.class public Lcom/example/Square;\n.method static sq(I)I\n';
+        await fsp.writeFile(path.join(dir, 'com/example/Square.smali'), smali);
+        await compiler.generateDefaultProfile(dir, path.join(dir, 'profile.txt'));
+        const profile = await fsp.readFile(path.join(dir, 'profile.txt'), 'utf8');
+        expect(profile).toEqual('Lcom/example/Square;\nHSLcom/example/Square;->sq(I)I\n');
+    });
+});
 
 describe('dex2oat', () => {
     let env: CompilationEnvironment;
