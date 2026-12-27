@@ -140,7 +140,6 @@
   },
   "scripts": {
     "cypress": "cypress run",
-    "cypress:live": "cypress run --config-file cypress.live.config.ts",
     "lint": "biome check . --write",
     "lint-check": "biome check . --error-on-warnings",
     "test-coverage": "vitest run --coverage",
