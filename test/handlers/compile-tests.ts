@@ -803,6 +803,43 @@ describe('Compiler tests', () => {
             extraUnitsDigest: 'digest',
         };
 
+        it('refuses a project build as an upstream compile', async () => {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        lang: 'a',
+                        handoffLanguage: 'b',
+                        fakeResult: {code: 0},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'b', fakeResult: {code: 0}},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'b',
+                    source: '',
+                    options: {
+                        compilerOptions: {
+                            upstream: {
+                                ...upstream,
+                                options: {...upstream.options, compilerOptions: {cmakeArgs: '-DFOO=bar'}},
+                            },
+                        },
+                    },
+                })
+                .expect(200);
+            expect(res.body.code).toEqual(-1);
+            expect(res.body.stderr).toEqual([{text: '<A project build cannot be used as an upstream compile>'}]);
+            expect(upstreamCompile).not.toHaveBeenCalled();
+        });
+
         it("compiles the upstream's hand-off in place of the request's source", async () => {
             const cacheGet = vi
                 .spyOn(compileHandler.compilerEnv, 'cacheGet')
