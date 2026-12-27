@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {CAPABILITY_MODE_ENV_VAR, CAPABILITY_MODE_EXPOSE_KEY, parseExposedCapabilityMode} from './capability-policy.js';
+
 export type ServerCapability = 'canExecute' | 'supportsGccDump' | 'supportsOptOutput';
 
 export interface ServerCapabilities {
@@ -30,6 +32,7 @@ export interface ServerCapabilities {
     supportsGccDump: boolean;
     supportsOptOutput: boolean;
     canExecute: boolean;
+    canExecuteDetail?: string;
 }
 
 interface LanguageApiEntry {
@@ -43,6 +46,15 @@ interface CompilerApiEntry {
     supportsExecute?: boolean;
     supportsGccDump?: boolean;
     supportsOptOutput?: boolean;
+}
+
+interface ExecuteProbeResponse {
+    code?: number;
+    didExecute?: boolean;
+    execResult?: {
+        code?: number;
+        didExecute?: boolean;
+    };
 }
 
 let cachedCapabilities: ServerCapabilities | undefined;
@@ -84,12 +96,13 @@ export function getServerCapabilities(): Cypress.Chainable<ServerCapabilities> {
                             supportsGccDump,
                             supportsOptOutput,
                             canExecute: false,
+                            canExecuteDetail: `compiler '${defaultCompilerId}' advertises supportsExecute=false`,
                         };
                         return cy.wrap(cachedCapabilities, {log: false});
                     }
 
                     return cy
-                        .request<{didExecute?: boolean; execResult?: {didExecute?: boolean}}>({
+                        .request<ExecuteProbeResponse>({
                             method: 'POST',
                             url: `/api/compiler/${encodeURIComponent(defaultCompilerId)}/compile`,
                             headers: {Accept: 'application/json'},
@@ -110,15 +123,24 @@ export function getServerCapabilities(): Cypress.Chainable<ServerCapabilities> {
                             log: false,
                         })
                         .then(execRes => {
-                            const canExecute =
-                                execRes.status === 200 &&
-                                Boolean(execRes.body?.didExecute || execRes.body?.execResult?.didExecute);
+                            const didExecute = Boolean(
+                                execRes.body?.didExecute || execRes.body?.execResult?.didExecute,
+                            );
+                            const canExecute = execRes.status === 200 && didExecute;
+                            let canExecuteDetail: string | undefined;
+                            if (execRes.status !== 200) {
+                                canExecuteDetail = `execution probe returned HTTP ${execRes.status}`;
+                            } else if (!didExecute) {
+                                const code = execRes.body?.execResult?.code ?? execRes.body?.code;
+                                canExecuteDetail = `execution probe returned didExecute=false (code=${code ?? 'unknown'})`;
+                            }
                             cachedCapabilities = {
                                 defaultCompilerId,
                                 compilerCount: compilers.length,
                                 supportsGccDump,
                                 supportsOptOutput,
                                 canExecute,
+                                canExecuteDetail,
                             };
                             return cachedCapabilities;
                         });
@@ -127,9 +149,9 @@ export function getServerCapabilities(): Cypress.Chainable<ServerCapabilities> {
 }
 
 /**
- * Skip the current Mocha test or suite when the target CE instance does not
- * advertise or support the required capability (e.g. GCC Tree/RTL dumps on
- * macOS Apple Clang, or native execution on hosts without an executor).
+ * Enforce or skip the current Mocha test when the target CE instance does not
+ * advertise or support the required capability. Fails closed in 'strict' mode
+ * (CI and non-macOS local runs by default) and skips only in 'allow-skip' mode.
  */
 export function requireCapability(
     context: Mocha.Context,
@@ -138,8 +160,17 @@ export function requireCapability(
 ): Cypress.Chainable<ServerCapabilities> {
     return getServerCapabilities().then(caps => {
         if (!caps[capability]) {
-            cy.log(`Skipping: ${reason}`);
-            context.skip();
+            const mode = parseExposedCapabilityMode(Cypress.expose(CAPABILITY_MODE_EXPOSE_KEY));
+            if (mode === 'allow-skip') {
+                cy.log(`Skipping: ${reason}`);
+                context.skip();
+                return caps;
+            }
+            const detail = capability === 'canExecute' && caps.canExecuteDetail ? ` (${caps.canExecuteDetail})` : '';
+            throw new Error(
+                `Required server capability '${capability}' is unavailable for compiler '${caps.defaultCompilerId}': ${reason}${detail}. ` +
+                    `Set ${CAPABILITY_MODE_ENV_VAR}=allow-skip to skip unsupported capability tests locally.`,
+            );
         }
         return caps;
     });
