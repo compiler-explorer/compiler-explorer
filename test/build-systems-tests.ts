@@ -1070,9 +1070,8 @@ describe('Maven build system', () => {
     it('passes -XX:UseAVX=2 when running a Maven project on JDK 10 on x86-64', async () => {
         const dirPath = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ce-maven-jdk10-'));
         try {
-            const pkgDir = path.join(dirPath, 'target', 'classes', 'pkg');
-            fsSync.mkdirSync(pkgDir, {recursive: true});
-            fsSync.writeFileSync(path.join(pkgDir, 'Main.class'), 'main([Ljava/lang/String;)V', 'latin1');
+            fsSync.mkdirSync(path.join(dirPath, 'target', 'classes'), {recursive: true});
+            vi.spyOn(JavaCompiler.prototype, 'findMainClass').mockResolvedValue('pkg.Main');
 
             const env = makeJavaEnv();
             vi.spyOn(os, 'arch').mockReturnValue('x64');
@@ -1097,6 +1096,7 @@ describe('Maven build system', () => {
             );
             expect('args' in arm64Plan && arm64Plan.args).not.toContain('-XX:UseAVX=2');
         } finally {
+            vi.restoreAllMocks();
             fsSync.rmSync(dirPath, {recursive: true, force: true});
         }
     });
