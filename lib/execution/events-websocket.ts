@@ -179,9 +179,7 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = withoutRequestId(
-            () => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}),
-        );
+        this.ws = withoutRequestId(() => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}));
 
         this.ws.on('open', () => {
             this.isConnected = true;
