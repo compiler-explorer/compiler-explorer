@@ -33,6 +33,7 @@ import {
     BypassCache,
     CacheKey,
     CompilationResult,
+    ExecutionOptions,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
@@ -72,6 +73,15 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
 
     override getSharedLibraryPathsAsArguments() {
         return [];
+    }
+
+    override async exec(filepath: string, args: string[], execOptions: ExecutionOptions) {
+        // javac and javap are Java programs themselves, and pass what follows a -J to the JVM they run on
+        if (filepath === this.compiler.exe || filepath === this.compiler.objdumper) {
+            const jvmFlags = utils.jdk10RuntimeWorkaroundFlags(this.lang.id, this.compiler.semver);
+            args = [...jvmFlags.map(flag => `-J${flag}`), ...args];
+        }
+        return super.exec(filepath, args, execOptions);
     }
 
     override async runCompiler(
