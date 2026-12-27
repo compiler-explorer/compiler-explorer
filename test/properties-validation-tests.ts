@@ -659,4 +659,20 @@ describe('Real config validation', () => {
         const filesWithIssues = collectIssues(amazonFiles, 'suspiciousPaths', true, {checkSuspiciousPaths: true});
         expect(filesWithIssues, 'Files with suspicious paths').toEqual([]);
     });
+
+    it('should not offer PVS-Studio for Objective-C languages', () => {
+        const objcFiles = ['objc.amazon.properties', 'objc++.amazon.properties'];
+        for (const filename of objcFiles) {
+            const content = fs.readFileSync(path.join(configDir, filename), 'utf8');
+            const parsed = parsePropertiesFileRaw(content, filename);
+            const tools = parsed.properties.find(p => p.key === 'tools')?.value.split(':') ?? [];
+            expect(tools, filename).not.toContain('PVS-Studio');
+            expect(
+                parsed.properties.filter(
+                    p => p.key.startsWith('tools.PVS-Studio.') || p.key.endsWith('.supportsPVS-Studio'),
+                ),
+                filename,
+            ).toEqual([]);
+        }
+    });
 });
