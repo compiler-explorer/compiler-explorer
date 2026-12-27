@@ -87,6 +87,8 @@ export class DerivedEditor extends Editor {
     private besideMain?: string;
     // Files the main one includes, which an ordinary editor can't hold.
     private filesBeside = false;
+    // Shows demangled asm, while our panes analyse the mangled asm that the server compiles for them.
+    private demangled = false;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -318,6 +320,8 @@ export class DerivedEditor extends Editor {
             this.upstreamError = undefined;
             const {bypassCache, ...upstreamRequest} = request;
             this.upstreamRequest = {...upstreamRequest, output: 'displayed'};
+            // A compiler with no demangler leaves its asm as it is, whatever the filter says.
+            this.demangled = !!request.options.filters?.demangle && !!compiler.supportsDemangle;
             const asm = result.asm ?? [];
             this.show(typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'));
         }
@@ -329,12 +333,14 @@ export class DerivedEditor extends Editor {
         this.lineSources = undefined;
         this.besideMain = undefined;
         this.filesBeside = false;
+        this.demangled = false;
         this.show(`<${error}>`);
     }
 
     private show(source: string, force = false): void {
-        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes.
-        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside);
+        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes, nor
+        // demangled asm, which an analyser can't read.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside || this.demangled);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so

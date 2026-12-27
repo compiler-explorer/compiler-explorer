@@ -30,7 +30,7 @@ Let me choose which issue to investigate, or if $ARGUMENTS is provided, investig
 - Use the Sentry MCP to gather multiple occurrences and ensure the root cause explains all (or most) instances
 
 ## Step 5: Implementation
-- Follow CLAUDE.md guidelines for defensive programming and code style
+- Follow AGENTS.md guidelines for defensive programming and code style
 - Ensure errors surface in Sentry rather than failing silently
 - Use centralized helper functions rather than spreading type checks
 
