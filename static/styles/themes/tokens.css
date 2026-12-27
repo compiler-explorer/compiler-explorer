@@ -110,7 +110,7 @@ html[data-theme="system"] {
         --ce-ansi-13: #e899ff;
         --ce-ansi-14: #76eaec;
         --ce-ansi-15: #ffffff;
-        --ce-ansi-bg-7: var(--ce-ansi-7);
+        --ce-ansi-bg-7: var(--ce-ansi-15);
         --ce-ansi-bg-15: var(--ce-ansi-15);
     }
 }
