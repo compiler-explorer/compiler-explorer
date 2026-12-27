@@ -217,6 +217,12 @@ their own (such as nim's C for each standard library module). They can be hundre
 `files` leaves them out, `extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one
 as its `upstream`, which it links with the main file.
 
+To analyse a compile's assembly rather than recompile it (for instance with llvm-mca, in the `analysis` language), set
+`output` to `"displayed"` in `upstream`. The source is then the upstream's `asm` as its own request shows it, with its
+`filters` applied except `demangle` (demangled names aren't labels an assembler can read): any compiler's output will
+do, and there's no hand-off. Filtered assembly usually doesn't
+reassemble, so a downstream that compiles the code should take the hand-off.
+
 Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
 of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A
 compilation to assembly or an object file compiles the source alone.
@@ -578,8 +584,9 @@ An example of one the easiest forms of a clientstate:
 A compiler that hands its output on to another language (cppfront's C++, say) can have `downstream` sessions. Each is
 a session without a `source`: it opens as a read-only editor showing that compiler's output, and its own compilers and
 executors compile that. They take their libraries and options from the state alone, so list any the output needs (the
-upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session's compilers can
-have downstream sessions of their own:
+upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session with
+`"upstreamOutput": "displayed"` shows the compiler's assembly as displayed instead, for analysis compilers such as
+llvm-mca, and any compiler can have one. A downstream session's compilers can have downstream sessions of their own:
 
 ```JSON
 {

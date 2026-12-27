@@ -2095,6 +2095,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         return undefined;
     }
 
+    /** The compiler whose asm, as it shows it, this editor takes, if it takes it. */
+    get displayedCompiler(): number | undefined {
+        return undefined;
+    }
+
     /** The id of the editor whose compiler produced this one's text: 0 if its text is the user's. */
     get upstreamEditor(): number {
         return 0;

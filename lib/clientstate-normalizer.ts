@@ -309,13 +309,11 @@ export class ClientStateNormalizer {
                 case 'derivedEditor': {
                     const {id, lang, upstream} = component.componentState;
                     if (!isPaneId(id)) break;
-                    this.normalized.findOrCreateSession(id).language = lang;
-                    // Only the hand-off can be chained so far.
+                    const session = this.normalized.findOrCreateSession(id);
+                    session.language = lang;
                     const output = upstream?.output ?? 'handoff';
-                    this.derivedEditors.set(
-                        id,
-                        output === 'handoff' && isPaneId(upstream?.compiler) ? upstream.compiler : null,
-                    );
+                    if (output !== 'handoff') session.upstreamOutput = output;
+                    this.derivedEditors.set(id, isPaneId(upstream?.compiler) ? upstream.compiler : null);
                     break;
                 }
                 case 'codeEditor': {
@@ -511,7 +509,7 @@ class GoldenLayoutComponents {
             return paneComponent('derivedEditor', {
                 id,
                 lang: session.language,
-                upstream: {compiler: session.upstream._internalid, output: 'handoff'},
+                upstream: {compiler: session.upstream._internalid, output: session.upstreamOutput ?? 'handoff'},
             });
         }
         const editor = paneComponent('codeEditor', {id, source: session.source, lang: session.language});

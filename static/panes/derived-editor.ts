@@ -100,9 +100,13 @@ export class DerivedEditor extends Editor {
         return true;
     }
 
-    /** The compiler whose hand-off this takes: none for an output it doesn't support. */
+    /** The compiler whose hand-off this takes: none for another output. */
     override get handoffCompiler(): number | undefined {
-        return this.unsupportedOutput() ? undefined : this.upstream;
+        return this.upstreamOutput === undefined || this.upstreamOutput === 'handoff' ? this.upstream : undefined;
+    }
+
+    override get displayedCompiler(): number | undefined {
+        return this.upstreamOutput === 'displayed' ? this.upstream : undefined;
     }
 
     override get upstreamEditor(): number {
@@ -159,7 +163,7 @@ export class DerivedEditor extends Editor {
         // Once the hub knows about this editor: the upstream has to compile again to hand on its output, and
         // findCompilers gets us its name and editor.
         this.container.on('open', () => {
-            if (this.handoffCompiler) this.eventHub.emit('derivedEditorOpen', this.handoffCompiler);
+            if (!this.unsupportedOutput()) this.eventHub.emit('derivedEditorOpen', this.upstream);
             this.eventHub.emit('findCompilers');
         });
         // A link naming a compiler that isn't in it would otherwise wait for good.
@@ -177,10 +181,9 @@ export class DerivedEditor extends Editor {
         else layout.on('initialised', checkUpstream);
     }
 
-    // Only the hand-off so far. The field is there for another kind, so that a link that takes it doesn't show it as the
-    // hand-off.
+    // A link from a newer site may take an output this one doesn't know.
     private unsupportedOutput(): boolean {
-        return this.upstreamOutput !== undefined && this.upstreamOutput !== 'handoff';
+        return this.handoffCompiler === undefined && this.displayedCompiler === undefined;
     }
 
     override getUpstreamError(): string | undefined {
@@ -217,7 +220,7 @@ export class DerivedEditor extends Editor {
     override onCompiler(compilerId: number, compiler: CompilerInfo | null, options: string, editorId: number): void {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
-        this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
+        this.handoffStart = compiler && this.handoffCompiler ? handoffPaneStart(compiler) : undefined;
         if (editorId !== this.upstreamEditorId) {
             const passedOn = [...this.passedOn];
             this.takeBackDiagnostics();
@@ -260,6 +263,10 @@ export class DerivedEditor extends Editor {
         }
         // checkUpstream has said so.
         if (this.unsupportedOutput()) return;
+        if (this.displayedCompiler) {
+            this.onUpstreamDisplayed(compiler, result, request);
+            return;
+        }
         const handoff = result.handoff;
         if (!canHandOn(compiler)) {
             this.showError(`${compiler.name} can't hand on its output`);
@@ -296,6 +303,23 @@ export class DerivedEditor extends Editor {
                 this.onLanguageChange(handoff.lang as LanguageKey);
                 this.show(source, true);
             }
+        }
+    }
+
+    // The asm as the upstream shows it, which any compiler has: our server takes it from the same request.
+    private onUpstreamDisplayed(compiler: CompilerInfo, result: CompilationResult, request?: CompilationRequest): void {
+        if (compiler.remote) {
+            this.showError(`${compiler.name} compiles on another server, which this one can't take its asm from`);
+        } else if (result.code !== 0) {
+            this.showError(`${compiler.name}'s compilation failed`);
+        } else if (!request) {
+            this.showError(`${compiler.name}'s request is unknown`);
+        } else {
+            this.upstreamError = undefined;
+            const {bypassCache, ...upstreamRequest} = request;
+            this.upstreamRequest = {...upstreamRequest, output: 'displayed'};
+            const asm = result.asm ?? [];
+            this.show(typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'));
         }
     }
 
