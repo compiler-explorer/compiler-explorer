@@ -30,7 +30,7 @@ when testing your changes locally.
 ## In brief
 
 - Make your changes, trying to stick to the style and format where possible.
-  - We use [ESLint](https://eslint.org/) to ensure a consistent code base and PRs won't pass unless it detects no
+  - We use [Biome](https://biomejs.dev/) to ensure a consistent code base and PRs won't pass unless it detects no
     errors.
   - Running `make lint-fix` will run the linter, which will auto-fix everything it can and report back any errors and
     warnings.
@@ -72,11 +72,9 @@ media asset to be locally unavailable. We will hopefully fix this in the near fu
 
 ## Gotchas
 
-- New client-side code should preferably be written in TypeScript, but we will always accept js code too. Be aware that
-  in that case, you must stick to **ES5** (so no `let` or arrow operators) js code. Sadly there are still enough users
-  out there on old browsers. Note that this restriction does not apply to the server side code, in which you can use all
-  the cool features you want. In lieu of ES6 features, [Underscore.js](https://underscorejs.org/) is available as a way
-  to bridge the feature gap. The library is available both in the client and server code.
+- New code should be written in TypeScript. Client-side code is compiled for the `target` in `tsconfig.frontend.json`, so
+  don't use newer browser features than that. [Underscore.js](https://underscorejs.org/) is available both in the client
+  and server code.
 - Be aware that **Compiler Explorer** runs on a cluster on the live site. No local state is kept between invocations,
   and the user's next request will likely hit a different node in the cluster, so don't rely on any in-memory state.
 
