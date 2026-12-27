@@ -30,6 +30,7 @@ import {Counter, Histogram} from '@prometheus-io/client';
 
 import {
     CompilationResult,
+    CompilerBackendOptions,
     FiledataPair,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -40,7 +41,7 @@ import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {frameBytes, PersistentEventsSender, storeInTempCache} from '../execution/events-websocket.js';
 import {CompileHandler} from '../handlers/compile.js';
-import {logger} from '../logger.js';
+import {asRequestId, logger, quoteRequestId, withRequestId} from '../logger.js';
 import {Graceful} from '../node-graceful.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -50,10 +51,12 @@ import {withDefaultFilters} from './compilation-request-parser.js';
 
 export type RemoteCompilationRequest = {
     guid: string;
+    /** The id to mark this request's log lines with. */
+    requestId?: string;
     compilerId: string;
     source: string;
     options: any;
-    backendOptions: any;
+    backendOptions: CompilerBackendOptions;
     filters: any;
     bypassCache: any;
     tools: any;
@@ -81,6 +84,7 @@ export type RemoteCompilationRequest = {
 export type S3OverflowMessage = {
     type: 's3-overflow';
     guid: string;
+    requestId?: string;
     compilerId: string;
     s3Bucket: string;
     s3Key: string;
@@ -355,7 +359,10 @@ export class SqsCompilationWorkerMode extends SqsCompilationQueueBase {
                         );
 
                         try {
-                            const compilationRequest = await this.fetchFromS3(parsed.s3Bucket, parsed.s3Key);
+                            const compilationRequest = await withRequestId(
+                                asRequestId(parsed.requestId) ?? parsed.guid,
+                                () => this.fetchFromS3(parsed.s3Bucket, parsed.s3Key),
+                            );
 
                             if (compilationRequest) {
                                 const sentTimestamp = queued_message.Attributes?.SentTimestamp;
@@ -478,7 +485,7 @@ export async function sendCompilationResultViaWebsocket(
                 );
                 webResult = {
                     code: -1,
-                    stderr: [{text: 'The compilation result was too large to return'}],
+                    stderr: [{text: quoteRequestId('The compilation result was too large to return')}],
                     stdout: [],
                     okToCache: false,
                     timedOut: false,
@@ -532,92 +539,107 @@ export async function doOneCompilation(
     }
 
     const msg = await queue.pop();
+    if (!msg?.guid) return;
+    await withRequestId(asRequestId(msg.requestId) ?? msg.guid, () =>
+        compileRequest(msg, compilationEnvironment, persistentSender, onWaiting),
+    );
+}
 
-    if (msg?.guid) {
-        const startTime = Date.now();
-        // Named from the request rather than from a resolved driver, because resolving is itself something that can
-        // fail, and the logs for that failure want to say which build system was asked for.
-        const compilationType = msg.buildSystem ?? (msg.isCMake ? 'cmake' : 'compile');
+async function compileRequest(
+    msg: RemoteCompilationRequest,
+    compilationEnvironment: CompilationEnvironment,
+    persistentSender: PersistentEventsSender,
+    onWaiting: () => void,
+) {
+    const startTime = Date.now();
+    // Named from the request rather than from a resolved driver, because resolving is itself something that can
+    // fail, and the logs for that failure want to say which build system was asked for.
+    const compilationType = msg.buildSystem ?? (msg.isCMake ? 'cmake' : 'compile');
 
-        // How long this sat in the queue, which is the half of a slow request the worker's own
-        // timings cannot show: "Completed in 60s" reads the same whether the compile was slow or
-        // nobody collected the message until its requester had already given up.
-        const queuedMs = msg.sentTimestampMs === undefined ? undefined : startTime - msg.sentTimestampMs;
-        if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
-        // pop() has already deleted the message, so dropping it here is final. A worker that falls behind would
-        // otherwise spend its time on requests nobody can receive while every newer one waits and is abandoned in turn.
-        if (isTooLateToCompile(msg, startTime)) {
-            skippedCounter.inc();
-            logger.info(
-                `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
-                    `past the time its requester waits` +
-                    (msg.receiveCount === undefined ? '' : ` (receive #${msg.receiveCount})`),
-            );
-            return;
-        }
+    // How long this sat in the queue, which is the half of a slow request the worker's own
+    // timings cannot show: "Completed in 60s" reads the same whether the compile was slow or
+    // nobody collected the message until its requester had already given up.
+    const queuedMs = msg.sentTimestampMs === undefined ? undefined : startTime - msg.sentTimestampMs;
+    if (queuedMs !== undefined) queueWaitHistogram.observe(queuedMs / 1000);
+    // pop() has already deleted the message, so dropping it here is final. A worker that falls behind would
+    // otherwise spend its time on requests nobody can receive while every newer one waits and is abandoned in turn.
+    if (isTooLateToCompile(msg, startTime)) {
+        skippedCounter.inc();
         logger.info(
-            `Picked up ${compilationType} request ${msg.guid}` +
-                (queuedMs === undefined ? '' : ` after ${queuedMs}ms queued`) +
-                (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
+            `Dropping ${compilationType} request ${msg.guid}: queued for ${queuedMs}ms, ` +
+                `past the time its requester waits` +
+                (msg.receiveCount === undefined ? '' : ` (receive #${msg.receiveCount})`),
         );
+        return;
+    }
+    logger.info(
+        `Picked up ${compilationType} request ${msg.guid} for ${msg.compilerId}` +
+            (queuedMs === undefined ? '' : ` after ${queuedMs}ms queued`) +
+            (msg.receiveCount && msg.receiveCount > 1 ? ` (receive #${msg.receiveCount})` : ''),
+    );
 
-        // Most compiles finish long before their requester could show this, so it is only sent for one still going.
-        const compilingStatus = msg.wantsStatus
-            ? setTimeout(() => persistentSender.sendStatus(msg.guid, {state: 'compiling'}), COMPILING_STATUS_DELAY_MS)
-            : undefined;
-        const onRemoteWait: OnWaiting = watch => {
-            // From here the remote run's own statuses say how it is going.
-            clearTimeout(compilingStatus);
-            onWaiting();
-            if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
-        };
+    // Most compiles finish long before their requester could show this, so it is only sent for one still going.
+    const compilingStatus = msg.wantsStatus
+        ? setTimeout(() => persistentSender.sendStatus(msg.guid, {state: 'compiling'}), COMPILING_STATUS_DELAY_MS)
+        : undefined;
+    const onRemoteWait: OnWaiting = watch => {
+        // From here the remote run's own statuses say how it is going.
+        clearTimeout(compilingStatus);
+        onWaiting();
+        if (msg.wantsStatus) watch?.(status => persistentSender.sendStatus(msg.guid, status));
+    };
 
-        try {
-            // Inside the try: an unknown build system is reported to the user like any other failed compilation.
-            const buildSystem = getRequestedBuildSystem(msg);
-            const compiler = compilationEnvironment.findCompiler(msg.lang as any, msg.compilerId);
-            if (!compiler) {
-                throw new Error(`Compiler with ID ${msg.compilerId} not found for language ${msg.lang}`);
-            }
+    let understood = false;
+    try {
+        // Inside the try: an unknown build system is reported to the user like any other failed compilation.
+        const buildSystem = getRequestedBuildSystem(msg);
+        const compiler = compilationEnvironment.findCompiler(msg.lang as any, msg.compilerId);
+        if (!compiler) {
+            throw new Error(`Compiler with ID ${msg.compilerId} not found for language ${msg.lang}`);
+        }
 
-            const isJson = isJsonContentType(msg.headers['content-type']);
-            const query = msg.queryStringParameters;
+        const isJson = isJsonContentType(msg.headers['content-type']);
+        const query = msg.queryStringParameters;
 
-            const parsedRequest = CompileHandler.parseRequestReusable(
-                isJson,
-                query,
-                isJson ? msg : msg.source,
-                compiler,
-                buildSystem,
+        const parsedRequest = CompileHandler.parseRequestReusable(
+            isJson,
+            query,
+            isJson ? msg : msg.source,
+            compiler,
+            buildSystem,
+        );
+        understood = true;
+
+        let result: CompilationResult;
+        const files = (msg.files || []) as FiledataPair[];
+
+        if (buildSystem) {
+            if (buildSystem.id === 'cmake') sqsCmakeCounter.inc({language: compiler.lang.id});
+            sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
+            compilationEnvironment.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files,
+                buildSystem.id,
             );
 
-            let result: CompilationResult;
-            const files = (msg.files || []) as FiledataPair[];
+            result = await compiler.buildProject(
+                buildSystem,
+                files,
+                parsedRequest,
+                parsedRequest.bypassCache,
+                onRemoteWait,
+            );
 
-            if (buildSystem) {
-                if (buildSystem.id === 'cmake') sqsCmakeCounter.inc({language: compiler.lang.id});
-                sqsProjectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
-                compilationEnvironment.statsNoter.noteCompilation(
-                    compiler.getInfo().id,
-                    withDefaultFilters(parsedRequest, compiler),
-                    files,
-                    buildSystem.id,
-                );
-
-                result = await compiler.buildProject(
-                    buildSystem,
-                    files,
-                    parsedRequest,
-                    parsedRequest.bypassCache,
-                    onRemoteWait,
-                );
-
-                if (result.didExecute || result.execResult?.didExecute) {
-                    if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
-                    sqsProjectBuildExecuteCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
-                }
-            } else {
-                sqsCompileCounter.inc({language: compiler.lang.id});
+            if (result.didExecute || result.execResult?.didExecute) {
+                if (buildSystem.id === 'cmake') sqsCmakeExecuteCounter.inc({language: compiler.lang.id});
+                sqsProjectBuildExecuteCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
+            }
+        } else {
+            // A remote compiler's server counts its own compiles, but this worker still took the job.
+            sqsCompileCounter.inc({language: compiler.lang.id});
+            const remote = compiler.getRemote();
+            if (!remote)
                 compilationEnvironment.statsNoter.noteCompilation(
                     compiler.getInfo().id,
                     withDefaultFilters(parsedRequest, compiler),
@@ -625,79 +647,76 @@ export async function doOneCompilation(
                     KnownBuildMethod.Compile,
                 );
 
-                result = await CompileHandler.compileParsed(
-                    compilationEnvironment,
-                    compiler,
-                    parsedRequest,
-                    files,
-                    onRemoteWait,
-                );
-
-                if (result.didExecute || result.execResult?.didExecute) {
-                    sqsExecuteCounter.inc({language: compiler.lang.id});
-                }
-            }
-
-            clearTimeout(compilingStatus);
-            if (msg.queueTimeMs !== undefined) {
-                result.queueTime = msg.queueTimeMs;
-            }
-
-            const endTime = Date.now();
-            const duration = endTime - startTime;
-
-            await sendCompilationResultViaWebsocket(
-                persistentSender,
+            result = await CompileHandler.compileParsed(
                 compilationEnvironment,
-                msg.guid,
-                result,
-                duration,
-                resultDeadlineMs(msg),
-                msg,
+                compiler,
+                parsedRequest,
+                files,
+                onRemoteWait,
             );
 
-            logger.info(
-                `Completed ${compilationType} request ${msg.guid} in ${duration}ms (${describeStepTimes(result)})`,
-            );
-        } catch (e: any) {
-            clearTimeout(compilingStatus);
-            const endTime = Date.now();
-            const duration = endTime - startTime;
-            logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);
-
-            // Create a more descriptive error message
-            let errorMessage = 'Internal error during compilation';
-            if (e.message) {
-                errorMessage = e.message;
-            } else if (typeof e === 'string') {
-                errorMessage = e;
+            if (!remote && (result.didExecute || result.execResult?.didExecute)) {
+                sqsExecuteCounter.inc({language: compiler.lang.id});
             }
-
-            const errorResult: CompilationResult = {
-                code: -1,
-                stderr: [{text: errorMessage}],
-                stdout: [],
-                okToCache: false,
-                timedOut: false,
-                inputFilename: '',
-                asm: [],
-                tools: [],
-            };
-
-            if (msg.queueTimeMs !== undefined) {
-                errorResult.queueTime = msg.queueTimeMs;
-            }
-
-            await sendCompilationResultViaWebsocket(
-                persistentSender,
-                compilationEnvironment,
-                msg.guid,
-                errorResult,
-                duration,
-                resultDeadlineMs(msg),
-                msg,
-            );
         }
+
+        clearTimeout(compilingStatus);
+        if (msg.queueTimeMs !== undefined) {
+            result.queueTime = msg.queueTimeMs;
+        }
+
+        const endTime = Date.now();
+        const duration = endTime - startTime;
+
+        await sendCompilationResultViaWebsocket(
+            persistentSender,
+            compilationEnvironment,
+            msg.guid,
+            result,
+            duration,
+            resultDeadlineMs(msg),
+            msg,
+        );
+
+        logger.info(`Completed ${compilationType} request ${msg.guid} in ${duration}ms (${describeStepTimes(result)})`);
+    } catch (e: any) {
+        clearTimeout(compilingStatus);
+        const endTime = Date.now();
+        const duration = endTime - startTime;
+        logger.error(`Failed ${compilationType} request ${msg.guid} after ${duration}ms:`, e);
+
+        // Create a more descriptive error message
+        let errorMessage = 'Internal error during compilation';
+        if (e.message) {
+            errorMessage = e.message;
+        } else if (typeof e === 'string') {
+            errorMessage = e;
+        }
+
+        const errorResult: CompilationResult = {
+            code: -1,
+            stderr: [{text: understood ? quoteRequestId(errorMessage) : errorMessage}],
+            stdout: [],
+            okToCache: false,
+            timedOut: false,
+            inputFilename: '',
+            asm: [],
+            tools: [],
+        };
+
+        if (msg.queueTimeMs !== undefined) {
+            errorResult.queueTime = msg.queueTimeMs;
+        }
+
+        await sendCompilationResultViaWebsocket(
+            persistentSender,
+            compilationEnvironment,
+            msg.guid,
+            errorResult,
+            duration,
+            resultDeadlineMs(msg),
+            msg,
+        );
     }
 }
 

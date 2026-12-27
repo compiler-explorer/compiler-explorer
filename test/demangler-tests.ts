@@ -123,6 +123,30 @@ describe('Basic demangling', () => {
         ]);
     });
 
+    it('Demangles names with a relocation suffix when the demangler only knows bare names', async () => {
+        // As llvm-cxxfilt does up to LLVM 8
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_command, _args, options) => {
+            const stdout = options.input.replaceAll(/^_Z3hhhi$/gm, 'hhh(int)').replaceAll(/^_ZN1AD1Ev$/gm, 'A::~A()');
+            return {code: 0, stdout, stderr: ''} as any;
+        });
+        const result = {
+            asm: [
+                {text: '        jmp     _Z3hhhi@PLT             # TAILCALL'},
+                {text: '        mov     rax, qword ptr [rip + _Z3hhhi@GOTPCREL]'},
+                {text: '        call    _ZN1AD1Ev@PLT'},
+            ],
+        };
+
+        const output = await new DummyCppDemangler('llvm-cxxfilt', compiler).process(result);
+
+        expect(output.asm.map(line => line.text)).toEqual([
+            '        jmp     hhh(int)@PLT             # TAILCALL',
+            '        mov     rax, qword ptr [rip + hhh(int)@GOTPCREL]',
+            '        call    A::~A()@PLT',
+        ]);
+    });
+
     it('One label and use of a label', () => {
         const result = {asm: [{text: '_Z6squarei:'}, {text: '  mov eax, $_Z6squarei'}]};
 
@@ -797,5 +821,46 @@ describe('Win32 demangler process limit', () => {
         expect(demangler.getTranslations()).toHaveLength(symbols.length);
         expect(result.asm[0].text).toEqual('  call demangled ?function_number_0@@YAHXZ');
         expect(result.asm[2999].text).toEqual('  call demangled ?function_number_2999@@YAHXZ');
+    });
+});
+
+describe('Win32 demangler quoted symbols', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('demangles every quoted symbol on a line', async () => {
+        const demangled: Record<string, string> = {
+            '?add@@YAHHH@Z': 'int add(int,int)',
+            '?sub@@YAHHH@Z': 'int sub(int,int)',
+        };
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'getDefaultExecOptions').mockReturnValue({env: {}} as any);
+        vi.spyOn(compiler, 'exec').mockImplementation(
+            async (_command, args) =>
+                ({
+                    code: 0,
+                    stdout: args
+                        .slice(1)
+                        .map((name: string) => `Undecoration of :- "${name}"\nis :- "${demangled[name]}"\n`)
+                        .join(''),
+                    stderr: '',
+                }) as any,
+        );
+
+        const demangler = new Win32Demangler('undname.exe', compiler);
+        const result = {
+            asm: [
+                {text: '"?add@@YAHHH@Z":                        # @"?add@@YAHHH@Z"'},
+                {text: '  mov "?add@@YAHHH@Z", "?sub@@YAHHH@Z"'},
+            ],
+        };
+
+        await demangler.process(result);
+
+        expect(result.asm).toEqual([
+            {text: 'int add(int,int):                        # @int add(int,int)'},
+            {text: '  mov int add(int,int), int sub(int,int)'},
+        ]);
     });
 });

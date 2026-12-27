@@ -55,7 +55,7 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
     private isAsmKeywordCtxKey: monaco.editor.IContextKey<boolean>;
 
     // TODO: eliminate deprecated deltaDecorations monaco API
-    private decorations: any = {};
+    private readonly decorations: any = {};
     private previousDecorations: string[] = [];
 
     private options: Toggles;
@@ -227,19 +227,11 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
             contextMenuOrder: 1.5,
             run: editor => {
                 const position = editor.getPosition();
-                if (position != null && this.irCode) {
-                    const desiredLine = position.lineNumber - 1;
-                    const source = this.irCode[desiredLine].source;
-                    if (source !== null && source.file !== null) {
-                        this.eventHub.emit(
-                            'editorLinkLine',
-                            unwrap(this.compilerInfo.editorId),
-                            source.line,
-                            -1,
-                            -1,
-                            true,
-                        );
-                    }
+                if (position === null) return;
+                const source = this.irCode?.[position.lineNumber - 1]?.source;
+                // a null file means it was the user's source
+                if (source?.file === null && source.line > 0 && this.compilerInfo.editorId != null) {
+                    this.eventHub.emit('editorLinkLine', this.compilerInfo.editorId, source.line, -1, -1, true);
                 }
             },
         });
@@ -363,13 +355,7 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
             this.irCode = [];
         }
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     tryApplyIrColours(): void {

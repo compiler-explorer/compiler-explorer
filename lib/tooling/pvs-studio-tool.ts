@@ -24,7 +24,6 @@
 
 import path from 'node:path';
 
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import {ToolInfo} from '../../types/tool.interfaces.js';
 import {assert} from '../assert.js';
@@ -40,13 +39,12 @@ export class PvsStudioTool extends BaseTool {
         return 'pvs-studio-tool';
     }
 
+    protected override addOptionsToToolArgs = false;
     plogConverterPath: string;
 
     constructor(toolInfo: ToolInfo, env: ToolEnv) {
         super(toolInfo, env);
         this.plogConverterPath = this.env.compilerProps('plogConverter', '/usr/bin/plog-converter');
-
-        this.addOptionsToToolArgs = false;
     }
 
     override async runTool(
@@ -64,19 +62,9 @@ export class PvsStudioTool extends BaseTool {
 
         const sourceDir = path.dirname(inputFilepath);
 
-        // Collecting the flags of compilation
-        let compileFlags = splitArguments(compilationInfo.compiler.options);
-
-        const includeflags = super.getIncludeArguments(compilationInfo.libraries, supportedLibraries ?? {}, sourceDir);
-        compileFlags = compileFlags.concat(includeflags);
-
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, supportedLibraries ?? {});
-        compileFlags = compileFlags.concat(libOptions);
-
-        const manualCompileFlags = compilationInfo.options.filter((option: string) => option !== inputFilepath);
-        compileFlags = compileFlags.concat(manualCompileFlags);
-
-        compileFlags = compileFlags.filter(flag => flag !== '');
+        const compileFlags = this.getCompileFlags(compilationInfo, inputFilepath, supportedLibraries).filter(
+            flag => flag !== '',
+        );
 
         // Arguments typed into the tool's "Arguments" box go first, so the options below that this tool
         // controls follow them and a dangling user option can't swallow '--cl-params'.

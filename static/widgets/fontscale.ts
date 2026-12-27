@@ -97,8 +97,8 @@ function convertOldScale(oldScale: number): number {
 }
 
 export class FontScale extends EventEmitter.EventEmitter {
-    private domRoot: JQuery;
-    private fontSizeList: JQuery;
+    private readonly domRoot: JQuery;
+    private readonly fontSizeList: JQuery;
     public scale: number;
     private readonly usePxUnits: boolean;
     private fontSelectorOrEditor: JQuery | string | IEditor;

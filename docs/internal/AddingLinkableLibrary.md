@@ -66,8 +66,7 @@ libs.unifex.versions.trunk.path=/opt/compiler-explorer/libs/unifex/trunk/include
 9. Await and check libraries @ https://conan.compiler-explorer.com/libraries.html and logs @
    https://conan.compiler-explorer.com/failedbuilds.html
 
-- These new libraries won't show up on these pages until you do https://conan.compiler-explorer.com/reinitialize and
-  then go to https://conan.compiler-explorer.com/libraries and hit refresh
+- These pages are updated every few minutes, so a new library can take a little while to show up.
 
 
 ### Debugging on the library builder

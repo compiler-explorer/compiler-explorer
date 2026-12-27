@@ -27,11 +27,9 @@ import compression from 'compression';
 import type {NextFunction, Request, Response, Router} from 'express';
 import express from 'express';
 import morgan from 'morgan';
-import sanitize from 'sanitize-filename';
 
-import {unwrapString} from '../assert.js';
 import {cached, csp} from '../handlers/middleware.js';
-import {logger, makeLogStream} from '../logger.js';
+import {asRequestId, logger, makeLogStream, quoteRequestId, withRequestId} from '../logger.js';
 import {ClientOptionsSource} from '../options-handler.interfaces.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
@@ -51,6 +49,7 @@ export function setupBaseServerConfig(
     webServer: express.Express,
     router: Router,
 ): void {
+    if (options.requestIdHeader) webServer.use(requestIdFrom(options.requestIdHeader));
     webServer
         .set('trust proxy', options.trustProxy)
         .set('view engine', 'pug')
@@ -78,11 +77,23 @@ export function setupBaseServerConfig(
         res.status(status);
         // A route may already have marked its response cacheable before failing; a server error must not be cached.
         if (status >= 500) res.set('Cache-Control', 'no-store');
-        res.render('error', renderConfig({error: {code: status, message: message}}));
+        res.render(
+            'error',
+            renderConfig({error: {code: status, message: status >= 500 ? quoteRequestId(message) : message}}),
+        );
         if (status >= 500) {
             logger.error('Internal server error:', err);
         }
     });
+}
+
+/** Marks what each request logs with the id that whatever is in front of us gave it in this header. */
+function requestIdFrom(header: string): express.Handler {
+    return (req: Request, res: Response, next: NextFunction) => {
+        const requestId = asRequestId(req.get(header));
+        if (requestId) withRequestId(requestId, next);
+        else next();
+    };
 }
 
 /**
@@ -140,6 +151,9 @@ export function setupLoggingMiddleware(isDevMode: boolean, router: Router): void
 }
 
 const FAVICON_PATH_RE = /^\/favicon(-[a-z0-9-]+)?\.ico$/;
+
+// The templates in views/bits that render on their own; the rest are partials they include.
+const BITS_PAGES = ['icons', 'sponsors'];
 
 function isFaviconRequest(req: Request): boolean {
     return FAVICON_PATH_RE.test(req.path);
@@ -209,14 +223,14 @@ export function setupBasicRoutes(
             res.render('opensearch', renderConfig({searchUrlTemplate: `${base}z/{searchTerms}`}));
         });
 
-    router
-        .get('/client-options.js', cached, (req, res) => {
-            res.set('Content-Type', 'application/javascript');
-            res.end(`window.compilerExplorerOptions = ${clientOptionsHandler.getJSON()};`);
-        })
-        .use('/bits/:bits.html', cached, csp, (req, res) => {
+    router.get('/client-options.js', cached, (req, res) => {
+        res.set('Content-Type', 'application/javascript');
+        res.end(`window.compilerExplorerOptions = ${clientOptionsHandler.getJSON()};`);
+    });
+    for (const page of BITS_PAGES) {
+        router.get(`/bits/${page}.html`, cached, csp, (req, res) => {
             res.render(
-                `bits/${sanitize(unwrapString(req.params.bits))}`,
+                `bits/${page}`,
                 renderConfig(
                     {
                         embedded: false,
@@ -225,7 +239,9 @@ export function setupBasicRoutes(
                     req.query,
                 ),
             );
-        })
+        });
+    }
+    router
         .use(express.json({limit: ceProps('bodyParserLimit', options.maxUploadSize)}))
         .get('/g/:id', legacyGoogleUrlHandler.handle.bind(legacyGoogleUrlHandler));
 }

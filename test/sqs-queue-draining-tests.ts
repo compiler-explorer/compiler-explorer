@@ -38,6 +38,7 @@ import {
     SqsWorkerMode,
     tryOneExecution,
 } from '../lib/execution/sqs-execution-queue.js';
+import {currentRequestId, withRequestId} from '../lib/logger.js';
 import {WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
 
 function makeProps(values: Record<string, string>) {
@@ -102,6 +103,23 @@ describe('A compilation worker receiving a message', () => {
 
         expect((await queue.pop())?.receiveCount).toEqual(2);
         expect(fake.calls[0].params.MessageSystemAttributeNames).toContain('ApproximateReceiveCount');
+    });
+});
+
+describe('A compilation worker receiving a request too large for the queue', () => {
+    it('fetches it from S3 under its request id', async () => {
+        const overflow = {type: 's3-overflow', guid: 'g1', requestId: 'an-id', s3Bucket: 'b', s3Key: 'k'};
+        const queue = makeCompilationQueue(makeFakeSqs({Body: JSON.stringify(overflow)}));
+        let id: string | undefined;
+        (queue as any).s3 = {
+            getObject: async () => {
+                id = currentRequestId();
+                return {Body: {transformToString: async () => JSON.stringify({guid: 'g1'})}};
+            },
+        };
+
+        expect((await queue.pop())?.guid).toEqual('g1');
+        expect(id).toEqual('an-id');
     });
 });
 
@@ -238,11 +256,11 @@ describe('An execution worker thread', () => {
         expect(sender.send).toHaveBeenCalledTimes(4);
     });
 
-    it('says it is running before it runs, only to a requester that asked', async () => {
+    it('says it is running before it runs, only to a requester that asked, and marks its log lines', async () => {
         const order: string[] = [];
         vi.spyOn(LocalExecutionEnvironment.prototype, 'downloadExecutablePackage').mockResolvedValue();
         vi.spyOn(LocalExecutionEnvironment.prototype, 'execute').mockImplementation(async () => {
-            order.push('execute');
+            order.push(`execute ${currentRequestId()}`);
             return {code: 0, stdout: [], stderr: [], okToCache: true, timedOut: false, execTime: 1} as any;
         });
         vi.spyOn(LocalExecutionEnvironment.prototype, 'cleanup').mockResolvedValue();
@@ -253,18 +271,18 @@ describe('An execution worker thread', () => {
         } as any;
         const environment = {ceProps: makeProps({})} as any;
         const pool = {run: async (fn: () => Promise<unknown>) => fn()} as any;
-        const run = (guid: string, wantsStatus?: boolean) =>
+        const run = (guid: string, extra: {wantsStatus?: boolean; requestId?: string}) =>
             tryOneExecution(
-                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, wantsStatus})} as any,
+                {pop: async () => ({guid, hash: 'h', params: {}, timeoutMs: 1000, ...extra})} as any,
                 environment,
                 sender,
                 pool,
             );
 
-        await run('asked', true);
-        await run('did-not-ask');
+        await run('asked', {wantsStatus: true, requestId: 'an-id'});
+        await run('did-not-ask', {});
 
-        expect(order).toEqual(['asked running', 'execute', 'execute']);
+        expect(order).toEqual(['asked running', 'execute an-id', 'execute did-not-ask']);
     });
 });
 
@@ -367,10 +385,10 @@ describe('Remote execution results too large for the websocket', () => {
 
     it('reports a large result it could not store, rather than sending it', async () => {
         const {env} = envStoring(undefined);
-        const sent = await resultToSend(env, 'g', large);
+        const sent = await withRequestId('an-id', () => resultToSend(env, 'g', large));
         expect(sent.s3Key).toBeUndefined();
         expect(sent.code).toEqual(-1);
         expect(sent.okToCache).toBe(false);
-        expect(sent.stderr[0].text).toContain('too large to return');
+        expect(sent.stderr[0].text).toContain('too large to return (request id an-id)');
     });
 });

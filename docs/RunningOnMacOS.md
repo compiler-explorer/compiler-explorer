@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-1. **Node.js**: Ensure you have Node.js 20 or higher installed
+1. **Node.js**: Ensure you have Node.js 26 or higher installed
    - Installation options include Homebrew or the official installer from [nodejs.org](https://nodejs.org/)
 
 2. **Xcode Command Line Tools**:

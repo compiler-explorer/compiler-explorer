@@ -575,7 +575,7 @@ export class Themer {
     };
 
     constructor(
-        private eventHub: GoldenLayout.EventEmitter,
+        private readonly eventHub: GoldenLayout.EventEmitter,
         initialSettings: SiteSettings,
     ) {
         if (typeof window.matchMedia === 'function') {

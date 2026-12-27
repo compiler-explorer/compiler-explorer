@@ -74,13 +74,18 @@ export function getAmdGpuInstructionSetFromLabel(label: string): InstructionSet 
 }
 
 export class InstructionSets {
-    private defaultInstructionset: InstructionSet = CurrentHostExecHelper.getInstructionSetByNodeJSArch(os.arch());
-    private supported: Record<InstructionSet, InstructionSetMethod>;
+    private readonly defaultInstructionset: InstructionSet = CurrentHostExecHelper.getInstructionSetByNodeJSArch(
+        os.arch(),
+    );
+    private readonly supported: Record<InstructionSet, InstructionSetMethod>;
 
     constructor() {
         this.supported = {
             aarch64: {
                 target: ['aarch64'],
+            },
+            alpha: {
+                target: ['alpha'],
             },
             arm32: {
                 target: ['arm'],

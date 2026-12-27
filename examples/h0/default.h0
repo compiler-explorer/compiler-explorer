@@ -1,0 +1,5 @@
+# One function per line. The unnamed one is the entry point,
+# and its result is the exit status (here 7*7 + 0+1+...+9 = 94).
+1square *aa
+1sum b0 @a	1 +bc b
+0 a:square	7 b:sum	10 +ab

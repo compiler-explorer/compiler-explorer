@@ -83,7 +83,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     private currentLibs: Lib[];
     // Runs the library updates in order, each using the compilers and language current when it starts: an update that
     // finished after a later one would set the libraries for compilers no longer there.
-    private librariesSetup = new SetupQueue(() => {});
+    private readonly librariesSetup = new SetupQueue(() => {});
     private stateByLang: Record<string, ConformanceViewState>;
     private libsButton: JQuery<HTMLElement>;
     private conformanceContentRoot: JQuery<HTMLElement>;
