@@ -82,24 +82,8 @@ export interface RawValidatorOptions {
 // Regex patterns for property file validation
 const PATTERNS = {
     property: /^([^#\s][^=]*)=(.*)$/,
-    compilersList: /^compilers=(.*)$/,
-    aliasList: /^alias=(.*)$/,
-    groupCompilers: /^group\.([^.]+)\.compilers=(.*)$/,
-    groupName: /^group\.([^.]+)\./,
-    compilerExe: /^compiler\.([^.]+)\.exe=(.*)$/,
-    groupExe: /^group\.([^.]+)\.exe=/,
     compilerId: /^compiler\.([^.]+)\./,
     typoCompilers: /^compilers\./,
-    defaultCompiler: /^defaultCompiler=(.*)$/,
-    formattersList: /^formatters=(.*)$/,
-    formatterExe: /^formatter\.([^.]+)\.exe=(.*)$/,
-    formatterId: /^formatter\.([^.]+)\./,
-    libsList: /^libs=(.+)$/,
-    libVersionsList: /^libs\.([^.]+)\.versions=(.*)$/,
-    libVersion: /^libs\.([^.]+)\.versions\.([^.]+)\.version/,
-    toolsList: /^tools=(.+)$/,
-    toolExe: /^tools\.([^.]+)\.exe=(.*)$/,
-    toolId: /^tools\.([^.]+)\./,
     emptyList: /^.*(compilers|formatters|versions|tools|alias|exclude|libPath)=(.*::.*|:.*|.*:)$/,
     disabled: /^#\s*Disabled?:?\s*(.*)$/i,
     // Must be the file's first line, e.g. "# Overlay: tweaks c++.foo.properties for the foo-bar environment"
@@ -189,6 +173,28 @@ export function parsePropertiesFileRaw(content: string, filename: string): Parse
     return {filename, properties, disabledIds, parseErrors, isOverlay};
 }
 
+/** What a file lists of one kind of thing (compilers, tools, ...) and what it defines, each id with a line number. */
+class Section {
+    readonly listed = new Map<string, number>();
+    readonly defined = new Map<string, number>();
+    readonly exes = new Map<string, number>();
+
+    list(ids: string[], line: number) {
+        for (const id of ids) this.listed.set(id, line);
+    }
+
+    define(id: string, line: number) {
+        if (!this.defined.has(id)) this.defined.set(id, line);
+    }
+}
+
+/** The ids that are listed but not defined, and then those that are defined but not listed. */
+function findOrphans(listed: Map<string, number>, defined: Map<string, number>): ValidationIssue[] {
+    return [...[...listed].filter(([id]) => !defined.has(id)), ...[...defined].filter(([id]) => !listed.has(id))].map(
+        ([id, line]) => ({line, text: id, id}),
+    );
+}
+
 /**
  * Validate a parsed properties file for various issues.
  */
@@ -217,29 +223,20 @@ export function validateRawFile(
         noCompilersList: false,
     };
 
-    // Track what we've seen
     const seenKeys = new Set<string>();
-    const listedCompilers = new Map<string, number>(); // id -> line number
-    const listedGroups = new Map<string, number>(); // group name -> line number
-    const seenCompilersExe = new Map<string, number>();
-    const seenCompilersId = new Set<string>();
-    const seenGroups = new Set<string>();
+    const compilers = new Section();
+    const groups = new Section();
+    const formatters = new Section();
+    const tools = new Section();
+    const libs = new Section();
+    const libVersions = new Section(); // "libid version"
+    const sections = new Map([
+        ['compiler', compilers],
+        ['group', groups],
+        ['formatter', formatters],
+        ['tools', tools],
+    ]);
     const groupMembers = new Map<string, string[]>();
-    const groupsWithExe = new Set<string>();
-
-    const listedFormatters = new Map<string, number>();
-    const seenFormattersExe = new Map<string, number>();
-    const seenFormattersId = new Set<string>();
-
-    const listedTools = new Map<string, number>();
-    const seenToolsExe = new Map<string, number>();
-    const seenToolsId = new Set<string>();
-
-    const listedLibsIds = new Map<string, number>();
-    const seenLibsIds = new Set<string>();
-
-    const listedLibVersions = new Map<string, number>(); // "libid version" -> line
-    const seenLibVersions = new Set<string>(); // "libid version"
 
     let defaultCompiler: {id: string; line: number} | undefined;
 
@@ -248,215 +245,92 @@ export function validateRawFile(
         !parsed.filename.endsWith('.defaults.properties') &&
         !parsed.filename.endsWith('.local.properties');
 
+    const listCompilers = (ids: string[], line: number) => {
+        for (const id of ids) {
+            if (id.startsWith('&')) {
+                const groupName = id.slice(1);
+                if (groups.listed.has(groupName)) {
+                    result.duplicatedGroupRefs.push({line, text: groupName, id: groupName});
+                }
+                groups.listed.set(groupName, line);
+            } else if (!id.includes('@')) {
+                // Not a remote reference
+                if (compilers.listed.has(id)) result.duplicatedCompilerRefs.push({line, text: id, id});
+                compilers.listed.set(id, line);
+            }
+        }
+    };
+
     // First pass: collect all data
-    for (const prop of parsed.properties) {
-        const {key, value, line} = prop;
+    for (const {key, value, line} of parsed.properties) {
         const fullLine = `${key}=${value}`;
 
-        // Check for duplicate keys
-        if (seenKeys.has(key)) {
-            result.duplicateKeys.push({line, text: key, id: key});
-        } else {
-            seenKeys.add(key);
-        }
+        if (seenKeys.has(key)) result.duplicateKeys.push({line, text: key, id: key});
+        seenKeys.add(key);
 
         // Check for typo: compilers. instead of compiler.
         if (PATTERNS.typoCompilers.test(key)) {
             result.typoCompilers.push({line, text: fullLine, id: key});
         }
 
-        // Check for empty list elements
         if (PATTERNS.emptyList.test(fullLine)) {
             result.emptyListElements.push({line, text: fullLine});
         }
 
-        // Parse compilers= list (top-level or group)
-        const compilersListMatch = fullLine.match(PATTERNS.compilersList);
-        if (compilersListMatch) {
-            const ids = parseCompilersList(compilersListMatch[1]);
-            const seenInThisList = new Set<string>();
-            for (const id of ids) {
-                if (id.startsWith('&')) {
-                    const groupName = id.slice(1);
-                    if (listedGroups.has(groupName)) {
-                        result.duplicatedGroupRefs.push({line, text: groupName, id: groupName});
-                    } else if (seenInThisList.has(id)) {
-                        result.duplicatedGroupRefs.push({line, text: groupName, id: groupName});
-                    }
-                    listedGroups.set(groupName, line);
-                    seenInThisList.add(id);
-                } else if (!id.includes('@')) {
-                    // Not a remote reference
-                    if (listedCompilers.has(id)) {
-                        result.duplicatedCompilerRefs.push({line, text: id, id});
-                    } else if (seenInThisList.has(id)) {
-                        result.duplicatedCompilerRefs.push({line, text: id, id});
-                    }
-                    listedCompilers.set(id, line);
-                    seenInThisList.add(id);
+        switch (key) {
+            case 'compilers':
+                listCompilers(parseCompilersList(value), line);
+                break;
+            case 'alias':
+                for (const id of parseCompilersList(value)) compilers.exes.set(id, line);
+                break;
+            case 'defaultCompiler':
+                defaultCompiler = {id: value, line};
+                break;
+            case 'formatters':
+                formatters.list(parseCompilersList(value), line);
+                break;
+            case 'tools':
+                tools.list(parseCompilersList(value), line);
+                break;
+            case 'libs':
+                libs.list(parseCompilersList(value), line);
+                break;
+        }
+
+        // The rest are properties of one thing, such as compiler.X.exe or libs.X.versions.Y.version
+        const [prefix, id, ...rest] = key.split('.');
+        if (!id || rest.length === 0) continue;
+        const property = rest.join('.');
+
+        const section = sections.get(prefix);
+        if (section) {
+            section.define(id, line);
+            if (property === 'exe') {
+                section.exes.set(id, line);
+                if (checkSuspicious && section !== groups && isSuspiciousPath(value)) {
+                    result.suspiciousPaths.push({line, text: value, id});
                 }
             }
         }
 
-        // Parse group.X.compilers= list
-        const groupCompilersMatch = fullLine.match(PATTERNS.groupCompilers);
-        if (groupCompilersMatch) {
-            const groupName = groupCompilersMatch[1];
-            const ids = parseCompilersList(groupCompilersMatch[2]);
-            seenGroups.add(groupName);
-            groupMembers.set(groupName, ids);
-            const seenInThisList = new Set<string>();
-            for (const id of ids) {
-                if (id.startsWith('&')) {
-                    const subGroupName = id.slice(1);
-                    if (listedGroups.has(subGroupName)) {
-                        result.duplicatedGroupRefs.push({line, text: subGroupName, id: subGroupName});
-                    } else if (seenInThisList.has(id)) {
-                        result.duplicatedGroupRefs.push({line, text: subGroupName, id: subGroupName});
-                    }
-                    listedGroups.set(subGroupName, line);
-                    seenInThisList.add(id);
-                } else if (!id.includes('@')) {
-                    if (listedCompilers.has(id)) {
-                        result.duplicatedCompilerRefs.push({line, text: id, id});
-                    } else if (seenInThisList.has(id)) {
-                        result.duplicatedCompilerRefs.push({line, text: id, id});
-                    }
-                    listedCompilers.set(id, line);
-                    seenInThisList.add(id);
-                }
-            }
+        if (prefix === 'group' && property === 'compilers') {
+            const ids = parseCompilersList(value);
+            groupMembers.set(id, ids);
+            listCompilers(ids, line);
         }
 
-        // Parse group.X.* (marks group as seen/defined)
-        const groupMatch = key.match(PATTERNS.groupName);
-        if (groupMatch) {
-            seenGroups.add(groupMatch[1]);
+        if (prefix === 'libs' && property === 'versions') {
+            libs.define(id, line);
+            const versions = parseCompilersList(value);
+            libVersions.list(
+                versions.map(version => `${id} ${version}`),
+                line,
+            );
         }
 
-        // Parse group.X.exe=
-        const groupExeMatch = fullLine.match(PATTERNS.groupExe);
-        if (groupExeMatch) {
-            groupsWithExe.add(groupExeMatch[1]);
-        }
-
-        // Parse compiler.X.exe=
-        const compilerExeMatch = fullLine.match(PATTERNS.compilerExe);
-        if (compilerExeMatch) {
-            seenCompilersExe.set(compilerExeMatch[1], line);
-
-            // Check suspicious path
-            if (checkSuspicious) {
-                const path = compilerExeMatch[2];
-                if (isSuspiciousPath(path)) {
-                    result.suspiciousPaths.push({line, text: path, id: compilerExeMatch[1]});
-                }
-            }
-        }
-
-        // Parse compiler.X.*
-        const compilerIdMatch = key.match(PATTERNS.compilerId);
-        if (compilerIdMatch) {
-            seenCompilersId.add(compilerIdMatch[1]);
-        }
-
-        // Parse alias= (adds to seen compilers)
-        const aliasMatch = fullLine.match(PATTERNS.aliasList);
-        if (aliasMatch) {
-            const ids = parseCompilersList(aliasMatch[1]);
-            for (const id of ids) {
-                seenCompilersExe.set(id, line);
-            }
-        }
-
-        // Parse defaultCompiler=
-        const defaultMatch = fullLine.match(PATTERNS.defaultCompiler);
-        if (defaultMatch) {
-            defaultCompiler = {id: defaultMatch[1].trim(), line};
-        }
-
-        // Parse formatters=
-        const formattersMatch = fullLine.match(PATTERNS.formattersList);
-        if (formattersMatch) {
-            const ids = parseCompilersList(formattersMatch[1]);
-            for (const id of ids) {
-                listedFormatters.set(id, line);
-            }
-        }
-
-        // Parse formatter.X.exe=
-        const formatterExeMatch = fullLine.match(PATTERNS.formatterExe);
-        if (formatterExeMatch) {
-            seenFormattersExe.set(formatterExeMatch[1], line);
-
-            if (checkSuspicious) {
-                const path = formatterExeMatch[2];
-                if (isSuspiciousPath(path)) {
-                    result.suspiciousPaths.push({line, text: path, id: formatterExeMatch[1]});
-                }
-            }
-        }
-
-        // Parse formatter.X.*
-        const formatterIdMatch = key.match(PATTERNS.formatterId);
-        if (formatterIdMatch) {
-            seenFormattersId.add(formatterIdMatch[1]);
-        }
-
-        // Parse tools=
-        const toolsMatch = fullLine.match(PATTERNS.toolsList);
-        if (toolsMatch) {
-            const ids = parseCompilersList(toolsMatch[1]);
-            for (const id of ids) {
-                listedTools.set(id, line);
-            }
-        }
-
-        // Parse tools.X.exe=
-        const toolExeMatch = fullLine.match(PATTERNS.toolExe);
-        if (toolExeMatch) {
-            seenToolsExe.set(toolExeMatch[1], line);
-
-            if (checkSuspicious) {
-                const path = toolExeMatch[2];
-                if (isSuspiciousPath(path)) {
-                    result.suspiciousPaths.push({line, text: path, id: toolExeMatch[1]});
-                }
-            }
-        }
-
-        // Parse tools.X.*
-        const toolIdMatch = key.match(PATTERNS.toolId);
-        if (toolIdMatch) {
-            seenToolsId.add(toolIdMatch[1]);
-        }
-
-        // Parse libs=
-        const libsMatch = fullLine.match(PATTERNS.libsList);
-        if (libsMatch) {
-            const ids = parseCompilersList(libsMatch[1]);
-            for (const id of ids) {
-                listedLibsIds.set(id, line);
-            }
-        }
-
-        // Parse libs.X.versions=
-        const libVersionsMatch = fullLine.match(PATTERNS.libVersionsList);
-        if (libVersionsMatch) {
-            const libId = libVersionsMatch[1];
-            seenLibsIds.add(libId);
-            const versions = parseCompilersList(libVersionsMatch[2]);
-            for (const version of versions) {
-                listedLibVersions.set(`${libId} ${version}`, line);
-            }
-        }
-
-        // Parse libs.X.versions.Y.version
-        const libVersionMatch = fullLine.match(PATTERNS.libVersion);
-        if (libVersionMatch) {
-            const libId = libVersionMatch[1];
-            const version = libVersionMatch[2];
-            seenLibVersions.add(`${libId} ${version}`);
+        if (prefix === 'libs' && rest[0] === 'versions' && rest[2] === 'version') {
+            libVersions.define(`${id} ${rest[1]}`, line);
         }
     }
 
@@ -470,143 +344,33 @@ export function validateRawFile(
         for (const id of groupMembers.get(groupName) ?? []) {
             if (id.startsWith('&')) {
                 creditGroupExe(id.slice(1), line, visited);
-            } else if (!id.includes('@') && !seenCompilersExe.has(id)) {
-                seenCompilersExe.set(id, line);
+            } else if (!id.includes('@') && !compilers.exes.has(id)) {
+                compilers.exes.set(id, line);
             }
         }
     };
-    for (const groupName of groupsWithExe) {
-        creditGroupExe(groupName, listedGroups.get(groupName) ?? 0, new Set());
+    for (const groupName of groups.exes.keys()) {
+        creditGroupExe(groupName, groups.listed.get(groupName) ?? 0, new Set());
     }
 
-    const checkOrphans = !parsed.isOverlay;
-
-    // Orphaned compilers (listed but no .exe, or .exe but not listed)
-    if (checkOrphans && seenCompilersExe.size > 0) {
-        for (const [id, line] of listedCompilers) {
-            if (!seenCompilersExe.has(id)) {
-                result.orphanedCompilerExe.push({line, text: id, id});
-            }
-        }
-        for (const [id, line] of seenCompilersExe) {
-            if (!listedCompilers.has(id)) {
-                result.orphanedCompilerExe.push({line, text: id, id});
-            }
-        }
+    if (!parsed.isOverlay) {
+        if (compilers.exes.size > 0) result.orphanedCompilerExe = findOrphans(compilers.listed, compilers.exes);
+        if (compilers.defined.size > 0) result.orphanedCompilerId = findOrphans(compilers.listed, compilers.defined);
+        result.orphanedGroups = findOrphans(groups.listed, groups.defined);
     }
-
-    if (checkOrphans && seenCompilersId.size > 0) {
-        for (const [id, line] of listedCompilers) {
-            if (!seenCompilersId.has(id)) {
-                result.orphanedCompilerId.push({line, text: id, id});
-            }
-        }
-        for (const id of seenCompilersId) {
-            if (!listedCompilers.has(id)) {
-                const line = parsed.properties.find(p => p.key.startsWith(`compiler.${id}.`))?.line ?? 0;
-                result.orphanedCompilerId.push({line, text: id, id});
-            }
-        }
-    }
-
-    // Orphaned groups
-    if (checkOrphans) {
-        for (const [groupName, line] of listedGroups) {
-            if (!seenGroups.has(groupName)) {
-                result.orphanedGroups.push({line, text: groupName, id: groupName});
-            }
-        }
-        for (const groupName of seenGroups) {
-            if (!listedGroups.has(groupName)) {
-                const line = parsed.properties.find(p => p.key.startsWith(`group.${groupName}.`))?.line ?? 0;
-                result.orphanedGroups.push({line, text: groupName, id: groupName});
-            }
-        }
-    }
-
-    // Orphaned formatters
-    for (const [id, line] of listedFormatters) {
-        if (!seenFormattersExe.has(id)) {
-            result.orphanedFormatterExe.push({line, text: id, id});
-        }
-    }
-    for (const [id, line] of seenFormattersExe) {
-        if (!listedFormatters.has(id)) {
-            result.orphanedFormatterExe.push({line, text: id, id});
-        }
-    }
-
-    for (const [id, line] of listedFormatters) {
-        if (!seenFormattersId.has(id)) {
-            result.orphanedFormatterId.push({line, text: id, id});
-        }
-    }
-    for (const id of seenFormattersId) {
-        if (!listedFormatters.has(id)) {
-            const line = parsed.properties.find(p => p.key.startsWith(`formatter.${id}.`))?.line ?? 0;
-            result.orphanedFormatterId.push({line, text: id, id});
-        }
-    }
-
-    // Orphaned tools
-    for (const [id, line] of listedTools) {
-        if (!seenToolsExe.has(id)) {
-            result.orphanedToolExe.push({line, text: id, id});
-        }
-    }
-    for (const [id, line] of seenToolsExe) {
-        if (!listedTools.has(id)) {
-            result.orphanedToolExe.push({line, text: id, id});
-        }
-    }
-
-    for (const [id, line] of listedTools) {
-        if (!seenToolsId.has(id)) {
-            result.orphanedToolId.push({line, text: id, id});
-        }
-    }
-    for (const id of seenToolsId) {
-        if (!listedTools.has(id)) {
-            const line = parsed.properties.find(p => p.key.startsWith(`tools.${id}.`))?.line ?? 0;
-            result.orphanedToolId.push({line, text: id, id});
-        }
-    }
-
-    // Orphaned libs (only check if libs= is explicitly declared)
-    const hasExplicitLibsList = parsed.properties.some(p => p.key === 'libs');
-    if (hasExplicitLibsList) {
-        for (const [id, line] of listedLibsIds) {
-            if (!seenLibsIds.has(id)) {
-                result.orphanedLibIds.push({line, text: id, id});
-            }
-        }
-        for (const id of seenLibsIds) {
-            if (!listedLibsIds.has(id)) {
-                const line = parsed.properties.find(p => p.key.startsWith(`libs.${id}.`))?.line ?? 0;
-                result.orphanedLibIds.push({line, text: id, id});
-            }
-        }
-    }
-
-    // Orphaned lib versions
-    for (const [key, line] of listedLibVersions) {
-        if (!seenLibVersions.has(key)) {
-            result.orphanedLibVersions.push({line, text: key, id: key});
-        }
-    }
-    for (const key of seenLibVersions) {
-        if (!listedLibVersions.has(key)) {
-            const [libId, version] = key.split(' ');
-            const line = parsed.properties.find(p => p.key.startsWith(`libs.${libId}.versions.${version}.`))?.line ?? 0;
-            result.orphanedLibVersions.push({line, text: key, id: key});
-        }
-    }
+    result.orphanedFormatterExe = findOrphans(formatters.listed, formatters.exes);
+    result.orphanedFormatterId = findOrphans(formatters.listed, formatters.defined);
+    result.orphanedToolExe = findOrphans(tools.listed, tools.exes);
+    result.orphanedToolId = findOrphans(tools.listed, tools.defined);
+    // Only check libs if libs= is explicitly declared
+    if (seenKeys.has('libs')) result.orphanedLibIds = findOrphans(libs.listed, libs.defined);
+    result.orphanedLibVersions = findOrphans(libVersions.listed, libVersions.defined);
 
     // Invalid default compiler (default not in listed)
     // If defaultCompiler is set but doesn't appear in the compilers list, it's invalid
     // This matches Python behaviour where bad_default = default_compiler - listed_compilers
     // Skip if defaultCompiler is empty (some files have defaultCompiler= with no value)
-    if (defaultCompiler?.id && !listedCompilers.has(defaultCompiler.id)) {
+    if (defaultCompiler?.id && !compilers.listed.has(defaultCompiler.id)) {
         result.invalidDefaultCompiler.push({
             line: defaultCompiler.line,
             text: defaultCompiler.id,
@@ -620,9 +384,9 @@ export function validateRawFile(
     const isLanguageFile = !parsed.isOverlay && !isAllowedEmpty && parsed.filename.endsWith('.properties');
 
     if (isLanguageFile) {
-        const hasCompilersList = parsed.properties.some(p => p.key === 'compilers');
-        const hasGroups = seenGroups.size > 0 || listedGroups.size > 0;
-        const hasCompilerDefinitions = seenCompilersExe.size > 0 || seenCompilersId.size > 0;
+        const hasCompilersList = seenKeys.has('compilers');
+        const hasGroups = groups.defined.size > 0 || groups.listed.size > 0;
+        const hasCompilerDefinitions = compilers.exes.size > 0 || compilers.defined.size > 0;
 
         // If the file defines compilers but has no compilers= or groups, flag it
         if (hasCompilerDefinitions && !hasCompilersList && !hasGroups) {
@@ -637,95 +401,12 @@ export function validateRawFile(
  * Filter out disabled IDs from validation issues.
  */
 export function filterDisabled(result: RawFileValidationResult, disabledIds: Set<string>): RawFileValidationResult {
-    const filterIssues = (issues: ValidationIssue[]): ValidationIssue[] => {
-        return issues.filter(issue => !issue.id || !disabledIds.has(issue.id));
-    };
-
-    return {
-        duplicateKeys: filterIssues(result.duplicateKeys),
-        emptyListElements: filterIssues(result.emptyListElements),
-        typoCompilers: filterIssues(result.typoCompilers),
-        invalidPropertyFormat: filterIssues(result.invalidPropertyFormat),
-        suspiciousPaths: filterIssues(result.suspiciousPaths),
-        duplicatedCompilerRefs: filterIssues(result.duplicatedCompilerRefs),
-        duplicatedGroupRefs: filterIssues(result.duplicatedGroupRefs),
-        orphanedCompilerExe: filterIssues(result.orphanedCompilerExe),
-        orphanedCompilerId: filterIssues(result.orphanedCompilerId),
-        orphanedGroups: filterIssues(result.orphanedGroups),
-        orphanedFormatterExe: filterIssues(result.orphanedFormatterExe),
-        orphanedFormatterId: filterIssues(result.orphanedFormatterId),
-        orphanedToolExe: filterIssues(result.orphanedToolExe),
-        orphanedToolId: filterIssues(result.orphanedToolId),
-        orphanedLibIds: filterIssues(result.orphanedLibIds),
-        orphanedLibVersions: filterIssues(result.orphanedLibVersions),
-        invalidDefaultCompiler: filterIssues(result.invalidDefaultCompiler),
-        noCompilersList: result.noCompilersList, // boolean, not filterable
-    };
-}
-
-/**
- * Check if a validation result has any issues.
- */
-export function hasIssues(result: RawFileValidationResult): boolean {
-    return (
-        result.duplicateKeys.length > 0 ||
-        result.emptyListElements.length > 0 ||
-        result.typoCompilers.length > 0 ||
-        result.invalidPropertyFormat.length > 0 ||
-        result.suspiciousPaths.length > 0 ||
-        result.duplicatedCompilerRefs.length > 0 ||
-        result.duplicatedGroupRefs.length > 0 ||
-        result.orphanedCompilerExe.length > 0 ||
-        result.orphanedCompilerId.length > 0 ||
-        result.orphanedGroups.length > 0 ||
-        result.orphanedFormatterExe.length > 0 ||
-        result.orphanedFormatterId.length > 0 ||
-        result.orphanedToolExe.length > 0 ||
-        result.orphanedToolId.length > 0 ||
-        result.orphanedLibIds.length > 0 ||
-        result.orphanedLibVersions.length > 0 ||
-        result.invalidDefaultCompiler.length > 0 ||
-        result.noCompilersList
-    );
-}
-
-/**
- * Format validation results for display.
- */
-export function formatValidationResult(filename: string, result: RawFileValidationResult): string {
-    const lines: string[] = [];
-
-    const formatIssues = (name: string, issues: ValidationIssue[]) => {
-        if (issues.length === 0) return;
-        lines.push(`${name}:`);
-        for (const issue of issues.sort((a, b) => a.line - b.line)) {
-            lines.push(`  Line ${issue.line}: ${issue.text}`);
-        }
-    };
-
-    lines.push(`## ${filename}`);
-    formatIssues('Duplicate keys', result.duplicateKeys);
-    formatIssues('Empty list elements', result.emptyListElements);
-    formatIssues('Typo compilers', result.typoCompilers);
-    formatIssues('Invalid property format', result.invalidPropertyFormat);
-    formatIssues('Suspicious paths', result.suspiciousPaths);
-    formatIssues('Duplicated compiler refs', result.duplicatedCompilerRefs);
-    formatIssues('Duplicated group refs', result.duplicatedGroupRefs);
-    formatIssues('Orphaned compiler .exe', result.orphanedCompilerExe);
-    formatIssues('Orphaned compiler ID', result.orphanedCompilerId);
-    formatIssues('Orphaned groups', result.orphanedGroups);
-    formatIssues('Orphaned formatter .exe', result.orphanedFormatterExe);
-    formatIssues('Orphaned formatter ID', result.orphanedFormatterId);
-    formatIssues('Orphaned tool .exe', result.orphanedToolExe);
-    formatIssues('Orphaned tool ID', result.orphanedToolId);
-    formatIssues('Orphaned lib IDs', result.orphanedLibIds);
-    formatIssues('Orphaned lib versions', result.orphanedLibVersions);
-    formatIssues('Invalid default compiler', result.invalidDefaultCompiler);
-    if (result.noCompilersList) {
-        lines.push('No compilers list: File defines compilers but has no compilers= or group definitions');
+    const {noCompilersList, ...issueLists} = result;
+    const filtered = {...result};
+    for (const kind of Object.keys(issueLists) as (keyof typeof issueLists)[]) {
+        filtered[kind] = issueLists[kind].filter(issue => !issue.id || !disabledIds.has(issue.id));
     }
-
-    return lines.join('\n');
+    return filtered;
 }
 
 export interface CrossFileValidationResult {
