@@ -26,19 +26,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {ToolInfo} from '../../types/tool.interfaces.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class ClangFormatTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'clang-format-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     override async runTool(compilationInfo: CompilationInfo, inputFilepath: string, args: string[], stdin: string) {

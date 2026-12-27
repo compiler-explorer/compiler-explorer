@@ -46,7 +46,7 @@ import {allSettledOrThrow, parseOutput, readOutputFile, resolvePathFromAppRoot} 
 import {BaseParser} from './argument-parsers.js';
 
 export class TritonCompiler extends BaseCompiler {
-    private compilerWrapperPath: string;
+    private readonly compilerWrapperPath: string;
 
     static get key() {
         return 'triton';
@@ -64,7 +64,7 @@ export class TritonCompiler extends BaseCompiler {
         // Enable the Opt Pipeline view
         this.compiler.optPipeline = {};
         // Used to parse the output of the opt pipeline
-        this.mlirPassDumpParser = new MlirPassDumpParser(this.compilerProps);
+        this.mlirPassDumpParser = new MlirPassDumpParser();
 
         // Enable the Device Viewer
         this.compiler.supportsDeviceAsmView = true;
@@ -188,7 +188,7 @@ export class TritonCompiler extends BaseCompiler {
             const lines = parseOutput(rawText);
 
             const parseStart = performance.now();
-            const llvmOptPipeline = await this.mlirPassDumpParser.process(lines, filters, optPipelineOptions);
+            const llvmOptPipeline = await this.mlirPassDumpParser.process(lines, optPipelineOptions);
             const parseEnd = performance.now();
 
             return {

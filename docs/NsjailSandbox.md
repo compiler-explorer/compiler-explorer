@@ -300,7 +300,7 @@ Used when running user-compiled binaries. Much more restrictive:
 | Resource          | Limit            |
 |-------------------|------------------|
 | Memory            | 200 MiB          |
-| Max processes     | 14               |
+| Max processes     | 24               |
 | CPU               | 50% of one core  |
 | Max file size     | 16 MiB           |
 | Open files        | 100              |

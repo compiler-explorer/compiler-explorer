@@ -64,6 +64,9 @@ export class BaseDemangler extends AsmRegex {
     readonly ptxVarDef =
         /^\.(global|const)\s+(?:\.(tex|sampler|surf)ref\s+)?(?:\.attribute\([^)]*\)\s+)?(?:\.align\s+\d+\s+)?(?:\.v\d+\s+)?(?:\.[a-z]\d+\s+)?([$.A-Z_a-z][\w$.]*)/;
 
+    // E.g., the "@PLT" of "_Z3fooi@PLT". It isn't part of the name, and llvm-cxxfilt before LLVM 9 rejects names with one.
+    readonly relocationSuffix = /(?<=^_+Z[^@]*)@.*/;
+
     constructor(demanglerExe: string, compiler: BaseCompiler, demanglerArguments: string[] = []) {
         super();
 
@@ -149,7 +152,7 @@ export class BaseDemangler extends AsmRegex {
         this.input = this.input.concat(unwrap(this.symbolstore).listSymbols());
         this.input = this.input.concat(this.othersymbols.listSymbols());
 
-        return this.input.join('\n');
+        return this.input.map(symbol => symbol.replace(this.relocationSuffix, '')).join('\n');
     }
 
     protected getMetadata(symbol: string): {ident: RegExp; description: string}[] {
@@ -181,7 +184,10 @@ export class BaseDemangler extends AsmRegex {
             logger.error(`Demangler output issue ${lines.length} > ${this.input.length}`, this.input, output);
             throw new Error('Internal issue in demangler');
         }
-        for (let i = 0; i < lines.length; ++i) this.addTranslation(this.input[i], lines[i]);
+        for (let i = 0; i < lines.length; ++i) {
+            const suffix = this.input[i].match(this.relocationSuffix)?.[0] ?? '';
+            this.addTranslation(this.input[i], lines[i] + suffix);
+        }
     }
 
     protected applyTranslations(identifierChar?: RegExp) {

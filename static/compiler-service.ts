@@ -87,8 +87,9 @@ type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 
 
 export class CompilerService {
     private readonly base = window.httpRoot;
+    // biome-ignore lint/style/useReadonlyClassProperties: reassigned by the settingsChange handler
     private allowStoreCodeDebug: boolean;
-    private cache: SizedLruCache<string, CompilationResult>;
+    private readonly cache: SizedLruCache<string, CompilationResult>;
 
     constructor(eventHub: EventEmitter) {
         this.allowStoreCodeDebug = true;
@@ -242,6 +243,9 @@ export class CompilerService {
                     break;
             }
         }
+        // The router names the request in its errors, so that we can look into one that is reported to us.
+        const requestId = xhr.responseJSON?.requestId;
+        if (requestId) error += ` (request id ${requestId})`;
         const requestError = new Error(error);
         // Attach request context to the error for debugging
         (requestError as any).request = request;
@@ -329,7 +333,11 @@ export class CompilerService {
                     poll(new URL(location, url).href, Number(jqXHR.getResponseHeader('Retry-After')) || 1);
                     return;
                 }
-                if (result?.okToCache && options.doCache) {
+                // Like the server's cache, not when the run or its build failed in a way that may not happen again.
+                // An executor pane's answer is the run itself.
+                const run = result?.execResult ?? result;
+                const runOkToCache = run?.okToCache !== false && run?.buildResult?.okToCache !== false;
+                if (result?.okToCache && runOkToCache && options.doCache) {
                     this.cache.set(jsonRequest, result);
                 }
                 resolve({

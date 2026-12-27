@@ -29,8 +29,8 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {BuildEnvSetupCeConanDirect, ConanBuildProperties} from './ceconan.js';
 
 export class BuildEnvSetupCeConanCircleDirect extends BuildEnvSetupCeConanDirect {
-    private linkedCompilerId: string;
-    private linkedCompilerType: string;
+    private readonly linkedCompilerId: string;
+    private readonly linkedCompilerType: string;
 
     static override get key() {
         return 'ceconan-circle';

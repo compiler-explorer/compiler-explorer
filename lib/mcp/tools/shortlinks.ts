@@ -55,21 +55,26 @@ type SavedCompiler = {
     downstream?: SavedSession[];
 };
 type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; benchmark?: unknown};
-type SavedSession = {language?: string; source?: string; compilers?: SavedCompiler[]; executors?: SavedExecutor[]};
+type SavedSession = {
+    language?: string;
+    source?: string;
+    compilers?: SavedCompiler[];
+    executors?: SavedExecutor[];
+    upstreamOutput?: string;
+};
 
 function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
+    // A session analysing the displayed asm doesn't take the hand-off. One level, as `compile` takes.
+    const downstream = (savedCompiler.downstream ?? [])
+        .filter(session => !session.upstreamOutput)
+        .flatMap(session => (session.compilers ?? []).map(({downstream, ...compiler}) => toCompileReady(compiler)));
     return {
         compiler: savedCompiler.id ?? '',
         options: savedCompiler.options ?? '',
         libraries: (savedCompiler.libs ?? [])
             .filter(l => l.id !== undefined && l.ver !== undefined)
             .map(l => ({id: l.id as string, version: l.ver as string})),
-        // One level, as `compile` takes.
-        ...(savedCompiler.downstream?.length && {
-            downstream: savedCompiler.downstream.flatMap(session =>
-                (session.compilers ?? []).map(({downstream, ...compiler}) => toCompileReady(compiler)),
-            ),
-        }),
+        ...(downstream.length > 0 && {downstream}),
     };
 }
 

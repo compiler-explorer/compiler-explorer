@@ -48,7 +48,7 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
     private srcColours?: Record<number, number | undefined>;
     private colourScheme?: string;
     private linkedFadeTimeoutId: NodeJS.Timeout | null = null;
-    private decorations: Record<string, monaco.editor.IModelDeltaDecoration[]> = {};
+    private readonly decorations: Record<string, monaco.editor.IModelDeltaDecoration[]> = {};
     private previousDecorations: string[] = [];
 
     override initialize(state: MachIrState & MonacoPaneState): void {
@@ -147,13 +147,7 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
         this.listing = result;
         this.editor.getModel()?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No Mach IR generated>');
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.selectionStartLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
         this.applyMachIrColours();
     }
 

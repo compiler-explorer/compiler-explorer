@@ -22,12 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {once} from 'node:events';
 import fs from 'node:fs/promises';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import path from 'node:path';
+import {json} from 'node:stream/consumers';
 
 import express, {Express} from 'express';
 import request from 'supertest';
-import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {unwrap} from '../../lib/assert.js';
 import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
@@ -70,6 +74,8 @@ describe('Compiler tests', () => {
         app.post('/:compiler/compile', textParser, compileHandler.handle.bind(compileHandler));
         app.post('/:compiler/cmake', compileHandler.handleCmake.bind(compileHandler));
         app.post('/:compiler/build/:buildSystem', compileHandler.handleBuildProject.bind(compileHandler));
+        app.post('/:compiler/popularArguments', compileHandler.handlePopularArguments.bind(compileHandler));
+        app.post('/:compiler/optimizationArguments', compileHandler.handleOptimizationArguments.bind(compileHandler));
     });
 
     it('throws for unknown compilers', async () => {
@@ -549,6 +555,16 @@ describe('Compiler tests', () => {
             expect(res.body.input.options.options).toEqual(['-O1']);
         });
 
+        it.each(['cmake', 'build/cmake'])('rejects a %s request not sent as JSON with 400', async endpoint => {
+            await setFakeResult();
+            const res = await request(app)
+                .post(`/fake-for-test/${endpoint}`)
+                .type('text/plain')
+                .send(JSON.stringify({options: {}, source: '', files: []}))
+                .expect(400);
+            expect(res.body).toEqual({error: true, message: 'Missing files property'});
+        });
+
         it('rejects unknown build systems', async () => {
             await setFakeResult();
             await request(app)
@@ -572,6 +588,25 @@ describe('Compiler tests', () => {
             await setFakeResult();
             const res = await request(app).post('/fake-for-test/compile').set('Accept', 'application/json').expect(400);
             expect(res.body).toEqual({error: true, message: 'No source found in request'});
+        });
+
+        it('error on a request without a body', async () => {
+            await setFakeResult();
+            const server = app.listen(0, '127.0.0.1');
+            try {
+                await once(server, 'listening');
+                const {port} = server.address() as AddressInfo;
+                const req = http.request({port, host: '127.0.0.1', method: 'POST', path: '/fake-for-test/compile'});
+                // Like `curl -X POST`: without either header the body parsers don't run, unlike with a zero length.
+                req.removeHeader('Content-Length');
+                req.removeHeader('Transfer-Encoding');
+                req.end();
+                const [res] = (await once(req, 'response')) as [http.IncomingMessage];
+                expect(res.statusCode).toBe(400);
+                expect(await json(res)).toEqual({error: true, message: 'No source found in request'});
+            } finally {
+                server.close();
+            }
         });
 
         it('handles filters set directly', async () => {
@@ -606,6 +641,55 @@ describe('Compiler tests', () => {
                 .expect(200);
             expect(res.body.input.options).toEqual([]);
             expect(res.body.input.filters).toEqual({a: true, g: true});
+        });
+    });
+
+    describe('Popular and optimization arguments', () => {
+        beforeEach(async () => {
+            await setFakeResult();
+            compileHandler.findCompiler('fake-lang', 'fake-for-test').possibleArguments.populateOptions({
+                '-O2': {description: 'optimization level 2', timesused: 0},
+                '-O3': {description: 'optimization level 3', timesused: 0},
+                '-Wall': {description: 'enable warnings', timesused: 0},
+            });
+        });
+
+        it('leaves out the options in a usedOptions string', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/popularArguments')
+                .send({usedOptions: '-O2 -Wall', presplit: false})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves out the options in a presplit usedOptions array', async () => {
+            const res = await request(app)
+                .post('/fake-for-test/optimizationArguments')
+                .send({usedOptions: ['-O2'], presplit: true})
+                .expect(200);
+            expect(Object.keys(res.body)).toEqual(['-O3']);
+        });
+
+        it('leaves nothing out without a body', async () => {
+            const res = await request(app).post('/fake-for-test/popularArguments').expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        it.each([{usedOptions: null}, {usedOptions: null, presplit: true}])('treats %j as no options', async body => {
+            const res = await request(app).post('/fake-for-test/popularArguments').send(body).expect(200);
+            expect(Object.keys(res.body).sort()).toEqual(['-O2', '-O3', '-Wall']);
+        });
+
+        describe.each(['popularArguments', 'optimizationArguments'])('%s', endpoint => {
+            it.each([
+                [{usedOptions: ['-O2']}, 'usedOptions must be a string'],
+                [{usedOptions: 2}, 'usedOptions must be a string'],
+                [{usedOptions: '-O2', presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+                [{usedOptions: [2], presplit: true}, 'usedOptions must be an array of strings when presplit is set'],
+            ])('rejects %j as a bad request', async (body, message) => {
+                const res = await request(app).post(`/fake-for-test/${endpoint}`).send(body).expect(400);
+                expect(res.body).toEqual({error: true, message});
+            });
         });
     });
 
@@ -733,6 +817,56 @@ describe('Compiler tests', () => {
             ]);
             // As an upstream, which isn't run.
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it("takes the upstream's displayed asm, from any compiler, with no hand-off", async () => {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        lang: 'a',
+                        fakeResult: {code: 0, asm: [{text: 'square:'}, {text: '  ret'}]},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'analysis', fakeResult: {code: 0}},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'analysis',
+                    source: '',
+                    options: {compilerOptions: {upstream: {...upstream, output: 'displayed'}}},
+                })
+                .expect(200);
+            expect(res.body.input.source).toEqual('square:\n  ret');
+            expect(upstreamCompile.mock.lastCall?.[2]).not.toHaveProperty('produceHandoff');
+            expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({demangle: false});
+        });
+
+        it('resolves the upstream for a remote compiler, and sends it the result', async () => {
+            vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
+            vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
+                return this.getInfo().id === 'down' ? {target: 'http://remote.invalid', path: '/down/compile'} : null;
+            } as any);
+            const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({code: 0, asm: [{text: 'x'}]}));
+            const {body} = await compileDownstreamOf(unitsHandoff);
+            const [url, init] = sent.mock.calls[0];
+            expect(url).toEqual('http://remote.invalid/down/compile');
+            const remoteRequest = JSON.parse(String(init?.body));
+            expect(remoteRequest).toMatchObject({
+                source: 'handed on',
+                files: [
+                    {filename: 'own.h', contents: 'own'},
+                    {filename: 'out.c', contents: 'unit'},
+                ],
+            });
+            expect(remoteRequest.options.compilerOptions).toEqual({extraUnits: ['out.c']});
+            expect(body.asm).toEqual([{text: 'x'}]);
         });
 
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {
@@ -901,5 +1035,58 @@ describe('Compile request logging', () => {
         expect(logged).not.toContain('secret');
         expect(logged).toContain('"upstream":{"compiler":"cppfront","lang":"cpp2"}');
         expect(logged).toContain('"userArguments":"-O2"');
+    });
+});
+
+describe('Compile request log fields', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function logged(body: unknown) {
+        const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+        const handler = Object.create(CompileHandler.prototype);
+        Object.assign(handler, {compilerEnv: {logCompilationCacheAccesses: true}});
+        const req = {body, query: {}, get: () => 'application/json'};
+        handler.logCompileRequest(req, {
+            getInfo: () => ({id: 'g130'}),
+            getDefaultFilters: () => ({intel: true, binary: false}),
+        });
+        return String(info.mock.calls[0][0]);
+    }
+
+    it('logs only the known fields of a JSON request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: '',
+            unknownField: 'secret',
+            options: {
+                userArguments: '-O2',
+                filters: {intel: true},
+                libraries: [{id: 'fmt', version: '1000'}],
+                tools: [{id: 'pahole', args: '-x', stdin: 'secret stdin'}],
+                executeParameters: {args: 'secret args', stdin: 'secret input'},
+                compilerOptions: {overrides: [{name: 'env', values: [{name: 'TOKEN', value: 'secret env'}]}]},
+            },
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain(
+            'body={"compiler":"g130","options":{"userArguments":"-O2","filters":{"intel":true},' +
+                '"libraries":[{"id":"fmt","version":"1000"}],"tools":[{"id":"pahole","args":"-x"}]}}',
+        );
+    });
+
+    it('logs the arguments and filters of a form request', () => {
+        const line = logged({
+            compiler: 'g130',
+            source: 'secret source',
+            userArguments: '-O2',
+            intel: 'true',
+            executeParametersStdin: 'secret input',
+        });
+
+        expect(line).not.toContain('secret');
+        expect(line).toContain('body={"compiler":"g130","userArguments":"-O2","intel":"true"}');
     });
 });

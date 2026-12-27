@@ -38,7 +38,8 @@ export class DartAsmParser extends AsmParser {
     constructor() {
         super();
 
-        this.lineRe = /^(file:)?(\/[^:]+):(?<line>\d+).*/;
+        // Program files are `file:///app/example.dart:3`, inlined SDK and package code `dart:core/uri.dart:619`
+        this.lineRe = /^(?:file:(?:\/\/)?)?(?<file>(?:(?:dart|package):|\/)[^:]+):(?<line>\d+).*/;
     }
 
     override processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
@@ -51,15 +52,16 @@ export class DartAsmParser extends AsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | null = null;
         let func: string | null = null;
+        // A program can hold several functions with the same name, so links go by the address the target starts at.
+        let functionAddress = '';
+        let functionStart: number | null = null;
         let mayRemovePreviousLabel = filters.libraryCode;
 
-        function maybeRemovePreviousLabel() {
-            if (mayRemovePreviousLabel && func) {
-                const previousLabelStart = labelDefinitions[func];
-                if (previousLabelStart) {
-                    asm.splice(previousLabelStart - 1);
-                }
-            }
+        // Only a function that stays in the output gets a label definition, so that calls to the others aren't links.
+        function finishFunction() {
+            if (functionStart === null) return;
+            if (mayRemovePreviousLabel) asm.splice(functionStart);
+            else labelDefinitions[functionAddress] = functionStart + 1;
         }
 
         // Handle "error" documents.
@@ -77,43 +79,43 @@ export class DartAsmParser extends AsmParser {
             const labelsInLine: AsmResultLabel[] = [];
 
             if (asm.length >= this.maxAsmLines && !mayRemovePreviousLabel) {
-                if (asm.length === this.maxAsmLines) {
-                    asm.push({
-                        text: '[truncated; too many lines]',
-                        source: null,
-                        labels: labelsInLine,
-                    });
-                }
+                // The function may have run past the limit while it still looked like library code
+                asm.splice(this.maxAsmLines, asm.length, {
+                    text: '[truncated; too many lines]',
+                    source: null,
+                    labels: labelsInLine,
+                });
                 continue;
             }
             let match = line.match(this.lineRe);
             if (match) {
                 assert(match.groups);
-                if (dontMaskFilenames) {
-                    source = {
-                        file: utils.maskRootdir(match[1]),
-                        line: Number.parseInt(match.groups.line, 10),
-                        mainsource: true,
-                    };
-                } else {
-                    source = {file: null, line: Number.parseInt(match.groups.line, 10), mainsource: true};
-                }
+                const file = match.groups.file;
+                const mainsource = this.stdInLooking.test(file);
+                source = {
+                    file: dontMaskFilenames || !mainsource ? utils.maskRootdir(file) : null,
+                    line: Number.parseInt(match.groups.line, 10),
+                    mainsource,
+                };
+                if (mainsource || utils.isProgramFile(file)) mayRemovePreviousLabel = false;
                 continue;
             }
 
             match = line.match(this.labelRe);
             if (match) {
-                maybeRemovePreviousLabel();
+                finishFunction();
                 mayRemovePreviousLabel = filters.libraryCode;
                 source = null;
                 func = match[2];
+                functionAddress = Number.parseInt(match[1], 16).toString(16);
+                functionStart = null;
                 if (this.isUserFunction(func)) {
+                    functionStart = asm.length;
                     asm.push({
                         text: func + ':',
                         source: null,
                         labels: labelsInLine,
                     });
-                    labelDefinitions[func] = asm.length;
                 }
                 continue;
             }
@@ -121,14 +123,6 @@ export class DartAsmParser extends AsmParser {
             if (func && line === `${func}():`) continue;
 
             if (!func || !this.isUserFunction(func)) continue;
-
-            // note: normally the source.file will be null if it's code from example.ext
-            //  but with filters.dontMaskFilenames it will be filled with the actual filename
-            //  instead we can test source.mainsource in that situation
-            const isMainsource = source && (source.file === null || source.mainsource);
-            if (isMainsource) {
-                mayRemovePreviousLabel = false;
-            }
 
             match = line.match(this.asmOpcodeRe);
             if (match) {
@@ -138,10 +132,12 @@ export class DartAsmParser extends AsmParser {
                 const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
                 const destMatch = line.match(this.destRe);
                 if (destMatch) {
-                    const labelName = destMatch[2];
+                    const [, destination, labelName, offset = '0'] = destMatch;
+                    const target = Number.parseInt(destination, 16) - Number.parseInt(offset, 16);
                     const startCol = disassembly.indexOf(labelName) + 1;
                     labelsInLine.push({
                         name: labelName,
+                        target: target.toString(16),
                         range: {
                             startCol: startCol,
                             endCol: startCol + labelName.length,
@@ -158,7 +154,7 @@ export class DartAsmParser extends AsmParser {
             }
         }
 
-        maybeRemovePreviousLabel();
+        finishFunction();
 
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 

@@ -37,6 +37,7 @@ import {
 } from '../lib/toolchain-utils.js';
 import {ToolEnv} from '../lib/tooling/base-tool.interface.js';
 import {BaseTool} from '../lib/tooling/base-tool.js';
+import {BinaryTool} from '../lib/tooling/binary-tool.js';
 import {BrontoRefactorTool} from '../lib/tooling/bronto-refactor-tool.js';
 import {ClangFormatTool} from '../lib/tooling/clang-format-tool.js';
 import {ClangQueryTool} from '../lib/tooling/clang-query-tool.js';
@@ -370,6 +371,54 @@ describe('ClangTidyTool', () => {
 
             expect(flags.at(-1)).toBe('--gcc-toolchain=/opt/compiler-explorer/gcc-13.4.0');
         });
+    });
+});
+
+describe('BinaryTool', () => {
+    let dir: string;
+
+    beforeEach(async () => {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'binary-tool-'));
+    });
+
+    afterEach(async () => {
+        await fs.rm(dir, {recursive: true, force: true});
+    });
+
+    async function run(filters: object) {
+        const tool = new BinaryTool(
+            {id: 'nm', name: 'nm', exe: '/usr/bin/nm', options: []} as unknown as ToolInfo,
+            {
+                ceProps: () => undefined,
+                compilerProps: () => undefined,
+            } as unknown as ToolEnv,
+        );
+        const exec = vi
+            .spyOn(tool, 'exec')
+            .mockResolvedValue({code: 0, stdout: '', stderr: '', filenameTransform: (f: string) => f} as any);
+        const compilationInfo = {
+            compiler: {lang: 'c++'},
+            filters,
+            executableFilename: path.join(dir, 'output.s'),
+            outputFilename: path.join(dir, 'output.o'),
+        } as unknown as CompilationInfo;
+        const result = await tool.runTool(compilationInfo, path.join(dir, 'example.cpp'), ['-C']);
+        return {result, args: exec.mock.calls[0]?.[1]};
+    }
+
+    it('Should run on the executable when there is one', async () => {
+        await fs.writeFile(path.join(dir, 'output.s'), '');
+        expect((await run({binary: true})).args).toEqual(['-C', path.join(dir, 'output.s')]);
+    });
+
+    it('Should run on the output file when there is no executable', async () => {
+        expect((await run({binaryObject: true})).args).toEqual(['-C', path.join(dir, 'output.o')]);
+    });
+
+    it('Should refuse to run without a binary', async () => {
+        const {result, args} = await run({});
+        expect(result.stderr[0].text).toBe('nm requires an executable or binary object');
+        expect(args).toBeUndefined();
     });
 });
 

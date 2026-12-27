@@ -239,8 +239,4 @@ export class AssemblyCompiler extends BaseCompiler {
     override getObjdumpInputFilename(defaultOutputFilename: string): string {
         return this.getGeneratedOutputFilename(defaultOutputFilename);
     }
-
-    override isCfgCompiler() {
-        return true;
-    }
 }
