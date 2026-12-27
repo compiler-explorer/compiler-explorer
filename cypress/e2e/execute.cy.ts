@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
     compilerOutput,
@@ -53,7 +54,8 @@ describe('Executor', () => {
         executorPane().should('exist');
     });
 
-    it('should show program stdout', () => {
+    it('should show program stdout', function () {
+        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
         waitForEditors();
         setMonacoEditorContent(`\
 #include <cstdio>
@@ -63,7 +65,8 @@ int main() { printf("hello from cypress"); return 0; }`);
         executorPane().find('.execution-stdout', {timeout: 15000}).should('contain.text', 'hello from cypress');
     });
 
-    it('should show non-zero exit code', () => {
+    it('should show non-zero exit code', function () {
+        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
         waitForEditors();
         setMonacoEditorContent('int main() { return 42; }');
         monacoEditorTextShouldContain(compilerOutput(), 'main');
@@ -71,7 +74,8 @@ int main() { printf("hello from cypress"); return 0; }`);
         executorPane().find('.execution-output', {timeout: 15000}).should('contain.text', 'Program returned: 42');
     });
 
-    it('should show stderr output', () => {
+    it('should show stderr output', function () {
+        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
         waitForEditors();
         setMonacoEditorContent(`\
 #include <cstdio>
