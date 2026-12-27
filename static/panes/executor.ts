@@ -36,7 +36,7 @@ import {
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {Filter as AnsiToHtml} from '../ansi-to-html.js';
+import {SourceLocationEvent, StreamingOutputRenderer} from '../ansi-stream-renderer.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
@@ -65,15 +65,6 @@ import {ExecutorState} from './executor.interfaces.js';
 import {PaneState} from './pane.interfaces.js';
 import {Pane} from './pane.js';
 
-function makeAnsiToHtml(color?: string): AnsiToHtml {
-    return new AnsiToHtml({
-        fg: color ? color : '#333',
-        bg: '#f5f5f5',
-        stream: true,
-        escapeXML: true,
-    });
-}
-
 export class Executor extends Pane<ExecutorState> {
     private contentRoot: JQuery<HTMLElement>;
     private sourceEditorId: number | null;
@@ -95,8 +86,7 @@ export class Executor extends Pane<ExecutorState> {
     protected options: string;
     private lastResult: CompilationResult | null;
     private alertSystem: Alert;
-    private normalAnsiToHtml: AnsiToHtml;
-    private errorAnsiToHtml: AnsiToHtml;
+    private outputRenderers: StreamingOutputRenderer[] = [];
     protected fontScale: FontScale;
     private compilerPicker: CompilerPicker;
     private currentLangId: string;
@@ -167,8 +157,7 @@ export class Executor extends Pane<ExecutorState> {
         this.alertSystem.prefixMessage = 'Executor #' + this.id;
         this.artifactHandler = new ArtifactHandler(this.alertSystem);
 
-        this.normalAnsiToHtml = makeAnsiToHtml();
-        this.errorAnsiToHtml = makeAnsiToHtml('var(--terminal-red)');
+        this.outputRenderers = [];
 
         this.initButtons(state);
 
@@ -270,6 +259,7 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     close(): void {
+        this.disposeOutputRenderers();
         this.eventHub.unsubscribe();
         if (this.compilerPicker instanceof CompilerPicker) {
             this.compilerPicker.destroy();
@@ -571,45 +561,23 @@ export class Executor extends Pane<ExecutorState> {
             });
     }
 
-    addCompilerOutputLine(
-        msg: string,
-        container: JQuery,
-        lineNum: number | undefined,
-        column: number | undefined,
-        addLineLinks: boolean,
-        filename: string | null,
-    ): void {
-        const elem = $('<div/>').appendTo(container);
-        if (addLineLinks && lineNum) {
-            elem.empty();
-            $('<span class="linked-compiler-output-line"></span>')
-                .html(msg)
-                .on('click', e => {
-                    if (this.hasActiveSelection()) {
-                        return;
-                    }
-                    const editorId = this.getEditorIdByFilename(filename ?? '');
-                    if (editorId) {
-                        this.eventHub.emit('editorLinkLine', editorId, lineNum, column ?? 0, (column ?? 0) + 1, true);
-                    }
-                    // do not bring user to the top of index.html
-                    // http://stackoverflow.com/questions/3252730
-                    e.preventDefault();
-                    return false;
-                })
-                .on('mouseover', () => {
-                    const editorId = this.getEditorIdByFilename(filename ?? '');
-                    if (editorId) {
-                        this.eventHub.emit('editorLinkLine', editorId, lineNum, column ?? 0, (column ?? 0) + 1, false);
-                    }
-                })
-                .appendTo(elem);
-        } else {
-            elem.html(msg);
+    private disposeOutputRenderers(): void {
+        for (const renderer of this.outputRenderers) {
+            renderer.dispose();
+        }
+        this.outputRenderers = [];
+    }
+
+    private handleSourceLink(loc: SourceLocationEvent, goto: boolean): void {
+        const editorId = this.getEditorIdByFilename(loc.filename);
+        if (editorId) {
+            const col = Math.max(loc.column, 0);
+            this.eventHub.emit('editorLinkLine', editorId, loc.line, col, col + 1, goto);
         }
     }
 
     clearPreviousOutput(): void {
+        this.disposeOutputRenderers();
         this.executionStatusSection.empty();
         this.compilerOutputSection.empty();
         this.executionOutputSection.empty();
@@ -618,28 +586,37 @@ export class Executor extends Pane<ExecutorState> {
     handleOutput(
         output: ResultLine[],
         element: JQuery<HTMLElement>,
-        ansiParser: AnsiToHtml,
+        isErrorStream: boolean,
         addLineLinks: boolean,
     ): JQuery<HTMLElement> {
         const outElem = $('<pre class="card execution-stdoutstderr"></pre>').appendTo(element);
+        const renderer = new StreamingOutputRenderer({
+            container: outElem[0],
+            onSourceLinkClick: addLineLinks ? loc => this.handleSourceLink(loc, true) : undefined,
+            onSourceLinkHover: addLineLinks ? loc => this.handleSourceLink(loc, false) : undefined,
+        });
+        this.outputRenderers.push(renderer);
         output.forEach(obj => {
             // Bug #8152: output lines with only null characters should be rendered as empty lines
             if (obj.text === '' || (obj.text.includes('\x00') && obj.text.replace(/\x00/g, '') === '')) {
-                this.addCompilerOutputLine('<br/>', outElem, undefined, undefined, false, null);
+                renderer.appendLine('', {
+                    defaultColorClass: isErrorStream ? 'ce-program-stderr' : undefined,
+                    linkWholeLine: false,
+                });
             } else {
                 const lineNumber = obj.tag ? obj.tag.line : obj.line;
                 const columnNumber = obj.tag ? obj.tag.column : -1;
-                const filename = obj.tag ? obj.tag.file : false;
-                this.addCompilerOutputLine(
-                    ansiParser.toHtml(obj.text),
-                    outElem,
+                const filename = obj.tag ? obj.tag.file : undefined;
+                renderer.appendLine(obj.text, {
                     lineNumber,
                     columnNumber,
-                    addLineLinks,
-                    filename || null,
-                );
+                    filename: filename || undefined,
+                    defaultColorClass: isErrorStream ? 'ce-program-stderr' : undefined,
+                    linkWholeLine: Boolean(addLineLinks && lineNumber),
+                });
             }
         });
+        renderer.flush();
         return outElem;
     }
 
@@ -747,7 +724,7 @@ export class Executor extends Pane<ExecutorState> {
                 this.executionStatusSection.append($('<div/>').text('Could not execute the program'));
             }
             if (execStderr.length > 0) {
-                this.handleOutput(execStderr, this.executionStatusSection, this.normalAnsiToHtml, false);
+                this.handleOutput(execStderr, this.executionStatusSection, false, false);
             }
             if (!result.networkError) {
                 const status = utils.returnCodeText('Compiler returned', {
@@ -757,33 +734,25 @@ export class Executor extends Pane<ExecutorState> {
                 this.executionStatusSection.append($('<div/>').text(status));
             }
         }
-        // reset stream styles
-        this.normalAnsiToHtml.reset();
-        this.errorAnsiToHtml.reset();
         if (compileStdout.length > 0) {
             this.compilerOutputSection.append($('<div/>').text('Compiler stdout'));
-            this.handleOutput(compileStdout, this.compilerOutputSection, this.normalAnsiToHtml, true);
+            this.handleOutput(compileStdout, this.compilerOutputSection, false, true);
         }
         if (compileStderr.length > 0) {
             this.compilerOutputSection.append($('<div/>').text('Compiler stderr'));
-            this.handleOutput(compileStderr, this.compilerOutputSection, this.errorAnsiToHtml, true);
+            this.handleOutput(compileStderr, this.compilerOutputSection, true, true);
         }
         if (result.didExecute) {
             const status = utils.returnCodeText('Program returned', result.execResult ?? result);
             this.executionOutputSection.append($('<div/>').text(status));
             if (execStdout.length > 0) {
                 this.executionOutputSection.append($('<div/>').text('Program stdout'));
-                const outElem = this.handleOutput(
-                    execStdout,
-                    this.executionOutputSection,
-                    this.normalAnsiToHtml,
-                    false,
-                );
+                const outElem = this.handleOutput(execStdout, this.executionOutputSection, false, false);
                 outElem.addClass('execution-stdout');
             }
             if (execStderr.length > 0) {
                 this.executionOutputSection.append($('<div/>').text('Program stderr'));
-                this.handleOutput(execStderr, this.executionOutputSection, this.normalAnsiToHtml, false);
+                this.handleOutput(execStderr, this.executionOutputSection, false, false);
             }
         }
 
