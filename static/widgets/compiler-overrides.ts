@@ -61,13 +61,13 @@ class ActiveState {}
 type OverrideState = IncompatibleState | InactiveState | ActiveState;
 
 export class CompilerOverridesWidget {
-    private popupDomRoot: JQuery<HTMLElement>;
-    private envVarsInput: JQuery<HTMLElement>;
-    private dropdownButton: JQuery;
-    private onChangeCallback: CompilerOverridesChangeCallback;
+    private readonly popupDomRoot: JQuery<HTMLElement>;
+    private readonly envVarsInput: JQuery<HTMLElement>;
+    private readonly dropdownButton: JQuery;
+    private readonly onChangeCallback: CompilerOverridesChangeCallback;
     private configured: ConfiguredOverrides = [];
     private compiler: CompilerInfo | undefined;
-    private dirtyOverridesByLang = new Map<string, Set<string>>(); // Overrides that the user has touched, by language.
+    private readonly dirtyOverridesByLang = new Map<string, Set<string>>(); // Overrides that the user has touched, by language.
 
     constructor(dropdownButton: JQuery, onChangeCallback: CompilerOverridesChangeCallback) {
         this.popupDomRoot = $('#overrides-selection');

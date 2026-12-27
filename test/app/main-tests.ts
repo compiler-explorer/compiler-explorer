@@ -280,7 +280,7 @@ describe('Main module', () => {
     it('should load prediscovered compilers if provided', async () => {
         vi.mocked(fs.readFile).mockImplementation(async path => {
             if (typeof path === 'string' && path.includes('prediscovered')) {
-                return JSON.stringify(mockCompilers);
+                return JSON.stringify({compilers: mockCompilers, sharedValues: []});
             }
             return 'sponsors: []';
         });

@@ -25,6 +25,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {EventsWsWaiter, PersistentEventsSender} from '../../lib/execution/events-websocket.js';
+import {currentRequestId, withRequestId} from '../../lib/logger.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 
 vi.mock('ws', async () => {
@@ -37,10 +38,12 @@ vi.mock('ws', async () => {
 
         readyState: number = FakeWebSocket.OPEN;
         sent: string[] = [];
+        requestId: string | undefined;
 
         constructor(public url: string) {
             super();
             FakeWebSocket.instances.push(this);
+            this.requestId = currentRequestId();
         }
 
         send(data: string) {
@@ -110,6 +113,11 @@ describe('PersistentEventsSender permanent failure', () => {
         await expect(sent).rejects.toThrow();
 
         expect(sender.isReadyForNewMessages()).toBe(false);
+    });
+
+    it('does not tie the connection to the request during which it was made', () => {
+        withRequestId('a-request', () => new PersistentEventsSender(props));
+        expect(latestSocket().requestId).toBeUndefined();
     });
 
     it('rejects queued messages that never made it onto the wire', async () => {

@@ -22,14 +22,15 @@
                   | installed using the #[a(href="https://conan.io/" target="_blank") conan.io] package manager.
               .row
                 .col-lg &nbsp;
-              .row
-                .libs-selected-col.col-md
-                  div
-                    h6 Selected
-                  .libs-selected-items
-                .libs-results-col.col-md
+              .row.libs-columns
+                .libs-sidebar-col
+                  .libs-selected-col
+                    div
+                      h6 Selected
+                    .libs-selected-items
+                  .libs-favorites-col
+                    h6 Favorites
+                    .lib-favorites
+                .libs-results-col
                   h6 Results
                   .lib-results-items
-                .libs-favorites-col.col-md
-                  h6 Favorites
-                  .lib-favorites

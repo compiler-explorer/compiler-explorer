@@ -48,6 +48,11 @@ export class RubyCompiler extends BaseCompiler {
         return 'asmruby';
     }
 
+    override isCfgCompiler() {
+        // YARV bytecode, though the instruction set defaults to amd64
+        return false;
+    }
+
     override async processAsm(result) {
         const lineRe = /\(\s*(\d+)\)(?:\[[^\]]+])?$/;
         const fileRe = /ISeq:.*?@(.*?):(\d+) /;
@@ -84,14 +89,7 @@ export class RubyCompiler extends BaseCompiler {
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
-        return [
-            this.disasmScriptPath,
-            '--outputfile',
-            outputFilename,
-            '--fname',
-            path.basename(this.compileFilename),
-            '--inputfile',
-        ];
+        return [this.disasmScriptPath, '--outputfile', outputFilename, '--fname', path.basename(this.compileFilename)];
     }
 
     override getArgumentParserClass() {

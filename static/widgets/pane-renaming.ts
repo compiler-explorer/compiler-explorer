@@ -29,10 +29,10 @@ import {Hub} from '../hub.js';
 import {Alert} from './alert.js';
 
 export class PaneRenaming {
-    private pane: any;
-    private alertSystem: any;
-    private state: any;
-    private hub: Hub;
+    private readonly pane: any;
+    private readonly alertSystem: any;
+    private readonly state: any;
+    private readonly hub: Hub;
 
     constructor(pane: any, state: any, hub: Hub) {
         this.pane = pane;
@@ -62,6 +62,9 @@ export class PaneRenaming {
         const btn = $(`<div class="lm_modify_tab_title"></div>`);
         parent.element.prepend(btn);
         parent.titleElement.css('margin-right', '15px');
+
+        // GoldenLayout starts dragging the tab on touchstart and prevents its default, so a tap would never become a click
+        btn.on('touchstart', e => e.stopPropagation());
 
         // Open modal for entering new pane name
         btn.on('click', () => {
