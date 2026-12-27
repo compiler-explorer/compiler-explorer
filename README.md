@@ -65,8 +65,6 @@ Several videos showcase some features of Compiler Explorer:
 - [Playlist: Compiler Explorer](https://www.youtube.com/playlist?list=PL2HVqYf7If8dNYVN6ayjB06FPyhHCcnhG): A collection
   of videos discussing Compiler Explorer; using it, installing it, what it's for, etc.
 
-A [Road map](docs/Roadmap.md) is available which gives a little insight into the future plans for **Compiler Explorer**.
-
 ## Developing
 
 **Compiler Explorer** is written in [TypeScript](https://www.typescriptlang.org/), on [Node.js](https://nodejs.org/).
