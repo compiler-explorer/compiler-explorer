@@ -118,5 +118,7 @@ describe.each(['swift', 'salam', 'snowball'] as const)('%s IR output', lang => {
     it('leaves the output file of the main run alone', async () => {
         const {outputs} = await compileWithIr(['asm', 'ir']);
         expect(path.basename(outputs.asm)).toEqual('output.s');
+        // swiftc names the module after the output file, so another name would change the symbols in the IR
+        if (lang === 'swift') expect(path.basename(outputs.ir)).toEqual('output.ll');
     });
 });

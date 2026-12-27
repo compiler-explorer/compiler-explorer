@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
 import type {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {AstResultLine, ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler, removeOption} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import * as utils from '../utils.js';
 import {SwiftParser} from './argument-parsers.js';
 
 // A node of the user's own file, as in `range=[<source>:2:1 - line:4:1]`
@@ -85,6 +88,12 @@ export class SwiftCompiler extends BaseCompiler {
             this.getDefaultExecOptions(),
         );
         return addSwiftAstSourceRanges([...result.stdout, ...result.stderr]);
+    }
+
+    override getIrOutputFilename(inputFilename: string): string {
+        // swiftc names the module after the output file, so the IR's has to differ only in its extension.
+        const outputFilename = this.getOutputFilename(path.dirname(inputFilename), this.outputFilebase);
+        return utils.changeExtension(outputFilename, '.ll');
     }
 
     override async generateIR(
