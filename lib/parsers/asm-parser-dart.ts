@@ -46,15 +46,16 @@ export class DartAsmParser extends AsmParser {
         const startingLineCount = asmLines.length;
         let source: AsmResultSource | null = null;
         let func: string | null = null;
+        // A program can hold several functions with the same name, so links go by the address the target starts at.
+        let functionAddress = '';
+        let functionStart: number | null = null;
         let mayRemovePreviousLabel = filters.libraryCode;
 
-        function maybeRemovePreviousLabel() {
-            if (mayRemovePreviousLabel && func) {
-                const previousLabelStart = labelDefinitions[func];
-                if (previousLabelStart) {
-                    asm.splice(previousLabelStart - 1);
-                }
-            }
+        // Only a function that stays in the output gets a label definition, so that calls to the others aren't links.
+        function finishFunction() {
+            if (functionStart === null) return;
+            if (mayRemovePreviousLabel) asm.splice(functionStart);
+            else labelDefinitions[functionAddress] = functionStart + 1;
         }
 
         // Handle "error" documents.
@@ -70,9 +71,8 @@ export class DartAsmParser extends AsmParser {
 
         for (const line of asmLines) {
             if (asm.length >= this.maxAsmLines && !mayRemovePreviousLabel) {
-                if (asm.length === this.maxAsmLines) {
-                    asm.push(truncatedLine());
-                }
+                // The function may have run past the limit while it still looked like library code
+                asm.splice(this.maxAsmLines, asm.length, truncatedLine());
                 continue;
             }
             let match = line.match(this.lineRe);
@@ -91,17 +91,19 @@ export class DartAsmParser extends AsmParser {
 
             match = line.match(this.labelRe);
             if (match) {
-                maybeRemovePreviousLabel();
+                finishFunction();
                 mayRemovePreviousLabel = filters.libraryCode;
                 source = null;
                 func = match[2];
+                functionAddress = Number.parseInt(match[1], 16).toString(16);
+                functionStart = null;
                 if (this.isUserFunction(func)) {
+                    functionStart = asm.length;
                     asm.push({
                         text: func + ':',
                         source: null,
                         labels: [],
                     });
-                    labelDefinitions[func] = asm.length;
                 }
                 continue;
             }
@@ -113,11 +115,18 @@ export class DartAsmParser extends AsmParser {
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
-                asm.push(this.parseOpcodeLine(line, match.groups, source, filters));
+                const asmLine = this.parseOpcodeLine(line, match.groups, source, filters);
+                const destMatch = line.match(this.destRe);
+                if (destMatch) {
+                    const [, destination, , offset = '0'] = destMatch;
+                    const target = (Number.parseInt(destination, 16) - Number.parseInt(offset, 16)).toString(16);
+                    asmLine.labels = asmLine.labels?.map(label => ({...label, target}));
+                }
+                asm.push(asmLine);
             }
         }
 
-        maybeRemovePreviousLabel();
+        finishFunction();
 
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 

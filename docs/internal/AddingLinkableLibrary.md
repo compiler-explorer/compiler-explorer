@@ -62,15 +62,17 @@ libs.unifex.versions.trunk.path=/opt/compiler-explorer/libs/unifex/trunk/include
    header does NOT include any defines about the architecture.
 6. Send PR's
 7. Merge the amazon.properties to main
-8. Start library builder for the new library until no later than 00:00 UTC
+8. Build the library with the infra repository's
+   [`lin-lib-build.yaml`](https://github.com/compiler-explorer/infra/blob/main/.github/workflows/lin-lib-build.yaml)
+   workflow, or leave it to the scheduled builds (see [library_builder_logging.md](library_builder_logging.md)):
+
+```bash
+gh workflow run lin-lib-build.yaml -R compiler-explorer/infra -f library=libraries/c++/nightly/unifex
+```
+
 9. Await and check libraries @ https://conan.compiler-explorer.com/libraries.html and logs @
    https://conan.compiler-explorer.com/failedbuilds.html
 
 - These pages are updated every few minutes, so a new library can take a little while to show up.
-
-
-### Debugging on the library builder
-- `ce builder start`
-- `ce builder login`
-- `sudo docker run --rm -it --name test -v/home/ubuntu/.s3cfg:/root/.s3cfg:ro -v/opt:/opt:ro compilerexplorer/library-builder bash`
-- poke about
+- For a failed build, `failedbuilds.html` also links to the build script and the end of its logs. To debug it, repeat
+  step 3 on your own machine with the compiler that failed.

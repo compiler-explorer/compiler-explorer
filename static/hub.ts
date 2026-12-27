@@ -25,6 +25,7 @@
 import GoldenLayout, {ContentItem} from 'golden-layout';
 import _ from 'underscore';
 
+import type {UpstreamOutput} from '../types/compilation/compilation.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import {CompilerService} from './compiler-service.js';
 import {
@@ -395,9 +396,11 @@ export class Hub {
         return this.editors.find(e => e.id === id);
     }
 
-    /** The id of the editor that takes the output of the compiler pane, if there is one. */
-    public derivedEditorId(compilerId: number): number | undefined {
-        return this.editors.find(editor => editor.handoffCompiler === compilerId)?.id;
+    /** The id of the editor that takes the given output of the compiler pane, if there is one. */
+    public derivedEditorId(compilerId: number, output: UpstreamOutput = 'handoff'): number | undefined {
+        return this.editors.find(
+            editor => (output === 'handoff' ? editor.handoffCompiler : editor.displayedCompiler) === compilerId,
+        )?.id;
     }
 
     public removeEditor(id: number) {
