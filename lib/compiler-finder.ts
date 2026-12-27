@@ -322,6 +322,7 @@ export class CompilerFinder {
             lang: langId as LanguageKey,
             group: group,
             groupName: props('groupName', ''),
+            groupOrder: props('groupOrder', 0),
             includeFlag: props('includeFlag', '-isystem'),
             includePath: props('includePath', ''),
             linkFlag: props('linkFlag', '-l'),

@@ -144,6 +144,7 @@ export type CompilerInfo = {
     lang: LanguageKey;
     group: string;
     groupName: string;
+    groupOrder?: number;
     includeFlag: string;
     includePath: string;
     linkFlag: string;
