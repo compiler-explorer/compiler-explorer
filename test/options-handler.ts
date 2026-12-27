@@ -415,6 +415,17 @@ describe('Options handler', () => {
             'GNU',
         ]);
     });
+    it('should only offer language servers for the languages that have one', () => {
+        const getLspUrls = (props: Record<string, string>) =>
+            new ClientOptionsHandler(
+                [],
+                new properties.CompilerProps({fake: {id: 'fake'}, other: {id: 'other'}}, properties.fakeProps(props)),
+                {env: ['dev']} as unknown as AppArguments,
+            ).get().lspUrls;
+        expect(getLspUrls({})).toEqual({});
+        expect(getLspUrls({lspUrl: ''})).toEqual({});
+        expect(getLspUrls({lspUrl: '/lsp/ws'})).toEqual({fake: '/lsp/ws', other: '/lsp/ws'});
+    });
     it('should get static libraries', () => {
         const libs = optionsHandler.parseLibraries({fake: optionsProps.libs});
         const compilerInfo = fakeCompilerInfo('g82', 'c++', 'cpp', '8.2', true);

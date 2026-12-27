@@ -46,6 +46,7 @@ import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
+import {getLspUrl, LspClient} from '../lsp-client.js';
 import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
@@ -178,6 +179,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private isClean: editor.IContextKey<boolean>;
     private debouncedEmitChange: (() => void) & _.Cancelable;
     private revealJumpStackHasElementsCtxKey: editor.IContextKey<boolean>;
+    private lspClient: LspClient | null = null;
+    private lspCompilers: Map<number, {compiler: CompilerInfo; options: string}> = new Map();
 
     override initialize(state: MonacoPaneState & EditorState): void {
         super.initialize(state);
@@ -1330,6 +1333,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
 
         this.updateIndentationOptions();
+        this.updateLsp();
 
         this.numberUsedLines();
     }
@@ -1445,12 +1449,14 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     onTreeCompilerEditorIncludeChange(treeId: number, editorId: number, compilerId: number): void {
         if (this.id === editorId) {
             this.onCompilerOpen(compilerId, editorId, treeId);
+            this.updateLsp();
         }
     }
 
     onTreeCompilerEditorExcludeChange(treeId: number, editorId: number, compilerId: number): void {
         if (this.id === editorId) {
             this.onCompilerClose(compilerId);
+            this.updateLsp();
         }
     }
 
@@ -1487,6 +1493,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     override onCompilerClose(compilerId: number): void {
+        if (this.lspCompilers.delete(compilerId)) this.updateLsp();
+
         /*if (this.treeCompilers[treeId]) {
             delete this.treeCompilers[treeId][compilerId];
         }*/
@@ -1513,6 +1521,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     onCompiling(compilerId: number): void {
         if (!this.ourCompilers[compilerId]) return;
         this.busyCompilers[compilerId] = true;
+        // A change of libraries is only announced by the compilation it causes.
+        this.updateLsp();
     }
 
     addSource(arr: ResultLine[] | undefined, sourcePane: string): ResultLineWithSourcePane[] {
@@ -1969,6 +1979,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                 this.isCpp.set(this.currentLanguage?.id === 'c++');
                 this.isClean.set(this.currentLanguage?.id === 'clean');
                 this.updateLanguageTooltip();
+                this.updateLsp();
                 this.updateTitle();
                 this.updateState();
                 // Broadcast the change to other panels
@@ -2032,6 +2043,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.unsubscribe();
         this.eventHub.emit('editorClose', this.id);
         this.debouncedEmitChange.cancel();
+        this.lspClient?.dispose();
         this.editor.dispose();
         this.hub.removeEditor(this.id);
     }
@@ -2083,7 +2095,54 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         return this.getSelectizeRenderHtml(data, escapeHtml, 20, 20);
     }
 
-    onCompiler(compilerId: number, compiler: unknown, options: string, editorId: number, treeId: number): void {}
+    onCompiler(
+        compilerId: number,
+        compiler: CompilerInfo | null,
+        options: string,
+        editorId: number,
+        treeId: number,
+    ): void {
+        if (compiler && editorId === this.id && !treeId) this.lspCompilers.set(compilerId, {compiler, options});
+        else this.lspCompilers.delete(compilerId);
+        this.updateLsp();
+    }
+
+    private updateLsp(): void {
+        const languageId = this.currentLanguage?.id;
+        const url = getLspUrl(languageId);
+        const wanted =
+            this.settings.enableLsp &&
+            !this.isDerived &&
+            // The project has one for all its files.
+            !this.hub.getTree()?.hasLspFor(this.id);
+        if (!wanted || !url || this.lspClient?.languageId !== languageId) {
+            this.lspClient?.dispose();
+            this.lspClient = null;
+        }
+        if (!wanted || !url || !languageId) return;
+        if (!this.lspClient) {
+            this.lspClient = new LspClient(url, languageId, message =>
+                this.alertSystem.notify(message, {group: 'lsp', dismissTime: 5000}),
+            );
+            this.lspClient.addEditor(this.editor);
+        }
+        // With several compilers on one editor, the one that was there first.
+        const [first] = [...this.lspCompilers].sort(([a], [b]) => a - b);
+        if (!first) {
+            this.lspClient.setContext(null);
+            return;
+        }
+        const [paneId, {compiler, options}] = first;
+        const pane: Compiler | undefined = _.find(
+            this.container.layoutManager.root.getComponentsByName('compiler'),
+            component => component.id === paneId,
+        );
+        this.lspClient.setContext({
+            compiler: compiler.id,
+            options,
+            libraries: pane?.getSelectedLibraries() ?? [],
+        });
+    }
 
     /** Whether this editor's text is a compiler's output rather than the user's (see DerivedEditor). */
     get isDerived(): boolean {
