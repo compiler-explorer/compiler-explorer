@@ -20,6 +20,10 @@ block prepend content
               button.dropdown-item.btn.opens-singleton-pane#add-tree(title="Click or drag to desired destination")
                 span.dropdown-icon.fa.fa-list-alt
                 | Tree (IDE Mode)
+              div.dropdown-divider
+              button.dropdown-item.btn#clone-workspace(title="Clone the current workspace" data-cy="clone-workspace-btn")
+                span.dropdown-icon.far.fa-clone
+                | Clone Workspace
           li.nav-item.dropdown
             button.btn.btn-light.nav-link.dropdown-toggle#moreDropdown(role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" data-cy="more-dropdown-btn") More
             div.dropdown-menu(aria-labelledby="moreDropdown")
