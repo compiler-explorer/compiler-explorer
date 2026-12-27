@@ -113,7 +113,7 @@ is waiting for, so that a client which resets its timeout on progress waits it o
 ### `lookup_asm_instruction`
 
 Retrieve documentation for an assembly mnemonic in a given instruction set
-(`amd64`, `arm64`, `riscv`, …). Read-only.
+(`amd64`, `aarch64`, `riscv64`, …). Read-only.
 
 ### `generate_short_url`
 

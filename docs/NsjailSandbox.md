@@ -202,9 +202,10 @@ still win.
 ## Step 4: Customising the nsjail configs (optional)
 
 The included nsjail configs (`etc/nsjail/user-execution.cfg` and `etc/nsjail/compilers-and-tools.cfg`) are written
-for the CE production environment but should work as-is on most local setups. Mounts for paths that don't exist on
-your system (CEFS, NVIDIA devices, Intel/ARM/QNX compilers, etc.) are silently skipped by nsjail, so there is no
-need to comment them out.
+for the CE production environment but should work as-is on most local setups. Mounts marked `mandatory: false`
+(NVIDIA devices, Intel/ARM/QNX compilers, etc.) are silently skipped by nsjail if the path doesn't exist on your system,
+so there is no need to comment them out. The other mounts must exist or nsjail won't start, so create empty
+`/cefs` and `/opt/compiler-explorer` directories if you don't have them.
 
 The main reason you might need to edit the configs is if your compilers are installed outside
 `/opt/compiler-explorer`. In that case, add a bind mount for the relevant path:

@@ -34,7 +34,7 @@ This file provides guidance to AI Agents when working with code in this reposito
 - TypeScript: Strict typing, no implicit any, no unused locals
 - Formatting: 4-space indentation, 120 char line width, single quotes
 - No semicolon omission, prefer const/let over var
-- Client-side: TypeScript transpiled to ES5 JavaScript. This process requires import of `blah.js` even though `blah.ts` is the actual filename
+- Imports name `blah.js` even though `blah.ts` is the actual filename
 - ALWAYS place imports at the top of files, never inside functions or methods, unless absolutely necessary (and confirm before proposing)
 - Use Underscore.js for utility functions
 - Write tests for new server-side components
@@ -72,9 +72,9 @@ This file provides guidance to AI Agents when working with code in this reposito
 - Prioritise robustness failures (promises that never settle, hangs, resource leaks) over crafted-input scenarios: the former have caused real outages (issue #8811).
 
 ## Worker Mode Configuration
-- **Compilation Workers**: New feature for offloading compilation tasks to dedicated worker instances
+- **Compilation Workers**: Offload compilation tasks to dedicated worker instances
   - `compilequeue.is_worker=true`: Enables compilation worker mode (similar to execution workers)
-  - `compilequeue.queue_url`: SQS queue URL for compilation requests (both regular and CMake)
+  - `compilequeue.queue_url`: SQS queue URL for compilation requests (both regular and project builds)
   - `compilequeue.events_url`: WebSocket URL for sending compilation results
   - `compilequeue.worker_threads=2`: Number of concurrent worker threads
   - `execqueue.worker_threads=2`: Number of executions an execution worker runs at once
@@ -84,24 +84,24 @@ This file provides guidance to AI Agents when working with code in this reposito
   - `compilequeue.poll_interval_ms`: Idle time between finishing one message and polling for the next. 50 on AWS, 1000 elsewhere. It costs nothing on an empty queue, where `WaitTimeSeconds=20` long polling blocks regardless, so it is purely per-message latency while work is waiting: at 1000ms a thread spends a second idle between messages, which capped a prod instance near 44 pickups a minute however much compile capacity it had spare
   - `--instance-color <color>`: Optional command-line parameter to differentiate deployment instances. When specified (blue or green), modifies the queue URL by appending the color to the queue name (e.g., `staging-compilation-queue-blue.fifo`)
 - **Implementation**: Located in `/lib/compilation/sqs-compilation-queue.ts` with shared parsing utilities in `/lib/compilation/compilation-request-parser.ts`
-- **Queue Architecture**: Uses single AWS SQS FIFO queue for reliable message delivery, messages contain isCMake flag to distinguish compilation types
+- **Queue Architecture**: Uses single AWS SQS FIFO queue for reliable message delivery. A message's `buildSystem` field says which build system to use, if any (`isCMake` is the older form)
 - **S3 Overflow Support**: Large compilation requests exceeding SQS message size limits (256KB) are automatically stored in S3
-  - Messages exceeding the limit are stored in S3 bucket `compiler-explorer-sqs-overflow`
+  - Messages exceeding the limit are stored in S3 bucket `temp-storage.godbolt.org`
   - SQS receives a lightweight reference message with type `s3-overflow` containing S3 location
   - Workers automatically detect overflow messages and fetch the full request from S3
   - S3 objects are automatically deleted after 1 day via lifecycle policy
 - **Result Delivery**: Uses WebSocket-based communication via `PersistentEventsSender` for improved performance with persistent connections
-- **Message Production**: Queue messages are produced by external Lambda functions, not by the main Compiler Explorer server
+- **Message Production**: Queue messages are produced by [ce-router](https://github.com/compiler-explorer/ce-router), not by the main Compiler Explorer server
 - **Shared Parsing**: Common request parsing logic is shared between web handlers and SQS workers for consistency
 - **Remote Compiler Support**: Workers automatically detect and proxy requests to remote compilers using HTTP, maintaining compatibility with existing remote compiler infrastructure
-- **S3 Storage Integration**: Compilation results include an `s3Key` property containing the cache key hash for S3 storage reference. Large results (>31KiB) can be stored in S3 and referenced by this key. The s3Key is removed from API responses before sending to users.
+- **S3 Storage Integration**: Compilation results include an `s3Key` property containing the cache key hash for S3 storage reference. Results over `WEBSOCKET_SIZE_THRESHOLD` can be stored in S3 and referenced by this key. The s3Key is removed from API responses before sending to users.
 - **Metrics & Statistics**: SQS workers track separate Prometheus metrics (`ce_sqs_compilations_total`, `ce_sqs_executions_total`, `ce_sqs_cmake_compilations_total`, `ce_sqs_cmake_executions_total`) and record compilation statistics via `statsNoter.noteCompilation` for Grafana monitoring, mirroring the regular API route behavior.
 
 ## Slot Metrics
 - A `SlotPool` (`lib/slot-pool.ts`) is a fixed number of slots jobs run in, with each slot's busy time accounted for. There are two:
   - `compile`: `CompilationQueue`'s, sized by `maxConcurrentCompiles`. Everything that goes through `env.enqueue()` runs in it: compilations, local executions on compile nodes, formatting and the health check, whether the request came over HTTP or from the SQS compile queue
   - `execute`: the SQS execution worker's, sized by `execqueue.worker_threads`, only on execution workers. Each remote execution (download and run) takes a slot
-- `slotMetricsPools`: comma-separated pools whose metrics are published, empty (the default) for none. Each environment sets it in its own properties file: `compile` for prod (amazon), staging, beta and gpu; `execute` for aarch64* and profile*; empty on Windows, which doesn't pass `--instance-color` yet. Naming a pool the process doesn't run fails startup
+- `slotMetricsPools`: comma-separated pools whose metrics are published, empty (the default) for none. Each environment sets it in its own properties file: `compile` for prod (amazon), staging, beta, gpu and Windows; `execute` for aarch64* and profile*. Naming a pool the process doesn't run fails startup
 - `metricsEnvironment`: the `Environment` dimension, set in each environment's own properties file. With pools named, a missing `metricsEnvironment`, AWS region or `--instance-color` fails startup rather than being guessed
 - Once a minute, per pool, two CloudWatch Sums in the `CompilerExplorer` namespace with `Environment`, `Color` (from `--instance-color`) and `Pool` dimensions: `SlotBusySeconds`, the time jobs held a slot (from starting to run until the slot is given back, on settling or timing out), and `SlotAvailableSeconds`, the pool's size times the elapsed time. Utilisation is `SUM(busy) / SUM(available)`; never publish or average per-host ratios. A busy slot may be waiting on a remote execution or S3, which counts: it can't take other work. Failures while publishing are logged, rate-limited, and never affect jobs
 
@@ -136,7 +136,7 @@ This file provides guidance to AI Agents when working with code in this reposito
 - Use `beforeEach`/`afterEach` to set up and clean up test environment
 - Remember to restore mocks with `vi.restoreAllMocks()` after tests
 - Test both success and error cases
-- Coverage is available with `npm test:coverage`
+- Coverage is available with `npm run test-coverage`
 - For Windows-specific path issues, either:
   - Skip tests with `if (process.platform === 'win32') return;`
   - Write platform-specific assertions
