@@ -320,7 +320,8 @@ export class DerivedEditor extends Editor {
             this.upstreamError = undefined;
             const {bypassCache, ...upstreamRequest} = request;
             this.upstreamRequest = {...upstreamRequest, output: 'displayed'};
-            this.demangled = !!request.options.filters?.demangle;
+            // A compiler with no demangler leaves its asm as it is, whatever the filter says.
+            this.demangled = !!request.options.filters?.demangle && !!compiler.supportsDemangle;
             const asm = result.asm ?? [];
             this.show(typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'));
         }

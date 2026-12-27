@@ -142,12 +142,16 @@ describe('Derived editor', () => {
         const {editor} = makeEditor();
         const prop = vi.fn();
         Object.assign(editor, {upstreamOutput: 'displayed', domRoot: {find: () => ({prop})}});
+        const gcc = {name: 'gcc', supportsDemangle: true} as CompilerInfo;
         const result = {code: 0, asm: [{text: 'square(int):'}]} as any;
         const withDemangle = (demangle: boolean) =>
             ({...upstreamRequest, options: {...upstreamRequest.options, filters: {demangle}}}) as CompilationRequest;
-        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, result, '', undefined, withDemangle(true));
+        editor.onCompileResult(1, gcc, result, '', undefined, withDemangle(true));
         expect(prop).toHaveBeenLastCalledWith('disabled', true);
-        editor.onCompileResult(1, {name: 'gcc'} as CompilerInfo, result, '', undefined, withDemangle(false));
+        // One with no demangler leaves its asm mangled.
+        editor.onCompileResult(1, {...gcc, supportsDemangle: false}, result, '', undefined, withDemangle(true));
+        expect(prop).toHaveBeenLastCalledWith('disabled', false);
+        editor.onCompileResult(1, gcc, result, '', undefined, withDemangle(false));
         expect(prop).toHaveBeenLastCalledWith('disabled', false);
     });
 
