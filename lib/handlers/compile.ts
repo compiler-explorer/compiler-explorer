@@ -728,7 +728,7 @@ export class CompileHandler implements ICompileHandler {
         let filters = request.filters;
         let upstreamFile: string | undefined;
         if (upstream) {
-            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
+            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, filters, bypassCache, depth);
             if ('code' in resolved) return resolved;
             source = resolved.main;
             files = [...files, ...resolved.others];
@@ -818,6 +818,7 @@ export class CompileHandler implements ICompileHandler {
         env: CompilationEnvironment,
         downstream: BaseCompiler,
         upstream: UpstreamRequest,
+        downstreamFilters: ParseFiltersAndOutputOptions,
         bypassCache: BypassCache,
         depth: number,
     ): Promise<
@@ -839,9 +840,13 @@ export class CompileHandler implements ICompileHandler {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
         }
         // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
-        // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
+        // labels an assembler or analyser can read. And in the syntax the downstream reads: Intel only when it has an
+        // Intel option and its intel filter turns it on (as llvm-mca does), otherwise AT&T (OSACA can't read all of
+        // clang's Intel). So it's often not a cache hit.
         if (displayed) {
-            parsed.filters = {...parsed.filters, demangle: false};
+            const {intel} = {...downstream.getDefaultFilters(), ...downstreamFilters};
+            const readsIntel = !!downstream.getInfo().supportsIntel && !!intel;
+            parsed.filters = {...parsed.filters, demangle: false, intel: readsIntel};
             // A hand-off editor on the same pane may have asked for one, which this has no use for.
             delete parsed.backendOptions.produceHandoff;
             const result = await CompileHandler.compileParsed(
