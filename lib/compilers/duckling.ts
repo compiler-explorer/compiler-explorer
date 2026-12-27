@@ -124,9 +124,6 @@ export class DucklingCompiler extends BaseCompiler {
         await fs.rm(duckBuildDirectory, {recursive: true, force: true});
         await fs.mkdir(duckBuildDirectory, {recursive: true});
 
-        execOptions ??= this.getDefaultExecOptions();
-        execOptions.customCwd = workingDirectory;
-
         const result = await super.runCompiler(compiler, options, inputFilename, execOptions, filters);
         if (result.code !== 0 || filters?.binary || filters?.execute) return result;
 

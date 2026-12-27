@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import type {CompilationEnvironment} from '../lib/compilation-env.js';
 import {SolidityCompiler} from '../lib/compilers/index.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {
     solidity: {id: 'solidity' as LanguageKey},
@@ -81,5 +84,127 @@ describe('Solidity', () => {
         expect(result.stderr.map(line => line.text)).toEqual([
             'Warning: SPDX license identifier not provided in source file.',
         ]);
+    });
+
+    describe('asm line mapping with an imported file', () => {
+        // The import's absolute path sorts first, so solc numbers it source 0 and the edited file source 1.
+        // Offset 20 is on line 2 of the edited file, inside each contract's function sq.
+        const libFile = '/opt/compiler-explorer/libs/Lib.sol';
+        const opcodes = (source?: number) => [
+            {name: 'tag', value: '1', begin: 20, end: 21, source},
+            {name: 'STOP', begin: 20, end: 21, source},
+        ];
+
+        async function asmFor(semver: string, sources: boolean) {
+            const inputFilename = path.join(newTempDir(), 'example.sol');
+            await fs.writeFile(inputFilename, 'contract Square {\n    function sq() public {}\n}\n');
+            const editor = 'example.sol';
+            const sq = {src: '0:40', parameters: {parameters: []}, children: [{children: []}]};
+            const ast = (contractName: string) =>
+                semver < '0.8.0'
+                    ? {
+                          children: [
+                              {
+                                  name: 'ContractDefinition',
+                                  attributes: {name: contractName},
+                                  children: [{...sq, name: 'FunctionDefinition', attributes: {name: 'sq'}}],
+                              },
+                          ],
+                      }
+                    : {
+                          nodes: [
+                              {
+                                  nodeType: 'ContractDefinition',
+                                  name: contractName,
+                                  nodes: [{...sq, nodeType: 'FunctionDefinition', name: 'sq'}],
+                              },
+                          ],
+                      };
+            const contract = (source: number) => ({
+                asm: {'.code': opcodes(sources ? source : undefined), '.data': {}},
+                'generated-sources': [],
+                'generated-sources-runtime': [],
+            });
+            const compiler = new SolidityCompiler(
+                makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver}),
+                env,
+            );
+            const result = await compiler.processAsm({
+                inputFilename,
+                asm: JSON.stringify({
+                    sourceList: [libFile, editor],
+                    sources: {[libFile]: {AST: ast('Lib')}, [editor]: {AST: ast('Square')}},
+                    contracts: {[`${libFile}:Lib`]: contract(0), [`${editor}:Square`]: contract(1)},
+                }),
+            });
+            return result.asm
+                .filter(line => line.text.includes('STOP') || line.text.startsWith('tag'))
+                .map(line => `${line.text.trim()} ${line.source?.line}`);
+        }
+
+        const expected = ['tag sq_0 undefined', 'STOP undefined', 'tag sq_0 2', 'STOP 2'];
+
+        it('passes solc the edited file by its bare name', () => {
+            const compiler = new SolidityCompiler(
+                makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+                env,
+            );
+            expect(
+                compiler.orderArguments(['-o', 'contracts'], '/tmp/dir/example.sol', [], [], [], [], [], []),
+            ).toEqual(['-o', 'contracts', 'example.sol']);
+        });
+
+        it('adds extra units after the bare-named edited file', async () => {
+            const compiler = new SolidityCompiler(
+                makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+                env,
+            );
+            const args = (compiler as any).withExtraUnits(
+                ['example.sol'],
+                '/tmp/dir/example.sol',
+                {extraUnits: ['b.sol']},
+                {
+                    binary: true,
+                },
+            );
+            expect(args).toEqual(['example.sol', path.join('/tmp/dir', 'b.sol')]);
+        });
+
+        it('maps only the edited file', async () => {
+            expect(await asmFor('0.8.30', true)).toEqual(expected);
+        });
+
+        it('maps only the edited file with the old AST layout', async () => {
+            expect(await asmFor('0.6.12', true)).toEqual(expected);
+        });
+
+        it('maps only the edited file when solc gives no source indices', async () => {
+            expect(await asmFor('0.5.17', false)).toEqual(expected);
+        });
+    });
+
+    it('handles a contract whose source is a Windows absolute path', async () => {
+        const inputFilename = path.join(newTempDir(), 'example.sol');
+        await fs.writeFile(inputFilename, 'contract Square {}\n');
+        const libFile = 'C:\\libs\\Lib.sol';
+        const compiler = new SolidityCompiler(
+            makeFakeCompilerInfo({exe: '/opt/solc', lang: languages.solidity.id, semver: '0.8.30'}),
+            env,
+        );
+        const result = await compiler.processAsm({
+            inputFilename,
+            asm: JSON.stringify({
+                sourceList: [libFile, 'example.sol'],
+                sources: {[libFile]: {AST: {nodes: [{nodeType: 'ContractDefinition', name: 'Lib', nodes: []}]}}},
+                contracts: {
+                    [`${libFile}:Lib`]: {
+                        asm: {'.code': [{name: 'STOP', begin: 0, end: 1, source: 1}], '.data': {}},
+                        'generated-sources': [],
+                        'generated-sources-runtime': [],
+                    },
+                },
+            }),
+        });
+        expect(result.asm[0]).toEqual({text: '// Lib'});
     });
 });

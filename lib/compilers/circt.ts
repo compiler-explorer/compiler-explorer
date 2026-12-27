@@ -24,6 +24,7 @@
 
 import path from 'node:path';
 
+import type {CompilerBackendOptions} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -59,7 +60,7 @@ export class CIRCTCompiler extends BaseCompiler {
         return path.join(dirPath, 'example.out.mlir');
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string): string[] {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string): string[] {
         return ['-o', outputFilename];
     }
 

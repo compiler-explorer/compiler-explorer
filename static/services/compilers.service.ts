@@ -111,6 +111,7 @@ export class CompilersService {
         'supportsFiltersInBinary',
         'supportsDarkBackgroundColours',
         'handoffLanguage',
+        'handoffFromOptions',
         'handoffLibraries',
         'handoffOptions',
     ];

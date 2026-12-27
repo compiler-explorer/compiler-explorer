@@ -87,9 +87,6 @@ export class NexiumCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         const dir = path.dirname(inputFilename);
         if (!execOptions.customCwd) execOptions.customCwd = dir;
         // nx keeps its caches and generated C beside the program

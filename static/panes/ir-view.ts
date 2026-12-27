@@ -55,7 +55,7 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
     private isAsmKeywordCtxKey: monaco.editor.IContextKey<boolean>;
 
     // TODO: eliminate deprecated deltaDecorations monaco API
-    private decorations: any = {};
+    private readonly decorations: any = {};
     private previousDecorations: string[] = [];
 
     private options: Toggles;
@@ -355,13 +355,7 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
             this.irCode = [];
         }
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     tryApplyIrColours(): void {

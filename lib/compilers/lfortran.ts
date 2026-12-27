@@ -29,7 +29,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {FortranCompiler} from './fortran.js';
 
 export class LFortranCompiler extends FortranCompiler {
-    private clang: string;
+    private readonly clang: string;
 
     static override get key() {
         return 'lfortran';
@@ -59,9 +59,6 @@ export class LFortranCompiler extends FortranCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         execOptions.env.LFORTRAN_CC = this.clang;
         execOptions.env.LFORTRAN_LINKER = this.clang;
         return super.runCompiler(compiler, options, inputFilename, execOptions);

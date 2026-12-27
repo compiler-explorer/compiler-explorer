@@ -568,7 +568,7 @@ export class Themer {
     private currentTheme: Theme | null = null;
 
     constructor(
-        private eventHub: GoldenLayout.EventEmitter,
+        private readonly eventHub: GoldenLayout.EventEmitter,
         initialSettings: SiteSettings,
     ) {
         this.onSettingsChange(initialSettings);
