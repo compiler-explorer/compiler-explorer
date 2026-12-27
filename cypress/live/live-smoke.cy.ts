@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {requireCapability} from '../support/capabilities';
 import {
     compilerOutput,
     compilerPane,
@@ -127,7 +128,8 @@ describe('Live site validation', () => {
         monacoEditorTextShouldContain(compilerOutput(), 'square', 20000);
     });
 
-    it('executes user code remotely and renders stdout, stderr and exit code', () => {
+    it('executes user code remotely and renders stdout, stderr and exit code', function () {
+        requireCapability(this, 'canExecute', 'target CE instance does not support execution');
         waitForEditors();
         setMonacoEditorContent(`\
 #include <cstdio>
