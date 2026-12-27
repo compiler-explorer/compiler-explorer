@@ -3,7 +3,7 @@
     {
       "after": [
         {
-          "text": "// MIR for `module::function` after First",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",
@@ -20,7 +20,7 @@
       ],
       "before": [
         {
-          "text": "// MIR for `module::function` before First",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",
@@ -43,7 +43,7 @@
     {
       "after": [
         {
-          "text": "// MIR for `module::function` after Second",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",
@@ -60,7 +60,7 @@
       ],
       "before": [
         {
-          "text": "// MIR for `module::function` before Second",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",
@@ -83,7 +83,7 @@
     {
       "after": [
         {
-          "text": "// MIR for `module::function` after Third",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",
@@ -100,7 +100,7 @@
       ],
       "before": [
         {
-          "text": "// MIR for `module::function` before Third",
+          "text": "// MIR for `module::function`",
         },
         {
           "text": "",

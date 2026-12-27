@@ -29,6 +29,8 @@ import {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-out
 import * as utils from '../utils.js';
 
 const beforeMir = '.before.mir';
+// The first line of a dump is "// MIR for `<function>` before <pass>", or the same with "after".
+const headerRe = /^(\/\/ MIR for `.*`) (?:before|after) .*/;
 
 export class MirDumpTooLargeError extends Error {
     constructor(totalBytes: number, maxBytes: number) {
@@ -50,7 +52,8 @@ export async function parseMirPassDump(
         try {
             const contents = await utils.readOutputFile(filename, maxBytes - used);
             used += contents.length;
-            return utils.splitLines(contents.toString('utf8'));
+            // Keep only what both sides share, so that the diff doesn't mark the header as changed in every pass.
+            return utils.splitLines(contents.toString('utf8').replace(headerRe, '$1'));
         } catch (e) {
             if (e instanceof utils.OutputFileTooLargeError) throw new MirDumpTooLargeError(used + e.size, maxBytes);
             throw e;

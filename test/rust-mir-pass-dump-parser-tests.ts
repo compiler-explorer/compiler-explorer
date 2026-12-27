@@ -43,6 +43,38 @@ describe('rust mir opt view snapshot tests', async () => {
         });
     }
 
+    it('gives identical text for a pass that changes nothing', async () => {
+        const results = await parseMirPassDump(path.join(testCasesPath, 'simple.mir_dump'));
+        const pass = results['module.function'].find(({name}) => name === 'Second (1-1-002)')!;
+        expect(pass.irChanged).toBe(false);
+        expect(pass.before).toEqual(pass.after);
+    });
+
+    it.each([
+        ['// MIR for `main` before SimplifyCfg-initial', '// MIR for `main`'],
+        [
+            '// MIR for `<impl at /app/example.rs:3:1: 3:20>::total::{closure#0}` after Inline',
+            '// MIR for `<impl at /app/example.rs:3:1: 3:20>::total::{closure#0}`',
+        ],
+        ['// MIR for `main::promoted[0]` after GVN', '// MIR for `main::promoted[0]`'],
+        ['// skipped before GVN', '// skipped before GVN'],
+    ])('shows the first line %j as %j', async (header, expected) => {
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-mir-header-'));
+        try {
+            const body = ['', header, 'fn main() -> () {', '}'];
+            const payload = [header, ...body].join('\n');
+            await fs.writeFile(path.join(tmpDir, 'main.1-1-001.Pass.before.mir'), payload);
+            await fs.writeFile(path.join(tmpDir, 'main.1-1-001.Pass.after.mir'), payload);
+
+            // The size limit is for what was read, not for what is left of it.
+            await expect(parseMirPassDump(tmpDir, payload.length * 2 - 1)).rejects.toThrow(MirDumpTooLargeError);
+            const [pass] = (await parseMirPassDump(tmpDir, payload.length * 2)).main;
+            expect(pass.before.map(({text}) => text)).toEqual([expected, ...body]);
+        } finally {
+            await fs.rm(tmpDir, {recursive: true, force: true});
+        }
+    });
+
     it('rejects MIR dumps exceeding maxBytes', async () => {
         const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-mir-limit-'));
         try {
