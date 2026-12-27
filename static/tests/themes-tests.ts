@@ -33,8 +33,10 @@ import {SiteSettings} from '../settings.js';
 import {Themer, themes} from '../themes.js';
 
 function makeEventHub() {
+    const on = vi.fn();
+    const off = vi.fn();
     const emit = vi.fn();
-    return {eventHub: {on: vi.fn(), emit} as unknown as GoldenLayout.EventEmitter, emit};
+    return {eventHub: {on, off, emit} as unknown as GoldenLayout.EventEmitter, on, off, emit};
 }
 
 describe('Themer', () => {
@@ -121,6 +123,24 @@ describe('Themer', () => {
 
         themer.dispose();
         expect(removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
+    });
+
+    it('unregisters settingsChange and requestTheme eventHub listeners on dispose', () => {
+        const {eventHub, on, off} = makeEventHub();
+
+        const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
+
+        const settingsChangeCall = on.mock.calls.find(([event]) => event === 'settingsChange');
+        const requestThemeCall = on.mock.calls.find(([event]) => event === 'requestTheme');
+        expect(settingsChangeCall).toBeDefined();
+        expect(requestThemeCall).toBeDefined();
+
+        themer.dispose();
+        themer.dispose();
+
+        expect(off).toHaveBeenCalledTimes(2);
+        expect(off).toHaveBeenCalledWith('settingsChange', settingsChangeCall?.[1], themer);
+        expect(off).toHaveBeenCalledWith('requestTheme', requestThemeCall?.[1], themer);
     });
 });
 

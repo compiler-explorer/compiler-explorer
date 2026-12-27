@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {risonify, serialiseState} from '../../shared/url-serialization.js';
-import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
     compilerOutput,
@@ -300,10 +299,9 @@ describe('Links without an editor language', () => {
         monacoEditorTextShouldContain(compilerOutput(), 'lang_marker');
     });
 
-    it('takes the language from an executor pane', function () {
+    it('takes the language from an executor pane', () => {
         visitLinkWith('executor');
         cy.get('span.lm_title:visible').contains('C source');
-        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
         findPane('Executor').find('.execution-stdout', {timeout: 15000}).should('contain.text', 'from C');
     });
 
