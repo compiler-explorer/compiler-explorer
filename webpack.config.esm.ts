@@ -195,7 +195,7 @@ export default {
     module: {
         rules: [
             {
-                test: /\.s?css$/,
+                test: /\.css$/,
                 use: [
                     {
                         loader: MiniCssExtractPlugin.loader,
@@ -204,17 +204,6 @@ export default {
                         },
                     },
                     'css-loader',
-                    {
-                        loader: 'sass-loader',
-                        options: {
-                            sassOptions: {
-                                fatalDeprecations: ['import'],
-                            },
-                        },
-                    },
-                    {
-                        loader: path.resolve(__dirname, 'etc/webpack/replace-golden-layout-imports.js'),
-                    },
                 ],
             },
             {

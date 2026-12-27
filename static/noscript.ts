@@ -28,8 +28,9 @@ import $ from 'jquery';
 import '@popperjs/core';
 import 'bootstrap';
 
+import '@fortawesome/fontawesome-free/css/all.min.css';
 import {Toggles} from './widgets/toggles.js';
-import './styles/noscript.scss';
+import './styles/noscript.css';
 
 $(() => {
     $('.button-checkbox').each(function () {
