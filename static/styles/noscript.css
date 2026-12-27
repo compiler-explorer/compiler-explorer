@@ -4,54 +4,53 @@ html body {
     color: var(--ce-text);
 }
 
+/* Kept flat (no CSS nesting) so /noscript dark mode renders on Chrome 90-119. */
 @media (prefers-color-scheme: dark) {
-    html:not([data-theme]) {
-        nav.bg-light {
-            background-color: var(--ce-surface) !important;
-            border-bottom: 1px solid var(--ce-border);
-        }
+    html:not([data-theme]) nav.bg-light {
+        background-color: var(--ce-surface) !important;
+        border-bottom: 1px solid var(--ce-border);
+    }
 
-        .logo-pri {
-            fill: #67c52a !important;
-        }
+    html:not([data-theme]) .logo-pri {
+        fill: #67c52a !important;
+    }
 
-        .logo-sec {
-            fill: #999999 !important;
-        }
+    html:not([data-theme]) .logo-sec {
+        fill: #999999 !important;
+    }
 
-        .link-primary {
-            color: #6ea8fe !important;
-        }
+    html:not([data-theme]) .link-primary {
+        color: #6ea8fe !important;
+    }
 
-        .btn-light {
-            color: var(--ce-text);
-            background-color: var(--ce-surface-elevated);
-            border-color: var(--ce-border);
-        }
+    html:not([data-theme]) .btn-light {
+        color: var(--ce-text);
+        background-color: var(--ce-surface-elevated);
+        border-color: var(--ce-border);
+    }
 
-        .dropdown-menu {
-            color: var(--ce-text);
-            background-color: var(--ce-surface-elevated);
-            border-color: var(--ce-border);
-        }
+    html:not([data-theme]) .dropdown-menu {
+        color: var(--ce-text);
+        background-color: var(--ce-surface-elevated);
+        border-color: var(--ce-border);
+    }
 
-        .dropdown-item {
-            color: var(--ce-text);
+    html:not([data-theme]) .dropdown-item {
+        color: var(--ce-text);
+    }
 
-            &:hover,
-            &:focus {
-                color: var(--ce-text);
-                background-color: var(--ce-surface-subtle);
-            }
-        }
+    html:not([data-theme]) .dropdown-item:hover,
+    html:not([data-theme]) .dropdown-item:focus {
+        color: var(--ce-text);
+        background-color: var(--ce-surface-subtle);
+    }
 
-        textarea,
-        input,
-        select {
-            color: var(--ce-text);
-            background-color: var(--ce-surface-subtle);
-            border-color: var(--ce-border);
-        }
+    html:not([data-theme]) textarea,
+    html:not([data-theme]) input,
+    html:not([data-theme]) select {
+        color: var(--ce-text);
+        background-color: var(--ce-surface-subtle);
+        border-color: var(--ce-border);
     }
 }
 

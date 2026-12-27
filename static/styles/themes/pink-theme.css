@@ -45,6 +45,8 @@ html[data-theme="pink"] {
     --ce-ansi-13: #a21caf;
     --ce-ansi-14: #087f9b;
     --ce-ansi-15: #2b2129;
+    --ce-ansi-bg-7: #f0e6f0;
+    --ce-ansi-bg-15: #ffffff;
 
     & ::-webkit-scrollbar {
         background: color-mix(in oklab, #1e1e1e, white 10%);
