@@ -45,8 +45,7 @@ import {MakeBuildSystem} from '../lib/build-systems/make.js';
 import {MavenBuildSystem} from '../lib/build-systems/maven.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
-import {Win32MingWClang} from '../lib/compilers/win32-mingw-clang.js';
-import {Win32MingWGcc} from '../lib/compilers/win32-mingw-gcc.js';
+import {Win32MingWClang, Win32MingWGcc} from '../lib/compilers/win32-mingw.js';
 import {Win32VcCompiler} from '../lib/compilers/win32-vc.js';
 import {ParsedRequest} from '../lib/handlers/compile.js';
 import {
