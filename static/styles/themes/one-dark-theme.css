@@ -22,9 +22,9 @@ html[data-theme="one-dark"] {
     --ce-border-subtle: var(--darker);
     --ce-accent: #61afef;
 
-    --ce-output-bg: #1e1e1e;
-    --ce-output-compiling-bg: #101010;
-    --ce-output-fg: #abb2bf;
+    --ce-output-bg: var(--base);
+    --ce-output-compiling-bg: var(--dark);
+    --ce-output-fg: #f2f2f2;
 
     --ce-form-check-border: #7f848e;
     --ce-form-check-focus: #61afef;
@@ -46,6 +46,8 @@ html[data-theme="one-dark"] {
     --ce-ansi-13: #d699e8;
     --ce-ansi-14: #76cbd6;
     --ce-ansi-15: #e6efff;
+    --ce-ansi-bg-7: var(--ce-ansi-7);
+    --ce-ansi-bg-15: var(--ce-ansi-15);
 
     & ::-webkit-scrollbar {
         background: var(--lighter);
