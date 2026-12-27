@@ -78,20 +78,15 @@ export function parseExecutionParameters(execParams: UnparsedExecutionParams = {
 }
 
 /**
- * Parse tools array and ensure args are properly split. Identical entries (same id, args and stdin) are kept only
- * once: each would be a separate run of the same tool producing the same result.
+ * Parse tools array and ensure args are properly split and stdin is set, as API requests may leave either out.
+ * Identical entries (same id, args and stdin) are kept only once: each would be a separate run of the same tool
+ * producing the same result.
  */
 export function parseTools(tools: LegacyCompatibleActiveTool[] = []): ActiveTool[] {
-    const parsed = tools.map(tool => {
-        if (typeof tool.args === 'string') {
-            return {...tool, args: splitArguments(tool.args)};
-        }
-        return tool as ActiveTool;
-    });
+    const parsed = tools.map(tool => ({...tool, args: parseUserArguments(tool.args), stdin: tool.stdin ?? ''}));
     const seen = new Set<string>();
     return parsed.filter(tool => {
-        // Missing args/stdin run the same as empty ones, so they count as the same entry.
-        const key = JSON.stringify([tool.id, tool.args ?? [], tool.stdin ?? '']);
+        const key = JSON.stringify([tool.id, tool.args, tool.stdin]);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

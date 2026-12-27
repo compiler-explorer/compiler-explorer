@@ -123,7 +123,6 @@ export class TornadoVmTcCompiler extends JavaCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) execOptions = this.getDefaultExecOptions();
         const dirPath = path.dirname(inputFilename);
         execOptions.customCwd = dirPath;
         // bin/tc runs `$JAVA_HOME/bin/java`, else whatever `java` is on the PATH: point it at the configured JDK.

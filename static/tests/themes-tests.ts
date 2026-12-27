@@ -162,6 +162,7 @@ describe.each([
             getActiveTools: () => [],
             getCurrentState: () => ({}),
             compileFromEditorSource,
+            openOutputViews: {},
             optPipelineViewOpenCount: vi.fn(),
             hub: {derivedEditorId: () => undefined},
         });

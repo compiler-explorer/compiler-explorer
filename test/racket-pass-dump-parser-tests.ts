@@ -22,28 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 
 import {RacketPassDumpParser} from '../lib/parsers/racket-pass-dump-parser.js';
-import * as properties from '../lib/properties.js';
 import {ResultLine} from '../types/resultline/resultline.interfaces.js';
-
-const languages = {
-    racket: {id: 'racket'},
-};
 
 function deepCopy(obj: ResultLine[]): ResultLine[] {
     return JSON.parse(JSON.stringify(obj));
 }
 
 describe('racket-pass-dump-parser', () => {
-    let racketPassDumpParser: RacketPassDumpParser;
-
-    beforeAll(() => {
-        const fakeProps = new properties.CompilerProps(languages, properties.fakeProps({}));
-        const compilerProps = (fakeProps.get as any).bind(fakeProps, 'racket');
-        racketPassDumpParser = new RacketPassDumpParser(compilerProps);
-    });
+    const racketPassDumpParser = new RacketPassDumpParser();
 
     it('should recognize step', () => {
         const output: ResultLine[] = [
@@ -66,7 +55,6 @@ describe('racket-pass-dump-parser', () => {
                 group: 'module: example, linklet: module, phase: 0',
                 header: 'linklet',
                 lines: output.slice(5),
-                machine: false,
             },
         ]);
     });
@@ -103,7 +91,6 @@ describe('racket-pass-dump-parser', () => {
                 group: 'module: (phases configure-runtime), linklet: decl',
                 header: 'cpnanopass',
                 lines: output.slice(5),
-                machine: false,
             },
         ]);
     });

@@ -95,13 +95,7 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
             monaco.editor.setModelLanguage(model, lang);
         }
 
-        if (!this.isAwaitingInitialResults) {
-            if (this.selection) {
-                this.editor.setSelection(this.selection);
-                this.editor.revealLinesInCenter(this.selection.startLineNumber, this.selection.endLineNumber);
-            }
-            this.isAwaitingInitialResults = true;
-        }
+        this.restoreSelectionOnFirstResults();
     }
 
     // Monaco language id of the current editor

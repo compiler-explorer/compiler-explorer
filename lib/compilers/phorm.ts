@@ -66,7 +66,6 @@ export class PhormCompiler extends BaseCompiler {
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
         const dir = path.dirname(inputFilename);
-        execOptions ??= this.getDefaultExecOptions();
         execOptions.customCwd ??= dir;
         execOptions.maxOutput = this.maxOutputSize();
         const result = await this.exec(compiler, options, execOptions);

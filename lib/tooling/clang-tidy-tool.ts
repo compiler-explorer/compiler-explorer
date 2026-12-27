@@ -25,22 +25,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {ToolInfo} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class ClangTidyTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'clang-tidy-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     override getToolExe(compilationInfo: CompilationInfo): string {
@@ -64,10 +57,7 @@ export class ClangTidyTool extends BaseTool {
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
         const sourcefile = inputFilepath;
-        const options = compilationInfo.options;
         const dir = path.dirname(sourcefile);
-        const includeflags = super.getIncludeArguments(compilationInfo.libraries, supportedLibraries || {}, dir);
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, supportedLibraries || {});
 
         let source = '';
         args = args || [];
@@ -82,13 +72,7 @@ export class ClangTidyTool extends BaseTool {
         // wins, and the compiler's configuration (e.g. a cross clang's own toolchain) and the user's options must
         // override them.
         const compileFlags = this.replacePathsIfNeededForSandbox(
-            [
-                ...this.tool.options,
-                ...splitArguments(compilationInfo.compiler.options),
-                ...includeflags,
-                ...libOptions,
-                ...options.filter(option => option !== sourcefile),
-            ],
+            [...this.tool.options, ...this.getCompileFlags(compilationInfo, sourcefile, supportedLibraries)],
             dir,
         );
 

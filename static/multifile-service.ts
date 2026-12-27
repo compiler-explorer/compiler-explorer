@@ -71,10 +71,10 @@ export class MultifileService {
     private files: Array<MultifileFile>;
     private compilerLanguageId: LanguageKey;
     private buildSystem: TreeBuildSystem;
-    private hub: Hub;
+    private readonly hub: Hub;
     private newFileId: number;
-    private alertSystem: any;
-    private validExtraFilenameExtensions: string[];
+    private readonly alertSystem: any;
+    private readonly validExtraFilenameExtensions: string[];
     private readonly defaultLangIdUnknownExt: LanguageKey;
     private readonly cmakeLangId: LanguageKey;
     private readonly cmakeMainSourceFilename: string;
@@ -95,7 +95,7 @@ export class MultifileService {
         this.files = state.files || [];
         this.newFileId = state.newFileId || 1;
 
-        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in'];
+        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in', '.pch'];
         this.defaultLangIdUnknownExt = 'c++';
         this.cmakeLangId = 'cmake';
         this.cmakeMainSourceFilename = 'CMakeLists.txt';

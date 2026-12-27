@@ -195,7 +195,9 @@ otherwise. Other compilers ignore it.
 
 Set `compilerOptions.produceHandoff` to `true` (experimental: this and the `handoff` it gives may change) to get the
 compiler's intermediate output, for another compiler to take as its input. Only a compiler with a `handoffLanguage`
-(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffLibraries,handoffOptions`) has one. The
+(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffFromOptions,handoffLibraries,handoffOptions`)
+has one, or one with `handoffFromOptions` given options that pick its language (gcc's and clang's `-E`, clang's
+`-emit-llvm`; with neither, a WASI SDK clang hands on its WebAssembly as WAT). The
 result then has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's
 `handoffMaxSize`), or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...",
 "lines": [...]}}`. `files` holds the intermediate as the compiler wrote it, with its working directory taken out of
@@ -206,14 +208,20 @@ its `lang` and `files` if it has them), and with the upstream compiler's `handof
 upstream again (usually a cache hit, and never running it) and compiles its hand-off: the main file in place of
 `source`, and any other files after the request's own `files`. If there's no hand-off, or it isn't in the downstream
 compiler's language, the result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't
-take one. Both compilers must be ones this server compiles with itself (not ones on another environment, such as
-Windows): for those, send the hand-off's main file yourself, which works only for a hand-off with no `extraUnits`.
+take one. The upstream compiler must be one this server compiles with itself (not one on another environment, such as
+Windows). The downstream one needn't be: this server resolves the upstream and sends that environment the result.
 `lineSources`, where present, gives for each line of the main file the line of the original source it came from, or
 `null`; `file` is the name the main file gives that source (in cppfront's `#line` directives), which is how a compiler
 of the main file reports its lines. A hand-off may also have `extraUnits`, naming files that are translation units of
 their own (such as nim's C for each standard library module). They can be hundreds of KB, so the server keeps them:
 `files` leaves them out, `extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one
 as its `upstream`, which it links with the main file.
+
+To analyse a compile's assembly rather than recompile it (for instance with llvm-mca, in the `analysis` language), set
+`output` to `"displayed"` in `upstream`. The source is then the upstream's `asm` as its own request shows it, with its
+`filters` applied except `demangle` (demangled names aren't labels an assembler can read): any compiler's output will
+do, and there's no hand-off. Filtered assembly usually doesn't
+reassemble, so a downstream that compiles the code should take the hand-off.
 
 Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
 of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A
@@ -500,7 +508,9 @@ base64-encoded in the URL rather than sent in a POST body).
 
 You may optionally wrap the state object under a top-level `config` key (`{"config": <state>}`); only the value of
 `config` is stored. This wrapper is what the site itself sends when you create a short link from the UI (its state is a
-GoldenLayout captured from the current layout), and it is accepted for both forms.
+GoldenLayout captured from the current layout), and it is accepted for both forms. The value of `config` must be the
+state object itself: a JSON-encoded string of it (`{"config": "{\"sessions\": ...}"}`) or an array is rejected with
+status 400.
 
 To save a client state _with a layout_, post a GoldenLayout. This one stacks an editor above its compiler in a single
 column (the compiler's `source` refers to the editor's `id`):
@@ -574,8 +584,9 @@ An example of one the easiest forms of a clientstate:
 A compiler that hands its output on to another language (cppfront's C++, say) can have `downstream` sessions. Each is
 a session without a `source`: it opens as a read-only editor showing that compiler's output, and its own compilers and
 executors compile that. They take their libraries and options from the state alone, so list any the output needs (the
-upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session's compilers can
-have downstream sessions of their own:
+upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session with
+`"upstreamOutput": "displayed"` shows the compiler's assembly as displayed instead, for analysis compilers such as
+llvm-mca, and any compiler can have one. A downstream session's compilers can have downstream sessions of their own:
 
 ```JSON
 {

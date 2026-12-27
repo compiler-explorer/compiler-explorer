@@ -93,8 +93,4 @@ export class SnowballCompiler extends BaseCompiler {
         }
         return options;
     }
-
-    override isCfgCompiler() {
-        return true;
-    }
 }

@@ -44,7 +44,7 @@ interface ASICSelection {
 
 // RGA := Radeon GPU Analyzer
 export class RGACompiler extends BaseCompiler {
-    private dxcPath: string;
+    private readonly dxcPath: string;
 
     static get key() {
         return 'rga';
@@ -107,10 +107,6 @@ Please supply an ASIC from the following options:`,
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }

@@ -22,12 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClojureCompiler} from '../lib/compilers/index.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeCompilationEnvironment} from './utils.js';
+import {makeCompilationEnvironment, newTempDir} from './utils.js';
 
 const languages = {
     clojure: {id: 'clojure'},
@@ -63,5 +66,33 @@ describe('Basic compiler setup', () => {
             const compiler = new ClojureCompiler(info, env);
             expect(compiler.filterUserOptions(['--macro-expand', '--something-else'])).toEqual(['--something-else']);
         });
+    });
+
+    it('runs the main class from the classes directory with the Clojure runtime on the classpath', async () => {
+        const compiler = new ClojureCompiler({...info, objdumper: 'javap', envVars: []} as CompilerInfo, env);
+        const dirPath = newTempDir();
+        const classFile = path.join('classes', 'my_app', 'core.class');
+        await fs.mkdir(path.join(dirPath, path.dirname(classFile)), {recursive: true});
+        await fs.writeFile(path.join(dirPath, classFile), '');
+        const javapOutput = 'public class my_app.core {\n  public static void main(java.lang.String[]);\n}\n';
+        const exec = vi.spyOn(compiler, 'exec').mockImplementation(async command => ({
+            code: 0,
+            okToCache: true,
+            filenameTransform: (filename: string) => filename,
+            stdout: command === 'javap' ? javapOutput : 'src:/m2/clojure.jar:/m2/spec.jar\n',
+            stderr: '',
+            execTime: 0,
+            timedOut: false,
+            truncated: false,
+        }));
+
+        await expect(compiler.getExecutionArguments(dirPath, ['a', 'b'])).resolves.toEqual([
+            '-cp',
+            'classes:src:/m2/clojure.jar:/m2/spec.jar',
+            'my_app.core',
+            'a',
+            'b',
+        ]);
+        expect(exec).toHaveBeenCalledWith('javap', [classFile], expect.objectContaining({customCwd: dirPath}));
     });
 });
