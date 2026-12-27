@@ -190,9 +190,15 @@ export type CompilationRequest = {
     bypassCache?: BypassCache;
 };
 
-/** A compile request, with what finds its compiler, whose hand-off another compile takes as its input. */
+/**
+ * A compile request, with what finds its compiler, whose output another compile takes as its input: its hand-off, or
+ * with `output: 'displayed'` its asm as shown, for consumers that analyse rather than recompile it.
+ */
 export type UpstreamRequest = Pick<CompilationRequest, 'source' | 'compiler' | 'options'> &
-    Partial<Pick<CompilationRequest, 'lang' | 'files'>>;
+    Partial<Pick<CompilationRequest, 'lang' | 'files'>> & {output?: UpstreamOutput};
+
+/** Which output of an upstream compile a downstream takes. */
+export type UpstreamOutput = 'handoff' | 'displayed';
 
 export type PPOutput = {
     numberOfLinesFiltered: number;

@@ -23,10 +23,10 @@ In another terminal:
 npm run cypress
 
 # Run specific test file
-npm run cypress -- run --spec "cypress/e2e/claude-explain.cy.ts"
+npm run cypress -- --spec "cypress/e2e/claude-explain.cy.ts"
 
 # Open Cypress interactive UI (recommended for development)
-npm run cypress:open
+npx cypress open
 ```
 
 When using the interactive UI, choose "E2E Testing" and select your browser.

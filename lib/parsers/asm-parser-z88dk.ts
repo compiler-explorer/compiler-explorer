@@ -43,7 +43,7 @@ export class AsmParserZ88dk extends AsmParser {
 
         this.asmOpcodeRe = /^(?<disasm>.*);\[(?<address>[\da-f]+)]\s*(?<opcodes>([\da-f]{2} ?)+)/;
 
-        this.sourceTag = /^\s+C_LINE\s*(\d+),"([^"]+)(::\w*::\d*::\d*)?"/;
+        this.sourceTag = /^\s+C_LINE\s*(\d+),"([^"]+?)(::\w*::\d*::\d*)?"/;
         this.labelDef = /^\.([\w$.@]+)$/i;
         this.definesGlobal = /^\s*GLOBAL\s*([.A-Z_a-z][\w$.]*)/;
         this.directive = /^\s*(C_LINE|MODULE|INCLUDE|SECTION|GLOBAL|EXTERN|IF|ENDIF)/;

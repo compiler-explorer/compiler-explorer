@@ -262,7 +262,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         return !/\babstract\b/.test(classHeader) && javapClass.includes(` ${className}()`);
     }
 
-    async getMainClassName(dirPath: string) {
+    async findMainClass(dirPath: string): Promise<string | undefined> {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
         const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
         if (classFiles.length > 0) {
@@ -281,10 +281,14 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                     relaxedMainClass = className;
                 }
             }
-            if (relaxedMainClass) return relaxedMainClass;
+            return relaxedMainClass;
         }
-        // We were unable to find a main method, let's error out assuming "Main"
-        return 'Main';
+        return undefined;
+    }
+
+    async getMainClassName(dirPath: string) {
+        // If we're unable to find a main method, let's error out assuming "Main"
+        return (await this.findMainClass(dirPath)) ?? 'Main';
     }
 
     override getArgumentParserClass() {
