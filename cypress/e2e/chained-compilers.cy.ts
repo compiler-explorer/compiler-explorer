@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
     findPane,
@@ -123,8 +122,7 @@ describe('Chained compilers', () => {
         });
     });
 
-    it('executes the output', function () {
-        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
+    it('executes the output', () => {
         setupAndWaitForCompilation();
         setMonacoEditorContent('#include <stdio.h>\nint main(void) { puts("from the chain"); return 0; }');
         openPaneFromCompiler('execute-output');

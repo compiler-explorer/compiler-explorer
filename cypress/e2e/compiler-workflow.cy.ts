@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
     compilerOutput,
@@ -107,8 +106,7 @@ describe('Core workflow: select compiler, run code, view output', () => {
         monacoEditorTextShouldContain(compilerOutput(), 'square');
     });
 
-    it('runs code in the executor pane and displays stdout, stderr and exit code', function () {
-        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
+    it('runs code in the executor pane and displays stdout, stderr and exit code', () => {
         waitForEditors();
         setMonacoEditorContent(`\
 #include <cstdio>

@@ -43,6 +43,9 @@ html[data-theme="default"] {
     --ce-ansi-13: #a855f7;
     --ce-ansi-14: #0891b2;
     --ce-ansi-15: #1f2328;
+    /* True light whites used for ANSI backgrounds and white text over ANSI backgrounds */
+    --ce-ansi-bg-7: #f3f4f6;
+    --ce-ansi-bg-15: #ffffff;
 
     /* Legacy aliases kept in sync with the active theme's --ce-ansi-* tokens */
     --terminal-black: var(--ce-ansi-0);
@@ -107,7 +110,32 @@ html[data-theme="system"] {
         --ce-ansi-13: #e899ff;
         --ce-ansi-14: #76eaec;
         --ce-ansi-15: #ffffff;
+        --ce-ansi-bg-7: var(--ce-ansi-7);
+        --ce-ansi-bg-15: var(--ce-ansi-15);
     }
+}
+
+/* On light themes --ce-ansi-7/-15 are darkened for legibility on the pale output pane.
+ * Any ANSI background span restores true light white for both its own background-color
+ * and white/bright-white foregrounds inside it (regardless of whether fg or bg wraps first).
+ */
+pre.content span[style="color:var(--terminal-white)"] {
+    --ce-ansi-on-bg: var(--ce-ansi-bg-7);
+}
+
+pre.content span[style="color:var(--terminal-bright-white)"] {
+    --ce-ansi-on-bg: var(--ce-ansi-bg-15);
+}
+
+pre.content
+    span[style^="color:"]:not([style="color:var(--terminal-white)"]):not([style="color:var(--terminal-bright-white)"]) {
+    --ce-ansi-on-bg: initial;
+}
+
+pre.content span[style^="background-color:"] {
+    --terminal-white: var(--ce-ansi-bg-7);
+    --terminal-bright-white: var(--ce-ansi-bg-15);
+    color: var(--ce-ansi-on-bg, inherit);
 }
 
 html[data-theme] .form-check-input {
