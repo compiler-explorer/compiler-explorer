@@ -78,7 +78,7 @@ export class EsbuildMinimizerPlugin {
                                 target: loader === 'css' ? this.cssTarget : this.target,
                                 sourcemap: useSourceMap ? 'external' : false,
                                 sourcefile: name,
-                                legalComments: 'none',
+                                legalComments: 'eof',
                                 logOverride: {'suspicious-boolean-not': 'silent'},
                             });
 
