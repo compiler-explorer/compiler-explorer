@@ -1358,6 +1358,12 @@ export class Benchmark extends Executor {
         if (this.blocksOf && this.perfBlocks && this.showingPerf()) this.renderBlocks(this.blocksOf);
     }
 
+    override onEditorReplace(editor: number, newEditor: number): void {
+        // The new one hasn't been sent any costs.
+        if (editor === this.sourceEditorId) this.sentCosts = '[]';
+        super.onEditorReplace(editor, newEditor);
+    }
+
     private sendSourceCosts(lines: SourceCostLine[]): void {
         const sent = JSON.stringify(lines);
         if (this.sourceEditorId === null || sent === this.sentCosts) return;

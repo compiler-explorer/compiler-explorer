@@ -839,7 +839,8 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     resendResult(): boolean {
-        if (!$.isEmptyObject(this.lastResult)) {
+        // Without a compiler yet, the last result is only a placeholder.
+        if (this.compiler && !$.isEmptyObject(this.lastResult)) {
             const languages = languagesService.getLanguagesOrFail();
             this.eventHub.emit(
                 'executeResult',

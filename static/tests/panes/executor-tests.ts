@@ -203,5 +203,10 @@ describe('Executor results', () => {
                 options: '-O0',
             },
         );
+        // Another pane can ask before this one has its compiler, and so any result.
+        emit.mockClear();
+        executor.compiler = null;
+        expect(executor.resendResult()).toBe(false);
+        expect(emit).not.toHaveBeenCalled();
     });
 });

@@ -122,6 +122,24 @@ describe('What a benchmark pane calls the panes it compares', () => {
     });
 });
 
+describe('What the source costs', () => {
+    it('is sent once to an editor, and again to one that replaces it', () => {
+        const pane = Object.create(Benchmark.prototype) as any;
+        const emit = vi.fn();
+        const noop = () => {};
+        Object.assign(pane, {id: 1, sourceEditorId: 1, sentCosts: '[]', eventHub: {emit}});
+        Object.assign(pane, {updateTitle: noop, updateState: noop, sendExecutor: noop});
+        const lines = [{line: 3}];
+        const sentTo = () => emit.mock.calls.filter(([event]) => event === 'sourceCosts').map(([, editor]) => editor);
+        pane.sendSourceCosts(lines);
+        pane.sendSourceCosts(lines);
+        expect(sentTo()).toEqual([1]);
+        pane.onEditorReplace(1, 2);
+        pane.sendSourceCosts(lines);
+        expect(sentTo()).toEqual([1, 2]);
+    });
+});
+
 describe('The time of a benchmark', () => {
     it('is not known for a name that two of them have', () => {
         const pane = Object.create(Benchmark.prototype) as any;
