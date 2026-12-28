@@ -142,7 +142,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             editor.setPosition({lineNumber: 2, column: 15});
             editor.focus();
         });
-        sourceEditor().find('textarea.inputarea').type('{ctrl} ', {force: true});
+        sourceEditor().find('.native-edit-context, textarea.inputarea').first().type('{ctrl} ', {force: true});
         cy.get('.suggest-widget.visible').should('contain.text', 'customAutocompleteSymbol');
         cy.get('body').type('{esc}');
     });
@@ -154,7 +154,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             '    return firstArg + secondArg;',
             '}',
             'const total = addNumbers(1, 2);',
-            'const root = Math.',
+            'const root = Math.sq',
         ].join('\n');
 
         cy.window().then((win: Cypress.AUTWindow) => {
@@ -162,11 +162,21 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             const model = editor.getModel()!;
             win.monaco.editor.setModelLanguage(model, 'typescript');
             model.setValue(tsSource);
-            editor.setPosition({lineNumber: 5, column: 19});
+            editor.setPosition({lineNumber: 5, column: 21});
             editor.focus();
-            editor.trigger('test', 'editor.action.triggerSuggest', {});
         });
-        cy.get('.suggest-widget.visible', {timeout: 15_000}).should('contain.text', 'sqrt');
+        let lastSuggestTrigger = 0;
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const widget = win.document.querySelector('.suggest-widget.visible');
+            if (!widget && Date.now() - lastSuggestTrigger > 500) {
+                lastSuggestTrigger = Date.now();
+                const editor = win.monaco.editor.getEditors()[0];
+                editor.setPosition({lineNumber: 5, column: 21});
+                editor.focus();
+                editor.trigger('test', 'editor.action.triggerSuggest', {});
+            }
+            expect(widget?.textContent ?? '', 'TypeScript Math.sq suggest widget').to.include('sqrt');
+        });
         cy.get('body').type('{esc}');
 
         // Parameter hints inside addNumbers(1, 2)
