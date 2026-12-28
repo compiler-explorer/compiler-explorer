@@ -1243,7 +1243,15 @@
             "nodes": [
                 {
                     "id": "tr(I)I:",
-                    "label": "tr(I)I:\nconst-string v0, \"f\"\n:try_start_2\nnew-instance v1, Ljava/lang/StringBuilder;\ninvoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V\ninvoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;\nmove-result-object p0\ninvoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;\nmove-result-object p0\ninvoke-static {p0}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I\nmove-result p0\n:try_end_13\nsget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;\ninvoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V\nreturn p0"
+                    "label": "tr(I)I:\nconst-string v0, \"f\""
+                },
+                {
+                    "id": ":try_start_2",
+                    "label": ":try_start_2\nnew-instance v1, Ljava/lang/StringBuilder;\ninvoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V\ninvoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;\nmove-result-object p0\ninvoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;\nmove-result-object p0\ninvoke-static {p0}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I\nmove-result p0"
+                },
+                {
+                    "id": ":try_end_13",
+                    "label": ":try_end_13\nsget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;\ninvoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V\nreturn p0"
                 },
                 {
                     "id": ":catchall_19",
@@ -1257,12 +1265,24 @@
             "edges": [
                 {
                     "from": "tr(I)I:",
+                    "to": ":try_start_2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":try_start_2",
+                    "to": ":try_end_13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":try_start_2",
                     "to": ":catch_20",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "tr(I)I:",
+                    "from": ":try_start_2",
                     "to": ":catchall_19",
                     "arrows": "to",
                     "color": "grey"

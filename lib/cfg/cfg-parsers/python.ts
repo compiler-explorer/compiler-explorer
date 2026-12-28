@@ -23,9 +23,180 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {AssemblyLine} from './base.js';
-import {BytecodeCFGParser, branchTo, Instruction, jumpTo, NamedRange, setHandler} from './bytecode.js';
+import {BytecodeCFGParser, branchTo, Instruction, jumpTo, NamedRange} from './bytecode.js';
 
-type Block = {opcode: string; end: string};
+type Op = {text: string; address?: string; opcode: string; target: string};
+
+// What a SETUP_ instruction puts on Python's block stack, or HANDLER while in the code such a block leads to
+type Block = {opcode: string; target: string};
+
+type Successor = {index: number | undefined; stack: Block[]};
+
+type Step = {flow: Pick<Instruction, 'branches' | 'next' | 'handlers'>; successors: Successor[]};
+
+const isHandler = ({opcode}: Block) => opcode === 'HANDLER';
+const isFinalizer = ({opcode}: Block) => /^SETUP_(FINALLY|WITH|ASYNC_WITH)$/.test(opcode);
+const catches = (block: Block) => block.opcode === 'SETUP_EXCEPT' || isFinalizer(block);
+
+/**
+ * Up to 3.10 Python kept a stack of the blocks it was in, which this follows through a function. It says where an
+ * exception goes and, up to 3.8, where a `break` goes, and what a `return` has to run first. The code of a `finally`
+ * was shared by all the ways to get to it, and END_FINALLY went on with whatever had been interrupted.
+ */
+class BlockStackTracer {
+    private readonly indexOf: Map<string | undefined, number>;
+    private readonly stacks = new Map<number, Block[]>();
+    private readonly queue: number[] = [];
+    // By the address of the handler: what its END_FINALLY can go on with, and where that is
+    private readonly exits = new Map<string, Set<string>>();
+    private readonly ends = new Map<string, Set<number>>();
+
+    constructor(private readonly ops: Op[]) {
+        this.indexOf = new Map(ops.map(({address}, i) => [address, i]));
+    }
+
+    trace(): Instruction[] {
+        const flows: Step['flow'][] = [];
+        this.visit({index: 0, stack: []});
+        for (let i = this.queue.pop(); i !== undefined; i = this.queue.pop()) {
+            const {flow, successors} = this.step(i, this.stacks.get(i)!);
+            flows[i] = flow;
+            for (const successor of successors) this.visit(successor);
+        }
+        return this.ops.map(({text, address}, i) => ({text, address, ...(flows[i] ?? this.step(i, []).flow)}));
+    }
+
+    private visit({index, stack}: Successor) {
+        if (index === undefined || index >= this.ops.length) return;
+        const {address} = this.ops[index];
+        if (address && this.exits.has(address) && stack.at(-1)?.target !== address) {
+            // Got to a `finally` with nothing to interrupt. Setting it up has already visited it
+            this.addExit(address, 'NEXT');
+            return;
+        }
+        if (this.stacks.has(index)) return;
+        this.stacks.set(index, stack);
+        this.queue.push(index);
+    }
+
+    private addExit(handler: string, exit: string) {
+        const exits = this.exits.get(handler);
+        if (!exits || exits.has(exit)) return;
+        exits.add(exit);
+        this.queue.push(...(this.ends.get(handler) ?? []));
+    }
+
+    private step(i: number, stack: Block[]): Step {
+        const {flow, successors} = this.getStep(i, stack);
+        const handler = stack.findLast(catches);
+        return {flow: handler ? {...flow, handlers: [handler.target]} : flow, successors};
+    }
+
+    private getStep(i: number, stack: Block[]): Step {
+        const {opcode, target} = this.ops[i];
+        const proceed = (newStack: Block[]) => ({flow: {}, successors: [{index: i + 1, stack: newStack}]});
+        switch (opcode) {
+            case 'SETUP_LOOP':
+                return proceed([...stack, {opcode, target}]);
+            case 'SETUP_EXCEPT':
+            case 'SETUP_FINALLY':
+            case 'SETUP_WITH':
+            case 'SETUP_ASYNC_WITH': {
+                // An __exit__ can swallow the exception
+                if (!this.exits.has(target)) this.exits.set(target, new Set(opcode.endsWith('WITH') ? ['NEXT'] : []));
+                const {flow, successors} = proceed([...stack, {opcode, target}]);
+                return {flow, successors: [...successors, this.enterHandler(target, stack)]};
+            }
+            case 'POP_BLOCK':
+                return proceed(
+                    stack.slice(
+                        0,
+                        Math.max(
+                            0,
+                            stack.findLastIndex(block => !isHandler(block)),
+                        ),
+                    ),
+                );
+            case 'BEGIN_FINALLY':
+                return proceed([...stack, {opcode: 'HANDLER', target: ''}]);
+            case 'POP_FINALLY':
+                return proceed(stack.slice(0, Math.max(0, stack.findLastIndex(isHandler))));
+            case 'POP_TOP':
+            case 'END_ASYNC_FOR':
+                return proceed(this.isInExcept(stack) ? stack.slice(0, -1) : stack);
+            case 'CALL_FINALLY':
+                this.addExit(target, `JUMP ${this.ops[i + 1]?.address}`);
+                return {flow: jumpTo(target), successors: [this.enterHandler(target, stack)]};
+            case 'END_FINALLY': {
+                const depth = stack.findLastIndex(isHandler);
+                if (depth === -1) return {flow: {next: null}, successors: []};
+                const handler = stack[depth].target;
+                this.ends.set(handler, (this.ends.get(handler) ?? new Set()).add(i));
+                return this.leave([...(this.exits.get(handler) ?? [])], i, stack.slice(0, depth));
+            }
+            case 'BREAK_LOOP':
+            case 'RETURN_VALUE':
+                return this.leave([opcode], i, stack);
+            case 'CONTINUE_LOOP':
+                return this.leave([`${opcode} ${target}`], i, stack);
+        }
+        const flow = getSimpleFlow(opcode, target);
+        const targets = (flow.branches ?? []).map(({to}) => ({index: this.indexOf.get(to), stack}));
+        return {flow, successors: flow.next === null ? targets : [...targets, {index: i + 1, stack}]};
+    }
+
+    private enterHandler(target: string, stack: Block[]): Successor {
+        return {index: this.indexOf.get(target), stack: [...stack, {opcode: 'HANDLER', target}]};
+    }
+
+    // Whether this is an `except` that hasn't matched yet: from the first POP_TOP the exception is dealt with. Up to 3.7
+    // SETUP_EXCEPT would tell, but 3.8 has SETUP_FINALLY for both
+    private isInExcept(stack: Block[]) {
+        const block = stack.at(-1);
+        if (!block || !isHandler(block)) return false;
+        const first = this.ops[this.indexOf.get(block.target) ?? -1]?.opcode;
+        return first === 'DUP_TOP' || first === 'POP_TOP' || first === 'END_ASYNC_FOR';
+    }
+
+    private leave(exits: string[], i: number, stack: Block[]): Step {
+        const successors = exits
+            .map(exit => this.getExitTarget(exit, i, stack))
+            .filter(({index}) => index !== undefined);
+        const jumps = successors.filter(({index}) => index !== i + 1);
+        return {
+            flow: {
+                branches: jumps.map(({index}) => ({to: this.ops[index!].address!, color: 'blue'})),
+                next: jumps.length < successors.length ? 'grey' : null,
+            },
+            successors,
+        };
+    }
+
+    private getExitTarget(exit: string, i: number, stack: Block[]): Successor {
+        const [opcode, target] = exit.split(' ');
+        if (opcode === 'NEXT') return {index: i + 1, stack};
+        if (opcode === 'JUMP') return {index: this.indexOf.get(target), stack};
+        for (const [depth, block] of [...stack.entries()].reverse()) {
+            const outer = stack.slice(0, depth);
+            if (isFinalizer(block)) {
+                this.addExit(block.target, exit);
+                return this.enterHandler(block.target, outer);
+            }
+            if (block.opcode === 'SETUP_LOOP') {
+                if (opcode === 'BREAK_LOOP') return {index: this.indexOf.get(block.target), stack: outer};
+                if (opcode === 'CONTINUE_LOOP') return {index: this.indexOf.get(target), stack: [...outer, block]};
+            }
+        }
+        return {index: undefined, stack};
+    }
+}
+
+function getSimpleFlow(opcode: string, target: string): Pick<Instruction, 'branches' | 'next'> {
+    if (/JUMP_(\w+_)?IF_/.test(opcode) || opcode === 'FOR_ITER' || opcode === 'SEND') return branchTo(target);
+    if (opcode.startsWith('JUMP')) return jumpTo(target);
+    if (/^(RETURN_CONST|RAISE_VARARGS|RERAISE)$/.test(opcode)) return {next: null};
+    return {};
+}
 
 // What Python's `dis` module prints, for CPython and PyPy, versions 2.7 and up
 export class PythonCFGParser extends BytecodeCFGParser {
@@ -45,8 +216,7 @@ export class PythonCFGParser extends BytecodeCFGParser {
 
     protected override parseInstructions(lines: string[]): Instruction[] {
         const tableStart = lines.findIndex(line => line.startsWith('ExceptionTable:'));
-        const instructions: Instruction[] = [];
-        const blocks: Block[] = [];
+        const ops: Op[] = [];
         for (const line of tableStart === -1 ? lines : lines.slice(0, tableStart)) {
             // Up to 3.12 instructions have offsets, since then only labels. Either can follow a line number:
             // `  6     >>   22 LOAD_FAST                0 (num)`
@@ -54,42 +224,14 @@ export class PythonCFGParser extends BytecodeCFGParser {
             const match = line.match(/^[-\s\d>]*?(?:(L\d+):\s+)?(?:(?<!\d)(\d+) )?([A-Z<]\S*)(.*)/);
             if (!match) continue;
             const [, label, offset, opcode, operand] = match;
-            const address = label ?? offset;
-            instructions.push({text: line, address, ...this.getFlow(opcode, operand, address, blocks)});
+            // `POP_JUMP_IF_FALSE        5 (to 22)`, but up to 3.9 only relative jumps have the part in brackets, and
+            // absolute ones are just `POP_JUMP_IF_FALSE       22`
+            const target = operand.match(/\(to (\w+)\)/)?.[1] ?? operand.trim();
+            ops.push({text: line, address: label ?? offset, opcode, target});
         }
+        const instructions = new BlockStackTracer(ops).trace();
         if (tableStart !== -1) this.addHandlers(instructions, lines.slice(tableStart + 1));
         return instructions;
-    }
-
-    private getFlow(
-        opcode: string,
-        operand: string,
-        address: string | undefined,
-        blocks: Block[],
-    ): Pick<Instruction, 'branches' | 'next'> {
-        // `POP_JUMP_IF_FALSE        5 (to 22)`, but up to 3.9 only relative jumps have the part in brackets, and
-        // absolute ones are just `POP_JUMP_IF_FALSE       22`
-        const target = operand.match(/\(to (\w+)\)/)?.[1] ?? operand.trim();
-
-        // Up to 3.7, BREAK_LOOP doesn't say where it goes: that was given by the SETUP_LOOP it is in. A block normally
-        // ends with a POP_BLOCK, which is left out if it can't be reached
-        while (blocks.length > 0 && Number(address) >= Number(blocks[blocks.length - 1].end)) blocks.pop();
-        if (opcode === 'POP_BLOCK') blocks.pop();
-        if (opcode === 'BREAK_LOOP') {
-            const loop = blocks.findLast(block => block.opcode === 'SETUP_LOOP');
-            return loop ? jumpTo(loop.end) : {next: null};
-        }
-        if (/^SETUP_(LOOP|EXCEPT|FINALLY|WITH|ASYNC_WITH)$/.test(opcode)) {
-            blocks.push({opcode, end: target});
-            return opcode === 'SETUP_LOOP' ? {} : setHandler(target);
-        }
-
-        if (/JUMP_(\w+_)?IF_/.test(opcode) || opcode === 'FOR_ITER' || opcode === 'SEND') return branchTo(target);
-        if (opcode.startsWith('JUMP') || opcode === 'CONTINUE_LOOP') return jumpTo(target);
-        // Runs a `finally` block, which comes back here
-        if (opcode === 'CALL_FINALLY') return {branches: [{to: target, color: 'blue'}], next: 'grey'};
-        if (/^(RETURN_VALUE|RETURN_CONST|RAISE_VARARGS|RERAISE)$/.test(opcode)) return {next: null};
-        return {};
     }
 
     // The table 3.11 and up have in place of SETUP_ instructions. `4 to 22 -> 26 [0]` includes the instruction at 22,

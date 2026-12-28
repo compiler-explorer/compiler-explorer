@@ -247,7 +247,11 @@
                 },
                 {
                     "id": "144",
-                    "label": "144:\n           144 STORE_FAST               1 (page)\n 9         146 LOAD_FAST                1 (page)\n           148 LOAD_ATTR               13 (NULL|self + absolute)\n           168 CALL                     0\n           176 LOAD_ATTR               15 (NULL|self + open)\n           196 LOAD_CONST               4 ('r')\n           198 CALL                     1\n           206 BEFORE_WITH\n           208 STORE_FAST               2 (fp)\n10         210 LOAD_GLOBAL             17 (NULL + BeautifulSoup)\n           220 LOAD_FAST                2 (fp)\n           222 LOAD_ATTR               19 (NULL|self + read)\n           242 CALL                     0\n           250 LOAD_CONST               5 ('html.parser')\n           252 CALL                     2\n           260 STORE_FAST               3 (soup)\n11         262 LOAD_GLOBAL             21 (NULL + _cleanup)\n           272 LOAD_FAST                3 (soup)\n           274 CALL                     1\n           282 STORE_FAST               4 (clean_soup)\n12         284 LOAD_FAST                4 (clean_soup)\n           286 GET_ITER"
+                    "label": "144:\n          144 STORE_FAST               1 (page)\n9         146 LOAD_FAST                1 (page)\n          148 LOAD_ATTR               13 (NULL|self + absolute)\n          168 CALL                     0\n          176 LOAD_ATTR               15 (NULL|self + open)\n          196 LOAD_CONST               4 ('r')\n          198 CALL                     1\n          206 BEFORE_WITH"
+                },
+                {
+                    "id": "208",
+                    "label": "208:\n           208 STORE_FAST               2 (fp)\n10         210 LOAD_GLOBAL             17 (NULL + BeautifulSoup)\n           220 LOAD_FAST                2 (fp)\n           222 LOAD_ATTR               19 (NULL|self + read)\n           242 CALL                     0\n           250 LOAD_CONST               5 ('html.parser')\n           252 CALL                     2\n           260 STORE_FAST               3 (soup)\n11         262 LOAD_GLOBAL             21 (NULL + _cleanup)\n           272 LOAD_FAST                3 (soup)\n           274 CALL                     1\n           282 STORE_FAST               4 (clean_soup)\n12         284 LOAD_FAST                4 (clean_soup)\n           286 GET_ITER"
                 },
                 {
                     "id": "288",
@@ -259,7 +263,11 @@
                 },
                 {
                     "id": "318",
-                    "label": "318:\n12     >>  318 END_FOR\n           320 NOP\n 9         322 LOAD_CONST               0 (None)\n           324 LOAD_CONST               0 (None)\n           326 LOAD_CONST               0 (None)\n           328 CALL                     2\n           336 POP_TOP\n           338 JUMP_BACKWARD          100 (to 140)"
+                    "label": "318:\n12     >>  318 END_FOR"
+                },
+                {
+                    "id": "320",
+                    "label": "320:\n          320 NOP\n9         322 LOAD_CONST               0 (None)\n          324 LOAD_CONST               0 (None)\n          326 LOAD_CONST               0 (None)\n          328 CALL                     2\n          336 POP_TOP\n          338 JUMP_BACKWARD          100 (to 140)"
                 },
                 {
                     "id": "340",
@@ -275,7 +283,11 @@
                 },
                 {
                     "id": "352",
-                    "label": "352:\n>>  352 POP_TOP\n    354 POP_EXCEPT\n    356 POP_TOP\n    358 POP_TOP\n    360 JUMP_BACKWARD          111 (to 140)"
+                    "label": "352:\n>>  352 POP_TOP"
+                },
+                {
+                    "id": "354",
+                    "label": "354:\n354 POP_EXCEPT\n356 POP_TOP\n358 POP_TOP\n360 JUMP_BACKWARD          111 (to 140)"
                 },
                 {
                     "id": "362",
@@ -321,12 +333,18 @@
                 },
                 {
                     "from": "144",
+                    "to": "208",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "208",
                     "to": "288",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "144",
+                    "from": "208",
                     "to": "344",
                     "arrows": "to",
                     "color": "grey"
@@ -363,15 +381,21 @@
                 },
                 {
                     "from": "318",
-                    "to": "140",
+                    "to": "320",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "318",
                     "to": "344",
                     "arrows": "to",
                     "color": "grey"
+                },
+                {
+                    "from": "320",
+                    "to": "140",
+                    "arrows": "to",
+                    "color": "blue"
                 },
                 {
                     "from": "344",
@@ -399,15 +423,21 @@
                 },
                 {
                     "from": "352",
-                    "to": "140",
+                    "to": "354",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "352",
                     "to": "362",
                     "arrows": "to",
                     "color": "grey"
+                },
+                {
+                    "from": "354",
+                    "to": "140",
+                    "arrows": "to",
+                    "color": "blue"
                 }
             ]
         }

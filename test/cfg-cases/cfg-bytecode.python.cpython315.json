@@ -1014,7 +1014,11 @@
             "nodes": [
                 {
                     "id": "fetch:",
-                    "label": "fetch:\n1            RETURN_GENERATOR\n             POP_TOP\n     L1:     RESUME                   0\n2            LOAD_FAST_BORROW         0 (client)\n             LOAD_ATTR                1 (session + NULL|self)\n             CALL                     0\n             COPY                     1\n             LOAD_SPECIAL             3 (__aexit__)\n             SWAP                     2\n             SWAP                     3\n             LOAD_SPECIAL             2 (__aenter__)\n             CALL                     0\n             GET_AWAITABLE            1\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
+                    "label": "fetch:\n1            RETURN_GENERATOR\n             POP_TOP"
+                },
+                {
+                    "id": "L1",
+                    "label": "L1:\n     L1:     RESUME                   0\n2            LOAD_FAST_BORROW         0 (client)\n             LOAD_ATTR                1 (session + NULL|self)\n             CALL                     0\n             COPY                     1\n             LOAD_SPECIAL             3 (__aexit__)\n             SWAP                     2\n             SWAP                     3\n             LOAD_SPECIAL             2 (__aenter__)\n             CALL                     0\n             GET_AWAITABLE            1\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
                 },
                 {
                     "id": "L2",
@@ -1022,11 +1026,19 @@
                 },
                 {
                     "id": "L3",
-                    "label": "L3:\nL3:     YIELD_VALUE              1\nL4:     RESUME                   3\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+                    "label": "L3:\nL3:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L4",
+                    "label": "L4:\nL4:     RESUME                   3\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
                 },
                 {
                     "id": "L5",
-                    "label": "L5:\n     L5:     END_SEND\n     L6:     STORE_FAST               2 (s)\n3            LOAD_FAST_BORROW         1 (urls)\n             GET_AITER"
+                    "label": "L5:\nL5:     END_SEND"
+                },
+                {
+                    "id": "L6",
+                    "label": "L6:\n     L6:     STORE_FAST               2 (s)\n3            LOAD_FAST_BORROW         1 (urls)\n             GET_AITER"
                 },
                 {
                     "id": "L7",
@@ -1038,11 +1050,19 @@
                 },
                 {
                     "id": "L9",
-                    "label": "L9:\n L9:     YIELD_VALUE              1\nL10:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L8)"
+                    "label": "L9:\nL9:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L10",
+                    "label": "L10:\nL10:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L8)"
                 },
                 {
                     "id": "L11",
-                    "label": "L11:\n    L11:     END_SEND\n    L12:     NOT_TAKEN\n             STORE_FAST               3 (u)\n4            LOAD_FAST_BORROW         2 (s)\n             LOAD_ATTR                3 (get + NULL|self)\n             LOAD_FAST_BORROW         3 (u)\n             CALL                     1\n             GET_AWAITABLE            0\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
+                    "label": "L11:\nL11:     END_SEND"
+                },
+                {
+                    "id": "L12",
+                    "label": "L12:\n    L12:     NOT_TAKEN\n             STORE_FAST               3 (u)\n4            LOAD_FAST_BORROW         2 (s)\n             LOAD_ATTR                3 (get + NULL|self)\n             LOAD_FAST_BORROW         3 (u)\n             CALL                     1\n             GET_AWAITABLE            0\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
                 },
                 {
                     "id": "L13",
@@ -1050,7 +1070,11 @@
                 },
                 {
                     "id": "L14",
-                    "label": "L14:\nL14:     YIELD_VALUE              1\nL15:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L13)"
+                    "label": "L14:\nL14:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L15",
+                    "label": "L15:\nL15:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L13)"
                 },
                 {
                     "id": "L16",
@@ -1074,7 +1098,11 @@
                 },
                 {
                     "id": "L20",
-                    "label": "L20:\nL20:     YIELD_VALUE              1\nL21:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L19)"
+                    "label": "L20:\nL20:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L21",
+                    "label": "L21:\nL21:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L19)"
                 },
                 {
                     "id": "L22",
@@ -1082,23 +1110,43 @@
                 },
                 {
                     "id": "L23",
-                    "label": "L23:\nL23:     CLEANUP_THROW\nL24:     JUMP_BACKWARD_NO_INTERRUPT 79 (to L5)"
+                    "label": "L23:\nL23:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L24",
+                    "label": "L24:\nL24:     JUMP_BACKWARD_NO_INTERRUPT 79 (to L5)"
                 },
                 {
                     "id": "L25",
-                    "label": "L25:\n3   L25:     CLEANUP_THROW\n    L26:     JUMP_BACKWARD_NO_INTERRUPT 68 (to L11)"
+                    "label": "L25:\n3   L25:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L26",
+                    "label": "L26:\nL26:     JUMP_BACKWARD_NO_INTERRUPT 68 (to L11)"
                 },
                 {
                     "id": "L27",
-                    "label": "L27:\n4   L27:     CLEANUP_THROW\n    L28:     JUMP_BACKWARD_NO_INTERRUPT 42 (to L16)"
+                    "label": "L27:\n4   L27:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L28",
+                    "label": "L28:\nL28:     JUMP_BACKWARD_NO_INTERRUPT 42 (to L16)"
                 },
                 {
                     "id": "L29",
-                    "label": "L29:\n3   L29:     END_ASYNC_FOR           71 (from L11)\n    L30:     JUMP_BACKWARD_NO_INTERRUPT 28 (to L18)"
+                    "label": "L29:\n3   L29:     END_ASYNC_FOR           71 (from L11)"
+                },
+                {
+                    "id": "L30",
+                    "label": "L30:\nL30:     JUMP_BACKWARD_NO_INTERRUPT 28 (to L18)"
                 },
                 {
                     "id": "L31",
-                    "label": "L31:\n2   L31:     CLEANUP_THROW\n    L32:     JUMP_BACKWARD_NO_INTERRUPT 14 (to L22)"
+                    "label": "L31:\n2   L31:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L32",
+                    "label": "L32:\nL32:     JUMP_BACKWARD_NO_INTERRUPT 14 (to L22)"
                 },
                 {
                     "id": "L33",
@@ -1110,7 +1158,11 @@
                 },
                 {
                     "id": "L35",
-                    "label": "L35:\nL35:     YIELD_VALUE              1\nL36:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L34)"
+                    "label": "L35:\nL35:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L36",
+                    "label": "L36:\nL36:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L34)"
                 },
                 {
                     "id": "L37",
@@ -1126,7 +1178,11 @@
                 },
                 {
                     "id": "L39",
-                    "label": "L39:\nL39:     POP_TOP\nL40:     POP_EXCEPT\n         POP_TOP\n         POP_TOP\n         POP_TOP\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
+                    "label": "L39:\nL39:     POP_TOP"
+                },
+                {
+                    "id": "L40",
+                    "label": "L40:\nL40:     POP_EXCEPT\n         POP_TOP\n         POP_TOP\n         POP_TOP\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
                 },
                 {
                     "id": "L41",
@@ -1140,12 +1196,18 @@
             "edges": [
                 {
                     "from": "fetch:",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L1",
                     "to": "L2",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "fetch:",
+                    "from": "L1",
                     "to": "L42",
                     "arrows": "to",
                     "color": "grey"
@@ -1170,9 +1232,9 @@
                 },
                 {
                     "from": "L3",
-                    "to": "L2",
+                    "to": "L4",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L3",
@@ -1181,25 +1243,37 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L3",
+                    "from": "L4",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L4",
                     "to": "L42",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
                     "from": "L5",
+                    "to": "L6",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L6",
                     "to": "L7",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "L5",
-                    "to": "L42",
-                    "arrows": "to",
-                    "color": "grey"
-                },
-                {
-                    "from": "L5",
+                    "from": "L6",
                     "to": "L33",
                     "arrows": "to",
                     "color": "grey"
@@ -1236,9 +1310,9 @@
                 },
                 {
                     "from": "L9",
-                    "to": "L8",
+                    "to": "L10",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L9",
@@ -1247,25 +1321,37 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L9",
+                    "from": "L10",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L10",
                     "to": "L29",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
                     "from": "L11",
+                    "to": "L12",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L11",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L12",
                     "to": "L13",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "L11",
-                    "to": "L29",
-                    "arrows": "to",
-                    "color": "grey"
-                },
-                {
-                    "from": "L11",
+                    "from": "L12",
                     "to": "L33",
                     "arrows": "to",
                     "color": "grey"
@@ -1290,9 +1376,9 @@
                 },
                 {
                     "from": "L14",
-                    "to": "L13",
+                    "to": "L15",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L14",
@@ -1301,7 +1387,13 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L14",
+                    "from": "L15",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L15",
                     "to": "L33",
                     "arrows": "to",
                     "color": "grey"
@@ -1380,9 +1472,9 @@
                 },
                 {
                     "from": "L20",
-                    "to": "L19",
+                    "to": "L21",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L20",
@@ -1391,7 +1483,13 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L20",
+                    "from": "L21",
+                    "to": "L19",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L21",
                     "to": "L42",
                     "arrows": "to",
                     "color": "grey"
@@ -1404,9 +1502,9 @@
                 },
                 {
                     "from": "L23",
-                    "to": "L5",
+                    "to": "L24",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L23",
@@ -1415,10 +1513,16 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L25",
-                    "to": "L11",
+                    "from": "L24",
+                    "to": "L5",
                     "arrows": "to",
                     "color": "blue"
+                },
+                {
+                    "from": "L25",
+                    "to": "L26",
+                    "arrows": "to",
+                    "color": "grey"
                 },
                 {
                     "from": "L25",
@@ -1427,40 +1531,64 @@
                     "color": "grey"
                 },
                 {
+                    "from": "L26",
+                    "to": "L11",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
                     "from": "L27",
+                    "to": "L28",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L27",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L28",
                     "to": "L16",
                     "arrows": "to",
                     "color": "blue"
                 },
                 {
-                    "from": "L27",
-                    "to": "L33",
+                    "from": "L29",
+                    "to": "L30",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
                     "from": "L29",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L30",
                     "to": "L18",
                     "arrows": "to",
                     "color": "blue"
                 },
                 {
-                    "from": "L29",
-                    "to": "L33",
+                    "from": "L31",
+                    "to": "L32",
                     "arrows": "to",
                     "color": "grey"
-                },
-                {
-                    "from": "L31",
-                    "to": "L22",
-                    "arrows": "to",
-                    "color": "blue"
                 },
                 {
                     "from": "L31",
                     "to": "L42",
                     "arrows": "to",
                     "color": "grey"
+                },
+                {
+                    "from": "L32",
+                    "to": "L22",
+                    "arrows": "to",
+                    "color": "blue"
                 },
                 {
                     "from": "L33",
@@ -1494,9 +1622,9 @@
                 },
                 {
                     "from": "L35",
-                    "to": "L34",
+                    "to": "L36",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L35",
@@ -1505,7 +1633,13 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L35",
+                    "from": "L36",
+                    "to": "L34",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L36",
                     "to": "L41",
                     "arrows": "to",
                     "color": "grey"
@@ -1548,12 +1682,18 @@
                 },
                 {
                     "from": "L39",
-                    "to": "L41",
+                    "to": "L40",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
                     "from": "L39",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L40",
                     "to": "L42",
                     "arrows": "to",
                     "color": "grey"
@@ -1720,7 +1860,15 @@
             "nodes": [
                 {
                     "id": "group:",
-                    "label": "group:\n21            RESUME                   0\n22            NOP\n23    L1:     LOAD_FAST_BORROW         0 (f)\n              PUSH_NULL\n              CALL                     0\n              POP_TOP\n      L2:     LOAD_COMMON_CONSTANT     7 (None)\n              RETURN_VALUE"
+                    "label": "group:\n21            RESUME                   0\n22            NOP"
+                },
+                {
+                    "id": "L1",
+                    "label": "L1:\n23    L1:     LOAD_FAST_BORROW         0 (f)\n              PUSH_NULL\n              CALL                     0\n              POP_TOP"
+                },
+                {
+                    "id": "L2",
+                    "label": "L2:\nL2:     LOAD_COMMON_CONSTANT     7 (None)\n        RETURN_VALUE"
                 },
                 {
                     "id": "L3",
@@ -1728,7 +1876,15 @@
                 },
                 {
                     "id": "group@15",
-                    "label": "group@15:\n              NOT_TAKEN\n              STORE_FAST               1 (e)\n25    L4:     LOAD_GLOBAL              3 (print + NULL)\n              LOAD_FAST                1 (e)\n              CALL                     1\n              POP_TOP\n      L5:     LOAD_COMMON_CONSTANT     7 (None)\n              STORE_FAST               1 (e)\n              DELETE_FAST              1 (e)\n              JUMP_FORWARD             7 (to L8)"
+                    "label": "group@15:\nNOT_TAKEN\nSTORE_FAST               1 (e)"
+                },
+                {
+                    "id": "L4",
+                    "label": "L4:\n25    L4:     LOAD_GLOBAL              3 (print + NULL)\n              LOAD_FAST                1 (e)\n              CALL                     1\n              POP_TOP"
+                },
+                {
+                    "id": "L5",
+                    "label": "L5:\nL5:     LOAD_COMMON_CONSTANT     7 (None)\n        STORE_FAST               1 (e)\n        DELETE_FAST              1 (e)\n        JUMP_FORWARD             7 (to L8)"
                 },
                 {
                     "id": "L6",
@@ -1760,7 +1916,11 @@
                 },
                 {
                     "id": "group@49",
-                    "label": "group@49:\n         NOT_TAKEN\n         POP_TOP\nL11:     POP_EXCEPT\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
+                    "label": "group@49:\nNOT_TAKEN\nPOP_TOP"
+                },
+                {
+                    "id": "L11",
+                    "label": "L11:\nL11:     POP_EXCEPT\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
                 },
                 {
                     "id": "L12",
@@ -1774,6 +1934,18 @@
             "edges": [
                 {
                     "from": "group:",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L1",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L1",
                     "to": "L3",
                     "arrows": "to",
                     "color": "grey"
@@ -1798,9 +1970,9 @@
                 },
                 {
                     "from": "group@15",
-                    "to": "L8",
+                    "to": "L4",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "group@15",
@@ -1809,8 +1981,26 @@
                     "color": "grey"
                 },
                 {
-                    "from": "group@15",
+                    "from": "L4",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L4",
                     "to": "L6",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L5",
+                    "to": "L13",
                     "arrows": "to",
                     "color": "grey"
                 },
@@ -1912,6 +2102,12 @@
                 },
                 {
                     "from": "group@49",
+                    "to": "L11",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@49",
                     "to": "L13",
                     "arrows": "to",
                     "color": "grey"
@@ -1922,7 +2118,11 @@
             "nodes": [
                 {
                     "id": "outer:",
-                    "label": "outer:\n30           RETURN_GENERATOR\n             POP_TOP\n     L1:     RESUME                   0\n31           LOAD_GLOBAL              1 (range + NULL)\n             LOAD_SMALL_INT           3\n             CALL                     1\n             GET_ITER                 3\n             LOAD_COMMON_CONSTANT     7 (None)"
+                    "label": "outer:\n30           RETURN_GENERATOR\n             POP_TOP"
+                },
+                {
+                    "id": "L1",
+                    "label": "L1:\n     L1:     RESUME                   0\n31           LOAD_GLOBAL              1 (range + NULL)\n             LOAD_SMALL_INT           3\n             CALL                     1\n             GET_ITER                 3\n             LOAD_COMMON_CONSTANT     7 (None)"
                 },
                 {
                     "id": "L2",
@@ -1930,7 +2130,11 @@
                 },
                 {
                     "id": "L3",
-                    "label": "L3:\nL3:     YIELD_VALUE              1\nL4:     RESUME                   2\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+                    "label": "L3:\nL3:     YIELD_VALUE              1"
+                },
+                {
+                    "id": "L4",
+                    "label": "L4:\nL4:     RESUME                   2\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
                 },
                 {
                     "id": "L5",
@@ -1938,7 +2142,11 @@
                 },
                 {
                     "id": "L6",
-                    "label": "L6:\nL6:     CLEANUP_THROW\nL7:     JUMP_BACKWARD_NO_INTERRUPT 6 (to L5)"
+                    "label": "L6:\nL6:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L7",
+                    "label": "L7:\nL7:     JUMP_BACKWARD_NO_INTERRUPT 6 (to L5)"
                 },
                 {
                     "id": "L8",
@@ -1948,12 +2156,18 @@
             "edges": [
                 {
                     "from": "outer:",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L1",
                     "to": "L2",
                     "arrows": "to",
                     "color": "grey"
                 },
                 {
-                    "from": "outer:",
+                    "from": "L1",
                     "to": "L8",
                     "arrows": "to",
                     "color": "grey"
@@ -1978,9 +2192,9 @@
                 },
                 {
                     "from": "L3",
-                    "to": "L2",
+                    "to": "L4",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L3",
@@ -1989,7 +2203,13 @@
                     "color": "grey"
                 },
                 {
-                    "from": "L3",
+                    "from": "L4",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L4",
                     "to": "L8",
                     "arrows": "to",
                     "color": "grey"
@@ -2002,15 +2222,21 @@
                 },
                 {
                     "from": "L6",
-                    "to": "L5",
+                    "to": "L7",
                     "arrows": "to",
-                    "color": "blue"
+                    "color": "grey"
                 },
                 {
                     "from": "L6",
                     "to": "L8",
                     "arrows": "to",
                     "color": "grey"
+                },
+                {
+                    "from": "L7",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "blue"
                 }
             ]
         }

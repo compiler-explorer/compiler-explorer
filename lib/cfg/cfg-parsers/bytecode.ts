@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import _ from 'underscore';
+
 import {EdgeColor} from '../../../types/compilation/cfg.interfaces.js';
 import {AssemblyLine, BaseCFGParser, Edge, Node, Range} from './base.js';
 
@@ -110,6 +112,7 @@ export abstract class BytecodeCFGParser extends BaseCFGParser {
         const starts = new Set([0]);
         for (const [i, instruction] of instructions.entries()) {
             if (instruction.next !== undefined) starts.add(i + 1);
+            if (i > 0 && !_.isEqual(instruction.handlers, instructions[i - 1].handlers)) starts.add(i);
             for (const target of getTargets(instruction)) {
                 const index = indexOf.get(target);
                 if (index !== undefined) starts.add(index);
