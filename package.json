@@ -38,6 +38,7 @@
     "bootstrap": "^5.3.9",
     "buffer": "^6.0.3",
     "chart.js": "^4.6.2",
+    "clipboard": "^2.0.11",
     "commander": "^15.1.0",
     "compression": "^1.8.2",
     "copy-webpack-plugin": "^14.0.0",
