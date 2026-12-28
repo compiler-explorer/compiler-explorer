@@ -2075,7 +2075,8 @@ span.lib-info {
     .benchmark-blocks {
         overflow: auto;
 
-        button:not(.btn) {
+        /* No more specific than the rules below for each kind of box. */
+        button:where(:not(.btn)) {
             position: absolute;
             padding: 0 4px;
             color: inherit;
@@ -2391,7 +2392,7 @@ span.lib-info {
             text-align: left;
             overflow: hidden;
             background-color: rgba(128, 128, 128, 0.08);
-            border-color: rgba(128, 128, 128, 0.7);
+            border: 1px solid rgba(128, 128, 128, 0.7);
 
             &:hover,
             &:focus-visible {
