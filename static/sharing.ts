@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {Modal} from 'bootstrap';
-import ClipboardJS from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import _ from 'underscore';
@@ -207,7 +206,7 @@ export class Sharing extends SharingBase {
 
     private settings: SiteSettings;
 
-    private clippyButton: ClipboardJS | null;
+    private clippyAbortController: AbortController | null;
     private readonly shareLinkDialog: HTMLElement;
 
     constructor(layout: GoldenLayout) {
@@ -225,7 +224,7 @@ export class Sharing extends SharingBase {
         });
         this.settings = Settings.getStoredSettings();
 
-        this.clippyButton = null;
+        this.clippyAbortController = null;
 
         this.initButtons();
         this.initFullCallbacks();
@@ -317,16 +316,21 @@ export class Sharing extends SharingBase {
             });
         };
 
+        this.clippyAbortController?.abort();
         const clippyElement = modal.find('button.clippy').get(0);
-        if (clippyElement != null) {
-            this.clippyButton = new ClipboardJS(clippyElement);
-            this.clippyButton.on('success', e => {
-                this.displayTooltip(permalink, 'Link copied to clipboard');
-                e.clearSelection();
-            });
-            this.clippyButton.on('error', _e => {
-                this.displayTooltip(permalink, 'Error copying to clipboard');
-            });
+        const permalinkElement = permalink.get(0);
+        if (clippyElement != null && permalinkElement instanceof HTMLInputElement) {
+            this.clippyAbortController = new AbortController();
+            clippyElement.addEventListener(
+                'click',
+                async () => {
+                    const copied = await Sharing.copyInputToClipboard(permalinkElement);
+                    this.displayTooltip(permalink, copied ? 'Link copied to clipboard' : 'Error copying to clipboard');
+                },
+                {signal: this.clippyAbortController.signal},
+            );
+        } else {
+            this.clippyAbortController = null;
         }
 
         if (currentBind === LinkType.Embed) {
@@ -348,10 +352,8 @@ export class Sharing extends SharingBase {
     }
 
     private onCloseModalPane(): void {
-        if (this.clippyButton) {
-            this.clippyButton.destroy();
-            this.clippyButton = null;
-        }
+        this.clippyAbortController?.abort();
+        this.clippyAbortController = null;
     }
 
     private initButtons(): void {
@@ -545,6 +547,29 @@ export class Sharing extends SharingBase {
 
     private static isNavigatorClipboardAvailable(): boolean {
         return (navigator.clipboard as Clipboard | undefined) !== undefined;
+    }
+
+    private static async copyInputToClipboard(input: HTMLInputElement): Promise<boolean> {
+        if (Sharing.isNavigatorClipboardAvailable()) {
+            try {
+                await navigator.clipboard.writeText(input.value);
+                return true;
+            } catch {
+                return false;
+            }
+        }
+
+        input.select();
+        input.setSelectionRange(0, input.value.length);
+        try {
+            const copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+            if (copied) {
+                window.getSelection()?.removeAllRanges();
+            }
+            return copied;
+        } catch {
+            return false;
+        }
     }
 
     private static updateShares(container: JQuery, url: string): void {
