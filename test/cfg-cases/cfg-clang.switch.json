@@ -1,0 +1,654 @@
+{
+    "asm": [
+        {
+            "text": "run:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        push    r15",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push    r14",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push    rbx",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     eax, esi",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rbx, rdi",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        lea     r14, [rip + .LJTI0_0]",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": [
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 29,
+                        "endCol": 37
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        jmp     .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_7:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        xor     eax, 85",
+            "source": {
+                "file": null,
+                "line": 10,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": ".LBB0_1:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rbx]",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 17
+            },
+            "labels": []
+        },
+        {
+            "text": "        inc     rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        cmp     rcx, 5",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 17
+            },
+            "labels": []
+        },
+        {
+            "text": "        ja      .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        movsxd  rcx, dword ptr [r14 + 4*rcx]",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     rcx, r14",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     rcx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": ".LBB0_4:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movzx   ecx, byte ptr [rbx]",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        inc     rbx",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     eax, ecx",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 35
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_5:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        lea     eax, [rax + 2*rax]",
+            "source": {
+                "file": null,
+                "line": 8,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 8,
+                "column": 31
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_6:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        neg     eax",
+            "source": {
+                "file": null,
+                "line": 9,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 9,
+                "column": 33
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_8:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov     edi, eax",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     r15, rdx",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        call    g@PLT",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rdx, r15",
+            "source": {
+                "file": null,
+                "line": 0,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .LBB0_1",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 35
+            },
+            "labels": [
+                {
+                    "name": ".LBB0_1",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_3:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov     edi, eax",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     rbx",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     r14",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     r15",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     rdx",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": ".LJTI0_0:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        .long   .LBB0_3-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_3",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .long   .LBB0_4-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_4",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .long   .LBB0_5-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_5",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .long   .LBB0_6-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_6",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .long   .LBB0_7-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_7",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .long   .LBB0_8-.LJTI0_0",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_8",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                },
+                {
+                    "name": ".LJTI0_0",
+                    "range": {
+                        "startCol": 25,
+                        "endCol": 33
+                    }
+                }
+            ]
+        },
+        {
+            "text": "",
+            "source": null,
+            "labels": []
+        }
+    ],
+    "cfg": {
+        "run:": {
+            "nodes": [
+                {
+                    "id": "run:",
+                    "label": "run:\n        push    r15\n        push    r14\n        push    rbx\n        mov     eax, esi\n        mov     rbx, rdi\n        lea     r14, [rip + .LJTI0_0]\n        jmp     .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_7:",
+                    "label": ".LBB0_7:\n        xor     eax, 85"
+                },
+                {
+                    "id": ".LBB0_1:",
+                    "label": ".LBB0_1:\n        movzx   ecx, byte ptr [rbx]\n        inc     rbx\n        cmp     rcx, 5\n        ja      .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_1:@15",
+                    "label": ".LBB0_1:@15\n        movsxd  rcx, dword ptr [r14 + 4*rcx]\n        add     rcx, r14\n        jmp     rcx"
+                },
+                {
+                    "id": ".LBB0_4:",
+                    "label": ".LBB0_4:\n        movzx   ecx, byte ptr [rbx]\n        inc     rbx\n        add     eax, ecx\n        jmp     .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_5:",
+                    "label": ".LBB0_5:\n        lea     eax, [rax + 2*rax]\n        jmp     .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_6:",
+                    "label": ".LBB0_6:\n        neg     eax\n        jmp     .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_8:",
+                    "label": ".LBB0_8:\n        mov     edi, eax\n        mov     r15, rdx\n        call    g@PLT\n        mov     rdx, r15\n        jmp     .LBB0_1"
+                },
+                {
+                    "id": ".LBB0_3:",
+                    "label": ".LBB0_3:\n        mov     edi, eax\n        pop     rbx\n        pop     r14\n        pop     r15\n        jmp     rdx"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "run:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_7:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".LBB0_1:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".LBB0_1:",
+                    "to": ".LBB0_1:@15",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_3:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_5:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_6:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_7:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_1:@15",
+                    "to": ".LBB0_8:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_4:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_5:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_6:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_8:",
+                    "to": ".LBB0_1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".LBB0_3:",
+                    "to": "null:",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}

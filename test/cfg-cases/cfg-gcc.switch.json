@@ -1,0 +1,676 @@
+{
+    "asm": [
+        {
+            "text": "\"run\":",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        push    rbp",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rdi",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rbp, rdx",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     edi, esi",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": "        push    rbx",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": "        sub     rsp, 8",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 61
+            },
+            "labels": []
+        },
+        {
+            "text": ".L2:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        lea     rbx, [rcx+1]",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        cmp     BYTE PTR [rcx], 5",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        ja      .L11",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": [
+                {
+                    "name": ".L11",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 21
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        movzx   eax, BYTE PTR [rcx]",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     [QWORD PTR .L5[0+rax*8]]",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": [
+                {
+                    "name": ".L5",
+                    "range": {
+                        "startCol": 28,
+                        "endCol": 31
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L5:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        .quad   .L10",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L10",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 21
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .L9",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L9",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .L8",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L8",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .L7",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L7",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .L6",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L6",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        .quad   .L4",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".L4",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L4:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        call    \"g\"",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     edi, eax",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 27
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 11,
+                "column": 35
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L6:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        xor     edi, 85",
+            "source": {
+                "file": null,
+                "line": 10,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 10,
+                "column": 32
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L7:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        neg     edi",
+            "source": {
+                "file": null,
+                "line": 9,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 9,
+                "column": 33
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L8:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        lea     edi, [rdi+rdi*2]",
+            "source": {
+                "file": null,
+                "line": 8,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 20
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 8,
+                "column": 31
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L9:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movzx   eax, BYTE PTR [rcx+1]",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     rcx, 2",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 31
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     edi, eax",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 25
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 7,
+                "column": 35
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".L10:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        add     rsp, 8",
+            "source": {
+                "file": null,
+                "line": 14,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     rax, rbp",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     rbx",
+            "source": {
+                "file": null,
+                "line": 14,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop     rbp",
+            "source": {
+                "file": null,
+                "line": 14,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     rax",
+            "source": {
+                "file": null,
+                "line": 6,
+                "column": 28
+            },
+            "labels": []
+        },
+        {
+            "text": "\"run.cold\":",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": ".L11:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov     rcx, rbx",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp     .L2",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 9
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        }
+    ],
+    "cfg": {
+        "\"run\":": {
+            "nodes": [
+                {
+                    "id": "\"run\":",
+                    "label": "\"run\":\n        push    rbp\n        mov     rcx, rdi\n        mov     rbp, rdx\n        mov     edi, esi\n        push    rbx\n        sub     rsp, 8"
+                },
+                {
+                    "id": ".L2:",
+                    "label": ".L2:\n        lea     rbx, [rcx+1]\n        cmp     BYTE PTR [rcx], 5\n        ja      .L11"
+                },
+                {
+                    "id": ".L2:@11",
+                    "label": ".L2:@11\n        movzx   eax, BYTE PTR [rcx]\n        jmp     [QWORD PTR .L5[0+rax*8]]"
+                },
+                {
+                    "id": ".L4:",
+                    "label": ".L4:\n        call    \"g\"\n        mov     rcx, rbx\n        mov     edi, eax\n        jmp     .L2"
+                },
+                {
+                    "id": ".L6:",
+                    "label": ".L6:\n        xor     edi, 85\n        mov     rcx, rbx\n        jmp     .L2"
+                },
+                {
+                    "id": ".L7:",
+                    "label": ".L7:\n        neg     edi\n        mov     rcx, rbx\n        jmp     .L2"
+                },
+                {
+                    "id": ".L8:",
+                    "label": ".L8:\n        lea     edi, [rdi+rdi*2]\n        mov     rcx, rbx\n        jmp     .L2"
+                },
+                {
+                    "id": ".L9:",
+                    "label": ".L9:\n        movzx   eax, BYTE PTR [rcx+1]\n        add     rcx, 2\n        add     edi, eax\n        jmp     .L2"
+                },
+                {
+                    "id": ".L10:",
+                    "label": ".L10:\n        add     rsp, 8\n        mov     rax, rbp\n        pop     rbx\n        pop     rbp\n        jmp     rax"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "\"run\":",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L2:",
+                    "to": ".L11:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L2:",
+                    "to": ".L2:@11",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L10:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L9:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L8:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L7:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L6:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L2:@11",
+                    "to": ".L4:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L4:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L6:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L7:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L8:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L9:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L10:",
+                    "to": "null:",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "\"run.cold\":": {
+            "nodes": [
+                {
+                    "id": "\"run.cold\":",
+                    "label": "\"run.cold\":\n"
+                },
+                {
+                    "id": ".L11:",
+                    "label": ".L11:\n        mov     rcx, rbx\n        jmp     .L2"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "\"run.cold\":",
+                    "to": ".L11:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L11:",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
