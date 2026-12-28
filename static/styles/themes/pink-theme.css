@@ -771,14 +771,13 @@ html[data-theme="pink"] {
         border-color: #f22;
         &:before {
             border-color: #f22;
-            background: #f22;
+            background-color: #f22;
         }
         &.info {
             border-color: #3f92ff;
             &:before {
                 border-color: #3f92ff;
-                background: #3f92ff;
-                content: "\f05a";
+                background-color: #3f92ff;
                 color: rgb(20, 21, 22);
             }
         }

@@ -123,4 +123,22 @@ describe('FontAwesome CSS subset', () => {
         expect(css).not.toContain('@font-face');
         expect(css).not.toContain('.woff2');
     });
+
+    it('leaves no FontAwesome font-family or PUA glyph rules in static CSS', () => {
+        const cssFiles: string[] = [];
+        walkFiles(path.join(REPO_ROOT, 'static', 'styles'), cssFiles);
+        const offending: string[] = [];
+        for (const file of cssFiles) {
+            if (!file.endsWith('.css')) continue;
+            const txt = fs.readFileSync(file, 'utf8');
+            const rel = path.relative(REPO_ROOT, file);
+            if (/Font Awesome/i.test(txt)) {
+                offending.push(`Font Awesome font-family (${rel})`);
+            }
+            for (const m of txt.matchAll(/content:\s*["']\\([ef][0-9a-f]{3})["']/gi)) {
+                offending.push(`PUA glyph \\${m[1]} (${rel})`);
+            }
+        }
+        expect(offending).toEqual([]);
+    });
 });
