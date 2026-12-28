@@ -451,12 +451,12 @@ export class Conformance extends Pane<ConformanceViewState> {
                 .then((x: any) => {
                     this.onCompileResponse(compilerEntry, x.result);
                 })
-                .catch(x => {
+                .catch((x: unknown) => {
                     this.onCompileResponse(compilerEntry, {
                         asm: [],
                         code: -1,
                         stdout: [],
-                        stderr: x.error || x.message || x,
+                        stderr: [{text: x instanceof Error ? x.message : String(x)}],
                         timedOut: false,
                     });
                 });
