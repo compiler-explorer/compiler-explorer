@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {LuaCompiler} from '../lib/compilers/lua.js';
@@ -44,6 +44,7 @@ const testLanguages = {
 
 // Obviously-fake paths so nobody mistakes these for real install locations.
 const fakeLuacExe = '/fake/test/lua/bin/luac';
+const fakeLuaExe = '/fake/test/lua/bin/lua';
 
 describe('Lua language definition', () => {
     it('is registered with the expected metadata', () => {
@@ -96,6 +97,22 @@ describe('LuaCompiler', () => {
             '-p',
             '/fake/test/input.lua',
         ]);
+    });
+
+    it('runs scripts with the interpreter without changing the exe that compiles use', async () => {
+        const env = makeCompilationEnvironment({languages: testLanguages, props: {interpreter: fakeLuaExe}});
+        const compiler = new TestLuaCompiler(makeFakeCompilerInfo(info), env);
+        const exesDuringRun: string[] = [];
+        const runExecutable = vi.spyOn(compiler, 'runExecutable').mockImplementation(async () => {
+            exesDuringRun.push(compiler.getInfo().exe);
+            return {code: 0, okToCache: true, stdout: [], stderr: [], timedOut: false, execTime: 0} as any;
+        });
+
+        const key = compiler.getCacheKey('print(1)', [], {}, {}, [], [], []);
+        await compiler.handleInterpreting(key, {args: [], stdin: '', ldPath: [], env: {}});
+
+        expect(runExecutable.mock.calls[0][0]).toBe(fakeLuaExe);
+        expect(exesDuringRun).toEqual([fakeLuacExe]);
     });
 
     it('processAsm parses source line numbers from luac listing format', async () => {

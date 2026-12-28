@@ -84,4 +84,40 @@ describe('PaneRenaming', () => {
     it('still lets the rest of the tab be dragged by touch', () => {
         expect(touchStart('.lm_title').defaultPrevented).toBe(true);
     });
+
+    it('adds a single rename pencil when attached after the tab event has already fired (lazy panes)', () => {
+        const lazyRoot = document.createElement('div');
+        document.body.append(lazyRoot);
+        let capturedContainer: GoldenLayout.Container | undefined;
+        const lazyLayout = new GoldenLayout(
+            {content: [{type: 'component', componentName: 'lazyPane', componentState: {}}]},
+            lazyRoot,
+        );
+        lazyLayout.registerComponentFactoryFunction('lazyPane', (container: GoldenLayout.Container) => {
+            capturedContainer = container;
+            return {};
+        });
+        lazyLayout.init();
+        try {
+            expect(lazyRoot.querySelectorAll('.lm_modify_tab_title')).toHaveLength(0);
+            expect(capturedContainer?.tab).toBeDefined();
+
+            const pane = {
+                container: capturedContainer,
+                alertSystem: {enterSomething},
+                updateTitle: vi.fn(),
+                getPaneName: () => 'Lazy Pane',
+            };
+            new PaneRenaming(pane, {}, {} as Hub);
+            new PaneRenaming(pane, {}, {} as Hub);
+
+            const pencils = lazyRoot.querySelectorAll<HTMLElement>('.lm_modify_tab_title');
+            expect(pencils).toHaveLength(1);
+            pencils[0].click();
+            expect(enterSomething).toHaveBeenCalledTimes(1);
+        } finally {
+            lazyLayout.destroy();
+            lazyRoot.remove();
+        }
+    });
 });
