@@ -25,7 +25,8 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {asyncPaneRegistry, Hub} from '../hub.js';
+import {Hub} from '../hub.js';
+import {lazyPaneDefinitions, lazyPaneNames} from '../lazy-panes.js';
 import {MultifileFile, MultifileService} from '../multifile-service.js';
 import {Tree} from '../panes/tree.js';
 import {Alert} from '../widgets/alert.js';
@@ -191,7 +192,22 @@ function fakeContainer(isInitialised = true) {
 describe('Hub async panes', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it('holds undefer and initialised until all initial async panes finish loading', async () => {
+    it('automatically registers GoldenLayout factories for every declared lazy pane', () => {
+        const registered = new Set<string>();
+        const layout = {
+            registerComponentFactoryFunction: (name: string) => registered.add(name),
+            on: () => {},
+            eventHub: {on: () => {}, emit: () => {}},
+        };
+
+        new Hub(layout as any, undefined, 'c++');
+
+        for (const name of lazyPaneNames) {
+            expect(registered.has(name), `missing factory for ${name}`).toBe(true);
+        }
+    });
+
+    it('holds undefer and initialised until initial compile-blocking async panes finish loading', async () => {
         const factories: Record<string, (c: any, s: any) => any> = {};
         const events: string[] = [];
         const handlers: Record<string, {fn: (...args: any[]) => void; ctx: unknown}[]> = {};
@@ -216,11 +232,8 @@ describe('Hub async panes', () => {
 
         const astLoad = deferred<any>();
         const optLoad = deferred<any>();
-        vi.spyOn(asyncPaneRegistry, 'load').mockImplementation(key => {
-            if (key === 'ast') return astLoad.promise;
-            if (key === 'opt') return optLoad.promise;
-            throw new Error(`unexpected key: ${key}`);
-        });
+        vi.spyOn(lazyPaneDefinitions.ast.loader, 'load').mockReturnValue(astLoad.promise);
+        vi.spyOn(lazyPaneDefinitions.opt.loader, 'load').mockReturnValue(optLoad.promise);
 
         const hub = new Hub(layout as any, undefined, 'c++');
         hub.initLayout();
@@ -258,6 +271,33 @@ describe('Hub async panes', () => {
         expect(events).toEqual(['astViewOpened', 'optViewOpened', 'initialised']);
     });
 
+    it('does not block initLayout for non-compile-blocking lazy panes like conformance', () => {
+        const factories: Record<string, (c: any, s: any) => any> = {};
+        const events: string[] = [];
+        const layout = {
+            registerComponentFactoryFunction: (name: string, fn: (c: any, s: any) => any) => {
+                factories[name] = fn;
+            },
+            on: () => {},
+            init: () => {
+                factories['conformance'](fakeContainer(), {editorid: 1, treeid: 0, langId: 'c++', source: ''});
+            },
+            eventHub: {
+                on: () => {},
+                emit: (event: string) => events.push(event),
+            },
+        };
+
+        const conformanceLoad = deferred<any>();
+        vi.spyOn(lazyPaneDefinitions.conformance.loader, 'load').mockReturnValue(conformanceLoad.promise);
+
+        const hub = new Hub(layout as any, undefined, 'c++');
+        hub.initLayout();
+
+        expect(hub.deferred).toBe(false);
+        expect(events).toEqual(['initialised']);
+    });
+
     it('still finishes initLayout when an initial async pane fails or closes while loading', async () => {
         const factories: Record<string, (c: any, s: any) => any> = {};
         const events: string[] = [];
@@ -278,11 +318,8 @@ describe('Hub async panes', () => {
         };
 
         const cfgLoad = deferred<any>();
-        vi.spyOn(asyncPaneRegistry, 'load').mockImplementation(key => {
-            if (key === 'ast') return Promise.reject(new Error('network error'));
-            if (key === 'cfg') return cfgLoad.promise;
-            throw new Error(`unexpected key: ${key}`);
-        });
+        vi.spyOn(lazyPaneDefinitions.ast.loader, 'load').mockRejectedValue(new Error('network error'));
+        vi.spyOn(lazyPaneDefinitions.cfg.loader, 'load').mockReturnValue(cfgLoad.promise);
 
         const hub = new Hub(layout as any, undefined, 'c++');
         hub.initLayout();
@@ -308,11 +345,11 @@ describe('Hub async panes', () => {
         }
 
         const loadSpy = vi
-            .spyOn(asyncPaneRegistry, 'load')
+            .spyOn(lazyPaneDefinitions.ast.loader, 'load')
             .mockRejectedValueOnce(new Error('ChunkLoadError'))
             .mockResolvedValueOnce(FakeAstPane as any);
 
-        hub.astViewFactory(container as any, {id: 7});
+        hub.createLazyPane('ast', container as any, {id: 7});
         await new Promise(resolve => setTimeout(resolve, 0));
 
         const errorEl = container.getElement().find('.async-pane-error');

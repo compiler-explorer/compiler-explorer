@@ -27,6 +27,8 @@ html(lang="en")
     script
       | (function () {
       |   var themeStylesheets = {
+      |     'default': !{JSON.stringify(require("theme-default.css"))},
+      |     'dark': !{JSON.stringify(require("theme-dark.css"))},
       |     'one-dark': !{JSON.stringify(require("theme-one-dark.css"))},
       |     'pink': !{JSON.stringify(require("theme-pink.css"))}
       |   };

@@ -27,7 +27,7 @@ import $ from 'jquery';
 import {editor} from 'monaco-editor';
 
 import {isString} from '../shared/common-utils.js';
-import {defineLazyRegistry} from './lazy.js';
+import {defineLazyLoader, defineLazyRegistry} from './lazy.js';
 import {options} from './options.js';
 import {SiteSettings} from './settings.js';
 
@@ -565,13 +565,76 @@ editor.defineTheme('ce-one-dark', {
 // context menus in an editor's container, outside `.monaco-editor`.
 editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
 
-export const lazyThemeStylesheets = defineLazyRegistry<'one-dark' | 'pink', unknown>({
+export type ThemeStylesheetKey = 'default' | 'dark' | 'one-dark' | 'pink';
+
+/**
+ * Per-theme CSS chunks emitted for views/_layout.pug to load only the user's active theme in <head>.
+ */
+export const themeStylesheets = defineLazyRegistry<ThemeStylesheetKey, unknown>({
+    default: () => import(/* webpackChunkName: "theme-default" */ './styles/themes/default-theme.css'),
+    dark: () => import(/* webpackChunkName: "theme-dark" */ './styles/themes/dark-theme.css'),
     'one-dark': () => import(/* webpackChunkName: "theme-one-dark" */ './styles/themes/one-dark-theme.css'),
     pink: () => import(/* webpackChunkName: "theme-pink" */ './styles/themes/pink-theme.css'),
 });
 
+/**
+ * Single batched stylesheet containing all themes, deferred until after first content so switching
+ * themes never triggers a flash of unstyled content.
+ */
+export const allThemesStylesheet = defineLazyLoader(
+    () => import(/* webpackChunkName: "themes-all" */ './styles/themes/all-themes.css'),
+);
+
+function scheduleAfterFirstContent(callback: () => void): () => void {
+    let idleId: number | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let loadHandler: (() => void) | undefined;
+
+    const scheduleIdle = () => {
+        if (typeof window.requestIdleCallback === 'function') {
+            idleId = window.requestIdleCallback(
+                () => {
+                    idleId = undefined;
+                    callback();
+                },
+                {timeout: 2000},
+            );
+        } else {
+            timeoutId = setTimeout(() => {
+                timeoutId = undefined;
+                callback();
+            }, 0);
+        }
+    };
+
+    if (typeof document === 'undefined' || document.readyState === 'complete') {
+        scheduleIdle();
+    } else {
+        loadHandler = () => {
+            loadHandler = undefined;
+            scheduleIdle();
+        };
+        window.addEventListener('load', loadHandler, {once: true});
+    }
+
+    return () => {
+        if (loadHandler) {
+            window.removeEventListener('load', loadHandler);
+            loadHandler = undefined;
+        }
+        if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+            window.cancelIdleCallback(idleId);
+            idleId = undefined;
+        }
+        if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+            timeoutId = undefined;
+        }
+    };
+}
+
 function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmitter): void {
-    if (!lazyThemeStylesheets.has(themePath) || lazyThemeStylesheets.isLoaded(themePath)) return;
+    if (!themeStylesheets.has(themePath) || allThemesStylesheet.isLoaded()) return;
     const preloaded = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][data-ce-theme="${themePath}"]`);
     if (preloaded) {
         if (preloaded.sheet) return;
@@ -586,8 +649,8 @@ function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmit
             'error',
             () => {
                 preloaded.remove();
-                void lazyThemeStylesheets
-                    .load(themePath)
+                void allThemesStylesheet
+                    .load()
                     .then(() => {
                         eventHub.emit('resize');
                     })
@@ -597,8 +660,8 @@ function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmit
         );
         return;
     }
-    void lazyThemeStylesheets
-        .load(themePath)
+    void allThemesStylesheet
+        .load()
         .then(() => {
             eventHub.emit('resize');
         })
@@ -610,6 +673,7 @@ export class Themer {
     private isSystemTheme = false;
     private disposed = false;
     private systemColorSchemeQuery: MediaQueryList | null = null;
+    private cancelDeferredPreload: (() => void) | null = null;
     private readonly onSystemColorSchemeChange = () => {
         if (this.isSystemTheme) {
             this.setTheme(themes.system);
@@ -632,6 +696,15 @@ export class Themer {
         }
 
         this.onSettingsChange(initialSettings);
+
+        if (!allThemesStylesheet.isLoaded()) {
+            this.cancelDeferredPreload = scheduleAfterFirstContent(() => {
+                this.cancelDeferredPreload = null;
+                if (!this.disposed) {
+                    allThemesStylesheet.preload();
+                }
+            });
+        }
 
         this.eventHub.on('settingsChange', this.onSettingsChangeHandler, this);
         this.eventHub.on('requestTheme', this.onRequestTheme, this);
@@ -661,6 +734,8 @@ export class Themer {
     public dispose() {
         if (this.disposed) return;
         this.disposed = true;
+        this.cancelDeferredPreload?.();
+        this.cancelDeferredPreload = null;
         this.systemColorSchemeQuery?.removeEventListener?.('change', this.onSystemColorSchemeChange);
         this.systemColorSchemeQuery = null;
         this.eventHub.off('settingsChange', this.onSettingsChangeHandler, this);

@@ -156,6 +156,13 @@ export default {
                     chunks: chunk => chunk.name === 'main' || chunk.name === 'noscript',
                     priority: -10,
                 },
+                default: {
+                    minChunks: 2,
+                    priority: -20,
+                    reuseExistingChunk: true,
+                    // Keep standalone per-theme CSS chunks and the batched themes-all chunk self-contained.
+                    test: module => module.type !== 'css/mini-extract',
+                },
             },
         },
         moduleIds: 'deterministic',

@@ -190,15 +190,35 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         });
     });
 
-    it('loads async theme CSS chunks on demand when switching to one-dark and pink', () => {
-        setupAndWaitForCompilation();
+    it('loads the active theme stylesheet in head and batches remaining themes in one deferred CSS file', () => {
         const loadedCss: string[] = [];
         cy.intercept('GET', '**/*.css', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedCss.push(req.url);
             });
         });
+
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({theme: 'default'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        let countBeforeSwitch = 0;
+        cy.get('head link[rel="stylesheet"][data-ce-theme="default"]').should('exist');
+        cy.wrap(null, {timeout: 10_000})
+            .should(() => {
+                expect(
+                    loadedCss.some(url => /themes-all\./.test(url)),
+                    'deferred batched themes-all CSS chunk loaded after first content',
+                ).to.be.true;
+            })
+            .then(() => {
+                countBeforeSwitch = loadedCss.length;
+            });
 
         openSettingsModal();
         cy.get('#settings select.theme').select('onedark');
@@ -209,7 +229,7 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         cy.get('#settings.show').should('not.exist');
 
         cy.wrap(null).should(() => {
-            expect(loadedCss.length, 'async theme CSS chunks fetched').to.be.at.least(2);
+            expect(loadedCss.length, 'no extra CSS requests needed when switching themes').to.equal(countBeforeSwitch);
         });
     });
 

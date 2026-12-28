@@ -30,7 +30,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Compiler} from '../panes/compiler.js';
 import {Executor} from '../panes/executor.js';
 import {SiteSettings} from '../settings.js';
-import {lazyThemeStylesheets, Themer, themes} from '../themes.js';
+import {allThemesStylesheet, Themer, themes} from '../themes.js';
 
 function makeEventHub() {
     const on = vi.fn();
@@ -143,17 +143,73 @@ describe('Themer', () => {
         expect(off).toHaveBeenCalledWith('requestTheme', requestThemeCall?.[1], themer);
     });
 
-    it('skips lazy theme chunk load when _layout.pug already loaded the theme stylesheet', () => {
-        const loadSpy = vi.spyOn(lazyThemeStylesheets, 'load').mockResolvedValue({});
+    it('skips eager theme bundle load when _layout.pug already loaded the active theme, then defers all-themes preload', () => {
+        vi.useFakeTimers();
+        try {
+            const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+            const preloadSpy = vi.spyOn(allThemesStylesheet, 'preload').mockImplementation(() => {});
+            vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.setAttribute('data-ce-theme', 'one-dark');
+            Object.defineProperty(link, 'sheet', {value: {}, configurable: true});
+            document.head.append(link);
+            try {
+                const {eventHub} = makeEventHub();
+                const themer = new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
+                expect(loadSpy).not.toHaveBeenCalled();
+                expect(preloadSpy).not.toHaveBeenCalled();
+
+                vi.runAllTimers();
+                expect(preloadSpy).toHaveBeenCalledTimes(1);
+                themer.dispose();
+            } finally {
+                link.remove();
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('cancels deferred all-themes preload when disposed before idle callback fires', () => {
+        vi.useFakeTimers();
+        try {
+            vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+            const preloadSpy = vi.spyOn(allThemesStylesheet, 'preload').mockImplementation(() => {});
+            vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+            const {eventHub} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
+            themer.dispose();
+
+            vi.runAllTimers();
+            expect(preloadSpy).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('loads the batched all-themes stylesheet immediately if switching themes before deferred preload finishes', async () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.setAttribute('data-ce-theme', 'one-dark');
+        link.setAttribute('data-ce-theme', 'default');
         Object.defineProperty(link, 'sheet', {value: {}, configurable: true});
         document.head.append(link);
         try {
-            const {eventHub} = makeEventHub();
-            new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
+            const {eventHub, emit} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
             expect(loadSpy).not.toHaveBeenCalled();
+
+            themer.setTheme(themes.pink);
+            await Promise.resolve();
+
+            expect(loadSpy).toHaveBeenCalledTimes(1);
+            expect(emit).toHaveBeenCalledWith('resize');
+            themer.dispose();
         } finally {
             link.remove();
         }
