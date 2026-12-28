@@ -24,10 +24,13 @@
 
 // Explicit Monaco Editor feature & language registration (replaces monaco-editor-webpack-plugin).
 // Omitted features: inlineCompletions, colorPicker, stickyScroll, dropOrPasteInto, inlayHints,
-// unicodeHighlighter, parameterHints, quickOutline, semanticTokens, linkedEditing, diffEditorBreadcrumbs,
-// inspectTokens, middleScroll, floatingMenu, inPlaceReplace, sectionHeaders, gpu, anchorSelect,
-// placeholderText, iPadShowKeyboard, unusualLineTerminators, quickHelp, insertFinalNewLine,
-// toggleHighContrast, gotoSymbol, referenceSearch, rename, documentSymbols, inlineProgress.
+// semanticTokens, linkedEditing, diffEditorBreadcrumbs, inspectTokens, middleScroll, floatingMenu,
+// inPlaceReplace, sectionHeaders, gpu, anchorSelect, placeholderText, iPadShowKeyboard,
+// unusualLineTerminators, quickHelp, insertFinalNewLine, toggleHighContrast, documentSymbols,
+// inlineProgress.
+
+// features/suggest/register only registers suggestInlineCompletions; SuggestController is needed for Ctrl+Space / autocomplete.
+import 'monaco-editor/editor/contrib/suggest/browser/suggestController';
 
 import 'monaco-editor/features/bracketMatching/register';
 import 'monaco-editor/features/caretOperations/register';
@@ -46,6 +49,7 @@ import 'monaco-editor/features/fontZoom/register';
 import 'monaco-editor/features/format/register';
 import 'monaco-editor/features/gotoError/register';
 import 'monaco-editor/features/gotoLine/register';
+import 'monaco-editor/features/gotoSymbol/register';
 import 'monaco-editor/features/hover/register';
 import 'monaco-editor/features/indentation/register';
 import 'monaco-editor/features/lineSelection/register';
@@ -53,13 +57,18 @@ import 'monaco-editor/features/linesOperations/register';
 import 'monaco-editor/features/links/register';
 import 'monaco-editor/features/longLinesHelper/register';
 import 'monaco-editor/features/multicursor/register';
+import 'monaco-editor/features/parameterHints/register';
 import 'monaco-editor/features/quickCommand/register';
+import 'monaco-editor/features/quickOutline/register';
 import 'monaco-editor/features/readOnlyMessage/register';
+import 'monaco-editor/features/referenceSearch/register';
+import 'monaco-editor/features/rename/register';
 import 'monaco-editor/features/smartSelect/register';
 import 'monaco-editor/features/snippet/register';
 import 'monaco-editor/features/suggest/register';
 import 'monaco-editor/features/toggleTabFocusMode/register';
 import 'monaco-editor/features/tokenization/register';
+import 'monaco-editor/features/unicodeHighlighter/register';
 import 'monaco-editor/features/wordHighlighter/register';
 import 'monaco-editor/features/wordOperations/register';
 import 'monaco-editor/features/wordPartOperations/register';

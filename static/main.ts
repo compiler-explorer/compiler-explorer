@@ -711,7 +711,7 @@ async function start() {
         [layout, hub, themer, settings] = initializeLayout(defaultConfig, root);
     }
 
-    setSentryLayout(layout);
+    setSentryLayout(layout, settings.allowStoreCodeDebug);
 
     if (hub.hasTree()) {
         $('#add-tree').prop('disabled', true);

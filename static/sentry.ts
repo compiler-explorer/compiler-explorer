@@ -27,6 +27,7 @@ import type GoldenLayout from 'golden-layout';
 
 import {defineLazyLoader} from './lazy.js';
 import {options} from './options.js';
+import type {SiteSettings} from './settings.js';
 
 export const sentryRuntimeLoader = defineLazyLoader(() => import('./sentry-runtime.js'));
 
@@ -48,14 +49,22 @@ function removeEarlyListeners() {
     window.removeEventListener('unhandledrejection', onEarlyRejection);
 }
 
-export function setSentryLayout(layout: GoldenLayout) {
+export function setSentryLayout(layout: GoldenLayout, initialAllowSendCode = false) {
     if (!options.statusTrackingEnabled || !options.sentryDsn) return;
+    let allowSendCode = initialAllowSendCode;
+    const onSettingsChange = (newSettings: SiteSettings) => {
+        allowSendCode = newSettings.allowStoreCodeDebug;
+    };
+    layout.eventHub.on('settingsChange', onSettingsChange);
     void sentryRuntimeLoader
         .load()
         .then(runtime => {
-            runtime.attachSentryLayout(layout);
+            layout.eventHub.off('settingsChange', onSettingsChange);
+            runtime.attachSentryLayout(layout, allowSendCode);
         })
-        .catch(() => {});
+        .catch(() => {
+            layout.eventHub.off('settingsChange', onSettingsChange);
+        });
 }
 
 export function SetupSentry() {

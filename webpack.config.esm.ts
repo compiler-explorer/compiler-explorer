@@ -53,7 +53,7 @@ const hasGit = fs.existsSync(path.resolve(__dirname, '.git'));
 const plugins: Webpack.WebpackPluginInstance[] = [
     new MiniCssExtractPlugin({
         filename: isDev ? '[name].css' : '[name].[contenthash].css',
-        chunkFilename: isDev ? '[name].chunk.css' : '[name].[contenthash].css',
+        chunkFilename: isDev ? '[name].css' : '[name].[contenthash].css',
     }),
     new WebpackManifestPlugin({
         fileName: path.resolve(manifestPath, 'manifest.json'),
@@ -162,6 +162,13 @@ export default {
                     name: 'vendor',
                     chunks: chunk => chunk.name === 'main' || chunk.name === 'noscript',
                     priority: -10,
+                },
+                default: {
+                    minChunks: 2,
+                    priority: -20,
+                    reuseExistingChunk: true,
+                    // Keep standalone per-theme CSS chunks and the batched themes-all chunk self-contained.
+                    test: module => module.type !== 'css/mini-extract',
                 },
             },
         },

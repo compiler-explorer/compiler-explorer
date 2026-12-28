@@ -35,8 +35,9 @@ let layout: GoldenLayout | undefined;
 let allowSendCode = false;
 let initialised = false;
 
-export function attachSentryLayout(l: GoldenLayout) {
+export function attachSentryLayout(l: GoldenLayout, initialAllowSendCode = false) {
     layout = l;
+    allowSendCode = initialAllowSendCode;
     layout.eventHub.on('settingsChange', (newSettings: SiteSettings) => {
         allowSendCode = newSettings.allowStoreCodeDebug;
     });

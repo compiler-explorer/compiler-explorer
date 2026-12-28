@@ -1,3 +1,5 @@
+@import "./goldenlayout-light.css";
+
 html[data-theme="default"] {
     /*
  * replace low res golden-layout icons with svg recreations to improve high DPI displays

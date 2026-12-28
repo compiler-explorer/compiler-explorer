@@ -70,10 +70,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             editor.focus();
             editor.trigger('test', 'actions.find', {});
         });
-        sourceEditor()
-            .find('.find-widget.visible textarea[aria-label="Find"]')
-            .should('exist')
-            .type('alpha', {force: true});
+        sourceEditor().find('.find-widget.visible [aria-label="Find"]').should('exist').type('alpha', {force: true});
         sourceEditor().find('.find-widget .matchesCount').should('contain.text', 'of 3');
     });
 
@@ -126,6 +123,126 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
         });
         sourceEditor().find('.view-line').should('have.length.at.least', 5);
     });
+
+    it('highlights lookalike and invisible Unicode characters', () => {
+        waitForEditors();
+        // Cyrillic small letter 'а' (U+0430) and zero-width space (U+200B)
+        setMonacoEditorContent('int \u0430 = 1;\nint b\u200b = 2;\n');
+        sourceEditor().find('.unicode-highlight').should('have.length.at.least', 2);
+    });
+
+    it('opens autocomplete suggestions on Ctrl+Space', () => {
+        waitForEditors();
+        setMonacoEditorContent('int customAutocompleteSymbol = 1;\nint x = custom\n');
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 2, column: 15});
+            editor.focus();
+        });
+        cy.focused().type('{ctrl} ', {force: true});
+        cy.get('.suggest-widget.visible').should('contain.text', 'customAutocompleteSymbol');
+        cy.get('body').type('{esc}');
+    });
+
+    it('supports TypeScript completions, parameter hints, go to definition, quick outline, references, and rename', () => {
+        waitForEditors();
+        const tsSource = [
+            'function addNumbers(firstArg: number, secondArg: number): number {',
+            '    return firstArg + secondArg;',
+            '}',
+            'const total = addNumbers(1, 2);',
+            'const doubled = total * 2;',
+            'const root = Math.sq',
+        ].join('\n');
+
+        // Wait for tsMode.js to register providers and ts.worker.js to finish its initial typecheck
+        // (`Math.sq` produces a 'typescript' diagnostic marker once the worker is ready).
+        cy.window({timeout: 15_000}).then(
+            (win: Cypress.AUTWindow) =>
+                new Cypress.Promise<void>(resolve => {
+                    const editor = win.monaco.editor.getEditors()[0];
+                    const model = editor.getModel()!;
+                    const isWorkerReady = () =>
+                        win.monaco.editor.getModelMarkers({resource: model.uri, owner: 'typescript'}).length > 0;
+                    const disposable = win.monaco.editor.onDidChangeMarkers(() => {
+                        if (isWorkerReady()) {
+                            disposable.dispose();
+                            resolve();
+                        }
+                    });
+                    win.monaco.editor.setModelLanguage(model, 'typescript');
+                    model.setValue(tsSource);
+                    if (isWorkerReady()) {
+                        disposable.dispose();
+                        resolve();
+                    }
+                }),
+        );
+
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 6, column: 21});
+            editor.focus();
+            editor.trigger('test', 'editor.action.triggerSuggest', {});
+        });
+        cy.get('.suggest-widget.visible', {timeout: 15_000}).should('contain.text', 'sqrt');
+        cy.get('body').type('{esc}');
+
+        // Parameter hints inside addNumbers(1, 2)
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 26});
+            editor.focus();
+            editor.trigger('test', 'editor.action.triggerParameterHints', {});
+        });
+        cy.get('.parameter-hints-widget.visible', {timeout: 15_000}).should('contain.text', 'firstArg: number');
+        cy.get('body').type('{esc}');
+
+        // Go to Definition from addNumbers call on line 4 to declaration on line 1
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 18});
+            editor.focus();
+            editor.trigger('test', 'editor.action.revealDefinition', {});
+        });
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            expect(editor.getPosition()?.lineNumber, 'jumped to addNumbers definition').to.equal(1);
+        });
+
+        // Quick Outline / Go to Symbol
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.trigger('test', 'editor.action.quickOutline', {});
+        });
+        cy.get('.quick-input-widget:visible', {timeout: 15_000}).should('contain.text', 'addNumbers');
+        cy.get('body').type('{esc}');
+
+        // Find References on addNumbers
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 1, column: 12});
+            editor.focus();
+            editor.trigger('test', 'editor.action.referenceSearch.trigger', {});
+        });
+        cy.get('.reference-zone-widget', {timeout: 15_000}).should('be.visible').and('contain.text', 'addNumbers');
+        cy.get('body').type('{esc}');
+
+        // Rename Symbol on total — apply rename end-to-end and verify both declaration and usage update
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 8});
+            editor.focus();
+            editor.trigger('test', 'editor.action.rename', {});
+        });
+        cy.focused({timeout: 15_000}).should('have.value', 'total').type('{selectall}sumTotal{enter}');
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const value = win.monaco.editor.getEditors()[0].getModel()!.getValue();
+            expect(value, 'renamed total declaration').to.include('const sumTotal = addNumbers(1, 2);');
+            expect(value, 'renamed total reference').to.include('const doubled = sumTotal * 2;');
+        });
+    });
 });
 
 describe('Lazy-loaded JS and CSS chunks', () => {
@@ -141,6 +258,9 @@ describe('Lazy-loaded JS and CSS chunks', () => {
 
         openDiffView();
         openConformanceView();
+
+        cy.get('.lm_tab:contains("Diff") .lm_modify_tab_title').should('exist');
+        cy.get('.lm_tab:contains("Conformance") .lm_modify_tab_title').should('exist');
 
         cy.wrap(null).should(() => {
             expect(loadedJs.length, 'async pane JS chunks fetched').to.be.greaterThan(0);
@@ -180,15 +300,40 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         });
     });
 
-    it('loads async theme CSS chunks on demand when switching to one-dark and pink', () => {
-        setupAndWaitForCompilation();
+    it('loads the active theme stylesheet in head and batches remaining themes in one deferred CSS file', () => {
         const loadedCss: string[] = [];
         cy.intercept('GET', '**/*.css', req => {
             req.on('response', res => {
-                expect(res.statusCode).to.equal(200);
+                expect(res.statusCode).to.be.oneOf([200, 304]);
                 loadedCss.push(req.url);
             });
         });
+
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({theme: 'default'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        let countBeforeSwitch = 0;
+        cy.get('head link[rel="stylesheet"][data-ce-theme="default"]').should('exist');
+        cy.get('head link[rel="stylesheet"][data-ce-theme="all"]', {timeout: 10_000}).should(
+            'have.attr',
+            'media',
+            'all',
+        );
+        cy.wrap(null, {timeout: 10_000})
+            .should(() => {
+                expect(
+                    loadedCss.some(url => /themes-all\./.test(url)),
+                    'deferred batched themes-all CSS chunk loaded after first content',
+                ).to.be.true;
+            })
+            .then(() => {
+                countBeforeSwitch = loadedCss.length;
+            });
 
         openSettingsModal();
         cy.get('#settings select.theme').select('onedark');
@@ -199,8 +344,21 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         cy.get('#settings.show').should('not.exist');
 
         cy.wrap(null).should(() => {
-            expect(loadedCss.length, 'async theme CSS chunks fetched').to.be.at.least(2);
+            expect(loadedCss.length, 'no extra CSS requests needed when switching themes').to.equal(countBeforeSwitch);
         });
+    });
+
+    it('loads the saved one-dark stylesheet immediately in head without waiting for main.js', () => {
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({theme: 'onedark'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        cy.get('head link[rel="stylesheet"][data-ce-theme="one-dark"]').should('exist');
+        cy.get('body').should('have.css', 'background-color', 'rgb(40, 44, 52)');
     });
 
     it('loads the changelog document lazily when clicking Changelog', () => {

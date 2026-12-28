@@ -27,10 +27,17 @@ html(lang="en")
     //- partially apply theme as soon as possible to minimize the page load flashbang duration when using dark theme
     script
       | (function () {
+      |   var themeStylesheets = {
+      |     'default': !{JSON.stringify(require("theme-default.css"))},
+      |     'dark': !{JSON.stringify(require("theme-dark.css"))},
+      |     'one-dark': !{JSON.stringify(require("theme-one-dark.css"))},
+      |     'pink': !{JSON.stringify(require("theme-pink.css"))}
+      |   };
+      |   var theme;
       |   try {
       |     var settings = window.localStorage.getItem("!{localStoragePrefix}settings") || '{}';
       |     var embedTheme = !{embedded ? "new URLSearchParams(window.location.search).get('theme')" : 'null'};
-      |     var theme = embedTheme !== null ? embedTheme : JSON.parse(settings).theme || 'system';
+      |     theme = embedTheme !== null ? embedTheme : JSON.parse(settings).theme || 'system';
       |     if (theme === 'system') {
       |       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       |         theme = 'dark';
@@ -47,13 +54,15 @@ html(lang="en")
       |     if (['default', 'dark', 'pink', 'one-dark'].indexOf(theme) === -1) {
       |       theme = 'default';
       |     }
-      |     document.documentElement.setAttribute('data-theme', theme);
-      |
       |   } catch (e) {
-      |     var fallback = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
-      |     document.documentElement.setAttribute('data-theme', fallback);
+      |     theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
+      |   }
+      |   document.documentElement.setAttribute('data-theme', theme);
+      |   if (themeStylesheets[theme]) {
+      |     document.write('<link rel="stylesheet" href="' + themeStylesheets[theme] + '" data-ce-theme="' + theme + '">');
       |   }
       | })();
+    link(href=require("themes-all.css") rel="stylesheet" media="print" fetchpriority="low" data-ce-theme="all")
 
   body(class=extraBodyClass)
     block content
