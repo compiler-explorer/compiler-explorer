@@ -445,7 +445,7 @@ export class Benchmark extends Executor {
             this.otherPanes.set(id, {id, ...label});
             this.eventHub.emit('resendExecution', id);
         }
-        if (this.otherPanes.get(id)?.result) this.redraw();
+        if (id === this.comparePane || this.otherPanes.get(id)?.result) this.redraw();
     }
 
     private onOtherResult(

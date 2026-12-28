@@ -85,6 +85,16 @@ describe('What a benchmark pane calls the panes it compares', () => {
         expect(pane.otherPanes.size).toBe(0);
     });
 
+    it('shows the new compiler of the pane it is compared with, also before that has run', () => {
+        const {pane, picks} = paneBesideAnother();
+        picks('-O0');
+        picks('-O2');
+        expect(pane.redraw).not.toHaveBeenCalled();
+        pane.comparePane = 2;
+        picks('-O3');
+        expect(pane.redraw).toHaveBeenCalled();
+    });
+
     it('asks who the others are when any pane is renamed, as nothing says which one', () => {
         const {pane} = paneBesideAnother();
         const heard: Record<string, () => void> = {};
