@@ -91,6 +91,7 @@ describe('nvcpp tests', () => {
             {name: 'explicit -gpu=cc80,keep', userOptions: ['-cuda', '-gpu=cc80,keep']},
             {name: 'explicit -gpu=nokeep', userOptions: ['-cuda', '-gpu=nokeep']},
             {name: 'explicit -gpu=cc80,nokeep', userOptions: ['-cuda', '-gpu=cc80,nokeep']},
+            {name: 'separate -gpu=cc80 and -gpu=nokeep', userOptions: ['-cuda', '-gpu=cc80', '-gpu=nokeep']},
         ])('does not add -gpu=keep for $name', ({userOptions}) => {
             const nvcpp = makeNvcpp();
             expect(nvcpp.optionsForFilter(asmFilters, 'output.s', userOptions)).not.toContain('-gpu=keep');
@@ -107,6 +108,10 @@ describe('nvcpp tests', () => {
             {name: '-acc=noautopar (defaults to gpu)', userOptions: ['-acc=noautopar']},
             {name: '-acc=host overridden by -acc=gpu', userOptions: ['-acc=host', '-acc=gpu']},
             {name: '-acc=host overridden by bare -acc', userOptions: ['-acc=host', '-acc']},
+            {
+                name: '-acc=host reset by -noacc then -acc=verystrict',
+                userOptions: ['-acc=host', '-noacc', '-acc=verystrict'],
+            },
             {name: '-mp=gpu', userOptions: ['-mp=gpu']},
             {name: '-mp=gpu,ompt', userOptions: ['-mp=gpu,ompt']},
             {name: '-mp=ompt,gpu', userOptions: ['-mp=ompt,gpu']},
