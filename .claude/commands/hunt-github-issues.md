@@ -40,7 +40,7 @@ Let me choose which issue to investigate.
 - Think hard about the root cause - don't just paper over symptoms
 
 ## Step 5: Implementation
-- Follow CLAUDE.md guidelines for defensive programming and code style
+- Follow AGENTS.md guidelines for defensive programming and code style
 - Write tests where possible; don't overcomplicate code. Ask the user if unsure
 - If the issue relates to UI, ask the user for help with testing manually
 - Do not assume your changes fix the issue until positively confirmed by the user
