@@ -4339,7 +4339,7 @@ export class BaseCompiler {
                         this.compiler.instructionSet === 'llvm' ||
                         (options && this.isOutputLikelyLlvmIr(options)) ||
                         this.llvmIr.isLlvmIr(result.asm);
-                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
+                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr);
                 }
             }
 

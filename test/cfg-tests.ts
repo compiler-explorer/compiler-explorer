@@ -291,21 +291,6 @@ describe('Cfg test cases', () => {
         }
     });
 
-    describe('python', () => {
-        const pythonCompilerInfo = makeFakeCompilerInfo({
-            instructionSet: 'python',
-            group: 'python3',
-            version: 'Python 3.12.1',
-            compilerType: 'python',
-        });
-
-        for (const filename of files.filter(x => x.includes('python'))) {
-            it(filename, async () => {
-                await DoCfgTest('python', path.join(testcasespath, filename), false, pythonCompilerInfo);
-            });
-        }
-    });
-
     describe('xtensa', () => {
         // instructionSet is a real value, group/version/compilerType just need to be distinct from others
         const xtensaCompilerInfo = makeFakeCompilerInfo({
@@ -620,13 +605,208 @@ describe('Cfg test cases', () => {
             );
         }
 
-        it.each<InstructionSet>(['beam', 'dex', 'hook', 'java', 'mpy', 'perl', 'ptx', 'sass', 'spirv'])(
+        it.each<InstructionSet>(['beam', 'dex', 'hook', 'java', 'mpy', 'perl', 'ptx', 'python', 'sass', 'spirv'])(
             'finds no functions in an error message for %s',
             async instructionSet => {
                 expect(await getCfgs(instructionSet, '<Compilation failed>')).toEqual({});
                 expect(await getCfgs(instructionSet, '')).toEqual({});
             },
         );
+
+        describe('python', () => {
+            async function getPythonCfg(name: string, body: string) {
+                const header = `Disassembly of <code object ${name} at 0x7f3a5c0d2e10, file "example.py", line 1>:`;
+                return getCfgs('python', `${header}\n${body}`);
+            }
+
+            it('names functions after their code objects', async () => {
+                const body = '  1           0 RETURN_VALUE';
+                const cfgs = await getCfgs(
+                    'python',
+                    [
+                        '  1           0 LOAD_CONST               0 (<code object f at 0x7f3a5c0d2e10, file "example.py", line 1>)',
+                        'Disassembly of <code object f at 0x7f3a5c0d2e10, file "example.py", line 1>:',
+                        body,
+                        'Disassembly of <code object <lambda> at 0x7f3a5c0d2e20, file "example.py", line 2>:',
+                        body,
+                        'Disassembly of <code object <lambda> at 0x7f3a5c0d2e30, file "example.py", line 3>:',
+                        body,
+                        "Disassembly of <code object g, file 'example.py', line 4>:",
+                        body,
+                    ].join('\n'),
+                );
+                expect(Object.keys(cfgs)).toEqual(['f', '<lambda>', '<lambda> (2)', 'g']);
+            });
+
+            it('follows absolute jumps, which older versions print without a comment', async () => {
+                const cfgs = await getPythonCfg(
+                    'f',
+                    `  2           0 LOAD_FAST                0 (x)
+              2 POP_JUMP_IF_FALSE        6
+  3           4 JUMP_ABSOLUTE            0
+  4     >>    6 LOAD_CONST               0 (None)
+              8 RETURN_VALUE`,
+                );
+                expect(cfgs['f'].edges).toEqual(['f: green 6', 'f: red 4', '4 blue f:']);
+            });
+
+            it('takes a break to the end of its own loop', async () => {
+                const cfgs = await getPythonCfg(
+                    'f',
+                    `  2           0 SETUP_LOOP              18 (to 20)
+        >>    2 SETUP_LOOP               6 (to 10)
+  3     >>    4 BREAK_LOOP
+              6 JUMP_ABSOLUTE            4
+              8 POP_BLOCK
+  4     >>   10 LOAD_FAST                0 (x)
+             12 POP_JUMP_IF_FALSE        2
+  5          14 BREAK_LOOP
+             16 JUMP_ABSOLUTE            2
+             18 POP_BLOCK
+  6     >>   20 LOAD_CONST               0 (None)
+             22 RETURN_VALUE`,
+                );
+                expect(cfgs['f'].edges).toContain('4 blue 10');
+                expect(cfgs['f'].edges).toContain('14 blue 20');
+            });
+
+            it('includes the last offset of an exception range', async () => {
+                const cfgs = await getPythonCfg(
+                    'f',
+                    `  2           0 NOP
+              2 POP_JUMP_IF_FALSE        1 (to 6)
+              4 RETURN_VALUE
+        >>    6 RETURN_VALUE
+        >>    8 RERAISE                  0
+ExceptionTable:
+  4 to 6 -> 8 [0]`,
+                );
+                expect(cfgs['f'].edges).toEqual(['f: green 6', 'f: red 4', '4 grey 8', '6 grey 8']);
+            });
+
+            it('excludes the last label of an exception range', async () => {
+                const cfgs = await getPythonCfg(
+                    'f',
+                    `  2            NOP
+                POP_JUMP_IF_FALSE        1 (to L2)
+        L1:     RETURN_VALUE
+        L2:     RETURN_VALUE
+        L3:     RERAISE                  0
+ExceptionTable:
+  L1 to L2 -> L3 [0]`,
+                );
+                expect(cfgs['f'].edges).toEqual(['f: green L2', 'f: red L1', 'L1 grey L3']);
+            });
+
+            it('runs a finally before a return or break it interrupts, up to 3.7', async () => {
+                const {f} = await getPythonCfg(
+                    'f',
+                    `  2           0 SETUP_LOOP              24 (to 26)
+        >>    2 LOAD_FAST                0 (n)
+              4 SETUP_FINALLY           12 (to 18)
+              6 POP_JUMP_IF_FALSE       10
+              8 BREAK_LOOP
+        >>   10 POP_JUMP_IF_FALSE       14
+             12 RETURN_VALUE
+        >>   14 POP_BLOCK
+             16 LOAD_CONST               0 (None)
+        >>   18 LOAD_GLOBAL              0 (g)
+             20 END_FINALLY
+             22 JUMP_ABSOLUTE            2
+             24 POP_BLOCK
+        >>   26 LOAD_CONST               0 (None)
+             28 RETURN_VALUE`,
+                );
+                expect(f.edges.filter(edge => /^(8|12|16|18) /.test(edge))).toEqual([
+                    '8 blue 18',
+                    '12 blue 18',
+                    '16 grey 18',
+                    '18 blue 26',
+                    '18 grey 22',
+                ]);
+            });
+
+            it('does not leave an except that has no match for the code after it', async () => {
+                const {f} = await getPythonCfg(
+                    'f',
+                    `  2           0 SETUP_EXCEPT             6 (to 8)
+              2 CALL_FUNCTION            0
+              4 POP_BLOCK
+              6 JUMP_FORWARD            14 (to 22)
+        >>    8 DUP_TOP
+             10 COMPARE_OP              10 (exception match)
+             12 POP_JUMP_IF_FALSE       20
+             14 POP_TOP
+             16 POP_EXCEPT
+             18 JUMP_FORWARD             2 (to 22)
+        >>   20 END_FINALLY
+        >>   22 RETURN_VALUE`,
+                );
+                expect(f.edges).toEqual([
+                    'f: grey 2',
+                    '2 grey 6',
+                    '2 grey 8',
+                    '6 blue 22',
+                    '8 green 20',
+                    '8 red 14',
+                    '14 blue 22',
+                ]);
+            });
+
+            it('comes back from a finally to where 3.8 called it', async () => {
+                const {f} = await getPythonCfg(
+                    'f',
+                    `  2           0 SETUP_FINALLY           12 (to 14)
+              2 POP_JUMP_IF_FALSE       10
+              4 POP_BLOCK
+              6 CALL_FINALLY             6 (to 14)
+              8 RETURN_VALUE
+        >>   10 POP_BLOCK
+             12 BEGIN_FINALLY
+        >>   14 LOAD_GLOBAL              0 (g)
+             16 POP_TOP
+             18 END_FINALLY
+             20 RETURN_VALUE`,
+                );
+                expect(f.edges).toEqual([
+                    'f: grey 2',
+                    '2 green 10',
+                    '2 red 4',
+                    '2 grey 14',
+                    '4 grey 6',
+                    '4 grey 14',
+                    '6 blue 14',
+                    '10 grey 12',
+                    '10 grey 14',
+                    '12 grey 14',
+                    '14 blue 8',
+                    '14 grey 20',
+                ]);
+            });
+
+            it('keeps code outside an exception range apart from the code in it', async () => {
+                const {f} = await getPythonCfg(
+                    'f',
+                    `  2           2 NOP
+              4 CALL                     0
+              6 POP_TOP
+              8 RETURN_CONST             0 (None)
+        >>   10 PUSH_EXC_INFO
+             12 RERAISE                  0
+ExceptionTable:
+  4 to 4 -> 10 [0]`,
+                );
+                expect(f.edges).toEqual(['f: grey 4', '4 grey 6', '4 grey 10']);
+            });
+
+            it('carries on after a yield', async () => {
+                const cfgs = await getPythonCfg(
+                    'f',
+                    '  2           0 LOAD_CONST               0 (1)\n              2 YIELD_VALUE\n              4 POP_TOP',
+                );
+                expect(cfgs['f']).toEqual({blocks: ['f:'], edges: []});
+            });
+        });
 
         it('leaves LLVM IR to its own parser', async () => {
             const asm = ['define void @f() {', 'entry:', '  ret void', '}'].map(text => ({text}));
