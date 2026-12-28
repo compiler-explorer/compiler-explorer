@@ -146,6 +146,80 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
         cy.get('.suggest-widget.visible').should('contain.text', 'customAutocompleteSymbol');
         cy.get('body').type('{esc}');
     });
+
+    it('supports TypeScript completions, parameter hints, go to definition, quick outline, references, and rename', () => {
+        waitForEditors();
+        const tsSource = [
+            'function addNumbers(firstArg: number, secondArg: number): number {',
+            '    return firstArg + secondArg;',
+            '}',
+            'const total = addNumbers(1, 2);',
+            'const root = Math.',
+        ].join('\n');
+
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            const model = editor.getModel()!;
+            win.monaco.editor.setModelLanguage(model, 'typescript');
+            model.setValue(tsSource);
+            editor.setPosition({lineNumber: 5, column: 19});
+            editor.focus();
+            editor.trigger('test', 'editor.action.triggerSuggest', {});
+        });
+        cy.get('.suggest-widget.visible', {timeout: 15_000}).should('contain.text', 'sqrt');
+        cy.get('body').type('{esc}');
+
+        // Parameter hints inside addNumbers(1, 2)
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 26});
+            editor.focus();
+            editor.trigger('test', 'editor.action.triggerParameterHints', {});
+        });
+        cy.get('.parameter-hints-widget.visible', {timeout: 15_000}).should('contain.text', 'firstArg: number');
+        cy.get('body').type('{esc}');
+
+        // Go to Definition from addNumbers call on line 4 to declaration on line 1
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 18});
+            editor.focus();
+            editor.trigger('test', 'editor.action.revealDefinition', {});
+        });
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            expect(editor.getPosition()?.lineNumber, 'jumped to addNumbers definition').to.equal(1);
+        });
+
+        // Quick Outline / Go to Symbol
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.trigger('test', 'editor.action.quickOutline', {});
+        });
+        cy.get('.quick-input-widget:visible', {timeout: 15_000}).should('contain.text', 'addNumbers');
+        cy.get('body').type('{esc}');
+
+        // Find References on addNumbers
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 1, column: 12});
+            editor.focus();
+            editor.trigger('test', 'editor.action.referenceSearch.trigger', {});
+        });
+        cy.get('.reference-zone-widget', {timeout: 15_000}).should('be.visible').and('contain.text', 'addNumbers');
+        cy.get('body').type('{esc}');
+
+        // Rename Symbol on total
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 4, column: 8});
+            editor.focus();
+            editor.trigger('test', 'editor.action.rename', {});
+        });
+        cy.get('.rename-box input.rename-input:visible', {timeout: 15_000}).should('have.value', 'total');
+        cy.get('body').type('{esc}');
+    });
 });
 
 describe('Lazy-loaded JS and CSS chunks', () => {
