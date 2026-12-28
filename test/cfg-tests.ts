@@ -28,6 +28,7 @@ import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {generateStructure} from '../lib/cfg/cfg.js';
 import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
@@ -36,8 +37,12 @@ import {
     MipsInstructionSetInfo,
     RiscvInstructionSetInfo,
 } from '../lib/cfg/instruction-sets/index.js';
+import {ElixirCompiler} from '../lib/compilers/elixir.js';
+import {AsmRegex} from '../lib/parsers/asmregex.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import {makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
+import {InstructionSet} from '../types/instructionsets.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
 
 async function DoCfgTest(cfgArg: string, filename: string, isLlvmIr = false, compilerInfo?: CompilerInfo) {
     const contents = JSON.parse(await fs.readFile(filename, 'utf8'));
@@ -50,6 +55,33 @@ async function DoCfgTest(cfgArg: string, filename: string, isLlvmIr = false, com
     const structure = await generateStructure(compilerInfo, contents.asm, isLlvmIr);
     expect(structure).toEqual(contents.cfg);
 }
+
+describe('Cfg support', () => {
+    const env = makeCompilationEnvironment({languages: {'c++': {id: 'c++'}}});
+
+    it.each<InstructionSet>([
+        'amd64',
+        'powerpc',
+        '6502',
+        'python',
+        'beam',
+        'dex',
+        'hook',
+        'java',
+        'mpy',
+        'perl',
+        'ptx',
+        'spirv',
+    ])('is offered for %s', instructionSet => {
+        const compiler = new BaseCompiler(makeFakeCompilerInfo({exe: 'cc', instructionSet, lang: 'c++'}), env);
+        expect(compiler.isCfgCompiler()).toBe(true);
+    });
+
+    it('is not offered for Elixir, whose listing is truncated', () => {
+        const info = makeFakeCompilerInfo({exe: 'elixir', instructionSet: 'beam', lang: 'c++'});
+        expect(new ElixirCompiler(info, env).isCfgCompiler()).toBe(false);
+    });
+});
 
 describe('Cfg test cases', () => {
     const testcasespath = resolvePathFromTestRoot('cfg-cases');
@@ -557,6 +589,240 @@ describe('Cfg test cases', () => {
             ['riscv64', 'JAL     X0, main_Sum_pc8', false],
         ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
             expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('bytecode', () => {
+        function bytecodeCompilerInfo(instructionSet: InstructionSet) {
+            // Several of these come from compilers based on clang, which mustn't select the clang parser
+            return makeFakeCompilerInfo({instructionSet, group: '', version: 'clang version 21.1.0', compilerType: ''});
+        }
+
+        for (const filename of files.filter(x => x.startsWith('cfg-bytecode'))) {
+            it(filename, async () => {
+                const instructionSet = filename.split('.')[1] as InstructionSet;
+                const compilerInfo = bytecodeCompilerInfo(instructionSet);
+                await DoCfgTest('', path.join(testcasespath, filename), false, compilerInfo);
+            });
+        }
+
+        async function getCfgs(instructionSet: InstructionSet, listing: string) {
+            const asm = listing.split('\n').map(text => ({text}));
+            const cfgs = await generateStructure(bytecodeCompilerInfo(instructionSet), asm, false);
+            return Object.fromEntries(
+                Object.entries(cfgs).map(([name, {nodes, edges}]) => [
+                    name,
+                    {
+                        blocks: nodes.map(node => node.id),
+                        edges: edges.map(({from, to, color}) => `${from} ${color} ${to}`),
+                    },
+                ]),
+            );
+        }
+
+        it.each<InstructionSet>(['beam', 'dex', 'hook', 'java', 'mpy', 'perl', 'ptx', 'sass', 'spirv'])(
+            'finds no functions in an error message for %s',
+            async instructionSet => {
+                expect(await getCfgs(instructionSet, '<Compilation failed>')).toEqual({});
+                expect(await getCfgs(instructionSet, '')).toEqual({});
+            },
+        );
+
+        it('leaves LLVM IR to its own parser', async () => {
+            const asm = ['define void @f() {', 'entry:', '  ret void', '}'].map(text => ({text}));
+            const cfgs = await generateStructure(bytecodeCompilerInfo('spirv'), asm, true);
+            expect(cfgs).toHaveProperty('f');
+        });
+
+        it('tells apart methods of the same name in different Java classes', async () => {
+            const cfgs = await getCfgs(
+                'java',
+                `class A {
+  int f();
+       0: iconst_0
+       1: ireturn
+}
+final class B extends A {
+  int f();
+       0: iconst_1
+       1: ireturn
+}`,
+            );
+            expect(Object.keys(cfgs)).toEqual(['A: int f()', 'B: int f()']);
+        });
+
+        it('tells apart methods of the same name in different dex classes', async () => {
+            const method = '.method public f()V\n    .registers 1\n    return-void\n.end method';
+            const cfgs = await getCfgs('dex', `.class LA;\n${method}\n.class public LB;\n${method}`);
+            expect(Object.keys(cfgs)).toEqual(['LA;->f()V', 'LB;->f()V']);
+        });
+
+        it('numbers MicroPython functions that share a name', async () => {
+            const cfgs = await getCfgs(
+                'mpy',
+                ['simple_name: <lambda>', '  51          LOAD_CONST_NONE', '  63          RETURN_VALUE']
+                    .flatMap((line, _, lines) => (line.startsWith('simple') ? [...lines, ...lines] : []))
+                    .join('\n'),
+            );
+            expect(Object.keys(cfgs)).toEqual(['<lambda>', '<lambda> (2)']);
+        });
+
+        it('starts a BEAM function at its entry label', async () => {
+            const cfgs = await getCfgs(
+                'beam',
+                `{function, f, 1, 2}.
+  {label,1}.
+    {func_info,{atom,m},{atom,f},1}.
+  {label,2}.
+    {test,is_nil,{f,1},[{x,0}]}.
+    return.`,
+            );
+            expect(cfgs['f/1']).toEqual({
+                blocks: ['f/1:', 'f/1@1', '{label,1}'],
+                edges: ['f/1: green {label,1}', 'f/1: red f/1@1'],
+            });
+        });
+
+        it('gives a BEAM listing the same graph with the trim filter on', async () => {
+            const file = path.join(testcasespath, 'cfg-bytecode.beam.erlang.json');
+            const lines: string[] = JSON.parse(await fs.readFile(file, 'utf8')).asm.map(({text}) => text);
+            const filters = {trim: true} as ParseFiltersAndOutputOptions;
+            const trimmed = lines.map(line => AsmRegex.filterAsmLine(line, filters));
+            expect(trimmed).not.toEqual(lines);
+            expect(await getCfgs('beam', trimmed.join('\n'))).toEqual(await getCfgs('beam', lines.join('\n')));
+        });
+
+        it('tells where a trimmed BEAM term ends despite comments and strings', async () => {
+            const cfgs = await getCfgs(
+                'beam',
+                `{function, f, 1, 2}.
+  {label,2}.
+  {test,is_eq_exact,
+  {f,3},
+  [{x,0},{literal,"ends. % here
+  {label,3}. "}]}.
+  {call_only,1,{f,2}}. % f/1
+  {label,3}.
+  return.`,
+            );
+            expect(cfgs['f/1']).toEqual({
+                blocks: ['f/1:', 'f/1@1', '{label,3}'],
+                edges: ['f/1: green {label,3}', 'f/1: red f/1@1', 'f/1@1 blue f/1:'],
+            });
+        });
+
+        it('follows branch tables and predicated returns in PTX, and skips declarations', async () => {
+            const cfgs = await getCfgs(
+                'ptx',
+                `.extern .func (.param .b32 func_retval0) vprintf
+(
+	.param .b64 vprintf_param_0
+)
+;
+.visible .func (.param .b32 func_retval0) f(
+	.param .b32 f_param_0
+)
+{
+	@!%p1 ret;
+ts: .branchtargets
+	L0,
+	L1;
+	brx.idx %r1, ts;
+L0:
+	bra.uni L1;
+L1:
+	ret;
+}`,
+            );
+            expect(cfgs).toEqual({
+                f: {
+                    blocks: ['f:', 'f@1', 'L0', 'L1'],
+                    edges: ['f: red f@1', 'f@1 blue L0', 'f@1 blue L1', 'L0 blue L1'],
+                },
+            });
+        });
+
+        it.each([
+            ['BRA `(.L_x_1)', ['blue .L_x_1']],
+            ['BRA PT, `(.L_x_1)', ['blue .L_x_1']],
+            ['@!P0 BRA `(.L_x_1)', ['green .L_x_1', 'red f@1']],
+            ['@UPT BRA `(.L_x_1)', ['blue .L_x_1']],
+            ['BRA.U !UP0, `(.L_x_1)', ['green .L_x_1', 'red f@1']],
+            ['BRA.DIV R2, ~URZ, `(.L_x_1)', ['green .L_x_1', 'red f@1']],
+            ['@P0 EXIT', ['red f@1']],
+            ['RET.REL.NODEC R2 `(.L_x_1)', []],
+            ['@P0 SYNC (*"TARGET= .L_x_1 "*)', ['green .L_x_1', 'red f@1']],
+            ['BRX R2 -0xa50 (*"BRANCH_TARGETS .L_x_1,.L_x_2"*)', ['blue .L_x_1', 'blue .L_x_2']],
+        ])('follows SASS %s', async (instruction, expected) => {
+            const {f} = await getCfgs('ptx', `f:\n ${instruction}\n NOP\n.L_x_1:\n EXIT\n.L_x_2:\n EXIT`);
+            expect(f.edges.filter(edge => edge.startsWith('f: '))).toEqual(expected.map(edge => `f: ${edge}`));
+        });
+
+        it('keeps an infinite loop that SASS branches to, but not the padding after it', async () => {
+            const {kern} = await getCfgs(
+                'ptx',
+                `kern:
+ ISETP.GE.U32.AND P0, PT, R2, c[0x0][0x168], PT
+ @!P0 BRA \`(.L_x_0)
+ EXIT
+.L_x_0:
+ BRA \`(.L_x_0)
+.L_x_1:
+ BRA \`(.L_x_1)
+ NOP
+.L_x_2:`,
+            );
+            expect(kern).toEqual({
+                blocks: ['kern:', 'kern@2', '.L_x_0'],
+                edges: ['kern: green .L_x_0', 'kern: red kern@2', '.L_x_0 blue .L_x_0'],
+            });
+        });
+
+        it('follows a SASS branch back to the label a function is named after', async () => {
+            const asm = ['.L_x_0:', ' @P0 EXIT', ' BRA `(.L_x_0)', '.L_x_1:', ' BRA `(.L_x_1)'];
+            const cfgs = await generateStructure(
+                bytecodeCompilerInfo('ptx'),
+                asm.map(text => ({text})),
+                false,
+            );
+            const {nodes, edges} = cfgs['.L_x_0'];
+            expect(nodes.map(node => node.label)).toEqual(['.L_x_0:\n@P0 EXIT', '.L_x_0@1:\nBRA `(.L_x_0)']);
+            expect(edges.map(({from, to, color}) => `${from} ${color} ${to}`)).toEqual([
+                '.L_x_0: red .L_x_0@1',
+                '.L_x_0@1 blue .L_x_0:',
+            ]);
+        });
+
+        it('names SPIR-V functions after their entry point rather than their debug name', async () => {
+            const cfgs = await getCfgs(
+                'spirv',
+                `               OpEntryPoint GLCompute %main "computeMain"
+               OpName %main "main"
+               OpName %helper "helper"
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+               OpReturn
+               OpFunctionEnd
+     %helper = OpFunction %void None %3
+          %6 = OpLabel
+               OpReturn
+               OpFunctionEnd
+   %imported = OpFunction %void None %3
+               OpFunctionEnd`,
+            );
+            expect(Object.keys(cfgs)).toEqual(['computeMain', 'helper']);
+        });
+
+        it('names Hook functions after their line when the dump does not name them', async () => {
+            const cfgs = await getCfgs(
+                'hook',
+                `  1         0 Closure                   0
+            2 ReturnNil
+
+  4         0 GetLocal                  1
+            2 Return`,
+            );
+            expect(Object.keys(cfgs)).toEqual(['main', 'function at line 4']);
         });
     });
 });

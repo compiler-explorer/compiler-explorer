@@ -43,26 +43,26 @@ type MetaNode = {
 };
 
 export class LlvmIrParser {
-    private maxIrLines: number;
-    private debugReference: RegExp;
-    private moduleStart: RegExp;
-    private metaNodeRe: RegExp;
-    private debugMetaNodeLine: RegExp;
-    private otherMetaDirective: RegExp;
-    private namedMetaDirective: RegExp;
-    private metaNodeOptionsRe: RegExp;
-    private llvmDebugIntrinsicLine: RegExp;
-    private llvmDebugRecordLine: RegExp;
-    private llvmDebugAnnotation: RegExp;
-    private otherMetadataAnnotation: RegExp;
-    private attributeAnnotation: RegExp;
-    private attributeDirective: RegExp;
-    private moduleMetadata: RegExp;
-    private functionAttrs: RegExp;
-    private commentOnly: RegExp;
-    private commentAtEOL: RegExp;
-    private declareLine: RegExp;
-    private libraryFunctionDefine: RegExp;
+    private readonly maxIrLines: number;
+    private readonly debugReference: RegExp;
+    private readonly moduleStart: RegExp;
+    private readonly metaNodeRe: RegExp;
+    private readonly debugMetaNodeLine: RegExp;
+    private readonly otherMetaDirective: RegExp;
+    private readonly namedMetaDirective: RegExp;
+    private readonly metaNodeOptionsRe: RegExp;
+    private readonly llvmDebugIntrinsicLine: RegExp;
+    private readonly llvmDebugRecordLine: RegExp;
+    private readonly llvmDebugAnnotation: RegExp;
+    private readonly otherMetadataAnnotation: RegExp;
+    private readonly attributeAnnotation: RegExp;
+    private readonly attributeDirective: RegExp;
+    private readonly moduleMetadata: RegExp;
+    private readonly functionAttrs: RegExp;
+    private readonly commentOnly: RegExp;
+    private readonly commentAtEOL: RegExp;
+    private readonly declareLine: RegExp;
+    private readonly libraryFunctionDefine: RegExp;
 
     constructor(
         compilerProps: PropertyGetter,

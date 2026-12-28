@@ -19,7 +19,7 @@ Think hard and follow this systematic approach:
 ## Implementation
 1. Search codebase to locate problematic code
 2. Think about root cause - don't paper over bugs
-3. Follow CLAUDE.md guidelines for defensive programming, and code style
+3. Follow AGENTS.md guidelines for defensive programming, and code style
 
 ## Validation
 1. Run `npm run ts-check` and `npm run test-min`

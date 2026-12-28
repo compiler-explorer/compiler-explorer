@@ -45,6 +45,8 @@ jobs:
         if: matrix.browser == 'chrome'
       - name: Cypress run
         uses: cypress-io/github-action@v7
+        env:
+          CE_CYPRESS_CAPABILITY_MODE: strict
         with:
           # make prereqs has already run npm ci; the action's own install would repeat it
           install: false

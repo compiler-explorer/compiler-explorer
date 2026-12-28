@@ -1,0 +1,299 @@
+{
+    "asm": [
+        {
+            "text": "kern:"
+        },
+        {
+            "text": " MOV R1, c[0x0][0x20]"
+        },
+        {
+            "text": " S2R R5, SR_TID.X"
+        },
+        {
+            "text": " SSY `(.L_1)"
+        },
+        {
+            "text": " ISETP.LT.U32.AND P0, PT, R5, c[0x0][0x148], PT"
+        },
+        {
+            "text": " @P0 BRA `(.L_2)"
+        },
+        {
+            "text": " MOV R0, RZ"
+        },
+        {
+            "text": " MOV R2, c[0x0][0x140]"
+        },
+        {
+            "text": " MOV R3, c[0x0][0x144]"
+        },
+        {
+            "text": ".L_4:"
+        },
+        {
+            "text": " LDG.E R4, [R2]"
+        },
+        {
+            "text": " ISETP.EQ.U32.AND P0, PT, R4, R5, PT"
+        },
+        {
+            "text": " @P0 SYNC                                           (*\"TARGET= .L_3 \"*)"
+        },
+        {
+            "text": " IADD32I R0, R0, 0x1"
+        },
+        {
+            "text": " ISETP.LT.U32.AND P0, PT, R0, c[0x0][0x148], PT"
+        },
+        {
+            "text": " @P0 BRA `(.L_4)"
+        },
+        {
+            "text": " SYNC                                           (*\"TARGET= .L_3 \"*)"
+        },
+        {
+            "text": ".L_3:"
+        },
+        {
+            "text": " SYNC                                           (*\"TARGET= .L_1 \"*)"
+        },
+        {
+            "text": ".L_2:"
+        },
+        {
+            "text": " MOV R2, c[0x0][0x140]"
+        },
+        {
+            "text": " IADD32I R2.CC, R2, 0x8"
+        },
+        {
+            "text": " IADD.X R3, RZ, c[0x0][0x144]"
+        },
+        {
+            "text": " LDG.E R0, [R2]"
+        },
+        {
+            "text": " IADD32I R5, R4, 0xffffffe"
+        },
+        {
+            "text": " F2I.FTZ.U32.F32.TRUNC R5, R5"
+        },
+        {
+            "text": " XMAD R6, R5.reuse, c[0x0] [0x148], RZ"
+        },
+        {
+            "text": " XMAD.MRG R7, R5, c[0x0] [0x148].H1, RZ"
+        },
+        {
+            "text": " XMAD.PSL.CBCC R6, R5.H1.reuse, R7.H1, R6"
+        },
+        {
+            "text": " IADD R11, -R6, RZ"
+        },
+        {
+            "text": " XMAD R6, R5.reuse, R11.reuse, RZ"
+        },
+        {
+            "text": " XMAD R7, R5.reuse, R11.H1.reuse, RZ"
+        },
+        {
+            "text": " XMAD R8, R5.H1.reuse, R11.H1.reuse, R5"
+        },
+        {
+            "text": " XMAD.CHI R6, R5.H1, R11, R6"
+        },
+        {
+            "text": " IADD3.RS R6, R6, R7, R8"
+        },
+        {
+            "text": " XMAD R7, R6.reuse, R0.reuse, RZ"
+        },
+        {
+            "text": " XMAD R4, R6.reuse, R0.H1.reuse, RZ"
+        },
+        {
+            "text": " XMAD R5, R6.H1.reuse, R0.H1.reuse, RZ"
+        },
+        {
+            "text": " XMAD.CHI R6, R6.H1, R0, R7"
+        },
+        {
+            "text": " IADD3.RS R4, R6, R4, R5"
+        },
+        {
+            "text": " IADD R5, -R4, RZ"
+        },
+        {
+            "text": " XMAD R0, R5.reuse, c[0x0] [0x148], R0"
+        },
+        {
+            "text": " XMAD.MRG R6, R5.reuse, c[0x0] [0x148].H1, RZ"
+        },
+        {
+            "text": " XMAD.PSL.CBCC R0, R5.H1, R6.H1, R0"
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R0, c[0x0][0x148], PT"
+        },
+        {
+            "text": " MOV R4, c[0x0][0x148]"
+        },
+        {
+            "text": " @P0 IADD R0, R0, -c[0x0][0x148]"
+        },
+        {
+            "text": " ISETP.EQ.U32.AND P1, PT, R4, RZ, PT"
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R0, c[0x0][0x148], PT"
+        },
+        {
+            "text": " @P0 IADD R0, R0, -c[0x0][0x148]"
+        },
+        {
+            "text": " @P1 LOP.PASS_B R0, RZ, ~c[0x0][0x148]"
+        },
+        {
+            "text": " STG.E [R2+0x8], R0"
+        },
+        {
+            "text": " SYNC                                           (*\"TARGET= .L_1 \"*)"
+        },
+        {
+            "text": ".L_1:"
+        },
+        {
+            "text": " VOTE.ALL R0, PT, PT"
+        },
+        {
+            "text": " MOV R5, c[0x0][0x140]"
+        },
+        {
+            "text": " IADD32I R5.CC, R5, 0x14"
+        },
+        {
+            "text": " ISETP.EQ.U32.AND P0, PT, R2, R3, PT"
+        },
+        {
+            "text": " IADD.X R3, RZ, c[0x0][0x144]"
+        },
+        {
+            "text": " MOV R2, R5"
+        },
+        {
+            "text": " @P0 RED.E.ADD [R2], R4"
+        },
+        {
+            "text": " EXIT"
+        },
+        {
+            "text": ".L_5:"
+        },
+        {
+            "text": " BRA `(.L_5)"
+        },
+        {
+            "text": ".L_22:"
+        }
+    ],
+    "cfg": {
+        "kern": {
+            "nodes": [
+                {
+                    "id": "kern:",
+                    "label": "kern:\nMOV R1, c[0x0][0x20]\nS2R R5, SR_TID.X\nSSY `(.L_1)\nISETP.LT.U32.AND P0, PT, R5, c[0x0][0x148], PT\n@P0 BRA `(.L_2)"
+                },
+                {
+                    "id": "kern@5",
+                    "label": "kern@5:\nMOV R0, RZ\nMOV R2, c[0x0][0x140]\nMOV R3, c[0x0][0x144]"
+                },
+                {
+                    "id": ".L_4",
+                    "label": ".L_4:\nLDG.E R4, [R2]\nISETP.EQ.U32.AND P0, PT, R4, R5, PT\n@P0 SYNC                                           (*\"TARGET= .L_3 \"*)"
+                },
+                {
+                    "id": "kern@11",
+                    "label": "kern@11:\nIADD32I R0, R0, 0x1\nISETP.LT.U32.AND P0, PT, R0, c[0x0][0x148], PT\n@P0 BRA `(.L_4)"
+                },
+                {
+                    "id": "kern@14",
+                    "label": "kern@14:\nSYNC                                           (*\"TARGET= .L_3 \"*)"
+                },
+                {
+                    "id": ".L_3",
+                    "label": ".L_3:\nSYNC                                           (*\"TARGET= .L_1 \"*)"
+                },
+                {
+                    "id": ".L_2",
+                    "label": ".L_2:\nMOV R2, c[0x0][0x140]\nIADD32I R2.CC, R2, 0x8\nIADD.X R3, RZ, c[0x0][0x144]\nLDG.E R0, [R2]\nIADD32I R5, R4, 0xffffffe\nF2I.FTZ.U32.F32.TRUNC R5, R5\nXMAD R6, R5.reuse, c[0x0] [0x148], RZ\nXMAD.MRG R7, R5, c[0x0] [0x148].H1, RZ\nXMAD.PSL.CBCC R6, R5.H1.reuse, R7.H1, R6\nIADD R11, -R6, RZ\nXMAD R6, R5.reuse, R11.reuse, RZ\nXMAD R7, R5.reuse, R11.H1.reuse, RZ\nXMAD R8, R5.H1.reuse, R11.H1.reuse, R5\nXMAD.CHI R6, R5.H1, R11, R6\nIADD3.RS R6, R6, R7, R8\nXMAD R7, R6.reuse, R0.reuse, RZ\nXMAD R4, R6.reuse, R0.H1.reuse, RZ\nXMAD R5, R6.H1.reuse, R0.H1.reuse, RZ\nXMAD.CHI R6, R6.H1, R0, R7\nIADD3.RS R4, R6, R4, R5\nIADD R5, -R4, RZ\nXMAD R0, R5.reuse, c[0x0] [0x148], R0\nXMAD.MRG R6, R5.reuse, c[0x0] [0x148].H1, RZ\nXMAD.PSL.CBCC R0, R5.H1, R6.H1, R0\nISETP.GE.U32.AND P0, PT, R0, c[0x0][0x148], PT\nMOV R4, c[0x0][0x148]\n@P0 IADD R0, R0, -c[0x0][0x148]\nISETP.EQ.U32.AND P1, PT, R4, RZ, PT\nISETP.GE.U32.AND P0, PT, R0, c[0x0][0x148], PT\n@P0 IADD R0, R0, -c[0x0][0x148]\n@P1 LOP.PASS_B R0, RZ, ~c[0x0][0x148]\nSTG.E [R2+0x8], R0\nSYNC                                           (*\"TARGET= .L_1 \"*)"
+                },
+                {
+                    "id": ".L_1",
+                    "label": ".L_1:\nVOTE.ALL R0, PT, PT\nMOV R5, c[0x0][0x140]\nIADD32I R5.CC, R5, 0x14\nISETP.EQ.U32.AND P0, PT, R2, R3, PT\nIADD.X R3, RZ, c[0x0][0x144]\nMOV R2, R5\n@P0 RED.E.ADD [R2], R4\nEXIT"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "kern:",
+                    "to": ".L_2",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "kern:",
+                    "to": "kern@5",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "kern@5",
+                    "to": ".L_4",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L_4",
+                    "to": ".L_3",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L_4",
+                    "to": "kern@11",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "kern@11",
+                    "to": ".L_4",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "kern@11",
+                    "to": "kern@14",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "kern@14",
+                    "to": ".L_3",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L_3",
+                    "to": ".L_1",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L_2",
+                    "to": ".L_1",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}

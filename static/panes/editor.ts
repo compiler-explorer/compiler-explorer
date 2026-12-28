@@ -28,7 +28,6 @@ import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
 import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
-import * as monacoVim from 'monaco-vim';
 import TomSelect from 'tom-select';
 import _ from 'underscore';
 
@@ -46,6 +45,7 @@ import * as colour from '../colour.js';
 import type {NewPaneStart} from '../components.interfaces.js';
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
+import {defineLazyLoader} from '../lazy.js';
 import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
@@ -100,6 +100,8 @@ function markerSeverity(severity: DiagnosticSeverity): monaco.MarkerSeverity {
 
 // monaco-vim builds ShiftCommand without the language configuration service that monaco 0.55 needs, so `>>` throws on
 // a line whose indentation isn't a multiple of the indent size (https://github.com/brijeshb42/monaco-vim/issues/175).
+const monacoVimLoader = defineLazyLoader(() => import('monaco-vim'));
+
 export function patchVimIndentLine(vimMode: any): void {
     vimMode.indentLine = function (this: any, line: number, indentRight = true) {
         const editor = this.editor;
@@ -169,7 +171,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private conformanceViewerButton: JQuery<HTMLElement>;
     private cppInsightsButton: JQuery<HTMLElement>;
     private abiExplorerButton: JQuery<HTMLElement>;
-    private abiExplorerCompilers = new Map<string, CompilerInfo>();
+    private readonly abiExplorerCompilers = new Map<string, CompilerInfo>();
     private abiExplorerUpdate = 0;
     private languageInfoButton: JQuery;
     private nothingCtrlSSince?: number;
@@ -536,16 +538,20 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     enableVim(): void {
         const statusElem = this.domRoot.find('.v-status')[0];
-        const vimMode = monacoVim.initVimMode(this.editor, statusElem);
-        patchVimIndentLine(vimMode);
-        patchVimReplaceStack(vimMode);
-        this.vimMode = vimMode;
         this.vimFlag.prop('class', 'btn btn-info');
         (this.editor as any).vimInUse = true;
+        void monacoVimLoader.load().then(monacoVim => {
+            if (!this.settings.useVim || !(this.editor as any)?.vimInUse) return;
+            const vimMode = monacoVim.initVimMode(this.editor, statusElem);
+            patchVimIndentLine(vimMode);
+            patchVimReplaceStack(vimMode);
+            this.vimMode = vimMode;
+        });
     }
 
     disableVim(): void {
-        this.vimMode.dispose();
+        this.vimMode?.dispose();
+        this.vimMode = undefined;
         this.domRoot.find('.v-status').html('');
         this.vimFlag.prop('class', 'btn btn-light');
         (this.editor as any).vimInUse = false;
@@ -1478,7 +1484,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                         ...this.container.layoutManager.root.getComponentsByName('executor'),
                         ...this.container.layoutManager.root.getComponentsByName('benchmark'),
                     ],
-                    e => e.id === executorId,
+                    e => e?.id === executorId,
                 );
                 await this.takeLanguageFromPane(glExecutor);
             }
@@ -2092,6 +2098,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /** The compiler whose output this editor takes, if it takes one. */
     get handoffCompiler(): number | undefined {
+        return undefined;
+    }
+
+    /** The compiler whose asm, as it shows it, this editor takes, if it takes it. */
+    get displayedCompiler(): number | undefined {
         return undefined;
     }
 

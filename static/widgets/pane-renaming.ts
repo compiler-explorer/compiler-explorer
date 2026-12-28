@@ -29,10 +29,10 @@ import {Hub} from '../hub.js';
 import {Alert} from './alert.js';
 
 export class PaneRenaming {
-    private pane: any;
-    private alertSystem: any;
-    private state: any;
-    private hub: Hub;
+    private readonly pane: any;
+    private readonly alertSystem: any;
+    private readonly state: any;
+    private readonly hub: Hub;
 
     constructor(pane: any, state: any, hub: Hub) {
         this.pane = pane;
@@ -55,9 +55,13 @@ export class PaneRenaming {
 
     private registerCallbacks(): void {
         this.pane.container.on('tab', this.addRenameButton.bind(this));
+        if (this.pane.container.tab) {
+            this.addRenameButton(this.pane.container.tab);
+        }
     }
 
     private addRenameButton(parent: Tab): void {
+        parent.element.children('.lm_modify_tab_title').remove();
         // Add little pencil icon next to close tab
         const btn = $(`<div class="lm_modify_tab_title"></div>`);
         parent.element.prepend(btn);

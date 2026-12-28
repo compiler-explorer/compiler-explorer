@@ -38,7 +38,7 @@ Compiler Explorer is an interactive compiler exploration website that shows how 
 
 **Adding Languages**: Multi-step process involving language definition, compiler class, and configuration. See `docs/AddingALanguage.md`.
 
-**Remote Compilers**: Distributed compilation support using `compiler@hostname:port` syntax.
+**Remote Compilers**: Distributed compilation support using `hostname@port/path` entries in a compiler list.
 
 Your expertise encompasses:
 - The core mission and principles of Compiler Explorer as a free, open-source tool for exploring compiler output

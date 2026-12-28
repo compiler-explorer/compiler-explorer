@@ -26,13 +26,21 @@ import fs from 'node:fs';
 
 import {describe, expect, it} from 'vitest';
 
-import {ClientState, ClientStateCompilerOptions, ClientStateSession} from '../lib/clientstate.js';
+import {
+    ClientState,
+    ClientStateCompilerOptions,
+    ClientStateSession,
+    ClientStateTool,
+    ClientStateTree,
+    MultifileFile,
+} from '../lib/clientstate.js';
 import {
     ClientStateGoldenifier,
     ClientStateNormalizer,
     GoldenLayoutRootStruct,
     goldenLayoutFromClientState,
 } from '../lib/clientstate-normalizer.js';
+import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 
 describe('Normalizing clientstate', () => {
     it('Should translate 2 compilers GL layout to clientstate', () => {
@@ -196,7 +204,7 @@ describe('Normalizing clientstate', () => {
         expect(downstream[0].compilers.map(compiler => compiler.id)).toEqual(['g142']);
     });
 
-    it('Should leave out derived editors whose upstream is missing, a cycle or not a hand-off', () => {
+    it('Should leave out derived editors whose upstream is missing or a cycle, and keep any output they name', () => {
         const normalizer = new ClientStateNormalizer();
         normalizer.fromGoldenLayout(
             chainLayout(
@@ -210,7 +218,32 @@ describe('Normalizing clientstate', () => {
         );
 
         expect(normalizer.normalized.sessions.map(session => session.id)).toEqual([1]);
-        expect(normalizer.normalized.sessions[0].compilers[0].downstream!.length).toEqual(1);
+        const downstream = normalizer.normalized.sessions[0].compilers[0].downstream!;
+        expect(downstream.map(session => session.upstreamOutput)).toEqual([undefined, 'other']);
+    });
+
+    it("Should keep that a derived editor takes the upstream's displayed asm, through a layout and back", () => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout(
+            chainLayout(
+                component('derivedEditor', {id: 3, lang: 'analysis', upstream: {compiler: 1, output: 'displayed'}}),
+                component('compiler', {id: 3, compiler: 'llvm-mcatrunk', source: 3, lang: 'analysis'}),
+            ),
+        );
+        const downstream = normalizer.normalized.sessions[0].compilers[0].downstream!;
+        expect(downstream.map(session => session.upstreamOutput)).toEqual([undefined, 'displayed']);
+
+        const gl = new ClientStateGoldenifier();
+        gl.fromClientState(new ClientState(JSON.parse(JSON.stringify(normalizer.normalized))));
+        const components = (item: any): any[] =>
+            item.componentState ? [item] : (item.content ?? []).flatMap(components);
+        const outputs = components(gl.golden)
+            .filter(c => c.componentName === 'derivedEditor')
+            .map(c => [c.componentState.lang, c.componentState.upstream.output]);
+        expect(outputs).toEqual([
+            ['c++', 'handoff'],
+            ['analysis', 'displayed'],
+        ]);
     });
 
     it('Should round-trip a chain through a layout', () => {
@@ -314,7 +347,13 @@ describe('ClientState parsing', () => {
     ])('Should give a tree with $name an unused newFileId', ({fileIds, saved, expected}) => {
         const state = new ClientState({
             sessions: [],
-            trees: [{id: 1, files: fileIds.map(fileId => ({fileId})), newFileId: saved}],
+            trees: [
+                {
+                    ...new ClientStateTree(),
+                    files: fileIds.map(fileId => ({...new MultifileFile(), fileId})),
+                    newFileId: saved,
+                },
+            ],
         });
 
         expect(state.trees[0].newFileId).toEqual(expected);
@@ -329,7 +368,7 @@ describe('Special output panes', () => {
             expect(pane.componentName).toEqual(viewtype);
             expect(pane.componentState).toMatchObject({id: 3, editorid: 7});
         }
-        expect(gl.createSpecialOutputComponent('cfg', 3, 7).componentState.narrowtreelayout).toBe(true);
+        expect(gl.createSpecialOutputComponent('cfg', 3, 7).componentState).toMatchObject({narrowtreelayout: true});
 
         const gccDump = gl.createSpecialOutputComponent('gccdump', 3, 7);
         expect(gccDump.componentName).toEqual('gccdump');
@@ -341,7 +380,7 @@ describe('Tool panes', () => {
     it('Should keep each tool on its own compiler when a layout is built and read back', () => {
         const readelf = {id: 'readelf', args: '-h', stdin: ''};
         const nm = {id: 'nm', args: '', stdin: ''};
-        const sessionWith = (id: number, tool: object) => ({
+        const sessionWith = (id: number, tool: ClientStateTool) => ({
             id,
             language: 'c++',
             source: '',
@@ -687,7 +726,7 @@ describe('executor overrides', () => {
     }
 
     it('Should keep overrides set on a ClientState executor', () => {
-        const overrides = [{name: 'arch', value: 'aarch64'}];
+        const overrides: ConfiguredOverrides = [{name: CompilerOverrideType.arch, value: 'aarch64'}];
         const state = new ClientState({
             sessions: [
                 {
