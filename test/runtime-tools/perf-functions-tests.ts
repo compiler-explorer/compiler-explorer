@@ -450,32 +450,26 @@ describe("the samples taken inside each benchmark's timing loops", () => {
         expect(execute.mock.calls.filter(([, args]) => args[0] === 'script')).toHaveLength(2);
     });
 
-    it('keeps the table of the whole run when the samples cannot be listed', async () => {
-        const spans = () => Promise.resolve(spansOf(['BM_One', [span(0, 10, 11)]]));
-        const cases: [Partial<UnprocessedExecResult> | Error, boolean][] = [
-            // Too big to read is as big the next time, so that result is still worth caching.
-            [{truncated: true}, true],
-            [{timedOut: true, code: -1}, false],
-            [{code: 255, stderr: 'incompatible file format'}, false],
-            [{stdout: 'not what perf script prints\n'}, true],
-            [new Error('spawn ENOENT'), false],
-        ];
-        for (const [script, cacheable] of cases) {
-            vi.spyOn(exec, 'execute').mockImplementation(async (_command, args) => {
-                if (args[0] === 'script' && script instanceof Error) throw script;
-                return reply(args, script instanceof Error ? {} : script);
-            });
-            const result = {okToCache: true} as CompilationResult;
-            await addPerfFunctions(result, '/tmp/home/bench', '/tmp/home', settings, 1500, spans());
-            const block: PerfFunctionsBlock = JSON.parse(
-                Buffer.from(result.artifacts![0].content, 'base64').toString(),
-            );
-            expect(block.benchmarks).toBeUndefined();
-            expect(block.splitMissing).toBe(true);
-            expect(block.functions[0]).toEqual({dso: 'libc.so.6', name: '', samples: 4274, own: false});
-            expect(result.okToCache).toBe(cacheable);
-            vi.restoreAllMocks();
-        }
+    it.each<[string, boolean, Partial<UnprocessedExecResult> | Error]>([
+        // Too big to read is as big the next time, so that result is still worth caching.
+        ['prints too much', true, {truncated: true}],
+        ['times out', false, {timedOut: true, code: -1}],
+        ['exits with an error', false, {code: 255, stderr: 'incompatible file format'}],
+        ['prints something else', true, {stdout: 'not what perf script prints\n'}],
+        ['cannot be started', false, new Error('spawn ENOENT')],
+    ])('keeps the table of the whole run when perf script %s (cached: %s)', async (_what, cacheable, script) => {
+        vi.spyOn(exec, 'execute').mockImplementation(async (_command, args) => {
+            if (args[0] === 'script' && script instanceof Error) throw script;
+            return reply(args, script instanceof Error ? {} : script);
+        });
+        const result = {okToCache: true} as CompilationResult;
+        const spans = Promise.resolve(spansOf(['BM_One', [span(0, 10, 11)]]));
+        await addPerfFunctions(result, '/tmp/home/bench', '/tmp/home', settings, 1500, spans);
+        const block: PerfFunctionsBlock = JSON.parse(Buffer.from(result.artifacts![0].content, 'base64').toString());
+        expect(block.benchmarks).toBeUndefined();
+        expect(block.splitMissing).toBe(true);
+        expect(block.functions[0]).toEqual({dso: 'libc.so.6', name: '', samples: 4274, own: false});
+        expect(result.okToCache).toBe(cacheable);
     });
 
     describe('with call stacks', () => {
@@ -640,38 +634,40 @@ describe("the samples taken inside each benchmark's timing loops", () => {
             expect(limits[1]).toBeLessThan(limits[0]);
         });
 
-        it('does not have the cache keep a result that there was too little time for', async () => {
-            const caches = async (cxxfilt: Partial<UnprocessedExecResult>) => {
-                await run('fp', cxxfilt);
-                return lastResult.okToCache;
-            };
-            expect(await caches({})).toBe(true);
-            // Failing in another way, it would the next time too.
-            expect(await caches({code: 1})).toBe(true);
-            expect(await caches({code: -1, timedOut: true})).toBe(false);
+        it.each<[string, boolean, Partial<UnprocessedExecResult>]>([
+            ['works', true, {}],
+            // It would the next time too.
+            ['exits with an error', true, {code: 1}],
+            ['times out', false, {code: -1, timedOut: true}],
+        ])('when c++filt %s, has the cache keep the result: %s', async (_what, cached, cxxfilt) => {
+            await run('fp', cxxfilt);
+            expect(lastResult.okToCache).toBe(cached);
+        });
 
-            // One that couldn't be started may well start the next time, unless it isn't there.
+        // It may well start the next time, unless it isn't there.
+        it.each([
+            ['addr2line', 'EAGAIN', false],
+            ['addr2line', 'ENOENT', true],
+            ['c++filt', 'EAGAIN', false],
+            ['c++filt', 'ENOENT', true],
+        ])('when %s cannot be started (%s), has the cache keep the result: %s', async (tool, code, cached) => {
+            await run('fp');
             const whole = vi.mocked(exec.execute).getMockImplementation()!;
-            for (const tool of [settings.addr2linePath, settings.cxxfiltPath]) {
-                for (const [code, cached] of [
-                    ['EAGAIN', false],
-                    ['ENOENT', true],
-                ] as const) {
-                    vi.mocked(exec.execute).mockImplementation(async (command, args, options) => {
-                        if (command === tool) throw Object.assign(new Error('spawn'), {code});
-                        return whole(command, args, options);
-                    });
-                    const result = {okToCache: true} as CompilationResult;
-                    await addPerfFunctions(result, `${home}/bench`, home, {...settings, callGraph: 'fp'}, 1500);
-                    expect(result.okToCache).toBe(cached);
-                }
-            }
+            const toolPath = tool === 'c++filt' ? settings.cxxfiltPath : settings.addr2linePath;
+            vi.mocked(exec.execute).mockImplementation(async (command, args, options) => {
+                if (command === toolPath) throw Object.assign(new Error('spawn'), {code});
+                return whole(command, args, options);
+            });
+            const result = {okToCache: true} as CompilationResult;
+            await addPerfFunctions(result, `${home}/bench`, home, {...settings, callGraph: 'fp'}, 1500);
+            expect(result.okToCache).toBe(cached);
+        });
 
-            // Once the time is up, nothing more is started.
+        it('starts nothing more once the time is up, and keeps the result out of the cache', async () => {
             let now = 1000;
             vi.spyOn(Date, 'now').mockImplementation(() => (now += 5000));
-            vi.mocked(exec.execute).mockClear();
-            expect(await caches({})).toBe(false);
+            await run('fp');
+            expect(lastResult.okToCache).toBe(false);
             const commands = vi.mocked(exec.execute).mock.calls.map(([command]) => command);
             expect(commands).not.toContain(settings.addr2linePath);
         });

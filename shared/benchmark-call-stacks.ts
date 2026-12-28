@@ -32,8 +32,9 @@ import type {
 } from '../types/execution/perf-functions.interfaces.js';
 import {fingerprint} from './benchmark-results.js';
 
-// What the call stacks of a run add to its functions and lines, and the flame graph and call graph drawn from them. All
-// of it is worked out from the trees the server sends, so that a filter needs no new run.
+// What the call stacks of a run add to its functions and lines, and the flame graph and call graph drawn from them. The
+// server works out the totals from the whole trees (addStackCosts) but sends only their biggest nodes. The browser draws
+// the graphs from those, and works out the costs again from them when there is a filter, so that it needs no new run.
 
 /**
  * Text to look for in the names of functions and libraries. Empty for no filter. `among` has the functions of all the runs

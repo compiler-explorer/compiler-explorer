@@ -86,7 +86,7 @@ describe('The call stacks of samples', () => {
                       : [{name: 'BM_One', line: 8}],
             benchmarkFinder(spans),
         )!;
-        const names = stacks.functions.map(fn => `${fn.dso}:${fn.name}${fn.inlined ? ' inlined' : ''}`);
+        const names = stacks.sentFunctions.map(fn => `${fn.dso}:${fn.name}${fn.inlined ? ' inlined' : ''}`);
         const describeNodes = (nodes: typeof stacks.run.nodes) =>
             nodes.map(([caller, fn, line, samples, self]) => [caller, names[fn], line, samples, self]);
         const loop = 'bench:BM_One(benchmark::State&)';
@@ -106,12 +106,11 @@ describe('The call stacks of samples', () => {
 
     it('counts samples without any frames, whose callers nobody knows', () => {
         const text = [TEXT, ...sample('10.700000000'), ...sample('10.800000000')].join('\n');
-        const {functions, benchmarks, run} = foldStacks(
-            parseStackSamples(text)!,
-            'bench',
-            () => undefined,
-            benchmarkFinder(spans),
-        )!;
+        const {
+            sentFunctions: functions,
+            benchmarks,
+            run,
+        } = foldStacks(parseStackSamples(text)!, 'bench', () => undefined, benchmarkFinder(spans))!;
         const unknown = functions.findIndex(({dso, name}) => dso === '' && name === '');
         const root = benchmarks.get('BM_One')!.nodes.find(([caller, fn]) => caller === -1 && fn === unknown)!;
         // One had frames that go no further than somewhere unknown.
@@ -145,7 +144,7 @@ describe('The call stacks of samples', () => {
 
     it('knows a stack that ends at the benchmark for a whole one', () => {
         const text = [TEXT, ...sample('10.600000000', frame(LOOP))].join('\n');
-        const {functions, benchmarks} = foldStacks(
+        const {sentFunctions: functions, benchmarks} = foldStacks(
             parseStackSamples(text)!,
             'bench',
             () => undefined,

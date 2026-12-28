@@ -1187,14 +1187,15 @@ export class Benchmark extends Executor {
                 : functionOnShow(functions, this.perfFunction, this.perfPicked, this.perfPickedIn === this.perfScope);
         const live = this.showingArchive() ? undefined : this.liveFunctions;
         const keepPlace = this.tablePlace();
-        this.renderPerfFunctions(live && applyFilter(live, this.stackFilter()), this.perfChoices);
+        const filtered = this.filteredFunctions();
+        this.renderPerfFunctions(filtered, this.perfChoices);
         keepPlace();
         const ofSeveral = !this.perfScope && (live?.benchmarks?.length ?? 0) > 1;
         const notes = [
             status,
             ofSeveral && SCOPE_NOTE,
-            this.stacksNote(),
-            this.renderSourceCosts(),
+            filtered && stacksNote(filtered, this.perfScope),
+            this.renderSourceCosts(filtered),
             this.functionCompareWarning(),
             this.filterNote,
             this.sharedNameNote(),
@@ -1365,16 +1366,10 @@ export class Benchmark extends Executor {
     }
 
     // Colours the editor's lines by their time while this pane's annotation is on show. Returns what to say about them.
-    private renderSourceCosts(): string | undefined {
-        const showing = this.showingPerf() && !this.showingArchive() && this.sourceEditorId !== null;
-        const block = showing ? this.liveFunctions : undefined;
+    private renderSourceCosts(filtered = this.filteredFunctions()): string | undefined {
+        const block = this.showingPerf() && this.sourceEditorId !== null ? filtered : undefined;
         const cpuNs = this.perfScope === undefined ? undefined : this.cpuNsOf(this.perfScope);
-        const costs =
-            block &&
-            sourceLineCosts(
-                applyFilter(block, this.stackFilter()),
-                this.perfScope ? {name: this.perfScope, cpuNs} : undefined,
-            );
+        const costs = block && sourceLineCosts(block, this.perfScope ? {name: this.perfScope, cpuNs} : undefined);
         this.resultsRoot
             .find('.benchmark-source-costs')
             .toggleClass('d-none', !costs)
@@ -1595,7 +1590,7 @@ export class Benchmark extends Executor {
         const scoped = live && functions !== this.livePerf;
         const where = scoped ? ` in ${this.perfScope}` : live ? ' in the whole run' : '';
         const parts = [sampled ? ` · % of its own samples${where}` : ` · no samples of its own${where}`];
-        const scope = live && applyFilter(live, NO_FILTER).benchmarks?.find(entry => entry.name === this.perfScope);
+        const scope = live && live.benchmarks?.find(entry => entry.name === this.perfScope);
         if (scope && !scoped && !scope.functions.some(row => row.own && row.name === name)) {
             parts.push(`few or none of them in ${scope.name}`);
         }
@@ -1744,9 +1739,10 @@ export class Benchmark extends Executor {
         return !!other && !other.stackFunctions && isFiltering(this.stackFilter());
     }
 
-    private stacksNote(): string | undefined {
+    /** This pane's own run with the filter applied, for the table and the costs per line. The graphs filter their own tree. */
+    private filteredFunctions(): PerfFunctionsBlock | undefined {
         if (this.showingArchive() || !this.liveFunctions) return undefined;
-        return stacksNote(applyFilter(this.liveFunctions, this.stackFilter()), this.perfScope);
+        return applyFilter(this.liveFunctions, this.stackFilter());
     }
 
     // Why the compared pane's functions are missing or are not quite like for like, if they are.

@@ -132,7 +132,7 @@ export function precedingInstructions(annotation: string): Map<number, number> {
             const target = indexOf.get(Number.parseInt(jumpTarget(text) ?? '', 16));
             if (target !== undefined) before[target].push(i);
         });
-        // Padding that nothing runs into runs into nothing.
+        // Padding that can't be reached can't be what ran before the instruction after it.
         code.forEach(({text}, i) => {
             if (before[i].length === 0 && isPadding(text) && before[i + 1]?.[0] === i) before[i + 1].shift();
         });
@@ -178,13 +178,13 @@ export type CodeAtOffsets = {
     running: Map<number, InlinedFrame[]>;
     // For offsets of calls.
     calls: Map<number, InlinedFrame[]>;
-    // The addresses of the offsets that samples were taken at, of instructions in perf's annotation.
+    // For each offset that samples were taken at, the address of that instruction in perf's annotation.
     listed: Map<number, number>;
-    // The line of each instruction there, by address, only where it is another than that of the one before.
+    // The source line from each address in the annotation on, wherever it changes. 0 if it isn't known.
     instructionLines: [address: number, line: number][];
 };
 
-/** When the time for all of it runs out, as Date.now() tells it, and what to do if it does. */
+/** The one deadline of the tools that run after perf's reports, as Date.now() tells it, and what to do if it passes. */
 export type TimeLimit = {endsAt: number; onTimeout: () => void};
 
 /** Demangles the frames' names. They stay as they are if that fails. */

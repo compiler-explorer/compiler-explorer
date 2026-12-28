@@ -36,8 +36,15 @@ import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PerfDataFilename, PerfSettings} from './perf.js';
 import {parseTimeNs, TimedSpan, TimedSpans} from './perf-counters.js';
-import {codeAtOffsets, lineSamples, sourceLineOf} from './perf-lines.js';
-import {type FoldedTree, foldStacks, parseStackSamples} from './perf-stacks.js';
+import {type CodeAtOffsets, codeAtOffsets, lineSamples, sourceLineOf, type TimeLimit} from './perf-lines.js';
+import {
+    type FoldedStacks,
+    type FoldedTree,
+    foldStacks,
+    parseStackSamples,
+    type StackFrame,
+    type StackSample,
+} from './perf-stacks.js';
 
 const MAX_REPORT_OUTPUT = 2 * 1024 * 1024;
 // A line for each sample, with the function's whole name on it. More than this and the run goes without the split.
@@ -289,6 +296,118 @@ function withCappedNames(block: PerfFunctionsBlock): PerfFunctionsBlock {
     };
 }
 
+// What the steps below share: the run, and where its files are.
+type PerfRun = {result: CompilationResult; executable: string; ownDso: string; homeDir: string; perf: PerfSettings};
+
+// perf on the run's own recording.
+function runPerf({homeDir, perf}: PerfRun, command: string, args: string[], timeoutMs: number, maxOutput: number) {
+    return exec.execute(perf.annotatePath, [command, '-i', path.join(homeDir, PerfDataFilename), ...args], {
+        customCwd: homeDir,
+        appHome: homeDir,
+        timeoutMs,
+        maxOutput,
+        // As for the annotation: the program could have left a .perfconfig in its home directory.
+        env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
+    });
+}
+
+/** The samples by object and by function, as `perf report` adds them up. Undefined if it fails or there are none. */
+async function readReports(run: PerfRun, timeoutMs: number): Promise<PerfFunctionsBlock | undefined> {
+    const {result, perf, ownDso} = run;
+    // Each function with its own samples only, and without its callers.
+    const flat = perf.callGraph ? ['--no-children', '-g', 'none', '--no-inline'] : [];
+    const report = (sort: string, fields: string, ...more: string[]) =>
+        runPerf(
+            run,
+            'report',
+            ['--stdio', '--sort', sort, '-F', fields, '-t', SEPARATOR, ...flat, ...more],
+            timeoutMs,
+            MAX_REPORT_OUTPUT,
+        );
+    try {
+        const [byObject, byFunction] = await Promise.all([
+            report('dso', 'sample,dso'),
+            report('dso,sym', 'sample,dso,sym', '--hide-unresolved'),
+        ]);
+        const failed = [byObject, byFunction].find(r => r.code !== 0 || r.truncated);
+        if (failed) {
+            logger.warn(`perf report failed with code ${failed.code}: ${failed.stderr.trim()}`);
+            // A rerun might well report, so don't let the cache keep this result without the table. Too big to read is as
+            // big the next time.
+            if (!failed.truncated || failed.timedOut) result.okToCache = false;
+            return undefined;
+        }
+        return parsePerfReports(byObject.stdout, byFunction.stdout, ownDso);
+    } catch (e) {
+        // The benchmark's own results are still good, so they go back without the table.
+        logger.error('Could not run perf report:', e);
+        result.okToCache = false;
+        return undefined;
+    }
+}
+
+/** What the debug information says about the program's own code in the samples, and in the callers in their stacks. */
+async function codeInSamples(
+    {executable, ownDso, homeDir, perf}: PerfRun,
+    samples: FunctionSample[],
+    stackSamples: StackSample[],
+    annotation: string,
+    limit: TimeLimit,
+): Promise<CodeAtOffsets | undefined> {
+    const running = new Set<number>();
+    const calls = new Set<number>();
+    for (const {dso, offset} of samples) if (dso === ownDso && offset !== undefined) running.add(offset);
+    for (const {frames} of stackSamples) {
+        frames.forEach(({dso, offset}, i) => {
+            if (dso === ownDso && offset !== undefined) (i === 0 ? running : calls).add(offset);
+        });
+    }
+    if (running.size + calls.size === 0) return undefined;
+    return codeAtOffsets({running, calls}, annotation, executable, homeDir, perf, limit);
+}
+
+/** The block with the lines of the source that its samples were on, and with the samples of each benchmark on its own. */
+function withLinesAndBenchmarks(
+    block: PerfFunctionsBlock,
+    samples: FunctionSample[],
+    timed: TimedSpans,
+    ownDso: string,
+    code: CodeAtOffsets | undefined,
+): PerfFunctionsBlock {
+    const lineOf = ({dso, offset}: FunctionSample) =>
+        dso === ownDso && offset !== undefined ? sourceLineOf(code?.running.get(offset)) : undefined;
+    const addressOf = ({dso, offset}: FunctionSample) =>
+        dso === ownDso && offset !== undefined ? code?.listed.get(offset) : undefined;
+    const wholeRun = new Map<string, Map<number, number>>();
+    for (const sample of samples) countLine(wholeRun, ownDso, lineOf(sample));
+    const benchmarks = splitByBenchmark(samples, timed, ownDso, lineOf, addressOf);
+    return {
+        ...block,
+        ...(wholeRun.size > 0 && {lines: lineSamples(wholeRun.get(ownDso)!)}),
+        ...(code && code.instructionLines.length > 0 && {instructionLines: code.instructionLines}),
+        ...(benchmarks.length > 0 && {benchmarks}),
+    };
+}
+
+/** The block with the call stacks of the run and of its benchmarks, and with what each function costs with its calls. */
+function withStacks(block: PerfFunctionsBlock, stacks: FoldedStacks): PerfFunctionsBlock {
+    // The totals are worked out here, from all of the tree, since only the biggest nodes are sent.
+    const add = <T extends PerfFunctionsBlock | BenchmarkFunctions>(part: T, tree: FoldedTree): T => ({
+        ...addStackCosts(part, tree.roots, stacks.allFunctions),
+        stacks: tree.nodes,
+    });
+    return {
+        ...add(block, stacks.run),
+        stackFunctions: stacks.sentFunctions,
+        ...(block.benchmarks && {
+            benchmarks: block.benchmarks.map(benchmark => {
+                const tree = stacks.benchmarks.get(benchmark.name);
+                return tree ? add(benchmark, tree) : benchmark;
+            }),
+        }),
+    };
+}
+
 /**
  * Adds where the run's samples were taken, by function, in the program's own binary and in the libraries it called:
  * the annotation shows only the program's own code, and a benchmark can spend most of its time outside it. Where the
@@ -304,47 +423,12 @@ export async function addPerfFunctions(
     spans?: Promise<TimedSpans | undefined>,
     annotation?: Promise<string | undefined>,
 ): Promise<void> {
+    const ownDso = path.basename(executable);
+    const run: PerfRun = {result, executable, ownDso, homeDir, perf};
     // Another run might make it in time, so the cache isn't to keep a result without what there was no time for.
     const limit = {endsAt: Date.now() + timeoutMs, onTimeout: () => (result.okToCache = false)};
-    const report = (sort: string, fields: string, ...more: string[]) =>
-        exec.execute(
-            perf.annotatePath,
-            [
-                'report',
-                '-i',
-                path.join(homeDir, PerfDataFilename),
-                '--stdio',
-                '--sort',
-                sort,
-                '-F',
-                fields,
-                '-t',
-                SEPARATOR,
-                // Each function with its own samples only, and without its callers.
-                ...(perf.callGraph ? ['--no-children', '-g', 'none', '--no-inline'] : []),
-                ...more,
-            ],
-            {
-                customCwd: homeDir,
-                appHome: homeDir,
-                timeoutMs,
-                maxOutput: MAX_REPORT_OUTPUT,
-                // As for the annotation: the program could have left a .perfconfig in its home directory.
-                env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
-            },
-        );
     const listSamples = (maxOutput: number, ...more: string[]) =>
-        exec.execute(
-            perf.annotatePath,
-            ['script', '-i', path.join(homeDir, PerfDataFilename), '--ns', ...more, '-F', 'tid,time,ip,sym,dso,dsoff'],
-            {
-                customCwd: homeDir,
-                appHome: homeDir,
-                timeoutMs,
-                maxOutput,
-                env: {PERF_CONFIG_NOGLOBAL: '1', PERF_CONFIG_NOSYSTEM: '1'},
-            },
-        );
+        runPerf(run, 'script', ['--ns', ...more, '-F', 'tid,time,ip,sym,dso,dsoff'], timeoutMs, maxOutput);
     // Started along with the reports. The stacks are listed on their own, so that when they are too much the rest is
     // still there.
     const script =
@@ -353,84 +437,23 @@ export async function addPerfFunctions(
     // Their failure is dealt with where they are awaited, which a failed report never gets to.
     script?.catch(() => {});
     stackScript?.catch(() => {});
-    let block: PerfFunctionsBlock | undefined;
-    try {
-        const [byObject, byFunction] = await Promise.all([
-            report('dso', 'sample,dso'),
-            report('dso,sym', 'sample,dso,sym', '--hide-unresolved'),
-        ]);
-        const failed = [byObject, byFunction].find(r => r.code !== 0 || r.truncated);
-        if (failed) {
-            logger.warn(`perf report failed with code ${failed.code}: ${failed.stderr.trim()}`);
-            // A rerun might well report, so don't let the cache keep this result without the table. Too big to read is as
-            // big the next time.
-            if (!failed.truncated || failed.timedOut) result.okToCache = false;
-            return;
-        }
-        block = parsePerfReports(byObject.stdout, byFunction.stdout, path.basename(executable));
-    } catch (e) {
-        // The benchmark's own results are still good, so they go back without the table.
-        logger.error('Could not run perf report:', e);
-        result.okToCache = false;
-        return;
-    }
+    let block = await readReports(run, timeoutMs);
     // No samples, e.g. because the program stopped before it got going.
     if (!block) return;
     if (script) {
         const timed = (await spans) ?? {threads: new Map(), benchmarks: new Map()};
-        const ownDso = path.basename(executable);
-        const listed = await samplesFrom(script, parseFunctionSamples, result);
-        const samples = listed ?? [];
-        if (!listed && timed.benchmarks.size > 0) block.splitMissing = true;
+        const samples = await samplesFrom(script, parseFunctionSamples, result);
         const stackSamples = stackScript && (await samplesFrom(stackScript, parseStackSamples, result));
-        const running = new Set<number>();
-        const calls = new Set<number>();
-        for (const {dso, offset} of samples) if (dso === ownDso && offset !== undefined) running.add(offset);
-        for (const {frames} of stackSamples ?? []) {
-            frames.forEach(({dso, offset}, i) => {
-                if (dso === ownDso && offset !== undefined) (i === 0 ? running : calls).add(offset);
-            });
-        }
-        const annotated = await annotation;
-        const code =
-            running.size + calls.size > 0
-                ? // Without an annotation, as when all the time went into libraries, the calls still have their lines.
-                  await codeAtOffsets({running, calls}, annotated ?? '', executable, homeDir, perf, limit)
-                : undefined;
-        const lineOf = (sample: FunctionSample) =>
-            sample.dso === ownDso && sample.offset !== undefined
-                ? sourceLineOf(code?.running.get(sample.offset))
-                : undefined;
-        const wholeRun = new Map<string, Map<number, number>>();
-        for (const sample of samples) countLine(wholeRun, ownDso, lineOf(sample));
-        if (wholeRun.size > 0) block.lines = lineSamples(wholeRun.get(ownDso)!);
-        const addressOf = ({dso, offset}: FunctionSample) =>
-            dso === ownDso && offset !== undefined ? code?.listed.get(offset) : undefined;
-        if (code && code.instructionLines.length > 0) block.instructionLines = code.instructionLines;
-        const benchmarks = splitByBenchmark(samples, timed, ownDso, lineOf, addressOf);
-        if (benchmarks.length > 0) block.benchmarks = benchmarks;
-        const stacks =
-            stackSamples &&
-            foldStacks(
-                stackSamples,
-                ownDso,
-                ({offset}, isRunning) =>
-                    offset === undefined ? undefined : (isRunning ? code?.running : code?.calls)?.get(offset),
-                benchmarkFinder(timed),
-            );
-        if (stacks) {
-            // The totals are worked out here, from all of the tree, since only the biggest nodes are sent.
-            const withStacks = <T extends PerfFunctionsBlock | BenchmarkFunctions>(part: T, tree: FoldedTree): T => ({
-                ...addStackCosts(part, tree.roots, stacks.allFunctions),
-                stacks: tree.nodes,
-            });
-            block = withStacks(block, stacks.run);
-            block.stackFunctions = stacks.functions;
-            block.benchmarks = block.benchmarks?.map(benchmark => {
-                const tree = stacks.benchmarks.get(benchmark.name);
-                return tree ? withStacks(benchmark, tree) : benchmark;
-            });
-        } else if (stackScript) block.stacksMissing = true;
+        // Without an annotation, as when all the time went into libraries, the calls still have their lines.
+        const annotated = (await annotation) ?? '';
+        const code = await codeInSamples(run, samples ?? [], stackSamples ?? [], annotated, limit);
+        block = withLinesAndBenchmarks(block, samples ?? [], timed, ownDso, code);
+        if (!samples && timed.benchmarks.size > 0) block.splitMissing = true;
+        const inlinedAt = ({offset}: StackFrame, isRunning: boolean) =>
+            offset === undefined ? undefined : (isRunning ? code?.running : code?.calls)?.get(offset);
+        const stacks = stackSamples && foldStacks(stackSamples, ownDso, inlinedAt, benchmarkFinder(timed));
+        if (stacks) block = withStacks(block, stacks);
+        else if (stackScript) block.stacksMissing = true;
     }
     if (!result.artifacts) result.artifacts = [];
     result.artifacts.push({

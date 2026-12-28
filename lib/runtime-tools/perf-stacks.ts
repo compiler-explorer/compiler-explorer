@@ -91,14 +91,15 @@ const HARNESS = 'benchmark::internal::BenchmarkInstance::Run(';
 type TreeNode = {fn: number; line: number; samples: number; self: number; children: Map<string, TreeNode>};
 
 export type FoldedTree = {
-    // The biggest nodes, with functions by their index in `functions`.
+    // The biggest nodes, with functions by their index in `sentFunctions`.
     nodes: StackNode[];
     // All of the tree, with functions by their index in `allFunctions`.
     roots: CallNode[];
 };
 
 export type FoldedStacks = {
-    functions: StackFunction[];
+    // Only those that are in some of the nodes sent.
+    sentFunctions: StackFunction[];
     allFunctions: StackFunction[];
     run: FoldedTree;
     benchmarks: Map<string, FoldedTree>;
@@ -285,7 +286,7 @@ export function foldStacks(
     return {
         run: folded(run),
         benchmarks: new Map([...perBenchmark].map(([name, root]) => [name, folded(root)])),
-        functions: used,
+        sentFunctions: used,
         allFunctions: functions,
     };
 }
