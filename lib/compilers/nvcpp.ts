@@ -29,18 +29,18 @@ import {CompilationInfo, CompilationResult} from '../../types/compilation/compil
 import {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {unwrap} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
 import {SassAsmParser} from '../parsers/asm-parser-sass.js';
 import {allSettledOrThrow} from '../utils.js';
+import {GCCCompiler} from './gcc.js';
 
-export class NvcppCompiler extends BaseCompiler {
+export class NvcppCompiler extends GCCCompiler {
     protected deviceAsmParser: SassAsmParser;
     protected ptxParser: PTXAsmParser;
     protected cuobjdump: string | undefined;
 
-    static get key() {
+    static override get key() {
         return 'nvcpp';
     }
 
@@ -56,6 +56,83 @@ export class NvcppCompiler extends BaseCompiler {
         this.ptxParser = new PTXAsmParser(this.compilerProps);
 
         this.compiler.supportsDeviceAsmView = true;
+    }
+
+    // Passing -gpu=keep without a GPU programming model causes nvc++ to warn on host-only compiles.
+    protected shouldKeepDeviceCode(userOptions?: string[]): boolean {
+        if (!userOptions || userOptions.length === 0) return false;
+
+        let cuda = false;
+        let accEnabled = false;
+        let accTarget: 'gpu' | 'host' | 'multicore' = 'gpu';
+        let mpGpu = false;
+        let stdparEnabled = false;
+        let stdparTarget: 'gpu' | 'host' | 'multicore' = 'gpu';
+        let hasExplicitKeep = false;
+
+        for (const opt of userOptions) {
+            if (opt === '-cuda') {
+                cuda = true;
+            } else if (opt === '-acc') {
+                accEnabled = true;
+                accTarget = 'gpu';
+            } else if (opt === '-noacc') {
+                accEnabled = false;
+                accTarget = 'gpu';
+            } else if (opt.startsWith('-acc=')) {
+                accEnabled = true;
+                for (const sub of opt.slice('-acc='.length).split(',')) {
+                    if (sub === 'gpu' || sub === 'host' || sub === 'multicore') {
+                        accTarget = sub;
+                    }
+                }
+            } else if (opt === '-nomp') {
+                mpGpu = false;
+            } else if (opt.startsWith('-mp=')) {
+                for (const sub of opt.slice('-mp='.length).split(',')) {
+                    if (sub === 'gpu') {
+                        mpGpu = true;
+                    } else if (sub === 'multicore' || sub === 'noomp') {
+                        mpGpu = false;
+                    }
+                }
+            } else if (opt === '-stdpar') {
+                stdparEnabled = true;
+                stdparTarget = 'gpu';
+            } else if (opt === '-nostdpar') {
+                stdparEnabled = false;
+                stdparTarget = 'gpu';
+            } else if (opt.startsWith('-stdpar=')) {
+                stdparEnabled = true;
+                for (const sub of opt.slice('-stdpar='.length).split(',')) {
+                    if (sub === 'gpu' || sub === 'host' || sub === 'multicore') {
+                        stdparTarget = sub;
+                    }
+                }
+            } else if (opt.startsWith('-gpu=')) {
+                for (const sub of opt.slice('-gpu='.length).split(',')) {
+                    if (sub === 'keep' || sub === 'nokeep') {
+                        hasExplicitKeep = true;
+                    }
+                }
+            }
+        }
+
+        const hasGpuModel =
+            cuda || (accEnabled && accTarget === 'gpu') || mpGpu || (stdparEnabled && stdparTarget === 'gpu');
+        return hasGpuModel && !hasExplicitKeep;
+    }
+
+    override optionsForFilter(
+        filters: ParseFiltersAndOutputOptions,
+        outputFilename: string,
+        userOptions?: string[],
+    ): string[] {
+        const options = super.optionsForFilter(filters, outputFilename, userOptions);
+        if (!filters.execute && (!filters.binary || !this.cuobjdump) && this.shouldKeepDeviceCode(userOptions)) {
+            options.push('-gpu=keep');
+        }
+        return options;
     }
 
     async nvdisasm(outputFilename: string, maxOutput: number) {

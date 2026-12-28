@@ -833,3 +833,30 @@ describe('Option spellings used to pick the prebuilt library variant', () => {
         expect(setup.getTarget(key)).toEqual('i686-linux-gnu');
     });
 });
+
+describe('Arch detection and conan lookup for nvcpp compilers', () => {
+    const ce = makeCompilationEnvironment({languages});
+    const key = {options: [] as string[]} as any;
+
+    it('normalises nvcpp to gcc for arch detection and conan build properties', async () => {
+        const compilerInfo = makeFakeCompilerInfo({
+            id: 'nvcxx_x86_cxx26_9',
+            lang: 'c++',
+            compilerType: 'nvcpp',
+            exe: '/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.9/compilers/bin/nvc++',
+            options: '',
+            group: 'nvcxx_x86_cxx',
+            buildenvsetup: {id: 'ceconan', props: (name: string, def?: any) => def},
+        });
+        const setup = new BuildEnvSetupCeConanDirect(compilerInfo, ce);
+        const exec = vi.fn().mockResolvedValue({code: 0, stdout: '  x86_64\n', stderr: ''});
+
+        await setup.initialise(exec);
+
+        expect(exec).toHaveBeenCalledWith(compilerInfo.exe, ['--target-help']);
+        const props = await setup.getConanBuildProperties(key, 'Debug');
+        expect(props.compiler).toEqual('gcc');
+        expect(props['compiler.version']).toEqual('nvcxx_x86_cxx26_9');
+        expect(props.arch).toEqual('x86_64');
+    });
+});
