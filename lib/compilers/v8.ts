@@ -70,7 +70,7 @@ export class V8Compiler extends BaseCompiler {
     override async processAsm(result: CompilationResult, filters: ParseFiltersAndOutputOptions) {
         const filename = unwrap(result.inputFilename);
         const script = await fs.readFile(filename, 'utf8');
-        return new V8AsmParser(this.compilerProps, utils.maskRootdir(filename), script).process(
+        return new V8AsmParser(this.compilerProps, utils.maskRootdir(filename.replaceAll('\\', '/')), script).process(
             result.asm as string,
             filters,
         );

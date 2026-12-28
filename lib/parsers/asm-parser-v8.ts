@@ -125,7 +125,8 @@ export class V8AsmParser extends AsmParser {
             sources.length > 0 &&
             sources.every(
                 ({name, start, text}) =>
-                    utils.maskRootdirKeepingAppPrefix(name).startsWith(prefix) && this.script.startsWith(text, start),
+                    utils.maskRootdirKeepingAppPrefix(name.replaceAll('\\', '/')).startsWith(prefix) &&
+                    this.script.startsWith(text, start),
             )
         );
     }

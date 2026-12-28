@@ -277,7 +277,9 @@ Instructions (size = 1)
 
 \n */ a * a`;
         const script = SCRIPT.replace('a * a', () => body);
-        const output = V8_OUTPUT.split('--- End code ---\n')[1].replaceAll('a * a', () => body.replace('\\', '\\x5c'));
+        const output = V8_OUTPUT.split('--- End code ---\n')[1].replaceAll('a * a', () =>
+            body.replaceAll('\\', '\\x5c'),
+        );
         const {asm} = parse(script, output, DEFAULT_FILTERS);
         expect(asm[0].text).toEqual('square:');
         expect(asm[1]).toMatchObject({text: '  movl rbx,[rcx-0xc]', source: {line: 1, column: 16}});
