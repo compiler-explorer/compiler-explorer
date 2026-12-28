@@ -30,7 +30,6 @@ import {SentryCapture, setSentryLayout} from './sentry.js';
 import './options.js';
 import './monaco-setup.js';
 
-import 'whatwg-fetch';
 import '@popperjs/core';
 import 'bootstrap';
 

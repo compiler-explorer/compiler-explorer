@@ -38,8 +38,6 @@ import {Settings, SiteSettings} from './settings.js';
 
 import ClickEvent = JQuery.ClickEvent;
 
-import cloneDeep from 'lodash.clonedeep';
-
 export enum LinkType {
     Short = 0,
     Full = 1,
@@ -192,7 +190,7 @@ export class SharingBase {
             }
         }
 
-        config = cloneDeep(config);
+        config = structuredClone(config);
         filterComponentStateImpl(config);
         return config;
     }
