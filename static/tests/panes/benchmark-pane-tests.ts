@@ -24,6 +24,7 @@
 
 import {describe, expect, it, vi} from 'vitest';
 
+import {applyFilter} from '../../../shared/benchmark-call-stacks.js';
 import {Benchmark} from '../../panes/benchmark.js';
 
 const benchmarkResult = (name: string) => ({
@@ -95,7 +96,29 @@ describe('What a benchmark pane calls the panes it compares', () => {
         pane.eventHub.emit.mockClear();
         heard.renamePane();
         expect(pane.eventHub.emit).toHaveBeenCalledWith('findExecutors');
+        // It may be this one, whose name is in the headings.
+        expect(pane.redraw).toHaveBeenCalled();
         vi.restoreAllMocks();
+    });
+
+    it('filters both runs by the same names, whichever of them has a second function of one', () => {
+        const long = 'long work<long>(long)';
+        const runOf = (names: string[]) => ({
+            samples: 100,
+            functions: [],
+            stackFunctions: names.map(name => ({name, dso: 'a.out', own: true})),
+            stacks: [[-1, 0, 0, 100, 100]],
+        });
+        const keptOf = (mine: string[], theirs: string[]) => {
+            const {pane} = paneBesideAnother();
+            const functions = runOf(theirs) as any;
+            Object.assign(pane, {perfFilter: {focus: 'long', ignore: ''}, liveFunctions: runOf(mine)});
+            pane.comparison = () => ({functions});
+            return [pane.liveFunctions, functions].map(run => applyFilter(run, pane.stackFilter()).kept);
+        };
+        expect(keptOf([long, 'int work<int>(int)'], [long])).toEqual([100, 100]);
+        expect(keptOf([long], [long, 'int work<int>(int)'])).toEqual([100, 100]);
+        expect(keptOf([long], [long])).toEqual([0, 0]);
     });
 });
 

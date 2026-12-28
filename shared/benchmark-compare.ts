@@ -30,10 +30,27 @@ import {type BenchmarkContext, type BenchmarkRow} from './benchmark-results.js';
 /** One benchmark in both runs, or in only one of them. */
 export type BenchmarkPair = {name: string; mine?: BenchmarkRow; theirs?: BenchmarkRow};
 
-/** Matches two runs' benchmarks by name: this pane's in their own order, then those only the other run has. */
+// A row of a name that several benchmarks have holds the time of only one of them.
+function sharedNames(mine: BenchmarkRow[], theirs: BenchmarkRow[]): Set<string> {
+    return new Set([...mine, ...theirs].filter(row => row.sharedName).map(row => row.name));
+}
+
+/** What to say about the benchmarks that aren't compared because others have their name. */
+export function sharedNamesNote(mine: BenchmarkRow[], theirs: BenchmarkRow[]): string | undefined {
+    const shared = [...sharedNames(mine, theirs)];
+    if (shared.length === 0) return undefined;
+    if (shared.length === 1) return `Several benchmarks are called ${shared[0]}, so it isn't compared.`;
+    return `Several benchmarks share each of these names, so they aren't compared: ${shared.join(', ')}.`;
+}
+
+/**
+ * Matches two runs' benchmarks by name: this pane's in their own order, then those only the other run has. A name that
+ * several of a run's benchmarks have is matched with nothing.
+ */
 export function pairRows(mine: BenchmarkRow[], theirs: BenchmarkRow[]): BenchmarkPair[] {
-    const byName = new Map(theirs.map(row => [row.name, row]));
-    const names = new Set(mine.map(row => row.name));
+    const shared = sharedNames(mine, theirs);
+    const byName = new Map(theirs.filter(row => !shared.has(row.name)).map(row => [row.name, row]));
+    const names = new Set(mine.filter(row => !shared.has(row.name)).map(row => row.name));
     return [
         ...mine.map((row): BenchmarkPair => ({name: row.name, mine: row, theirs: byName.get(row.name)})),
         ...theirs.filter(row => !names.has(row.name)).map((row): BenchmarkPair => ({name: row.name, theirs: row})),

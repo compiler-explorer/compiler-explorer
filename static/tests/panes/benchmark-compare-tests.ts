@@ -24,7 +24,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {hostWarning, pairRows, paneLabels} from '../../../shared/benchmark-compare.js';
+import {hostWarning, pairRows, paneLabels, sharedNamesNote} from '../../../shared/benchmark-compare.js';
 import {type FunctionCompareRow, functionCompareRows} from '../../../shared/benchmark-perf-functions.js';
 import {type BenchmarkRow, describeRatio, shortRatio} from '../../../shared/benchmark-results.js';
 import type {PerfFunctionsBlock} from '../../../types/execution/perf-functions.interfaces.js';
@@ -49,6 +49,22 @@ describe('Two benchmark panes side by side', () => {
             ['Mine', 3, undefined],
             ['Theirs', undefined, 4],
         ]);
+    });
+
+    it('compares nothing with a name that several benchmarks have, as it is the time of only one of them', () => {
+        const twice = {...row('Same', 400), sharedName: true as const};
+        const alone = [
+            ['Same', 400, undefined],
+            ['Same', undefined, 800],
+        ];
+        const timesOf = (mine: BenchmarkRow[], theirs: BenchmarkRow[]) =>
+            pairRows(mine, theirs).map(pair => [pair.name, pair.mine?.cpuTime, pair.theirs?.cpuTime]);
+        expect(timesOf([twice], [row('Same', 800)])).toEqual(alone);
+        expect(timesOf([row('Same', 400)], [{...twice, cpuTime: 800}])).toEqual(alone);
+        expect(sharedNamesNote([twice], [row('Same', 800), row('A', 1)])).toBe(
+            "Several benchmarks are called Same, so it isn't compared.",
+        );
+        expect(sharedNamesNote([row('A', 1)], [row('A', 2)])).toBeUndefined();
     });
 
     it('calls a pane by its given name, or its compiler and options, numbered only where two are the same', () => {

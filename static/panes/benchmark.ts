@@ -42,7 +42,13 @@ import {
     shortName,
     stacksOf,
 } from '../../shared/benchmark-call-stacks.js';
-import {hostWarning, type PaneDescription, pairRows, paneLabels} from '../../shared/benchmark-compare.js';
+import {
+    hostWarning,
+    type PaneDescription,
+    pairRows,
+    paneLabels,
+    sharedNamesNote,
+} from '../../shared/benchmark-compare.js';
 import {
     type CompareOption,
     type ComparePick,
@@ -408,7 +414,11 @@ export class Benchmark extends Executor {
         this.eventHub.on('executeResult', this.onOtherResult, this);
         this.eventHub.on('executorClose', this.onOtherClose, this);
         // Which doesn't say what the new name is.
-        this.eventHub.on('renamePane', () => this.eventHub.emit('findExecutors'));
+        this.eventHub.on('renamePane', () => {
+            this.eventHub.emit('findExecutors');
+            // In case it is this one, as its name is in the headings of a comparison.
+            if (!this.closed) this.redraw();
+        });
         // Panes that were here first say who they are, and are then asked for their results.
         this.eventHub.emit('findExecutors');
         if (this.archived) void this.loadArchive(this.archived);
@@ -1097,8 +1107,11 @@ export class Benchmark extends Executor {
             );
         picker.val(offered.some(pane => pane.id === this.comparePane) ? String(this.comparePane) : '');
         let note = '';
-        if (live && comparison) note = hostWarning(this.parsed?.context ?? {}, comparison.parsed.context) ?? '';
-        else if (live && this.comparePane !== undefined && this.otherPanes.has(this.comparePane)) {
+        if (live && comparison) {
+            const {context, rows} = comparison.parsed;
+            const host = hostWarning(this.parsed?.context ?? {}, context);
+            note = [host, sharedNamesNote(this.parsed?.rows ?? [], rows)].filter(Boolean).join(' ');
+        } else if (live && this.comparePane !== undefined && this.otherPanes.has(this.comparePane)) {
             note = `${this.paneLabel(this.comparePane)} has no results to compare with yet.`;
         }
         this.note('.benchmark-compare-note', note);
@@ -1145,7 +1158,11 @@ export class Benchmark extends Executor {
             const onShow = this.perfOnShow();
             // As when all of a benchmark's time went into libraries.
             const pickedHere = this.perfPickedIn === this.perfScope && onShow.some(fn => fn.name === this.perfPicked);
-            const unsampled = !pickedHere && onShow !== this.livePerf && onShow.every(fn => fn.samples === 0);
+            const unsampled =
+                this.perfScope !== undefined &&
+                !pickedHere &&
+                onShow !== this.livePerf &&
+                onShow.every(fn => fn.samples === 0);
             this.perfChoices = onShow;
             functions = unsampled ? [] : onShow;
             // The host chooses the event, and perf samples task-clock rather than cycles on a machine without hardware
@@ -1170,7 +1187,7 @@ export class Benchmark extends Executor {
                 : functionOnShow(functions, this.perfFunction, this.perfPicked, this.perfPickedIn === this.perfScope);
         const live = this.showingArchive() ? undefined : this.liveFunctions;
         const keepPlace = this.tablePlace();
-        this.renderPerfFunctions(live && applyFilter(live, this.perfFilter), this.perfChoices);
+        this.renderPerfFunctions(live && applyFilter(live, this.stackFilter()), this.perfChoices);
         keepPlace();
         const ofSeveral = !this.perfScope && (live?.benchmarks?.length ?? 0) > 1;
         const notes = [
@@ -1355,7 +1372,7 @@ export class Benchmark extends Executor {
         const costs =
             block &&
             sourceLineCosts(
-                applyFilter(block, this.perfFilter),
+                applyFilter(block, this.stackFilter()),
                 this.perfScope ? {name: this.perfScope, cpuNs} : undefined,
             );
         this.resultsRoot
@@ -1384,7 +1401,7 @@ export class Benchmark extends Executor {
     /** Draws the flame graph or the call graph in place of the table, if that is what is picked and there are stacks. */
     private renderPerfGraph(annotated: PerfFunction[]): void {
         const block = this.showingArchive() ? undefined : this.liveFunctions;
-        const stacks = block && stacksOf(block, this.perfScope, this.perfFilter);
+        const stacks = block && stacksOf(block, this.perfScope, this.stackFilter());
         const view = stacks ? this.perfView : 'table';
         this.perfViewShown = view;
         this.pinnedCode = undefined;
@@ -1501,7 +1518,7 @@ export class Benchmark extends Executor {
         const block = this.liveFunctions;
         if (!block) return;
         for (const alone of [false, true]) {
-            const file = speedscopeFile(block, this.perfScope, this.perfFilter, name => this.cpuNsOf(name), alone);
+            const file = speedscopeFile(block, this.perfScope, this.stackFilter(), name => this.cpuNsOf(name), alone);
             if (!file) return;
             const url = speedscopeJsonUrl('benchmark.speedscope.json', file);
             if (url) {
@@ -1514,7 +1531,7 @@ export class Benchmark extends Executor {
 
     // Hands over what is shown as a pprof file, with a name for it.
     private withPprof(use: (name: string, content: Uint8Array<ArrayBuffer>) => void): void {
-        const content = this.liveFunctions && pprofFile(this.liveFunctions, this.perfScope, this.perfFilter);
+        const content = this.liveFunctions && pprofFile(this.liveFunctions, this.perfScope, this.stackFilter());
         if (content) use(`${(this.perfScope ?? 'benchmark').replace(/[^\w.-]+/g, '_').slice(0, 100)}.pb`, content);
     }
 
@@ -1716,7 +1733,10 @@ export class Benchmark extends Executor {
 
     /** The filter, if this run has the stacks that it needs. Without them its controls aren't there. */
     private stackFilter(): StackFilter {
-        return this.liveFunctions?.stackFunctions ? this.perfFilter : NO_FILTER;
+        const mine = this.liveFunctions?.stackFunctions;
+        if (!mine) return NO_FILTER;
+        const theirs = this.comparison()?.functions?.stackFunctions;
+        return theirs ? {...this.perfFilter, among: [...mine, ...theirs]} : this.perfFilter;
     }
 
     // A filter that only one side of a comparison goes through would show differences that aren't there.
@@ -1726,7 +1746,7 @@ export class Benchmark extends Executor {
 
     private stacksNote(): string | undefined {
         if (this.showingArchive() || !this.liveFunctions) return undefined;
-        return stacksNote(applyFilter(this.liveFunctions, this.perfFilter), this.perfScope);
+        return stacksNote(applyFilter(this.liveFunctions, this.stackFilter()), this.perfScope);
     }
 
     // Why the compared pane's functions are missing or are not quite like for like, if they are.

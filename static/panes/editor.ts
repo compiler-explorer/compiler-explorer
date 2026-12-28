@@ -1918,7 +1918,13 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     // Unlike editorLinkLine's reveal, leaves the cursor and the keyboard's focus where they are.
     onRevealSourceLine(editorId: number, line: number): void {
-        if (editorId === this.id) this.editor.revealLineInCenterIfOutsideViewport(line);
+        const shown = editorId === this.id && this.lineOfSource(line);
+        if (shown) this.editor.revealLineInCenterIfOutsideViewport(shown);
+    }
+
+    /** The line here of a line of the source that the compilers on this editor go by, if it has one. */
+    protected lineOfSource(sourceLine: number): number | undefined {
+        return sourceLine;
     }
 
     onSourceCosts(editorId: number, executorId: number, lines: SourceCostLine[]): void {
@@ -1931,9 +1937,10 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     private showSourceCosts(): void {
         const model = this.editor.getModel();
-        const shown = ([...this.sourceCosts.values()].at(-1) ?? []).filter(
-            ({line}) => model && line <= model.getLineCount(),
-        );
+        const shown = ([...this.sourceCosts.values()].at(-1) ?? []).flatMap(cost => {
+            const line = this.lineOfSource(cost.line);
+            return model && line !== undefined && line <= model.getLineCount() ? [{...cost, line}] : [];
+        });
         const hadAmounts = this.costAmounts.size > 0;
         this.costAmounts = new Map(shown.map(({line, amount}) => [line, amount]));
         if (hadAmounts || this.costAmounts.size > 0) this.editor.updateOptions(this.lineNumberOptions());

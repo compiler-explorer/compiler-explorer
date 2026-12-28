@@ -451,6 +451,9 @@ describe('The filter', () => {
             Array(5).fill(true),
         );
         expect(['basic_string', 'std::istream'].map(keeps)).toEqual([false, false]);
+        // What the program's own file is called isn't shown, and can differ between two that are compared.
+        const own = [{dso: 'mybench', name: 'work()', own: true}];
+        expect(filterTree(roots, own, {focus: 'bench', ignore: ''})).toEqual([]);
     });
 
     it('goes by the whole name where that is shown to tell two functions apart', () => {

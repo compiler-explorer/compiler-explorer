@@ -35,8 +35,12 @@ import {fingerprint} from './benchmark-results.js';
 // What the call stacks of a run add to its functions and lines, and the flame graph and call graph drawn from them. All
 // of it is worked out from the trees the server sends, so that a filter needs no new run.
 
-/** Text to look for in the names of functions and libraries. Empty for no filter. */
-export type StackFilter = {focus: string; ignore: string};
+/**
+ * Text to look for in the names of functions and libraries. Empty for no filter. `among` has the functions of all the runs
+ * that go through it, if there are several: which names are shown whole depends on what else there is, and one function
+ * has to match alike in each.
+ */
+export type StackFilter = {focus: string; ignore: string; among?: StackFunction[]};
 
 export const FOCUS_TITLE =
     'Show only functions whose name, as it is shown here, or library matches, and what they call.';
@@ -83,8 +87,8 @@ function matcher(text: string, functions: StackFunction[]): ((fn: StackFunction)
     return fn => {
         let matches = known.get(fn);
         if (matches === undefined) {
-            const {name, dso} = fn;
-            matches = [labels.get(name) ?? shortName(name), dso, whole ? name : ''].some(text =>
+            const {name, dso, own} = fn;
+            matches = [labels.get(name) ?? shortName(name), own ? '' : dso, whole ? name : ''].some(text =>
                 text.toLowerCase().includes(wanted),
             );
             known.set(fn, matches);
@@ -106,8 +110,9 @@ export function isFiltering(filter: StackFilter): boolean {
 
 /** The tree of only those samples whose stack has a function that `focus` matches and none that `ignore` does. */
 export function filterTree(roots: CallNode[], functions: StackFunction[], filter: StackFilter): CallNode[] {
-    const focus = matcher(filter.focus, functions);
-    const ignore = matcher(filter.ignore, functions);
+    const among = filter.among ?? functions;
+    const focus = matcher(filter.focus, among);
+    const ignore = matcher(filter.ignore, among);
     if (!focus && !ignore) return roots;
     const keep = (nodes: CallNode[], focused: boolean): CallNode[] =>
         nodes.flatMap(node => {

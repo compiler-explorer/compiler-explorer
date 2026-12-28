@@ -229,6 +229,12 @@ export type ClientStateBenchmarkSettings = {
     showNoop?: boolean;
     timeMetric?: string;
     perfEvent?: string;
+    showCounters?: boolean;
+    showSourceCosts?: boolean;
+    perfView?: string;
+    perfFilter?: {focus: string; ignore: string};
+    perfInternals?: boolean;
+    perfBlocks?: boolean;
     // A migrated Quick Bench link's archived results; see BenchmarkState in static/panes/benchmark.ts.
     archived?: string;
     archivedCompiler?: string;
@@ -238,6 +244,8 @@ export type ClientStateBenchmarkSettings = {
 
 export function benchmarkSettingsFrom(state: ClientStateBenchmarkSettings): ClientStateBenchmarkSettings {
     const {chartMode, normalisation, baseline, showNoop, timeMetric, perfEvent} = state;
+    // Not the pane it is compared with, as the panes get new ids.
+    const {showCounters, showSourceCosts, perfView, perfFilter, perfInternals, perfBlocks} = state;
     const {archived, archivedCompiler, archivedOptions, archivedCode} = state;
     return {
         chartMode,
@@ -246,6 +254,12 @@ export function benchmarkSettingsFrom(state: ClientStateBenchmarkSettings): Clie
         showNoop,
         timeMetric,
         perfEvent,
+        showCounters,
+        showSourceCosts,
+        perfView,
+        perfFilter,
+        perfInternals,
+        perfBlocks,
         archived,
         archivedCompiler,
         archivedOptions,
