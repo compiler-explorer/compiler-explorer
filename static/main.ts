@@ -28,12 +28,11 @@ import {SentryCapture, setSentryLayout} from './sentry.js';
 
 // Then configure the options so that window.staticRoot/httpRoot are set
 import './options.js';
+import './monaco-setup.js';
 
-import 'whatwg-fetch';
 import '@popperjs/core';
 import 'bootstrap';
 
-import clipboard from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import JsCookie from 'js-cookie';
@@ -57,13 +56,14 @@ import * as BootstrapUtils from './bootstrap-utils.js';
 import {ComponentConfig, ComponentStateMap, GoldenLayoutConfig} from './components.interfaces.js';
 import * as Components from './components.js';
 import {createDragSource, createLayoutItem, toGoldenLayoutConfig} from './components.js';
-import changelogDocument from './generated/changelog.pug';
 import cookiesDocument from './generated/cookies.pug';
 import privacyDocument from './generated/privacy.pug';
+import {generatedDocs} from './generated-docs.js';
 import {CompilerExplorerOptions} from './global.js';
 import * as History from './history.js';
 import {Hub} from './hub.js';
 import {localStorage, sessionThenLocalStorage} from './local.js';
+import {preloadModeForLanguage, preloadModeForSubdomain} from './modes/_all.js';
 import {loadMonacoWorkersWithRetry} from './monaco-workers.js';
 import * as motd from './motd.js';
 import {options} from './options.js';
@@ -86,7 +86,7 @@ import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js'
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'golden-layout/src/css/goldenlayout-base.css';
 import 'tom-select/dist/css/tom-select.bootstrap5.css';
-import '@fortawesome/fontawesome-free/css/all.min.css';
+import './styles/fontawesome-subset.css';
 import './styles/colours.css';
 import './styles/explorer.css';
 
@@ -227,8 +227,9 @@ function setupButtons(options: CompilerExplorerOptions, hub: Hub) {
     });
 
     $('#changes').on('click', () => {
-        // TODO(jeremy-rifkin): Fix types
-        alertSystem.alert('Changelog', changelogDocument.text);
+        void generatedDocs.load('changelog').then(changelogDocument => {
+            alertSystem.alert('Changelog', changelogDocument.text);
+        });
     });
 
     $.get(window.location.origin + window.httpRoot + 'bits/icons.html')
@@ -614,6 +615,7 @@ function sizeCheckNavHideables() {
 
 async function start() {
     takeUsersOutOfRealDark();
+    preloadModeForSubdomain(window.location.hostname);
 
     initializeResetLayoutLink();
 
@@ -638,6 +640,7 @@ async function start() {
     }
 
     const defaultLangId = getDefaultLangId(subLangId);
+    preloadModeForLanguage(languagesService.getLanguagesOrFail()[defaultLangId]?.monaco);
 
     // Cookie domains are matched as a RE against the window location. This allows a flexible
     // way that works across multiple domains (e.g. godbolt.org and compiler-explorer.com).
@@ -708,7 +711,7 @@ async function start() {
         [layout, hub, themer, settings] = initializeLayout(defaultConfig, root);
     }
 
-    setSentryLayout(layout);
+    setSentryLayout(layout, settings.allowStoreCodeDebug);
 
     if (hub.hasTree()) {
         $('#add-tree').prop('disabled', true);
@@ -720,8 +723,6 @@ async function start() {
         layout.updateSize();
         sizeCheckNavHideables();
     }
-
-    new clipboard('.btn.clippy');
 
     function handleCtrlS(event: JQuery.KeyDownEvent<Window, undefined, Window, Window>): void {
         event.preventDefault();

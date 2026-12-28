@@ -30,7 +30,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Compiler} from '../panes/compiler.js';
 import {Executor} from '../panes/executor.js';
 import {SiteSettings} from '../settings.js';
-import {Themer, themes} from '../themes.js';
+import {allThemesStylesheet, Themer, themes} from '../themes.js';
 
 function makeEventHub() {
     const on = vi.fn();
@@ -141,6 +141,88 @@ describe('Themer', () => {
         expect(off).toHaveBeenCalledTimes(2);
         expect(off).toHaveBeenCalledWith('settingsChange', settingsChangeCall?.[1], themer);
         expect(off).toHaveBeenCalledWith('requestTheme', requestThemeCall?.[1], themer);
+    });
+
+    it('activates an already-loaded media="print" all-themes stylesheet synchronously without JS chunk loads', () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+        const allLink = document.createElement('link');
+        allLink.rel = 'stylesheet';
+        allLink.media = 'print';
+        allLink.setAttribute('data-ce-theme', 'all');
+        Object.defineProperty(allLink, 'sheet', {value: {}, configurable: true});
+        document.head.append(allLink);
+        try {
+            const {eventHub} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
+
+            expect(allLink.media).toBe('all');
+            expect(loadSpy).not.toHaveBeenCalled();
+
+            themer.setTheme(themes.pink);
+            expect(loadSpy).not.toHaveBeenCalled();
+            themer.dispose();
+        } finally {
+            allLink.remove();
+        }
+    });
+
+    it('promotes an in-flight media="print" all-themes link on load and aborts its listener on dispose', () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+        const allLink = document.createElement('link');
+        allLink.rel = 'stylesheet';
+        allLink.media = 'print';
+        allLink.setAttribute('data-ce-theme', 'all');
+        document.head.append(allLink);
+        try {
+            const {eventHub, emit} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
+            expect(allLink.media).toBe('print');
+
+            allLink.dispatchEvent(new Event('load'));
+            expect(allLink.media).toBe('all');
+            expect(emit).toHaveBeenCalledWith('resize');
+            expect(loadSpy).not.toHaveBeenCalled();
+            themer.dispose();
+
+            // A disposed Themer must not react to late load events.
+            allLink.media = 'print';
+            const {eventHub: eventHub2} = makeEventHub();
+            const themer2 = new Themer(eventHub2, {theme: 'default'} as SiteSettings);
+            themer2.dispose();
+            allLink.dispatchEvent(new Event('load'));
+            expect(allLink.media).toBe('print');
+        } finally {
+            allLink.remove();
+        }
+    });
+
+    it('falls back to loading the batched all-themes JS chunk when the head link is absent', async () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+        const activeLink = document.createElement('link');
+        activeLink.rel = 'stylesheet';
+        activeLink.setAttribute('data-ce-theme', 'default');
+        Object.defineProperty(activeLink, 'sheet', {value: {}, configurable: true});
+        document.head.append(activeLink);
+        try {
+            const {eventHub, emit} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
+            expect(loadSpy).not.toHaveBeenCalled();
+
+            themer.setTheme(themes.pink);
+            await Promise.resolve();
+
+            expect(loadSpy).toHaveBeenCalledTimes(1);
+            expect(emit).toHaveBeenCalledWith('resize');
+            themer.dispose();
+        } finally {
+            activeLink.remove();
+        }
     });
 });
 

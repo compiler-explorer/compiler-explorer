@@ -23,12 +23,12 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 
 import {capitaliseFirst} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {initPopover} from '../bootstrap-utils.js';
+import {SizedLruCache} from '../lru-cache.js';
 import {options} from '../options.js';
 import {SentryCapture} from '../sentry.js';
 import * as utils from '../utils.js';
@@ -105,7 +105,7 @@ export class ExplainView extends Pane<ExplainViewState> {
     private static optionsFetchPromise: Promise<AvailableOptions> | null = null;
 
     // Static explanation cache shared across all instances (200KB limit)
-    private static cache: LRUCache<string, ClaudeExplainResponse> | null = null;
+    private static cache: SizedLruCache<string, ClaudeExplainResponse> | null = null;
 
     // Instance variables for selected options
     private selectedAudience: string;
@@ -125,7 +125,7 @@ export class ExplainView extends Pane<ExplainViewState> {
 
         // Initialize static cache if not already done
         if (!ExplainView.cache) {
-            ExplainView.cache = new LRUCache({
+            ExplainView.cache = new SizedLruCache({
                 maxSize: 200 * 1024,
                 sizeCalculation: n => JSON.stringify(n).length,
             });

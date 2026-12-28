@@ -22,8 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Buffer} from 'buffer';
-
 import $ from 'jquery';
 
 import {assert, unwrap} from '../shared/assert.js';
@@ -114,7 +112,10 @@ export class ArtifactHandler {
                 dismissTime: 10000,
                 onBeforeShow: elem => {
                     elem.find('#download_link').on('click', () => {
-                        openInPerfetto(artifact.name, new Uint8Array(Buffer.from(artifact.content, 'base64')));
+                        openInPerfetto(
+                            artifact.name,
+                            Uint8Array.from(atob(artifact.content), c => c.charCodeAt(0)),
+                        );
                     });
                 },
             },

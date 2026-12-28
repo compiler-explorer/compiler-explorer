@@ -1,0 +1,503 @@
+{
+    "asm": [
+        {
+            "text": "               OpCapability Shader"
+        },
+        {
+            "text": "          %2 = OpExtInstImport \"GLSL.std.450\""
+        },
+        {
+            "text": "               OpMemoryModel Logical GLSL450"
+        },
+        {
+            "text": "               OpEntryPoint Fragment %main \"main\" %n %c"
+        },
+        {
+            "text": "               OpExecutionMode %main OriginUpperLeft"
+        },
+        {
+            "text": "               OpDecorate %n Flat"
+        },
+        {
+            "text": "               OpDecorate %n Location 0"
+        },
+        {
+            "text": "               OpDecorate %c Location 0"
+        },
+        {
+            "text": "       %void = OpTypeVoid"
+        },
+        {
+            "text": "          %4 = OpTypeFunction %void"
+        },
+        {
+            "text": "        %int = OpTypeInt 32 1"
+        },
+        {
+            "text": "%_ptr_Function_int = OpTypePointer Function %int"
+        },
+        {
+            "text": "          %9 = OpTypeFunction %int %_ptr_Function_int"
+        },
+        {
+            "text": "     %int_10 = OpConstant %int 10"
+        },
+        {
+            "text": "      %int_1 = OpConstant %int 1"
+        },
+        {
+            "text": "      %int_0 = OpConstant %int 0"
+        },
+        {
+            "text": "%_ptr_Input_int = OpTypePointer Input %int"
+        },
+        {
+            "text": "          %n = OpVariable %_ptr_Input_int Input     "
+        },
+        {
+            "text": "       %bool = OpTypeBool"
+        },
+        {
+            "text": "      %int_3 = OpConstant %int 3"
+        },
+        {
+            "text": "    %int_100 = OpConstant %int 100"
+        },
+        {
+            "text": "      %float = OpTypeFloat 32"
+        },
+        {
+            "text": "    %v4float = OpTypeVector %float 4"
+        },
+        {
+            "text": "%_ptr_Output_v4float = OpTypePointer Output %v4float"
+        },
+        {
+            "text": "          %c = OpVariable %_ptr_Output_v4float Output   "
+        },
+        {
+            "text": "       %main = OpFunction %void None %4"
+        },
+        {
+            "text": "          %6 = OpLabel"
+        },
+        {
+            "text": "          %s = OpVariable %_ptr_Function_int Function"
+        },
+        {
+            "text": "          %i = OpVariable %_ptr_Function_int Function"
+        },
+        {
+            "text": "      %param = OpVariable %_ptr_Function_int Function"
+        },
+        {
+            "text": "               OpStore %s %int_0"
+        },
+        {
+            "text": "               OpStore %i %int_0"
+        },
+        {
+            "text": "               OpBranch %35"
+        },
+        {
+            "text": "         %35 = OpLabel"
+        },
+        {
+            "text": "               OpLoopMerge %37 %38 None"
+        },
+        {
+            "text": "               OpBranch %39"
+        },
+        {
+            "text": "         %39 = OpLabel"
+        },
+        {
+            "text": "         %40 = OpLoad %int %i"
+        },
+        {
+            "text": "         %43 = OpLoad %int %n"
+        },
+        {
+            "text": "         %45 = OpSLessThan %bool %40 %43"
+        },
+        {
+            "text": "               OpBranchConditional %45 %36 %37"
+        },
+        {
+            "text": "         %36 = OpLabel"
+        },
+        {
+            "text": "         %46 = OpLoad %int %i"
+        },
+        {
+            "text": "         %48 = OpSMod %int %46 %int_3"
+        },
+        {
+            "text": "         %49 = OpIEqual %bool %48 %int_0"
+        },
+        {
+            "text": "               OpSelectionMerge %51 None"
+        },
+        {
+            "text": "               OpBranchConditional %49 %50 %55"
+        },
+        {
+            "text": "         %50 = OpLabel"
+        },
+        {
+            "text": "         %52 = OpLoad %int %i"
+        },
+        {
+            "text": "         %53 = OpLoad %int %s"
+        },
+        {
+            "text": "         %54 = OpIAdd %int %53 %52"
+        },
+        {
+            "text": "               OpStore %s %54"
+        },
+        {
+            "text": "               OpBranch %51"
+        },
+        {
+            "text": "         %55 = OpLabel"
+        },
+        {
+            "text": "         %57 = OpLoad %int %s"
+        },
+        {
+            "text": "               OpStore %param %57"
+        },
+        {
+            "text": "         %58 = OpFunctionCall %int %sw_i1_ %param"
+        },
+        {
+            "text": "               OpStore %s %58"
+        },
+        {
+            "text": "               OpBranch %51"
+        },
+        {
+            "text": "         %51 = OpLabel"
+        },
+        {
+            "text": "         %59 = OpLoad %int %s"
+        },
+        {
+            "text": "         %61 = OpSGreaterThan %bool %59 %int_100"
+        },
+        {
+            "text": "               OpSelectionMerge %63 None"
+        },
+        {
+            "text": "               OpBranchConditional %61 %62 %63"
+        },
+        {
+            "text": "         %62 = OpLabel"
+        },
+        {
+            "text": "               OpKill"
+        },
+        {
+            "text": "         %63 = OpLabel"
+        },
+        {
+            "text": "               OpBranch %38"
+        },
+        {
+            "text": "         %38 = OpLabel"
+        },
+        {
+            "text": "         %65 = OpLoad %int %i"
+        },
+        {
+            "text": "         %66 = OpIAdd %int %65 %int_1"
+        },
+        {
+            "text": "               OpStore %i %66"
+        },
+        {
+            "text": "               OpBranch %35"
+        },
+        {
+            "text": "         %37 = OpLabel"
+        },
+        {
+            "text": "         %71 = OpLoad %int %s"
+        },
+        {
+            "text": "         %72 = OpConvertSToF %float %71"
+        },
+        {
+            "text": "         %73 = OpCompositeConstruct %v4float %72 %72 %72 %72"
+        },
+        {
+            "text": "               OpStore %c %73"
+        },
+        {
+            "text": "               OpReturn"
+        },
+        {
+            "text": "               OpFunctionEnd"
+        },
+        {
+            "text": "     %sw_i1_ = OpFunction %int None %9"
+        },
+        {
+            "text": "          %x = OpFunctionParameter %_ptr_Function_int"
+        },
+        {
+            "text": "         %12 = OpLabel"
+        },
+        {
+            "text": "         %13 = OpLoad %int %x"
+        },
+        {
+            "text": "               OpSelectionMerge %18 None"
+        },
+        {
+            "text": "               OpSwitch %13 %17 1 %14 2 %15 7 %16"
+        },
+        {
+            "text": "         %17 = OpLabel"
+        },
+        {
+            "text": "               OpBranch %18"
+        },
+        {
+            "text": "         %14 = OpLabel"
+        },
+        {
+            "text": "               OpReturnValue %int_10"
+        },
+        {
+            "text": "         %15 = OpLabel"
+        },
+        {
+            "text": "         %21 = OpLoad %int %x"
+        },
+        {
+            "text": "         %23 = OpIAdd %int %21 %int_1"
+        },
+        {
+            "text": "               OpStore %x %23"
+        },
+        {
+            "text": "               OpBranch %16"
+        },
+        {
+            "text": "         %16 = OpLabel"
+        },
+        {
+            "text": "         %24 = OpLoad %int %x"
+        },
+        {
+            "text": "         %25 = OpLoad %int %x"
+        },
+        {
+            "text": "         %26 = OpIMul %int %24 %25"
+        },
+        {
+            "text": "               OpReturnValue %26"
+        },
+        {
+            "text": "         %18 = OpLabel"
+        },
+        {
+            "text": "               OpReturnValue %int_0"
+        },
+        {
+            "text": "               OpFunctionEnd"
+        }
+    ],
+    "cfg": {
+        "main": {
+            "nodes": [
+                {
+                    "id": "main:",
+                    "label": "main:\n%6 = OpLabel\n%s = OpVariable %_ptr_Function_int Function\n%i = OpVariable %_ptr_Function_int Function\n%param = OpVariable %_ptr_Function_int Function\nOpStore %s %int_0\nOpStore %i %int_0\nOpBranch %35"
+                },
+                {
+                    "id": "%35",
+                    "label": "%35 = OpLabel\nOpLoopMerge %37 %38 None\nOpBranch %39"
+                },
+                {
+                    "id": "%39",
+                    "label": "%39 = OpLabel\n%40 = OpLoad %int %i\n%43 = OpLoad %int %n\n%45 = OpSLessThan %bool %40 %43\nOpBranchConditional %45 %36 %37"
+                },
+                {
+                    "id": "%36",
+                    "label": "%36 = OpLabel\n%46 = OpLoad %int %i\n%48 = OpSMod %int %46 %int_3\n%49 = OpIEqual %bool %48 %int_0\nOpSelectionMerge %51 None\nOpBranchConditional %49 %50 %55"
+                },
+                {
+                    "id": "%50",
+                    "label": "%50 = OpLabel\n%52 = OpLoad %int %i\n%53 = OpLoad %int %s\n%54 = OpIAdd %int %53 %52\nOpStore %s %54\nOpBranch %51"
+                },
+                {
+                    "id": "%55",
+                    "label": "%55 = OpLabel\n%57 = OpLoad %int %s\nOpStore %param %57\n%58 = OpFunctionCall %int %sw_i1_ %param\nOpStore %s %58\nOpBranch %51"
+                },
+                {
+                    "id": "%51",
+                    "label": "%51 = OpLabel\n%59 = OpLoad %int %s\n%61 = OpSGreaterThan %bool %59 %int_100\nOpSelectionMerge %63 None\nOpBranchConditional %61 %62 %63"
+                },
+                {
+                    "id": "%62",
+                    "label": "%62 = OpLabel\nOpKill"
+                },
+                {
+                    "id": "%63",
+                    "label": "%63 = OpLabel\nOpBranch %38"
+                },
+                {
+                    "id": "%38",
+                    "label": "%38 = OpLabel\n%65 = OpLoad %int %i\n%66 = OpIAdd %int %65 %int_1\nOpStore %i %66\nOpBranch %35"
+                },
+                {
+                    "id": "%37",
+                    "label": "%37 = OpLabel\n%71 = OpLoad %int %s\n%72 = OpConvertSToF %float %71\n%73 = OpCompositeConstruct %v4float %72 %72 %72 %72\nOpStore %c %73\nOpReturn"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "main:",
+                    "to": "%35",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%35",
+                    "to": "%39",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%39",
+                    "to": "%36",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "%39",
+                    "to": "%37",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%36",
+                    "to": "%50",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "%36",
+                    "to": "%55",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%50",
+                    "to": "%51",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%55",
+                    "to": "%51",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%51",
+                    "to": "%62",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "%51",
+                    "to": "%63",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%63",
+                    "to": "%38",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%38",
+                    "to": "%35",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "%sw_i1_": {
+            "nodes": [
+                {
+                    "id": "%sw_i1_:",
+                    "label": "%sw_i1_:\n%12 = OpLabel\n%13 = OpLoad %int %x\nOpSelectionMerge %18 None\nOpSwitch %13 %17 1 %14 2 %15 7 %16"
+                },
+                {
+                    "id": "%17",
+                    "label": "%17 = OpLabel\nOpBranch %18"
+                },
+                {
+                    "id": "%14",
+                    "label": "%14 = OpLabel\nOpReturnValue %int_10"
+                },
+                {
+                    "id": "%15",
+                    "label": "%15 = OpLabel\n%21 = OpLoad %int %x\n%23 = OpIAdd %int %21 %int_1\nOpStore %x %23\nOpBranch %16"
+                },
+                {
+                    "id": "%16",
+                    "label": "%16 = OpLabel\n%24 = OpLoad %int %x\n%25 = OpLoad %int %x\n%26 = OpIMul %int %24 %25\nOpReturnValue %26"
+                },
+                {
+                    "id": "%18",
+                    "label": "%18 = OpLabel\nOpReturnValue %int_0"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "%sw_i1_:",
+                    "to": "%17",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_i1_:",
+                    "to": "%14",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_i1_:",
+                    "to": "%15",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_i1_:",
+                    "to": "%16",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%17",
+                    "to": "%18",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%15",
+                    "to": "%16",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
