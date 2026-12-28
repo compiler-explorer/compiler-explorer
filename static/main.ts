@@ -33,6 +33,7 @@ import './monaco-setup.js';
 import '@popperjs/core';
 import 'bootstrap';
 
+import clipboard from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import JsCookie from 'js-cookie';
@@ -723,6 +724,8 @@ async function start() {
         layout.updateSize();
         sizeCheckNavHideables();
     }
+
+    new clipboard('.btn.clippy');
 
     function handleCtrlS(event: JQuery.KeyDownEvent<Window, undefined, Window, Window>): void {
         event.preventDefault();
