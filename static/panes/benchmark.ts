@@ -177,7 +177,7 @@ export class Benchmark extends Executor {
     private perfEvent?: string;
     private parsed?: ParsedBenchmarks;
     private resultsRoot: JQuery<HTMLElement>;
-    private chart?: Chart;
+    private chart?: Pick<Chart, 'resize' | 'destroy' | 'toBase64Image'>;
     private cached = false;
     private notice?: string;
     private unoptimised = false;
@@ -823,7 +823,9 @@ export class Benchmark extends Executor {
         const grid = 'rgba(128, 128, 128, 0.25)';
         const stddevs: (number | undefined)[][] = [];
 
-        let config: ChartConfiguration;
+        const plugins = [errorBarPlugin((di, i) => stddevs[di]?.[i])];
+        this.chart?.destroy();
+        const canvas = this.resultsRoot.find('canvas.benchmark-chart')[0] as HTMLCanvasElement;
         if (mode === 'line') {
             const families = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.family))];
             const args = [...new Set(rows.filter(r => r.arg !== undefined).map(r => r.arg!))].sort((a, b) => a - b);
@@ -856,9 +858,10 @@ export class Benchmark extends Executor {
                     pointRadius: 0,
                 });
             }
-            config = {
+            const config: ChartConfiguration<'line', {x: number; y: number}[]> = {
                 type: 'line',
                 data: {datasets},
+                plugins,
                 options: {
                     animation: false,
                     maintainAspectRatio: false,
@@ -886,15 +889,17 @@ export class Benchmark extends Executor {
                     plugins: {legend: {labels: {color: colour}}},
                 },
             };
+            this.chart = new Chart(canvas, config);
         } else {
             const colours = rows.map((r, i) => (isNoop(r) ? NOOP_COLOUR : PALETTE[i % PALETTE.length]));
             stddevs.push(rows.map(spread));
-            config = {
+            const config: ChartConfiguration<'bar', number[]> = {
                 type: 'bar',
                 data: {
                     labels: rows.map(r => r.name),
                     datasets: [{label, data: rows.map(r => time(r) / scale), backgroundColor: colours}],
                 },
+                plugins,
                 options: {
                     animation: false,
                     maintainAspectRatio: false,
@@ -930,12 +935,8 @@ export class Benchmark extends Executor {
                     },
                 },
             };
+            this.chart = new Chart(canvas, config);
         }
-        config.plugins = [errorBarPlugin((di, i) => stddevs[di]?.[i])];
-
-        this.chart?.destroy();
-        const canvas = this.resultsRoot.find('canvas.benchmark-chart')[0] as HTMLCanvasElement;
-        this.chart = new Chart(canvas, config);
     }
 
     private renderTable(): void {

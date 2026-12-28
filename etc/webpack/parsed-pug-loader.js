@@ -1,7 +1,7 @@
-import {execSync} from 'child_process';
-import {getHashDigest} from 'loader-utils';
+import {execSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
 import pug from 'pug';
-import path from 'path';
 
 // If you edit either cookies.pug or privacy.pug be aware this will trigger a popup on the users' next visit.
 // Knowing the last versions here helps us be aware when this happens. If you get an error here and you _haven't_
@@ -41,7 +41,7 @@ export default function (content) {
     // When calculating the hash we ignore the hard-to-predict values like lastTime and lastCommit, else every time
     // we merge changes in policies to main we get a new hash after checking in, and that breaks the build.
     const htmlTextForHash = compiled({gitChanges, lastTime: 'some-last-time', lastCommit: 'some-last-commit'});
-    const hashDigest = getHashDigest(htmlTextForHash, 'sha256', 'hex', 16);
+    const hashDigest = createHash('sha256').update(htmlTextForHash).digest('hex').slice(0, 16);
     const expectedHash = expectedHashes[filename];
     if (options.useGit && expectedHash !== undefined && expectedHash !== hashDigest) {
         this.emitError(

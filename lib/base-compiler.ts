@@ -204,18 +204,6 @@ const handoffRequestCounter = new PromClient.Counter({
     labelNames: ['compiler'],
 });
 
-// Bytecode and intermediate languages whose jumps and labels no CFG parser understands
-const instructionSetsWithoutCfg = new Set<InstructionSet | null>([
-    'beam',
-    'dex',
-    'hook',
-    'java',
-    'mpy',
-    'perl',
-    'ptx',
-    'spirv',
-]);
-
 export const c_default_target_description =
     'Change the target architecture of the compiler. ' +
     'Be aware that the architecture might not be fully supported by the compiler ' +
@@ -4351,7 +4339,7 @@ export class BaseCompiler {
                         this.compiler.instructionSet === 'llvm' ||
                         (options && this.isOutputLikelyLlvmIr(options)) ||
                         this.llvmIr.isLlvmIr(result.asm);
-                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr, result);
+                    result.cfg = await cfg.generateStructure(this.compiler, result.asm, isLlvmIr);
                 }
             }
 
@@ -4797,7 +4785,7 @@ export class BaseCompiler {
     }
 
     isCfgCompiler() {
-        return !instructionSetsWithoutCfg.has(this.compiler.instructionSet);
+        return true;
     }
 
     async processGccDumpOutput(

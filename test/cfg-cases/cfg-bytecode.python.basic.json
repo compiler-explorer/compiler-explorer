@@ -1,0 +1,105 @@
+{
+    "asm": [
+        {
+            "text": "  0           0 RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  1           2 LOAD_CONST               0 (<code object square at 0x55a2b8e95ff0, file \"example.py\", line 1>)"
+        },
+        {
+            "text": "              4 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "              6 STORE_NAME               0 (square)"
+        },
+        {
+            "text": "              8 RETURN_CONST             1 (None)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object square at 0x55a2b8e95ff0, file \"example.py\", line 1>:"
+        },
+        {
+            "text": "  1           0 RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  3           2 LOAD_FAST                0 (num)"
+        },
+        {
+            "text": "              4 LOAD_CONST               1 (5)"
+        },
+        {
+            "text": "              6 COMPARE_OP              68 (>)"
+        },
+        {
+            "text": "             10 POP_JUMP_IF_FALSE        5 (to 22)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  4          12 LOAD_FAST                0 (num)"
+        },
+        {
+            "text": "             14 LOAD_FAST                0 (num)"
+        },
+        {
+            "text": "             16 BINARY_OP                5 (*)"
+        },
+        {
+            "text": "             20 RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  6     >>   22 LOAD_FAST                0 (num)"
+        },
+        {
+            "text": "             24 RETURN_VALUE"
+        },
+        {
+            "text": ""
+        }
+    ],
+    "cfg": {
+        "square": {
+            "nodes": [
+                {
+                    "id": "square:",
+                    "label": "square:\n1           0 RESUME                   0\n3           2 LOAD_FAST                0 (num)\n            4 LOAD_CONST               1 (5)\n            6 COMPARE_OP              68 (>)\n           10 POP_JUMP_IF_FALSE        5 (to 22)"
+                },
+                {
+                    "id": "12",
+                    "label": "12:\n4          12 LOAD_FAST                0 (num)\n           14 LOAD_FAST                0 (num)\n           16 BINARY_OP                5 (*)\n           20 RETURN_VALUE"
+                },
+                {
+                    "id": "22",
+                    "label": "22:\n6     >>   22 LOAD_FAST                0 (num)\n           24 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "square:",
+                    "to": "22",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "square:",
+                    "to": "12",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        }
+    }
+}
