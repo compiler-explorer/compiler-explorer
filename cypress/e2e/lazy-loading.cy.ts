@@ -70,10 +70,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             editor.focus();
             editor.trigger('test', 'actions.find', {});
         });
-        sourceEditor()
-            .find('.find-widget.visible textarea[aria-label="Find"]')
-            .should('exist')
-            .type('alpha', {force: true});
+        sourceEditor().find('.find-widget.visible [aria-label="Find"]').should('exist').type('alpha', {force: true});
         sourceEditor().find('.find-widget .matchesCount').should('contain.text', 'of 3');
     });
 
@@ -142,7 +139,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             editor.setPosition({lineNumber: 2, column: 15});
             editor.focus();
         });
-        sourceEditor().find('.native-edit-context, textarea.inputarea').first().type('{ctrl} ', {force: true});
+        cy.focused().type('{ctrl} ', {force: true});
         cy.get('.suggest-widget.visible').should('contain.text', 'customAutocompleteSymbol');
         cy.get('body').type('{esc}');
     });
@@ -154,6 +151,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             '    return firstArg + secondArg;',
             '}',
             'const total = addNumbers(1, 2);',
+            'const doubled = total * 2;',
             'const root = Math.sq',
         ].join('\n');
 
@@ -183,7 +181,7 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
 
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
-            editor.setPosition({lineNumber: 5, column: 21});
+            editor.setPosition({lineNumber: 6, column: 21});
             editor.focus();
             editor.trigger('test', 'editor.action.triggerSuggest', {});
         });
@@ -231,15 +229,19 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
         cy.get('.reference-zone-widget', {timeout: 15_000}).should('be.visible').and('contain.text', 'addNumbers');
         cy.get('body').type('{esc}');
 
-        // Rename Symbol on total
+        // Rename Symbol on total — apply rename end-to-end and verify both declaration and usage update
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
             editor.setPosition({lineNumber: 4, column: 8});
             editor.focus();
             editor.trigger('test', 'editor.action.rename', {});
         });
-        cy.get('.rename-box input.rename-input:visible', {timeout: 15_000}).should('have.value', 'total');
-        cy.get('body').type('{esc}');
+        cy.focused({timeout: 15_000}).should('have.value', 'total').type('{selectall}sumTotal{enter}');
+        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
+            const value = win.monaco.editor.getEditors()[0].getModel()!.getValue();
+            expect(value, 'renamed total declaration').to.include('const sumTotal = addNumbers(1, 2);');
+            expect(value, 'renamed total reference').to.include('const doubled = sumTotal * 2;');
+        });
     });
 });
 
