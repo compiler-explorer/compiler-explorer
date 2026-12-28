@@ -36,7 +36,7 @@ export class SassCFGParser extends BytecodeCFGParser {
             if (!label || (label.startsWith('.L') && functions.length > 0)) continue;
             const previous = functions.at(-1);
             if (previous) previous.end = i;
-            functions.push({name: label, start: i + 1, end: code.length});
+            functions.push({name: label, start: i, end: code.length});
         }
         return functions;
     }

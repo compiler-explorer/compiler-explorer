@@ -38,7 +38,9 @@ import {
     RiscvInstructionSetInfo,
 } from '../lib/cfg/instruction-sets/index.js';
 import {ElixirCompiler} from '../lib/compilers/elixir.js';
+import {AsmRegex} from '../lib/parsers/asmregex.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
+import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {InstructionSet} from '../types/instructionsets.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, resolvePathFromTestRoot} from './utils.js';
 
@@ -760,6 +762,34 @@ final class B extends A {
             });
         });
 
+        it('gives a BEAM listing the same graph with the trim filter on', async () => {
+            const file = path.join(testcasespath, 'cfg-bytecode.beam.erlang.json');
+            const lines: string[] = JSON.parse(await fs.readFile(file, 'utf8')).asm.map(({text}) => text);
+            const filters = {trim: true} as ParseFiltersAndOutputOptions;
+            const trimmed = lines.map(line => AsmRegex.filterAsmLine(line, filters));
+            expect(trimmed).not.toEqual(lines);
+            expect(await getCfgs('beam', trimmed.join('\n'))).toEqual(await getCfgs('beam', lines.join('\n')));
+        });
+
+        it('tells where a trimmed BEAM term ends despite comments and strings', async () => {
+            const cfgs = await getCfgs(
+                'beam',
+                `{function, f, 1, 2}.
+  {label,2}.
+  {test,is_eq_exact,
+  {f,3},
+  [{x,0},{literal,"ends. % here
+  {label,3}. "}]}.
+  {call_only,1,{f,2}}. % f/1
+  {label,3}.
+  return.`,
+            );
+            expect(cfgs['f/1']).toEqual({
+                blocks: ['f/1:', 'f/1@1', '{label,3}'],
+                edges: ['f/1: green {label,3}', 'f/1: red f/1@1', 'f/1@1 blue f/1:'],
+            });
+        });
+
         it('follows branch tables and predicated returns in PTX, and skips declarations', async () => {
             const cfgs = await getCfgs(
                 'ptx',
@@ -805,6 +835,41 @@ L1:
         ])('follows SASS %s', async (instruction, expected) => {
             const {f} = await getCfgs('ptx', `f:\n ${instruction}\n NOP\n.L_x_1:\n EXIT\n.L_x_2:\n EXIT`);
             expect(f.edges.filter(edge => edge.startsWith('f: '))).toEqual(expected.map(edge => `f: ${edge}`));
+        });
+
+        it('keeps an infinite loop that SASS branches to, but not the padding after it', async () => {
+            const {kern} = await getCfgs(
+                'ptx',
+                `kern:
+ ISETP.GE.U32.AND P0, PT, R2, c[0x0][0x168], PT
+ @!P0 BRA \`(.L_x_0)
+ EXIT
+.L_x_0:
+ BRA \`(.L_x_0)
+.L_x_1:
+ BRA \`(.L_x_1)
+ NOP
+.L_x_2:`,
+            );
+            expect(kern).toEqual({
+                blocks: ['kern:', 'kern@2', '.L_x_0'],
+                edges: ['kern: green .L_x_0', 'kern: red kern@2', '.L_x_0 blue .L_x_0'],
+            });
+        });
+
+        it('follows a SASS branch back to the label a function is named after', async () => {
+            const asm = ['.L_x_0:', ' @P0 EXIT', ' BRA `(.L_x_0)', '.L_x_1:', ' BRA `(.L_x_1)'];
+            const cfgs = await generateStructure(
+                bytecodeCompilerInfo('ptx'),
+                asm.map(text => ({text})),
+                false,
+            );
+            const {nodes, edges} = cfgs['.L_x_0'];
+            expect(nodes.map(node => node.label)).toEqual(['.L_x_0:\n@P0 EXIT', '.L_x_0@1:\nBRA `(.L_x_0)']);
+            expect(edges.map(({from, to, color}) => `${from} ${color} ${to}`)).toEqual([
+                '.L_x_0: red .L_x_0@1',
+                '.L_x_0@1 blue .L_x_0:',
+            ]);
         });
 
         it('names SPIR-V functions after their entry point rather than their debug name', async () => {
