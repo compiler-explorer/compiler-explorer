@@ -140,6 +140,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: null,
     },
+    blood: {
+        name: 'Blood',
+        monaco: 'blood',
+        extensions: ['.blood'],
+        alias: [],
+        logoFilename: 'blood.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     c: {
         name: 'C',
         monaco: 'nc',
