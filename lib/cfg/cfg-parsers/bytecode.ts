@@ -62,6 +62,10 @@ export function switchTo(targets: string[], next: EdgeColor | null = null): Pick
     return {branches: targets.map(to => ({to, color: 'blue'})), next};
 }
 
+function getTargets({branches = [], handlers = []}: Instruction) {
+    return [...branches.map(({to}) => to), ...handlers];
+}
+
 /**
  * For bytecodes and intermediate languages, where unlike in assembly a branch can have any number of targets and names
  * them explicitly. Subclasses find the functions and say what each instruction does, and blocks and edges follow.
@@ -104,9 +108,9 @@ export abstract class BytecodeCFGParser extends BaseCFGParser {
         }
 
         const starts = new Set([0]);
-        for (const [i, {branches, next, handlers}] of instructions.entries()) {
-            if (next !== undefined) starts.add(i + 1);
-            for (const target of [...(branches ?? []).map(branch => branch.to), ...(handlers ?? [])]) {
+        for (const [i, instruction] of instructions.entries()) {
+            if (instruction.next !== undefined) starts.add(i + 1);
+            for (const target of getTargets(instruction)) {
                 const index = indexOf.get(target);
                 if (index !== undefined) starts.add(index);
             }
@@ -157,18 +161,30 @@ export abstract class BytecodeCFGParser extends BaseCFGParser {
             .reduce((min, line) => Math.min(min, line.search(/\S/)), Infinity);
 
         const isLabelled = !isEntry && block[0].labels?.[0] === id;
+        // An entry block's id ends in a colon
+        const shownLabel = isEntry ? id.slice(0, -1) : id;
         const lines = [isEntry ? id : isLabelled ? this.formatLabel(id) : `${id}:`];
         for (const [i, {labels = []}] of block.entries()) {
-            for (const label of i === 0 && isLabelled ? labels.slice(1) : labels) lines.push(this.formatLabel(label));
+            for (const label of labels) {
+                if (i > 0 || label !== shownLabel) lines.push(this.formatLabel(label));
+            }
             for (const line of texts[i]) lines.push(line.slice(indent).trimEnd());
         }
         return lines.join('\n');
     }
 
-    // Drops what pads the end of a function, as long as control can't reach it
+    // Drops what pads the end of a function, except for what control can reach
     protected trimPadding(instructions: Instruction[], isPadding: (instruction: Instruction) => boolean) {
         let end = instructions.length;
         while (end > 1 && isPadding(instructions[end - 1])) end--;
-        return instructions[end - 1]?.next === null ? instructions.slice(0, end) : instructions;
+
+        const targets = new Set(instructions.slice(0, end).flatMap(getTargets));
+        const lastTarget = instructions.findLastIndex(
+            ({labels, address}) =>
+                labels?.some(label => targets.has(label)) || (address !== undefined && targets.has(address)),
+        );
+        end = Math.max(end, lastTarget + 1);
+        while (end < instructions.length && instructions[end - 1].next !== null) end++;
+        return instructions.slice(0, end);
     }
 }

@@ -48,6 +48,10 @@ const nonBranches = new Set(['call', 'make_fun', 'make_fun2', 'make_fun3', 'call
 
 const label = (number: string) => `{label,${number}}`;
 
+// Indentation doesn't tell a term's first line from the rest once the `trim` filter has squashed it. A term ends in a full
+// stop, and a comment can follow, as in `{call_only,1,{f,2}}. % f/1`. What precedes a double quote may be in a string
+const endsTerm = (line: string) => /\.\s*(?:%.*)?$/.test(line.slice(line.lastIndexOf('"') + 1));
+
 // `erlc -S` output
 export class BeamCFGParser extends BytecodeCFGParser {
     protected override findFunctions(code: AssemblyLine[]): NamedRange[] {
@@ -69,16 +73,19 @@ export class BeamCFGParser extends BytecodeCFGParser {
     protected override parseInstructions([header, ...lines]: string[]): Instruction[] {
         const instructions: Instruction[] = [];
         let labels: string[] = [];
+        let isInsideTerm = false;
         for (const line of lines) {
+            if (!line.trim()) continue;
             const labelNumber = line.match(/^\s*\{label,(\d+)\}\.\s*$/)?.[1];
-            if (labelNumber) {
+            if (isInsideTerm) {
+                instructions.at(-1)!.text += `\n${line}`;
+            } else if (labelNumber) {
                 labels.push(label(labelNumber));
-            } else if (/^ {4}\S/.test(line)) {
+            } else {
                 instructions.push({text: line, labels});
                 labels = [];
-            } else if (/^ {5}/.test(line) && instructions.length > 0) {
-                instructions.at(-1)!.text += `\n${line}`;
             }
+            isInsideTerm = !endsTerm(line);
         }
         for (const instruction of instructions) Object.assign(instruction, this.getFlow(instruction.text));
         return this.startAtEntry(instructions, label(header.trimEnd().match(functionHeader)![3]));
