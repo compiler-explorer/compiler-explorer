@@ -1,0 +1,555 @@
+{
+    "asm": [
+        {
+            "text": "               OpCapability Addresses"
+        },
+        {
+            "text": "               OpCapability Linkage"
+        },
+        {
+            "text": "               OpCapability Kernel"
+        },
+        {
+            "text": "               OpCapability Int64"
+        },
+        {
+            "text": "               OpCapability Int8"
+        },
+        {
+            "text": "          %2 = OpExtInstImport \"OpenCL.DebugInfo.100\""
+        },
+        {
+            "text": "          %1 = OpExtInstImport \"OpenCL.std\""
+        },
+        {
+            "text": "               OpMemoryModel Physical64 OpenCL"
+        },
+        {
+            "text": "               OpEntryPoint Kernel %26 \"k\""
+        },
+        {
+            "text": "               OpDecorate %sw LinkageAttributes \"sw\" Export"
+        },
+        {
+            "text": "               OpDecorate %a FuncParamAttr NoCapture"
+        },
+        {
+            "text": "               OpDecorate %a Alignment 4"
+        },
+        {
+            "text": "               OpDecorate %add_i NoSignedWrap"
+        },
+        {
+            "text": "               OpDecorate %add_i NoUnsignedWrap"
+        },
+        {
+            "text": "               OpDecorate %inc_i NoSignedWrap"
+        },
+        {
+            "text": "               OpDecorate %inc_i NoUnsignedWrap"
+        },
+        {
+            "text": "               OpDecorate %__clang_ocl_kern_imp_k LinkageAttributes \"__clang_ocl_kern_imp_k\" Export"
+        },
+        {
+            "text": "               OpDecorate %a_0 FuncParamAttr NoCapture"
+        },
+        {
+            "text": "               OpDecorate %a_0 Alignment 4"
+        },
+        {
+            "text": "               OpDecorate %add NoSignedWrap"
+        },
+        {
+            "text": "               OpDecorate %add NoUnsignedWrap"
+        },
+        {
+            "text": "               OpDecorate %inc NoSignedWrap"
+        },
+        {
+            "text": "               OpDecorate %inc NoUnsignedWrap"
+        },
+        {
+            "text": "       %uint = OpTypeInt 32 0"
+        },
+        {
+            "text": "      %ulong = OpTypeInt 64 0"
+        },
+        {
+            "text": "      %uchar = OpTypeInt 8 0"
+        },
+        {
+            "text": "     %uint_0 = OpConstant %uint 0"
+        },
+        {
+            "text": "    %uint_49 = OpConstant %uint 49"
+        },
+        {
+            "text": "     %uint_6 = OpConstant %uint 6"
+        },
+        {
+            "text": "    %uint_10 = OpConstant %uint 10"
+        },
+        {
+            "text": "    %ulong_4 = OpConstant %ulong 4"
+        },
+        {
+            "text": "     %uint_3 = OpConstant %uint 3"
+        },
+        {
+            "text": "     %uint_7 = OpConstant %uint 7"
+        },
+        {
+            "text": "     %uint_1 = OpConstant %uint 1"
+        },
+        {
+            "text": "    %uint_32 = OpConstant %uint 32"
+        },
+        {
+            "text": "          %4 = OpTypeFunction %uint %uint"
+        },
+        {
+            "text": "       %void = OpTypeVoid"
+        },
+        {
+            "text": "%_arr_uchar_ulong_4 = OpTypeArray %uchar %ulong_4"
+        },
+        {
+            "text": "%_ptr_CrossWorkgroup__arr_uchar_ulong_4 = OpTypePointer CrossWorkgroup %_arr_uchar_ulong_4"
+        },
+        {
+            "text": "         %25 = OpTypeFunction %void %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %uint"
+        },
+        {
+            "text": "       %bool = OpTypeBool"
+        },
+        {
+            "text": "%_ptr_CrossWorkgroup_uint = OpTypePointer CrossWorkgroup %uint"
+        },
+        {
+            "text": "         %67 = OpTypeFunction %void %_ptr_CrossWorkgroup_uint %uint"
+        },
+        {
+            "text": "         %sw = OpFunction %uint None %4             "
+        },
+        {
+            "text": "          %x = OpFunctionParameter %uint"
+        },
+        {
+            "text": "      %entry = OpLabel"
+        },
+        {
+            "text": "               OpSwitch %x %sw_default 1 %return 2 %sw_bb1 7 %sw_bb2"
+        },
+        {
+            "text": "     %sw_bb1 = OpLabel"
+        },
+        {
+            "text": "               OpBranch %return"
+        },
+        {
+            "text": "     %sw_bb2 = OpLabel"
+        },
+        {
+            "text": "               OpBranch %return"
+        },
+        {
+            "text": " %sw_default = OpLabel"
+        },
+        {
+            "text": "               OpBranch %return"
+        },
+        {
+            "text": "     %return = OpLabel"
+        },
+        {
+            "text": "   %retval_0 = OpPhi %uint %uint_0 %sw_default %uint_49 %sw_bb2 %uint_6 %sw_bb1 %uint_10 %entry"
+        },
+        {
+            "text": "               OpReturnValue %retval_0"
+        },
+        {
+            "text": "               OpFunctionEnd"
+        },
+        {
+            "text": "         %26 = OpFunction %void None %25"
+        },
+        {
+            "text": "          %a = OpFunctionParameter %_ptr_CrossWorkgroup__arr_uchar_ulong_4  "
+        },
+        {
+            "text": "          %n = OpFunctionParameter %uint"
+        },
+        {
+            "text": "    %entry_0 = OpLabel"
+        },
+        {
+            "text": "     %cmp_i1 = OpSGreaterThan %bool %n %uint_0"
+        },
+        {
+            "text": "               OpBranchConditional %cmp_i1 %for_body_i_preheader %__clang_ocl_kern_imp_k_exit"
+        },
+        {
+            "text": "%for_body_i_preheader = OpLabel"
+        },
+        {
+            "text": "               OpBranch %for_body_i"
+        },
+        {
+            "text": " %for_body_i = OpLabel"
+        },
+        {
+            "text": "     %i_0_i3 = OpPhi %uint %inc_i %for_body_i %uint_0 %for_body_i_preheader"
+        },
+        {
+            "text": "     %s_0_i2 = OpPhi %uint %s_1_i %for_body_i %uint_0 %for_body_i_preheader"
+        },
+        {
+            "text": "  %idxprom_i = OpUConvert %ulong %i_0_i3"
+        },
+        {
+            "text": " %arrayidx_i = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %a %idxprom_i"
+        },
+        {
+            "text": "         %51 = OpBitcast %_ptr_CrossWorkgroup_uint %arrayidx_i"
+        },
+        {
+            "text": "         %52 = OpLoad %uint %51 Aligned 4"
+        },
+        {
+            "text": "     %cmp1_i = OpSGreaterThan %bool %52 %uint_3"
+        },
+        {
+            "text": "      %add_i = OpIAdd %uint %52 %s_0_i2             "
+        },
+        {
+            "text": "       %cond = OpIEqual %bool %s_0_i2 %uint_7"
+        },
+        {
+            "text": "          %_ = OpSelect %uint %cond %uint_49 %uint_0"
+        },
+        {
+            "text": "      %s_1_i = OpSelect %uint %cmp1_i %add_i %_"
+        },
+        {
+            "text": "      %inc_i = OpIAdd %uint %i_0_i3 %uint_1         "
+        },
+        {
+            "text": "      %cmp_i = OpSLessThan %bool %inc_i %n"
+        },
+        {
+            "text": "               OpBranchConditional %cmp_i %for_body_i %__clang_ocl_kern_imp_k_exit_loopexit"
+        },
+        {
+            "text": "%__clang_ocl_kern_imp_k_exit_loopexit = OpLabel"
+        },
+        {
+            "text": "               OpBranch %__clang_ocl_kern_imp_k_exit"
+        },
+        {
+            "text": "%__clang_ocl_kern_imp_k_exit = OpLabel"
+        },
+        {
+            "text": "%s_0_i_lcssa = OpPhi %uint %uint_0 %entry_0 %s_1_i %__clang_ocl_kern_imp_k_exit_loopexit"
+        },
+        {
+            "text": "         %66 = OpBitcast %_ptr_CrossWorkgroup_uint %a"
+        },
+        {
+            "text": "               OpStore %66 %s_0_i_lcssa Aligned 4"
+        },
+        {
+            "text": "               OpReturn"
+        },
+        {
+            "text": "               OpFunctionEnd"
+        },
+        {
+            "text": "%__clang_ocl_kern_imp_k = OpFunction %void Inline %67   "
+        },
+        {
+            "text": "        %a_0 = OpFunctionParameter %_ptr_CrossWorkgroup_uint    "
+        },
+        {
+            "text": "        %n_0 = OpFunctionParameter %uint"
+        },
+        {
+            "text": "    %entry_1 = OpLabel"
+        },
+        {
+            "text": "      %cmp12 = OpSGreaterThan %bool %n_0 %uint_0"
+        },
+        {
+            "text": "               OpBranchConditional %cmp12 %for_body_preheader %for_cond_cleanup"
+        },
+        {
+            "text": "%for_body_preheader = OpLabel"
+        },
+        {
+            "text": "               OpBranch %for_body"
+        },
+        {
+            "text": "   %for_body = OpLabel"
+        },
+        {
+            "text": "      %i_014 = OpPhi %uint %inc %for_body %uint_0 %for_body_preheader"
+        },
+        {
+            "text": "      %s_013 = OpPhi %uint %s_1 %for_body %uint_0 %for_body_preheader"
+        },
+        {
+            "text": "    %idxprom = OpUConvert %ulong %i_014"
+        },
+        {
+            "text": "         %89 = OpBitcast %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %a_0"
+        },
+        {
+            "text": "   %arrayidx = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %89 %idxprom"
+        },
+        {
+            "text": "         %91 = OpBitcast %_ptr_CrossWorkgroup_uint %arrayidx"
+        },
+        {
+            "text": "         %92 = OpLoad %uint %91 Aligned 4"
+        },
+        {
+            "text": "       %cmp1 = OpSGreaterThan %bool %92 %uint_3"
+        },
+        {
+            "text": "        %add = OpIAdd %uint %92 %s_013              "
+        },
+        {
+            "text": "     %cond_0 = OpIEqual %bool %s_013 %uint_7"
+        },
+        {
+            "text": "        %__0 = OpSelect %uint %cond_0 %uint_49 %uint_0"
+        },
+        {
+            "text": "        %s_1 = OpSelect %uint %cmp1 %add %__0"
+        },
+        {
+            "text": "        %inc = OpIAdd %uint %i_014 %uint_1          "
+        },
+        {
+            "text": "        %cmp = OpSLessThan %bool %inc %n_0"
+        },
+        {
+            "text": "               OpBranchConditional %cmp %for_body %for_cond_cleanup_loopexit"
+        },
+        {
+            "text": "%for_cond_cleanup_loopexit = OpLabel"
+        },
+        {
+            "text": "               OpBranch %for_cond_cleanup"
+        },
+        {
+            "text": "%for_cond_cleanup = OpLabel"
+        },
+        {
+            "text": "  %s_0_lcssa = OpPhi %uint %uint_0 %entry_1 %s_1 %for_cond_cleanup_loopexit"
+        },
+        {
+            "text": "               OpStore %a_0 %s_0_lcssa Aligned 4"
+        },
+        {
+            "text": "               OpReturn"
+        },
+        {
+            "text": "               OpFunctionEnd"
+        }
+    ],
+    "cfg": {
+        "sw": {
+            "nodes": [
+                {
+                    "id": "sw:",
+                    "label": "sw:\n%entry = OpLabel\nOpSwitch %x %sw_default 1 %return 2 %sw_bb1 7 %sw_bb2"
+                },
+                {
+                    "id": "%sw_bb1",
+                    "label": "%sw_bb1 = OpLabel\nOpBranch %return"
+                },
+                {
+                    "id": "%sw_bb2",
+                    "label": "%sw_bb2 = OpLabel\nOpBranch %return"
+                },
+                {
+                    "id": "%sw_default",
+                    "label": "%sw_default = OpLabel\nOpBranch %return"
+                },
+                {
+                    "id": "%return",
+                    "label": "%return = OpLabel\n%retval_0 = OpPhi %uint %uint_0 %sw_default %uint_49 %sw_bb2 %uint_6 %sw_bb1 %uint_10 %entry\nOpReturnValue %retval_0"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "sw:",
+                    "to": "%sw_default",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "sw:",
+                    "to": "%return",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "sw:",
+                    "to": "%sw_bb1",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "sw:",
+                    "to": "%sw_bb2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_bb1",
+                    "to": "%return",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_bb2",
+                    "to": "%return",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%sw_default",
+                    "to": "%return",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "k": {
+            "nodes": [
+                {
+                    "id": "k:",
+                    "label": "k:\n%entry_0 = OpLabel\n%cmp_i1 = OpSGreaterThan %bool %n %uint_0\nOpBranchConditional %cmp_i1 %for_body_i_preheader %__clang_ocl_kern_imp_k_exit"
+                },
+                {
+                    "id": "%for_body_i_preheader",
+                    "label": "%for_body_i_preheader = OpLabel\nOpBranch %for_body_i"
+                },
+                {
+                    "id": "%for_body_i",
+                    "label": "%for_body_i = OpLabel\n%i_0_i3 = OpPhi %uint %inc_i %for_body_i %uint_0 %for_body_i_preheader\n%s_0_i2 = OpPhi %uint %s_1_i %for_body_i %uint_0 %for_body_i_preheader\n%idxprom_i = OpUConvert %ulong %i_0_i3\n%arrayidx_i = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %a %idxprom_i\n%51 = OpBitcast %_ptr_CrossWorkgroup_uint %arrayidx_i\n%52 = OpLoad %uint %51 Aligned 4\n%cmp1_i = OpSGreaterThan %bool %52 %uint_3\n%add_i = OpIAdd %uint %52 %s_0_i2\n%cond = OpIEqual %bool %s_0_i2 %uint_7\n%_ = OpSelect %uint %cond %uint_49 %uint_0\n%s_1_i = OpSelect %uint %cmp1_i %add_i %_\n%inc_i = OpIAdd %uint %i_0_i3 %uint_1\n%cmp_i = OpSLessThan %bool %inc_i %n\nOpBranchConditional %cmp_i %for_body_i %__clang_ocl_kern_imp_k_exit_loopexit"
+                },
+                {
+                    "id": "%__clang_ocl_kern_imp_k_exit_loopexit",
+                    "label": "%__clang_ocl_kern_imp_k_exit_loopexit = OpLabel\nOpBranch %__clang_ocl_kern_imp_k_exit"
+                },
+                {
+                    "id": "%__clang_ocl_kern_imp_k_exit",
+                    "label": "%__clang_ocl_kern_imp_k_exit = OpLabel\n%s_0_i_lcssa = OpPhi %uint %uint_0 %entry_0 %s_1_i %__clang_ocl_kern_imp_k_exit_loopexit\n%66 = OpBitcast %_ptr_CrossWorkgroup_uint %a\nOpStore %66 %s_0_i_lcssa Aligned 4\nOpReturn"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "k:",
+                    "to": "%for_body_i_preheader",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "k:",
+                    "to": "%__clang_ocl_kern_imp_k_exit",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%for_body_i_preheader",
+                    "to": "%for_body_i",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%for_body_i",
+                    "to": "%for_body_i",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "%for_body_i",
+                    "to": "%__clang_ocl_kern_imp_k_exit_loopexit",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%__clang_ocl_kern_imp_k_exit_loopexit",
+                    "to": "%__clang_ocl_kern_imp_k_exit",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "__clang_ocl_kern_imp_k": {
+            "nodes": [
+                {
+                    "id": "__clang_ocl_kern_imp_k:",
+                    "label": "__clang_ocl_kern_imp_k:\n%entry_1 = OpLabel\n%cmp12 = OpSGreaterThan %bool %n_0 %uint_0\nOpBranchConditional %cmp12 %for_body_preheader %for_cond_cleanup"
+                },
+                {
+                    "id": "%for_body_preheader",
+                    "label": "%for_body_preheader = OpLabel\nOpBranch %for_body"
+                },
+                {
+                    "id": "%for_body",
+                    "label": "%for_body = OpLabel\n%i_014 = OpPhi %uint %inc %for_body %uint_0 %for_body_preheader\n%s_013 = OpPhi %uint %s_1 %for_body %uint_0 %for_body_preheader\n%idxprom = OpUConvert %ulong %i_014\n%89 = OpBitcast %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %a_0\n%arrayidx = OpInBoundsPtrAccessChain %_ptr_CrossWorkgroup__arr_uchar_ulong_4 %89 %idxprom\n%91 = OpBitcast %_ptr_CrossWorkgroup_uint %arrayidx\n%92 = OpLoad %uint %91 Aligned 4\n%cmp1 = OpSGreaterThan %bool %92 %uint_3\n%add = OpIAdd %uint %92 %s_013\n%cond_0 = OpIEqual %bool %s_013 %uint_7\n%__0 = OpSelect %uint %cond_0 %uint_49 %uint_0\n%s_1 = OpSelect %uint %cmp1 %add %__0\n%inc = OpIAdd %uint %i_014 %uint_1\n%cmp = OpSLessThan %bool %inc %n_0\nOpBranchConditional %cmp %for_body %for_cond_cleanup_loopexit"
+                },
+                {
+                    "id": "%for_cond_cleanup_loopexit",
+                    "label": "%for_cond_cleanup_loopexit = OpLabel\nOpBranch %for_cond_cleanup"
+                },
+                {
+                    "id": "%for_cond_cleanup",
+                    "label": "%for_cond_cleanup = OpLabel\n%s_0_lcssa = OpPhi %uint %uint_0 %entry_1 %s_1 %for_cond_cleanup_loopexit\nOpStore %a_0 %s_0_lcssa Aligned 4\nOpReturn"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "__clang_ocl_kern_imp_k:",
+                    "to": "%for_body_preheader",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "__clang_ocl_kern_imp_k:",
+                    "to": "%for_cond_cleanup",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%for_body_preheader",
+                    "to": "%for_body",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "%for_body",
+                    "to": "%for_body",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "%for_body",
+                    "to": "%for_cond_cleanup_loopexit",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "%for_cond_cleanup_loopexit",
+                    "to": "%for_cond_cleanup",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
