@@ -24,11 +24,11 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Use Node.js 26.x
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 26.x
           check-latest: true
@@ -42,14 +42,14 @@ jobs:
       - name: Install prerequisites
         run: make prereqs
       - name: Setup Firefox
-        uses: browser-actions/setup-firefox@v1
+        uses: browser-actions/setup-firefox@v1.7.2
         if: matrix.browser == 'firefox'
       - name: Setup Chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@v2
+        uses: browser-actions/setup-chrome@v2.2.0
         if: matrix.browser == 'chrome'
       - name: Cypress run
-        uses: cypress-io/github-action@v7
+        uses: cypress-io/github-action@v7.4.11
         env:
           CE_CYPRESS_CAPABILITY_MODE: strict
         with:
@@ -64,7 +64,7 @@ jobs:
           # unpredictably when given a bare 'chrome'. Name the one we installed.
           browser: ${{ matrix.browser == 'chrome' && steps.setup-chrome.outputs.chrome-path || matrix.browser }}
       - name: Upload screenshots on failure
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
           name: cypress-screenshots-${{ matrix.shard }}

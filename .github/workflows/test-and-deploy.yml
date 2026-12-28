@@ -13,12 +13,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Use Node.js 26.x
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 26.x
           check-latest: true
@@ -37,7 +37,7 @@ jobs:
           npm run ts-check
           python3 ./etc/scripts/test_numba_wrapper.py
           uv run --directory etc/scripts/gh_tool pytest -v
-      - uses: codecov/codecov-action@v7
+      - uses: codecov/codecov-action@v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           verbose: true
@@ -48,12 +48,12 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Use Node.js (minimum supported, from .minimum-node-version)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .minimum-node-version
           check-latest: false
@@ -76,12 +76,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Use Node.js 26.x
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 26.x
           check-latest: true
@@ -89,7 +89,7 @@ jobs:
       - name: Build distribution
         id: build_dist
         run: etc/scripts/build-dist.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist
           path: out/dist-bin
@@ -103,18 +103,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Use Node.js 26.x
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 26.x
           check-latest: true
           cache: npm
       - name: Download the built distribution
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: dist
           path: out/dist-bin
@@ -142,7 +142,7 @@ jobs:
           BRANCH: ${{ needs.build_dist.outputs.branch }}
       - name: Tag the commit
         # May 403 on branch builds whose commit changes workflow files (GITHUB_TOKEN can't hold workflows=write): https://github.com/orgs/community/discussions/26164
-        uses: actions/github-script@v9
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             github.rest.git.createRef({
@@ -161,7 +161,7 @@ jobs:
       id-token: write
     steps:
       - name: Checkout infra
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           repository: compiler-explorer/infra
           persist-credentials: false
@@ -169,7 +169,7 @@ jobs:
         run: make ce
       # A short-lived, read-only role rather than the deploy keys: this runs infra main and unpinned dependencies.
       - name: Get read-only AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v4.3.1
         with:
           role-to-assume: arn:aws:iam::052730242331:role/github-actions/ce-post-deploy-check
           aws-region: us-east-1
