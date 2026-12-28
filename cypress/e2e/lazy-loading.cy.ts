@@ -126,6 +126,13 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
         });
         sourceEditor().find('.view-line').should('have.length.at.least', 5);
     });
+
+    it('highlights lookalike and invisible Unicode characters', () => {
+        waitForEditors();
+        // Cyrillic small letter 'а' (U+0430) and zero-width space (U+200B)
+        setMonacoEditorContent('int \u0430 = 1;\nint b\u200b = 2;\n');
+        sourceEditor().find('.unicode-highlight').should('have.length.at.least', 2);
+    });
 });
 
 describe('Lazy-loaded JS and CSS chunks', () => {
@@ -141,6 +148,9 @@ describe('Lazy-loaded JS and CSS chunks', () => {
 
         openDiffView();
         openConformanceView();
+
+        cy.get('.lm_tab:contains("Diff") .lm_modify_tab_title').should('exist');
+        cy.get('.lm_tab:contains("Conformance") .lm_modify_tab_title').should('exist');
 
         cy.wrap(null).should(() => {
             expect(loadedJs.length, 'async pane JS chunks fetched').to.be.greaterThan(0);
@@ -201,6 +211,19 @@ describe('Lazy-loaded JS and CSS chunks', () => {
         cy.wrap(null).should(() => {
             expect(loadedCss.length, 'async theme CSS chunks fetched').to.be.at.least(2);
         });
+    });
+
+    it('loads the saved one-dark stylesheet immediately in head without waiting for main.js', () => {
+        cy.visit('/', {
+            onBeforeLoad: win => {
+                win.localStorage.setItem('settings', JSON.stringify({theme: 'onedark'}));
+                stubConsoleOutput(win);
+            },
+        });
+        waitForEditors();
+
+        cy.get('head link[rel="stylesheet"][data-ce-theme="one-dark"]').should('exist');
+        cy.get('body').should('have.css', 'background-color', 'rgb(40, 44, 52)');
     });
 
     it('loads the changelog document lazily when clicking Changelog', () => {

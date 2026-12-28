@@ -30,7 +30,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Compiler} from '../panes/compiler.js';
 import {Executor} from '../panes/executor.js';
 import {SiteSettings} from '../settings.js';
-import {Themer, themes} from '../themes.js';
+import {lazyThemeStylesheets, Themer, themes} from '../themes.js';
 
 function makeEventHub() {
     const on = vi.fn();
@@ -141,6 +141,22 @@ describe('Themer', () => {
         expect(off).toHaveBeenCalledTimes(2);
         expect(off).toHaveBeenCalledWith('settingsChange', settingsChangeCall?.[1], themer);
         expect(off).toHaveBeenCalledWith('requestTheme', requestThemeCall?.[1], themer);
+    });
+
+    it('skips lazy theme chunk load when _layout.pug already loaded the theme stylesheet', () => {
+        const loadSpy = vi.spyOn(lazyThemeStylesheets, 'load').mockResolvedValue({});
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.setAttribute('data-ce-theme', 'one-dark');
+        Object.defineProperty(link, 'sheet', {value: {}, configurable: true});
+        document.head.append(link);
+        try {
+            const {eventHub} = makeEventHub();
+            new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
+            expect(loadSpy).not.toHaveBeenCalled();
+        } finally {
+            link.remove();
+        }
     });
 });
 

@@ -566,12 +566,37 @@ editor.defineTheme('ce-one-dark', {
 editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
 
 export const lazyThemeStylesheets = defineLazyRegistry<'one-dark' | 'pink', unknown>({
-    'one-dark': () => import('./styles/themes/one-dark-theme.css'),
-    pink: () => import('./styles/themes/pink-theme.css'),
+    'one-dark': () => import(/* webpackChunkName: "theme-one-dark" */ './styles/themes/one-dark-theme.css'),
+    pink: () => import(/* webpackChunkName: "theme-pink" */ './styles/themes/pink-theme.css'),
 });
 
 function loadThemeStylesheet(themePath: string, eventHub: GoldenLayout.EventEmitter): void {
     if (!lazyThemeStylesheets.has(themePath) || lazyThemeStylesheets.isLoaded(themePath)) return;
+    const preloaded = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][data-ce-theme="${themePath}"]`);
+    if (preloaded) {
+        if (preloaded.sheet) return;
+        preloaded.addEventListener(
+            'load',
+            () => {
+                eventHub.emit('resize');
+            },
+            {once: true},
+        );
+        preloaded.addEventListener(
+            'error',
+            () => {
+                preloaded.remove();
+                void lazyThemeStylesheets
+                    .load(themePath)
+                    .then(() => {
+                        eventHub.emit('resize');
+                    })
+                    .catch(() => {});
+            },
+            {once: true},
+        );
+        return;
+    }
     void lazyThemeStylesheets
         .load(themePath)
         .then(() => {

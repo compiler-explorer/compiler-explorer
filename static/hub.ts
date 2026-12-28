@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import GoldenLayout, {ContentItem} from 'golden-layout';
+import $ from 'jquery';
 import _ from 'underscore';
 
 import type {UpstreamOutput} from '../types/compilation/compilation.interfaces.js';
@@ -104,6 +105,8 @@ export class Hub {
 
     public deferred = true;
     public deferredEmissions: EventDescriptor[] = [];
+    private initialPanePromises: Promise<void>[] | null = null;
+    private destroyed = false;
 
     public lastOpenedLangId: LanguageKey | null;
     public subdomainLangId: string | undefined;
@@ -283,13 +286,31 @@ export class Hub {
             },
             this,
         );
+        layout.on?.('destroy', () => {
+            this.destroyed = true;
+        });
     }
 
     public initLayout() {
         // To be called after setupSettings, as layout.init depends on them
-        this.layout.init();
-        this.undefer();
-        this.layout.eventHub.emit('initialised');
+        const pending: Promise<void>[] = [];
+        this.initialPanePromises = pending;
+        try {
+            this.layout.init();
+        } finally {
+            this.initialPanePromises = null;
+        }
+
+        const finish = () => {
+            if (this.destroyed) return;
+            this.undefer();
+            this.layout.eventHub.emit('initialised');
+        };
+        if (pending.length === 0) {
+            finish();
+        } else {
+            void Promise.all(pending).then(finish);
+        }
     }
 
     public nextTreeId(): number {
@@ -517,19 +538,66 @@ export class Hub {
 
     private createAsyncPane(key: AsyncPaneKey, container: GoldenLayout.Container, state: any): Record<string, never> {
         let destroyed = false;
+        let resolveInitial: (() => void) | undefined;
+        if (this.initialPanePromises) {
+            this.initialPanePromises.push(
+                new Promise<void>(resolve => {
+                    resolveInitial = resolve;
+                }),
+            );
+        }
+        const settleInitial = () => {
+            if (resolveInitial) {
+                const resolve = resolveInitial;
+                resolveInitial = undefined;
+                resolve();
+            }
+        };
+
         container.on('destroy', () => {
             destroyed = true;
+            settleInitial();
         });
-        void asyncPaneRegistry.load(key).then(Ctor => {
-            if (destroyed) return;
-            const pane = new Ctor(this, container);
-            (container.parent as any).instance = pane;
-            pane.initialize(state);
-            if (container.layoutManager.isInitialised) {
-                pane.resize();
-            }
-        });
+
+        const loadPane = () => {
+            void asyncPaneRegistry
+                .load(key)
+                .then(
+                    Ctor => {
+                        if (destroyed) return;
+                        const pane = new Ctor(this, container);
+                        (container.parent as any).instance = pane;
+                        pane.initialize(state);
+                        if (container.layoutManager.isInitialised) {
+                            pane.resize();
+                        }
+                    },
+                    () => {
+                        if (destroyed) return;
+                        this.renderAsyncPaneError(container, loadPane);
+                    },
+                )
+                .finally(settleInitial);
+        };
+
+        loadPane();
         return {};
+    }
+
+    private renderAsyncPaneError(container: GoldenLayout.Container, retry: () => void): void {
+        const root = container.getElement();
+        root.empty();
+        const wrapper = $('<div class="async-pane-error p-3"></div>');
+        wrapper.append(
+            $('<p class="mb-2"></p>').text('Failed to load this pane. Check your connection and try again.'),
+        );
+        const button = $('<button type="button" class="btn btn-sm btn-primary async-pane-retry">Retry</button>');
+        button.on('click', () => {
+            button.prop('disabled', true).text('Retrying...');
+            retry();
+        });
+        wrapper.append(button);
+        root.append(wrapper);
     }
 
     private codeEditorFactory(container: GoldenLayout.Container, state: InferComponentState<Editor>): Editor {

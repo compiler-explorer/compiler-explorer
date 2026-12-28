@@ -24,7 +24,7 @@
 
 // Explicit Monaco Editor feature & language registration (replaces monaco-editor-webpack-plugin).
 // Omitted features: inlineCompletions, colorPicker, stickyScroll, dropOrPasteInto, inlayHints,
-// unicodeHighlighter, parameterHints, quickOutline, semanticTokens, linkedEditing, diffEditorBreadcrumbs,
+// parameterHints, quickOutline, semanticTokens, linkedEditing, diffEditorBreadcrumbs,
 // inspectTokens, middleScroll, floatingMenu, inPlaceReplace, sectionHeaders, gpu, anchorSelect,
 // placeholderText, iPadShowKeyboard, unusualLineTerminators, quickHelp, insertFinalNewLine,
 // toggleHighContrast, gotoSymbol, referenceSearch, rename, documentSymbols, inlineProgress.
@@ -60,6 +60,7 @@ import 'monaco-editor/features/snippet/register';
 import 'monaco-editor/features/suggest/register';
 import 'monaco-editor/features/toggleTabFocusMode/register';
 import 'monaco-editor/features/tokenization/register';
+import 'monaco-editor/features/unicodeHighlighter/register';
 import 'monaco-editor/features/wordHighlighter/register';
 import 'monaco-editor/features/wordOperations/register';
 import 'monaco-editor/features/wordPartOperations/register';

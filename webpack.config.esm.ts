@@ -53,7 +53,7 @@ const hasGit = fs.existsSync(path.resolve(__dirname, '.git'));
 const plugins: Webpack.WebpackPluginInstance[] = [
     new MiniCssExtractPlugin({
         filename: isDev ? '[name].css' : '[name].[contenthash].css',
-        chunkFilename: isDev ? '[name].chunk.css' : '[name].[contenthash].css',
+        chunkFilename: isDev ? '[name].css' : '[name].[contenthash].css',
     }),
     new WebpackManifestPlugin({
         fileName: path.resolve(manifestPath, 'manifest.json'),
