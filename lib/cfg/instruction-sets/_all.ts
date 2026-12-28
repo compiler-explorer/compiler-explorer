@@ -27,6 +27,5 @@ export {BaseInstructionSetInfo} from './base.js';
 export {LlvmIrInstructionSetInfo} from './llvm-ir.js';
 export {LoongArchInstructionSetInfo} from './loongarch.js';
 export {MipsInstructionSetInfo} from './mips.js';
-export {PythonInstructionSetInfo} from './python.js';
 export {RiscvInstructionSetInfo} from './riscv.js';
 export {XtensaInstructionSetInfo} from './xtensa.js';

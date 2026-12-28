@@ -22,7 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import type {InstructionSet} from '../../types/instructionsets.js';
 import {BeamCFGParser} from './cfg-parsers/beam.js';
@@ -35,6 +34,7 @@ import {MicroPythonCFGParser} from './cfg-parsers/mpy.js';
 import {OatCFGParser} from './cfg-parsers/oat.js';
 import {PerlCFGParser} from './cfg-parsers/perl.js';
 import {PtxCFGParser} from './cfg-parsers/ptx.js';
+import {PythonCFGParser} from './cfg-parsers/python.js';
 import {SassCFGParser} from './cfg-parsers/sass.js';
 import {SpirvCFGParser} from './cfg-parsers/spirv.js';
 import {BaseInstructionSetInfo} from './instruction-sets/base.js';
@@ -71,6 +71,7 @@ const parsersByInstructionSet: Partial<Record<InstructionSet, new (info: BaseIns
     mpy: MicroPythonCFGParser,
     perl: PerlCFGParser,
     ptx: PtxCFGParser,
+    python: PythonCFGParser,
     sass: SassCFGParser,
     spirv: SpirvCFGParser,
 };
@@ -86,12 +87,7 @@ export type CFG = {
     edges: Edge[];
 };
 
-export async function generateStructure(
-    compilerInfo: CompilerInfo,
-    asmArr: AssemblyLine[],
-    isLlvmIr: boolean,
-    fullRes?: CompilationResult,
-) {
+export async function generateStructure(compilerInfo: CompilerInfo, asmArr: AssemblyLine[], isLlvmIr: boolean) {
     // figure out what we're working with
     const isa = isLlvmIr ? 'llvm' : compilerInfo.instructionSet;
     const compilerGroup = isLlvmIr ? 'llvm' : isLLVMBased(compilerInfo) ? 'clang' : compilerInfo.group;
@@ -108,8 +104,7 @@ export async function generateStructure(
         parser = new GolangCFGParser(new GolangInstructionSetInfo(isa));
     else parser = new (getParserByKey(compilerGroup))(instructionSet);
 
-    let code = parser.filterData(asmArr);
-    code = await parser.processFuncNames(code, fullRes);
+    const code = parser.filterData(asmArr);
     const functions = parser.splitToFunctions(code);
     const result: Record<string, CFG> = {};
     for (const fn of functions) {

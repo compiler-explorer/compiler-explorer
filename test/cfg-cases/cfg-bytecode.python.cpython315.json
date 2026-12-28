@@ -1,0 +1,2018 @@
+{
+    "asm": [
+        {
+            "text": "  0           RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  1           LOAD_CONST               0 (<code object fetch at 0x6399f7199d70, file \"example.py\", line 1>)"
+        },
+        {
+            "text": "              MAKE_FUNCTION"
+        },
+        {
+            "text": "              STORE_NAME               0 (fetch)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 10           LOAD_CONST               1 (<code object shape at 0x6399f7190df0, file \"example.py\", line 10>)"
+        },
+        {
+            "text": "              MAKE_FUNCTION"
+        },
+        {
+            "text": "              STORE_NAME               1 (shape)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 21           LOAD_CONST               2 (<code object group at 0x6399f71ae0d0, file \"example.py\", line 21>)"
+        },
+        {
+            "text": "              MAKE_FUNCTION"
+        },
+        {
+            "text": "              STORE_NAME               2 (group)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 30           LOAD_CONST               3 (<code object outer at 0x6399f719c220, file \"example.py\", line 30>)"
+        },
+        {
+            "text": "              MAKE_FUNCTION"
+        },
+        {
+            "text": "              STORE_NAME               3 (outer)"
+        },
+        {
+            "text": "              LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "              RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object fetch at 0x6399f7199d70, file \"example.py\", line 1>:"
+        },
+        {
+            "text": "   1            RETURN_GENERATOR"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "        L1:     RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   2            LOAD_FAST_BORROW         0 (client)"
+        },
+        {
+            "text": "                LOAD_ATTR                1 (session + NULL|self)"
+        },
+        {
+            "text": "                CALL                     0"
+        },
+        {
+            "text": "                COPY                     1"
+        },
+        {
+            "text": "                LOAD_SPECIAL             3 (__aexit__)"
+        },
+        {
+            "text": "                SWAP                     2"
+        },
+        {
+            "text": "                SWAP                     3"
+        },
+        {
+            "text": "                LOAD_SPECIAL             2 (__aenter__)"
+        },
+        {
+            "text": "                CALL                     0"
+        },
+        {
+            "text": "                GET_AWAITABLE            1"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "        L2:     SEND                     4 (to L5)"
+        },
+        {
+            "text": "        L3:     YIELD_VALUE              1"
+        },
+        {
+            "text": "        L4:     RESUME                   3"
+        },
+        {
+            "text": "                JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+        },
+        {
+            "text": "        L5:     END_SEND"
+        },
+        {
+            "text": "        L6:     STORE_FAST               2 (s)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   3            LOAD_FAST_BORROW         1 (urls)"
+        },
+        {
+            "text": "                GET_AITER"
+        },
+        {
+            "text": "        L7:     GET_ANEXT"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "        L8:     SEND                     4 (to L11)"
+        },
+        {
+            "text": "        L9:     YIELD_VALUE              1"
+        },
+        {
+            "text": "       L10:     RESUME                   3"
+        },
+        {
+            "text": "                JUMP_BACKWARD_NO_INTERRUPT 6 (to L8)"
+        },
+        {
+            "text": "       L11:     END_SEND"
+        },
+        {
+            "text": "       L12:     NOT_TAKEN"
+        },
+        {
+            "text": "                STORE_FAST               3 (u)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   4            LOAD_FAST_BORROW         2 (s)"
+        },
+        {
+            "text": "                LOAD_ATTR                3 (get + NULL|self)"
+        },
+        {
+            "text": "                LOAD_FAST_BORROW         3 (u)"
+        },
+        {
+            "text": "                CALL                     1"
+        },
+        {
+            "text": "                GET_AWAITABLE            0"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "       L13:     SEND                     4 (to L16)"
+        },
+        {
+            "text": "       L14:     YIELD_VALUE              1"
+        },
+        {
+            "text": "       L15:     RESUME                   3"
+        },
+        {
+            "text": "                JUMP_BACKWARD_NO_INTERRUPT 6 (to L13)"
+        },
+        {
+            "text": "       L16:     END_SEND"
+        },
+        {
+            "text": "                STORE_FAST               4 (r)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   5            LOAD_FAST_BORROW         4 (r)"
+        },
+        {
+            "text": "                POP_JUMP_IF_NOT_NONE     3 (to L17)"
+        },
+        {
+            "text": "                NOT_TAKEN"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   6            POP_TOP"
+        },
+        {
+            "text": "                JUMP_FORWARD             8 (to L18)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   7   L17:     LOAD_FAST_BORROW         4 (r)"
+        },
+        {
+            "text": "                CALL_INTRINSIC_1         4 (INTRINSIC_ASYNC_GEN_WRAP)"
+        },
+        {
+            "text": "                YIELD_VALUE              0"
+        },
+        {
+            "text": "                RESUME                   1"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                JUMP_BACKWARD           53 (to L7)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   2   L18:     LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                CALL                     3"
+        },
+        {
+            "text": "                GET_AWAITABLE            2"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "       L19:     SEND                     4 (to L22)"
+        },
+        {
+            "text": "       L20:     YIELD_VALUE              1"
+        },
+        {
+            "text": "       L21:     RESUME                   3"
+        },
+        {
+            "text": "                JUMP_BACKWARD_NO_INTERRUPT 6 (to L19)"
+        },
+        {
+            "text": "       L22:     END_SEND"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                RETURN_VALUE"
+        },
+        {
+            "text": "       L23:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L24:     JUMP_BACKWARD_NO_INTERRUPT 79 (to L5)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   3   L25:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L26:     JUMP_BACKWARD_NO_INTERRUPT 68 (to L11)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   4   L27:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L28:     JUMP_BACKWARD_NO_INTERRUPT 42 (to L16)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   3   L29:     END_ASYNC_FOR           71 (from L11)"
+        },
+        {
+            "text": "       L30:     JUMP_BACKWARD_NO_INTERRUPT 28 (to L18)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "   2   L31:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L32:     JUMP_BACKWARD_NO_INTERRUPT 14 (to L22)"
+        },
+        {
+            "text": "       L33:     PUSH_EXC_INFO"
+        },
+        {
+            "text": "                WITH_EXCEPT_START"
+        },
+        {
+            "text": "                GET_AWAITABLE            2"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "       L34:     SEND                     5 (to L38)"
+        },
+        {
+            "text": "       L35:     YIELD_VALUE              1"
+        },
+        {
+            "text": "       L36:     RESUME                   3"
+        },
+        {
+            "text": "                JUMP_BACKWARD_NO_INTERRUPT 6 (to L34)"
+        },
+        {
+            "text": "       L37:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L38:     END_SEND"
+        },
+        {
+            "text": "                TO_BOOL"
+        },
+        {
+            "text": "                POP_JUMP_IF_TRUE         2 (to L39)"
+        },
+        {
+            "text": "                NOT_TAKEN"
+        },
+        {
+            "text": "                RERAISE                  2"
+        },
+        {
+            "text": "       L39:     POP_TOP"
+        },
+        {
+            "text": "       L40:     POP_EXCEPT"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --   L41:     COPY                     3"
+        },
+        {
+            "text": "                POP_EXCEPT"
+        },
+        {
+            "text": "                RERAISE                  1"
+        },
+        {
+            "text": "       L42:     CALL_INTRINSIC_1         3 (INTRINSIC_STOPITERATION_ERROR)"
+        },
+        {
+            "text": "                RERAISE                  1"
+        },
+        {
+            "text": "ExceptionTable:"
+        },
+        {
+            "text": "  L1 to L3 -> L42 [0] lasti"
+        },
+        {
+            "text": "  L3 to L4 -> L23 [5]"
+        },
+        {
+            "text": "  L4 to L6 -> L42 [0] lasti"
+        },
+        {
+            "text": "  L6 to L7 -> L33 [2] lasti"
+        },
+        {
+            "text": "  L7 to L9 -> L29 [3]"
+        },
+        {
+            "text": "  L9 to L10 -> L25 [6]"
+        },
+        {
+            "text": "  L10 to L12 -> L29 [3]"
+        },
+        {
+            "text": "  L12 to L14 -> L33 [2] lasti"
+        },
+        {
+            "text": "  L14 to L15 -> L27 [6]"
+        },
+        {
+            "text": "  L15 to L18 -> L33 [2] lasti"
+        },
+        {
+            "text": "  L18 to L20 -> L42 [0] lasti"
+        },
+        {
+            "text": "  L20 to L21 -> L31 [3]"
+        },
+        {
+            "text": "  L21 to L24 -> L42 [0] lasti"
+        },
+        {
+            "text": "  L25 to L26 -> L29 [3]"
+        },
+        {
+            "text": "  L27 to L28 -> L33 [2] lasti"
+        },
+        {
+            "text": "  L29 to L30 -> L33 [2] lasti"
+        },
+        {
+            "text": "  L31 to L32 -> L42 [0] lasti"
+        },
+        {
+            "text": "  L33 to L35 -> L41 [4] lasti"
+        },
+        {
+            "text": "  L35 to L36 -> L37 [8]"
+        },
+        {
+            "text": "  L36 to L40 -> L41 [4] lasti"
+        },
+        {
+            "text": "  L40 to L42 -> L42 [0] lasti"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object shape at 0x6399f7190df0, file \"example.py\", line 10>:"
+        },
+        {
+            "text": " 10           RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 11           LOAD_FAST                0 (cmd)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 12           COPY                     1"
+        },
+        {
+            "text": "              MATCH_SEQUENCE"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE       20 (to L1)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              GET_LEN"
+        },
+        {
+            "text": "              LOAD_SMALL_INT           2"
+        },
+        {
+            "text": "              COMPARE_OP              72 (==)"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE       13 (to L1)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              UNPACK_SEQUENCE          2"
+        },
+        {
+            "text": "              LOAD_CONST               1 ('go')"
+        },
+        {
+            "text": "              COMPARE_OP              88 (bool(==))"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE        5 (to L1)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              STORE_FAST               1 (where)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 13           POP_TOP"
+        },
+        {
+            "text": "              LOAD_FAST_BORROW         1 (where)"
+        },
+        {
+            "text": "              RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 12   L1:     POP_TOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 14           MATCH_MAPPING"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE       30 (to L3)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              GET_LEN"
+        },
+        {
+            "text": "              LOAD_SMALL_INT           1"
+        },
+        {
+            "text": "              COMPARE_OP             172 (>=)"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE       23 (to L3)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              LOAD_CONST               2 (('x',))"
+        },
+        {
+            "text": "              MATCH_KEYS"
+        },
+        {
+            "text": "              COPY                     1"
+        },
+        {
+            "text": "              POP_JUMP_IF_NONE        15 (to L2)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": "              UNPACK_SEQUENCE          1"
+        },
+        {
+            "text": "              STORE_FAST               2 (x)"
+        },
+        {
+            "text": "              POP_TOP"
+        },
+        {
+            "text": "              POP_TOP"
+        },
+        {
+            "text": "              LOAD_FAST_BORROW         2 (x)"
+        },
+        {
+            "text": "              LOAD_SMALL_INT           1"
+        },
+        {
+            "text": "              COMPARE_OP             148 (bool(>))"
+        },
+        {
+            "text": "              POP_JUMP_IF_FALSE        6 (to L4)"
+        },
+        {
+            "text": "              NOT_TAKEN"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 15           LOAD_FAST_BORROW         2 (x)"
+        },
+        {
+            "text": "              RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 14   L2:     POP_TOP"
+        },
+        {
+            "text": "              POP_TOP"
+        },
+        {
+            "text": "      L3:     POP_TOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 16   L4:     NOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 17           NOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 18           LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "              RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object group at 0x6399f71ae0d0, file \"example.py\", line 21>:"
+        },
+        {
+            "text": "  21            RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  22            NOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  23    L1:     LOAD_FAST_BORROW         0 (f)"
+        },
+        {
+            "text": "                PUSH_NULL"
+        },
+        {
+            "text": "                CALL                     0"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "        L2:     LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                RETURN_VALUE"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --    L3:     PUSH_EXC_INFO"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  24            BUILD_LIST               0"
+        },
+        {
+            "text": "                COPY                     2"
+        },
+        {
+            "text": "                LOAD_GLOBAL              0 (ValueError)"
+        },
+        {
+            "text": "                CHECK_EG_MATCH"
+        },
+        {
+            "text": "                COPY                     1"
+        },
+        {
+            "text": "                POP_JUMP_IF_NONE        23 (to L7)"
+        },
+        {
+            "text": "                NOT_TAKEN"
+        },
+        {
+            "text": "                STORE_FAST               1 (e)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  25    L4:     LOAD_GLOBAL              3 (print + NULL)"
+        },
+        {
+            "text": "                LOAD_FAST                1 (e)"
+        },
+        {
+            "text": "                CALL                     1"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "        L5:     LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                STORE_FAST               1 (e)"
+        },
+        {
+            "text": "                DELETE_FAST              1 (e)"
+        },
+        {
+            "text": "                JUMP_FORWARD             7 (to L8)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --    L6:     LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                STORE_FAST               1 (e)"
+        },
+        {
+            "text": "                DELETE_FAST              1 (e)"
+        },
+        {
+            "text": "                LIST_APPEND              3"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                JUMP_FORWARD             1 (to L8)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  24    L7:     POP_TOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  26    L8:     LOAD_GLOBAL              4 (KeyError)"
+        },
+        {
+            "text": "                CHECK_EG_MATCH"
+        },
+        {
+            "text": "                COPY                     1"
+        },
+        {
+            "text": "                POP_JUMP_IF_NONE         8 (to L9)"
+        },
+        {
+            "text": "                NOT_TAKEN"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  27            LIST_APPEND              1"
+        },
+        {
+            "text": "                JUMP_FORWARD             6 (to L10)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --            LIST_APPEND              3"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "                LIST_APPEND              1"
+        },
+        {
+            "text": "                JUMP_FORWARD             2 (to L10)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  26    L9:     POP_TOP"
+        },
+        {
+            "text": "                LIST_APPEND              1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --   L10:     CALL_INTRINSIC_2         1 (INTRINSIC_PREP_RERAISE_STAR)"
+        },
+        {
+            "text": "                COPY                     1"
+        },
+        {
+            "text": "                POP_JUMP_IF_NOT_NONE     5 (to L12)"
+        },
+        {
+            "text": "                NOT_TAKEN"
+        },
+        {
+            "text": "                POP_TOP"
+        },
+        {
+            "text": "       L11:     POP_EXCEPT"
+        },
+        {
+            "text": "                LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "                RETURN_VALUE"
+        },
+        {
+            "text": "       L12:     SWAP                     2"
+        },
+        {
+            "text": "                POP_EXCEPT"
+        },
+        {
+            "text": "                RERAISE                  0"
+        },
+        {
+            "text": "       L13:     COPY                     3"
+        },
+        {
+            "text": "                POP_EXCEPT"
+        },
+        {
+            "text": "                RERAISE                  1"
+        },
+        {
+            "text": "ExceptionTable:"
+        },
+        {
+            "text": "  L1 to L2 -> L3 [0]"
+        },
+        {
+            "text": "  L3 to L4 -> L13 [1] lasti"
+        },
+        {
+            "text": "  L4 to L5 -> L6 [4] lasti"
+        },
+        {
+            "text": "  L5 to L11 -> L13 [1] lasti"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object outer at 0x6399f719c220, file \"example.py\", line 30>:"
+        },
+        {
+            "text": "  30           RETURN_GENERATOR"
+        },
+        {
+            "text": "               POP_TOP"
+        },
+        {
+            "text": "       L1:     RESUME                   0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  31           LOAD_GLOBAL              1 (range + NULL)"
+        },
+        {
+            "text": "               LOAD_SMALL_INT           3"
+        },
+        {
+            "text": "               CALL                     1"
+        },
+        {
+            "text": "               GET_ITER                 3"
+        },
+        {
+            "text": "               LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "       L2:     SEND                     4 (to L5)"
+        },
+        {
+            "text": "       L3:     YIELD_VALUE              1"
+        },
+        {
+            "text": "       L4:     RESUME                   2"
+        },
+        {
+            "text": "               JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+        },
+        {
+            "text": "       L5:     END_SEND"
+        },
+        {
+            "text": "               POP_TOP"
+        },
+        {
+            "text": "               LOAD_COMMON_CONSTANT     7 (None)"
+        },
+        {
+            "text": "               RETURN_VALUE"
+        },
+        {
+            "text": "       L6:     CLEANUP_THROW"
+        },
+        {
+            "text": "       L7:     JUMP_BACKWARD_NO_INTERRUPT 6 (to L5)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  --   L8:     CALL_INTRINSIC_1         3 (INTRINSIC_STOPITERATION_ERROR)"
+        },
+        {
+            "text": "               RERAISE                  1"
+        },
+        {
+            "text": "ExceptionTable:"
+        },
+        {
+            "text": "  L1 to L3 -> L8 [0] lasti"
+        },
+        {
+            "text": "  L3 to L4 -> L6 [3]"
+        },
+        {
+            "text": "  L4 to L7 -> L8 [0] lasti"
+        },
+        {
+            "text": ""
+        }
+    ],
+    "cfg": {
+        "fetch": {
+            "nodes": [
+                {
+                    "id": "fetch:",
+                    "label": "fetch:\n1            RETURN_GENERATOR\n             POP_TOP\n     L1:     RESUME                   0\n2            LOAD_FAST_BORROW         0 (client)\n             LOAD_ATTR                1 (session + NULL|self)\n             CALL                     0\n             COPY                     1\n             LOAD_SPECIAL             3 (__aexit__)\n             SWAP                     2\n             SWAP                     3\n             LOAD_SPECIAL             2 (__aenter__)\n             CALL                     0\n             GET_AWAITABLE            1\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L2",
+                    "label": "L2:\nL2:     SEND                     4 (to L5)"
+                },
+                {
+                    "id": "L3",
+                    "label": "L3:\nL3:     YIELD_VALUE              1\nL4:     RESUME                   3\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+                },
+                {
+                    "id": "L5",
+                    "label": "L5:\n     L5:     END_SEND\n     L6:     STORE_FAST               2 (s)\n3            LOAD_FAST_BORROW         1 (urls)\n             GET_AITER"
+                },
+                {
+                    "id": "L7",
+                    "label": "L7:\nL7:     GET_ANEXT\n        PUSH_NULL\n        LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L8",
+                    "label": "L8:\nL8:     SEND                     4 (to L11)"
+                },
+                {
+                    "id": "L9",
+                    "label": "L9:\n L9:     YIELD_VALUE              1\nL10:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L8)"
+                },
+                {
+                    "id": "L11",
+                    "label": "L11:\n    L11:     END_SEND\n    L12:     NOT_TAKEN\n             STORE_FAST               3 (u)\n4            LOAD_FAST_BORROW         2 (s)\n             LOAD_ATTR                3 (get + NULL|self)\n             LOAD_FAST_BORROW         3 (u)\n             CALL                     1\n             GET_AWAITABLE            0\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L13",
+                    "label": "L13:\nL13:     SEND                     4 (to L16)"
+                },
+                {
+                    "id": "L14",
+                    "label": "L14:\nL14:     YIELD_VALUE              1\nL15:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L13)"
+                },
+                {
+                    "id": "L16",
+                    "label": "L16:\n    L16:     END_SEND\n             STORE_FAST               4 (r)\n5            LOAD_FAST_BORROW         4 (r)\n             POP_JUMP_IF_NOT_NONE     3 (to L17)"
+                },
+                {
+                    "id": "fetch@48",
+                    "label": "fetch@48:\n             NOT_TAKEN\n6            POP_TOP\n             JUMP_FORWARD             8 (to L18)"
+                },
+                {
+                    "id": "L17",
+                    "label": "L17:\n7   L17:     LOAD_FAST_BORROW         4 (r)\n             CALL_INTRINSIC_1         4 (INTRINSIC_ASYNC_GEN_WRAP)\n             YIELD_VALUE              0\n             RESUME                   1\n             POP_TOP\n             JUMP_BACKWARD           53 (to L7)"
+                },
+                {
+                    "id": "L18",
+                    "label": "L18:\n2   L18:     LOAD_COMMON_CONSTANT     7 (None)\n             LOAD_COMMON_CONSTANT     7 (None)\n             LOAD_COMMON_CONSTANT     7 (None)\n             CALL                     3\n             GET_AWAITABLE            2\n             PUSH_NULL\n             LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L19",
+                    "label": "L19:\nL19:     SEND                     4 (to L22)"
+                },
+                {
+                    "id": "L20",
+                    "label": "L20:\nL20:     YIELD_VALUE              1\nL21:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L19)"
+                },
+                {
+                    "id": "L22",
+                    "label": "L22:\nL22:     END_SEND\n         POP_TOP\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
+                },
+                {
+                    "id": "L23",
+                    "label": "L23:\nL23:     CLEANUP_THROW\nL24:     JUMP_BACKWARD_NO_INTERRUPT 79 (to L5)"
+                },
+                {
+                    "id": "L25",
+                    "label": "L25:\n3   L25:     CLEANUP_THROW\n    L26:     JUMP_BACKWARD_NO_INTERRUPT 68 (to L11)"
+                },
+                {
+                    "id": "L27",
+                    "label": "L27:\n4   L27:     CLEANUP_THROW\n    L28:     JUMP_BACKWARD_NO_INTERRUPT 42 (to L16)"
+                },
+                {
+                    "id": "L29",
+                    "label": "L29:\n3   L29:     END_ASYNC_FOR           71 (from L11)\n    L30:     JUMP_BACKWARD_NO_INTERRUPT 28 (to L18)"
+                },
+                {
+                    "id": "L31",
+                    "label": "L31:\n2   L31:     CLEANUP_THROW\n    L32:     JUMP_BACKWARD_NO_INTERRUPT 14 (to L22)"
+                },
+                {
+                    "id": "L33",
+                    "label": "L33:\nL33:     PUSH_EXC_INFO\n         WITH_EXCEPT_START\n         GET_AWAITABLE            2\n         PUSH_NULL\n         LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L34",
+                    "label": "L34:\nL34:     SEND                     5 (to L38)"
+                },
+                {
+                    "id": "L35",
+                    "label": "L35:\nL35:     YIELD_VALUE              1\nL36:     RESUME                   3\n         JUMP_BACKWARD_NO_INTERRUPT 6 (to L34)"
+                },
+                {
+                    "id": "L37",
+                    "label": "L37:\nL37:     CLEANUP_THROW"
+                },
+                {
+                    "id": "L38",
+                    "label": "L38:\nL38:     END_SEND\n         TO_BOOL\n         POP_JUMP_IF_TRUE         2 (to L39)"
+                },
+                {
+                    "id": "fetch@95",
+                    "label": "fetch@95:\nNOT_TAKEN\nRERAISE                  2"
+                },
+                {
+                    "id": "L39",
+                    "label": "L39:\nL39:     POP_TOP\nL40:     POP_EXCEPT\n         POP_TOP\n         POP_TOP\n         POP_TOP\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
+                },
+                {
+                    "id": "L41",
+                    "label": "L41:\n--   L41:     COPY                     3\n              POP_EXCEPT\n              RERAISE                  1"
+                },
+                {
+                    "id": "L42",
+                    "label": "L42:\nL42:     CALL_INTRINSIC_1         3 (INTRINSIC_STOPITERATION_ERROR)\n         RERAISE                  1"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "fetch:",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "fetch:",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L2",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L2",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L2",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L3",
+                    "to": "L23",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L7",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L7",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L7",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L8",
+                    "to": "L11",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L8",
+                    "to": "L9",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L8",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L9",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L9",
+                    "to": "L25",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L9",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L11",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L11",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L11",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L13",
+                    "to": "L16",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L13",
+                    "to": "L14",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L13",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L14",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L14",
+                    "to": "L27",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L14",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L16",
+                    "to": "L17",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L16",
+                    "to": "fetch@48",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L16",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "fetch@48",
+                    "to": "L18",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "fetch@48",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L17",
+                    "to": "L7",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L17",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L18",
+                    "to": "L19",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L18",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L19",
+                    "to": "L22",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L19",
+                    "to": "L20",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L19",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L20",
+                    "to": "L19",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L20",
+                    "to": "L31",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L20",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L22",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L23",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L23",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L25",
+                    "to": "L11",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L25",
+                    "to": "L29",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L27",
+                    "to": "L16",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L27",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L29",
+                    "to": "L18",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L29",
+                    "to": "L33",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L31",
+                    "to": "L22",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L31",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L33",
+                    "to": "L34",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L33",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L34",
+                    "to": "L38",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L34",
+                    "to": "L35",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L34",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L35",
+                    "to": "L34",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L35",
+                    "to": "L37",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L35",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L37",
+                    "to": "L38",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L37",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L38",
+                    "to": "L39",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L38",
+                    "to": "fetch@95",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L38",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "fetch@95",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L39",
+                    "to": "L41",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L39",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L41",
+                    "to": "L42",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "shape": {
+            "nodes": [
+                {
+                    "id": "shape:",
+                    "label": "shape:\n10           RESUME                   0\n11           LOAD_FAST                0 (cmd)\n12           COPY                     1\n             MATCH_SEQUENCE\n             POP_JUMP_IF_FALSE       20 (to L1)"
+                },
+                {
+                    "id": "shape@5",
+                    "label": "shape@5:\nNOT_TAKEN\nGET_LEN\nLOAD_SMALL_INT           2\nCOMPARE_OP              72 (==)\nPOP_JUMP_IF_FALSE       13 (to L1)"
+                },
+                {
+                    "id": "shape@10",
+                    "label": "shape@10:\nNOT_TAKEN\nUNPACK_SEQUENCE          2\nLOAD_CONST               1 ('go')\nCOMPARE_OP              88 (bool(==))\nPOP_JUMP_IF_FALSE        5 (to L1)"
+                },
+                {
+                    "id": "shape@15",
+                    "label": "shape@15:\n             NOT_TAKEN\n             STORE_FAST               1 (where)\n13           POP_TOP\n             LOAD_FAST_BORROW         1 (where)\n             RETURN_VALUE"
+                },
+                {
+                    "id": "L1",
+                    "label": "L1:\n12   L1:     POP_TOP\n14           MATCH_MAPPING\n             POP_JUMP_IF_FALSE       30 (to L3)"
+                },
+                {
+                    "id": "shape@23",
+                    "label": "shape@23:\nNOT_TAKEN\nGET_LEN\nLOAD_SMALL_INT           1\nCOMPARE_OP             172 (>=)\nPOP_JUMP_IF_FALSE       23 (to L3)"
+                },
+                {
+                    "id": "shape@28",
+                    "label": "shape@28:\nNOT_TAKEN\nLOAD_CONST               2 (('x',))\nMATCH_KEYS\nCOPY                     1\nPOP_JUMP_IF_NONE        15 (to L2)"
+                },
+                {
+                    "id": "shape@33",
+                    "label": "shape@33:\nNOT_TAKEN\nUNPACK_SEQUENCE          1\nSTORE_FAST               2 (x)\nPOP_TOP\nPOP_TOP\nLOAD_FAST_BORROW         2 (x)\nLOAD_SMALL_INT           1\nCOMPARE_OP             148 (bool(>))\nPOP_JUMP_IF_FALSE        6 (to L4)"
+                },
+                {
+                    "id": "shape@42",
+                    "label": "shape@42:\n             NOT_TAKEN\n15           LOAD_FAST_BORROW         2 (x)\n             RETURN_VALUE"
+                },
+                {
+                    "id": "L2",
+                    "label": "L2:\n14   L2:     POP_TOP\n             POP_TOP"
+                },
+                {
+                    "id": "L3",
+                    "label": "L3:\nL3:     POP_TOP"
+                },
+                {
+                    "id": "L4",
+                    "label": "L4:\n16   L4:     NOP\n17           NOP\n18           LOAD_COMMON_CONSTANT     7 (None)\n             RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "shape:",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape:",
+                    "to": "shape@5",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "shape@5",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape@5",
+                    "to": "shape@10",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "shape@10",
+                    "to": "L1",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape@10",
+                    "to": "shape@15",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L1",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L1",
+                    "to": "shape@23",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "shape@23",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape@23",
+                    "to": "shape@28",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "shape@28",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape@28",
+                    "to": "shape@33",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "shape@33",
+                    "to": "L4",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "shape@33",
+                    "to": "shape@42",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L2",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L4",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "group": {
+            "nodes": [
+                {
+                    "id": "group:",
+                    "label": "group:\n21            RESUME                   0\n22            NOP\n23    L1:     LOAD_FAST_BORROW         0 (f)\n              PUSH_NULL\n              CALL                     0\n              POP_TOP\n      L2:     LOAD_COMMON_CONSTANT     7 (None)\n              RETURN_VALUE"
+                },
+                {
+                    "id": "L3",
+                    "label": "L3:\n--    L3:     PUSH_EXC_INFO\n24            BUILD_LIST               0\n              COPY                     2\n              LOAD_GLOBAL              0 (ValueError)\n              CHECK_EG_MATCH\n              COPY                     1\n              POP_JUMP_IF_NONE        23 (to L7)"
+                },
+                {
+                    "id": "group@15",
+                    "label": "group@15:\n              NOT_TAKEN\n              STORE_FAST               1 (e)\n25    L4:     LOAD_GLOBAL              3 (print + NULL)\n              LOAD_FAST                1 (e)\n              CALL                     1\n              POP_TOP\n      L5:     LOAD_COMMON_CONSTANT     7 (None)\n              STORE_FAST               1 (e)\n              DELETE_FAST              1 (e)\n              JUMP_FORWARD             7 (to L8)"
+                },
+                {
+                    "id": "L6",
+                    "label": "L6:\n--    L6:     LOAD_COMMON_CONSTANT     7 (None)\n              STORE_FAST               1 (e)\n              DELETE_FAST              1 (e)\n              LIST_APPEND              3\n              POP_TOP\n              JUMP_FORWARD             1 (to L8)"
+                },
+                {
+                    "id": "L7",
+                    "label": "L7:\n24    L7:     POP_TOP"
+                },
+                {
+                    "id": "L8",
+                    "label": "L8:\n26    L8:     LOAD_GLOBAL              4 (KeyError)\n              CHECK_EG_MATCH\n              COPY                     1\n              POP_JUMP_IF_NONE         8 (to L9)"
+                },
+                {
+                    "id": "group@36",
+                    "label": "group@36:\n              NOT_TAKEN\n              POP_TOP\n27            LIST_APPEND              1\n              JUMP_FORWARD             6 (to L10)"
+                },
+                {
+                    "id": "group@40",
+                    "label": "group@40:\n--            LIST_APPEND              3\n              POP_TOP\n              LIST_APPEND              1\n              JUMP_FORWARD             2 (to L10)"
+                },
+                {
+                    "id": "L9",
+                    "label": "L9:\n26    L9:     POP_TOP\n              LIST_APPEND              1"
+                },
+                {
+                    "id": "L10",
+                    "label": "L10:\n--   L10:     CALL_INTRINSIC_2         1 (INTRINSIC_PREP_RERAISE_STAR)\n              COPY                     1\n              POP_JUMP_IF_NOT_NONE     5 (to L12)"
+                },
+                {
+                    "id": "group@49",
+                    "label": "group@49:\n         NOT_TAKEN\n         POP_TOP\nL11:     POP_EXCEPT\n         LOAD_COMMON_CONSTANT     7 (None)\n         RETURN_VALUE"
+                },
+                {
+                    "id": "L12",
+                    "label": "L12:\nL12:     SWAP                     2\n         POP_EXCEPT\n         RERAISE                  0"
+                },
+                {
+                    "id": "L13",
+                    "label": "L13:\nL13:     COPY                     3\n         POP_EXCEPT\n         RERAISE                  1"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "group:",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L7",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L3",
+                    "to": "group@15",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L3",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@15",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "group@15",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@15",
+                    "to": "L6",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L6",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L6",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L7",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L7",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L8",
+                    "to": "L9",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L8",
+                    "to": "group@36",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L8",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@36",
+                    "to": "L10",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "group@36",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@40",
+                    "to": "L10",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "group@40",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L9",
+                    "to": "L10",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L9",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L10",
+                    "to": "L12",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L10",
+                    "to": "group@49",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L10",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "group@49",
+                    "to": "L13",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "outer": {
+            "nodes": [
+                {
+                    "id": "outer:",
+                    "label": "outer:\n30           RETURN_GENERATOR\n             POP_TOP\n     L1:     RESUME                   0\n31           LOAD_GLOBAL              1 (range + NULL)\n             LOAD_SMALL_INT           3\n             CALL                     1\n             GET_ITER                 3\n             LOAD_COMMON_CONSTANT     7 (None)"
+                },
+                {
+                    "id": "L2",
+                    "label": "L2:\nL2:     SEND                     4 (to L5)"
+                },
+                {
+                    "id": "L3",
+                    "label": "L3:\nL3:     YIELD_VALUE              1\nL4:     RESUME                   2\n        JUMP_BACKWARD_NO_INTERRUPT 6 (to L2)"
+                },
+                {
+                    "id": "L5",
+                    "label": "L5:\nL5:     END_SEND\n        POP_TOP\n        LOAD_COMMON_CONSTANT     7 (None)\n        RETURN_VALUE"
+                },
+                {
+                    "id": "L6",
+                    "label": "L6:\nL6:     CLEANUP_THROW\nL7:     JUMP_BACKWARD_NO_INTERRUPT 6 (to L5)"
+                },
+                {
+                    "id": "L8",
+                    "label": "L8:\n--   L8:     CALL_INTRINSIC_1         3 (INTRINSIC_STOPITERATION_ERROR)\n             RERAISE                  1"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "outer:",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "outer:",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L2",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "L2",
+                    "to": "L3",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "L2",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L3",
+                    "to": "L6",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L3",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L5",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "L6",
+                    "to": "L5",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "L6",
+                    "to": "L8",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        }
+    }
+}

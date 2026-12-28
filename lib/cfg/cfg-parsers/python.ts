@@ -22,129 +22,91 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import fs from 'node:fs/promises';
+import {AssemblyLine} from './base.js';
+import {BytecodeCFGParser, branchTo, Instruction, jumpTo, NamedRange, setHandler} from './bytecode.js';
 
-import {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
-import {ResultLine} from '../../../types/resultline/resultline.interfaces.js';
-import {InstructionType} from '../instruction-sets/base.js';
-import {AssemblyLine, BaseCFGParser, CanonicalBB} from './base.js';
+type Block = {opcode: string; end: string};
 
-export class PythonCFGParser extends BaseCFGParser {
-    BBid = 0;
-
-    static override get key() {
-        return 'python3';
-    }
-
-    override isFunctionEnd(x: string) {
-        // After processFuncNames, function headers are renamed but still don't start with spaces.
-        // All Python bytecode instructions start with spaces, so any non-space-starting line is a function boundary.
-        return !x.startsWith(' ');
-    }
-
-    private isJmpTarget(inst: string) {
-        if (inst.includes('>>'))
-            // for python <= 3.12
-            return true;
-        // for python 3.13: 'label' lines look like `  8   L4:  LOAD_GLOBAL   1 (print + NULL)`
-        return inst.match(/^\s*\d+\s*L\d+:/);
-    }
-
-    override isBasicBlockEnd(inst: string, prevInst: string) {
-        // Probably applicable to non-python CFGs too:
-        if (this.isJmpTarget(inst)) return true;
-        return this.instructionSetInfo.getInstructionType(prevInst) !== InstructionType.notRetInst;
-    }
-
-    override filterData(bytecode: ResultLine[]): ResultLine[] {
-        // Filter out module code before the first function
-        let i = 0;
-        while (
-            i < bytecode.length &&
-            !bytecode[i].text.startsWith('Disassembly of') &&
-            !bytecode[i].text.startsWith('Function #')
-        ) {
-            i++;
+// What Python's `dis` module prints, for CPython and PyPy, versions 2.7 and up
+export class PythonCFGParser extends BytecodeCFGParser {
+    protected override findFunctions(code: AssemblyLine[]): NamedRange[] {
+        const functions: NamedRange[] = [];
+        for (const [i, {text}] of code.entries()) {
+            // `Disassembly of <code object square at 0x55a2b8e95ff0, file "example.py", line 1>:`
+            // What comes before the first of these is the module's own code, which mostly just defines the functions
+            const name = text.match(/^Disassembly of <code object (.+?)(?: at 0x[\da-f]+)?, file /)?.[1];
+            if (!name) continue;
+            const previous = functions.at(-1);
+            if (previous) previous.end = i;
+            functions.push({name, start: i + 1, end: code.length});
         }
-        // Filter out empty lines and ExceptionTable sections
-        let inExceptionTable = false;
-        return bytecode.slice(i).filter(x => {
-            if (!x.text || x.text.trim() === '') return false;
-            if (x.text.startsWith('ExceptionTable:')) {
-                inExceptionTable = true;
-                return false;
-            }
-            if (inExceptionTable) {
-                if (x.text.startsWith('Disassembly of') || x.text.startsWith('Function #')) {
-                    inExceptionTable = false;
-                    return true;
-                }
-                return false;
-            }
-            return true;
-        });
+        return functions;
     }
 
-    override async processFuncNames(bytecode: AssemblyLine[], fullRes?: CompilationResult): Promise<AssemblyLine[]> {
-        // replace 'Disassembly of' with function name
-        const res: ResultLine[] = [];
-        const src: string | null = fullRes?.inputFilename ? await fs.readFile(fullRes.inputFilename, 'utf8') : null;
-        const srcLines = src ? src.split('\n') : null;
-
-        let funcIdx = 0;
-
-        for (let i = 0; i < bytecode.length; i++) {
-            const line = bytecode[i];
-            let funcName: string | undefined;
-            if (line.text.startsWith('Disassembly of')) {
-                const srcLineStr = line.text.match(/line (\d+)/)?.[1];
-                const srcLineNum = srcLineStr ? Number.parseInt(srcLineStr, 10) : null;
-                if (srcLineNum && srcLines) {
-                    const srcLine = srcLines[srcLineNum - 1];
-                    funcName = srcLine?.match(/def (\w+)\(/)?.[1];
-                }
-                if (funcName) line.text = funcName;
-                else line.text = `Function #${funcIdx++}`;
-            }
-            res.push(line);
+    protected override parseInstructions(lines: string[]): Instruction[] {
+        const tableStart = lines.findIndex(line => line.startsWith('ExceptionTable:'));
+        const instructions: Instruction[] = [];
+        const blocks: Block[] = [];
+        for (const line of tableStart === -1 ? lines : lines.slice(0, tableStart)) {
+            // Up to 3.12 instructions have offsets, since then only labels. Either can follow a line number:
+            // `  6     >>   22 LOAD_FAST                0 (num)`
+            // `  6    L1:     LOAD_FAST                0 (num)`
+            const match = line.match(/^[-\s\d>]*?(?:(L\d+):\s+)?(?:(?<!\d)(\d+) )?([A-Z<]\S*)(.*)/);
+            if (!match) continue;
+            const [, label, offset, opcode, operand] = match;
+            const address = label ?? offset;
+            instructions.push({text: line, address, ...this.getFlow(opcode, operand, address, blocks)});
         }
-        return res;
+        if (tableStart !== -1) this.addHandlers(instructions, lines.slice(tableStart + 1));
+        return instructions;
     }
 
-    // In python <= 3.12:
-    //      10 POP_JUMP_IF_FALSE        5 (to 22)   ===> captures line num "22"
-    // In python >= 3.13:
-    //         POP_JUMP_IF_FALSE        4 (to L1)   ===> captures label "L1"
-    override extractJmpTargetName(inst: string) {
-        const candidateName = inst.match(/\(to (\w+)\)$/);
-        return candidateName ? candidateName[1] : '';
+    private getFlow(
+        opcode: string,
+        operand: string,
+        address: string | undefined,
+        blocks: Block[],
+    ): Pick<Instruction, 'branches' | 'next'> {
+        // `POP_JUMP_IF_FALSE        5 (to 22)`, but up to 3.9 only relative jumps have the part in brackets, and
+        // absolute ones are just `POP_JUMP_IF_FALSE       22`
+        const target = operand.match(/\(to (\w+)\)/)?.[1] ?? operand.trim();
+
+        // Up to 3.7, BREAK_LOOP doesn't say where it goes: that was given by the SETUP_LOOP it is in. A block normally
+        // ends with a POP_BLOCK, which is left out if it can't be reached
+        while (blocks.length > 0 && Number(address) >= Number(blocks[blocks.length - 1].end)) blocks.pop();
+        if (opcode === 'POP_BLOCK') blocks.pop();
+        if (opcode === 'BREAK_LOOP') {
+            const loop = blocks.findLast(block => block.opcode === 'SETUP_LOOP');
+            return loop ? jumpTo(loop.end) : {next: null};
+        }
+        if (/^SETUP_(LOOP|EXCEPT|FINALLY|WITH|ASYNC_WITH)$/.test(opcode)) {
+            blocks.push({opcode, end: target});
+            return opcode === 'SETUP_LOOP' ? {} : setHandler(target);
+        }
+
+        if (/JUMP_(\w+_)?IF_/.test(opcode) || opcode === 'FOR_ITER' || opcode === 'SEND') return branchTo(target);
+        if (opcode.startsWith('JUMP') || opcode === 'CONTINUE_LOOP') return jumpTo(target);
+        // Runs a `finally` block, which comes back here
+        if (opcode === 'CALL_FINALLY') return {branches: [{to: target, color: 'blue'}], next: 'grey'};
+        if (/^(RETURN_VALUE|RETURN_CONST|RAISE_VARARGS|RERAISE)$/.test(opcode)) return {next: null};
+        return {};
     }
 
-    //'  6   >>   22 LOAD_FAST                0 (num):'   ==> '22'
-    //'  4        12 LOAD_FAST                0 (num):'   ==> '12'
-    //'      >>  140 FOR_ITER                98 (to 340)' ==> 140
-    //'  5       L1: LOAD_FAST                0 (num)'    ==> 'L1'  (labels are present for python >= 3.13)
-    //'  3           LOAD_FAST_LOAD_FAST      0 (num, num)'  ===> '3'
-    //'              UNPACK_SEQUENCE          1'    ===>  Block #<id>
-    override getBbId(firstInst: string): string {
-        const label = firstInst.match(/(\w+):/)?.[1];
-        if (label) return label;
-        const bytecodeOffset = firstInst.match(/^\s*\d*?\s+>?>?\s+(\d+)/)?.[1];
-        if (bytecodeOffset) return bytecodeOffset;
-
-        return 'Block #' + this.BBid++;
-    }
-
-    override getBbFirstInstIdx(firstLine: number) {
-        return firstLine;
-    }
-
-    override extractNodeIdFromInst(inst: string) {
-        return this.getBbId(inst);
-    }
-
-    override extractAltJmpTargetName(asmArr: AssemblyLine[], bbIdx: number, arrBB: CanonicalBB[]): string {
-        if (bbIdx >= arrBB.length) return '';
-        return arrBB[bbIdx + 1].nameId;
+    // The table 3.11 and up have in place of SETUP_ instructions. `4 to 22 -> 26 [0]` includes the instruction at 22,
+    // `L1 to L2 -> L3 [0]` doesn't include the one at L2
+    private addHandlers(instructions: Instruction[], table: string[]) {
+        const indexOf = new Map(instructions.map(({address}, i) => [address, i]));
+        for (const line of table) {
+            const match = line.match(/^\s*(\w+) to (\w+) -> (\w+)/);
+            if (!match) continue;
+            const [, from, to, handler] = match;
+            const isPastEnd = to.startsWith('L')
+                ? ({address}: Instruction) => address === to
+                : ({address}: Instruction) => Number(address) > Number(to);
+            for (let i = indexOf.get(from) ?? instructions.length; i < instructions.length; i++) {
+                if (isPastEnd(instructions[i])) break;
+                instructions[i].handlers = [handler];
+            }
+        }
     }
 }

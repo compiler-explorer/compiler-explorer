@@ -1,0 +1,1502 @@
+{
+    "asm": [
+        {
+            "text": "  1           0 LOAD_CONST               0 (-1)"
+        },
+        {
+            "text": "              3 LOAD_CONST               1 (None)"
+        },
+        {
+            "text": "              6 IMPORT_NAME              0 (threading)"
+        },
+        {
+            "text": "              9 STORE_NAME               0 (threading)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  3          12 LOAD_NAME                0 (threading)"
+        },
+        {
+            "text": "             15 LOOKUP_METHOD            1 (Lock)"
+        },
+        {
+            "text": "             18 CALL_METHOD              0"
+        },
+        {
+            "text": "             21 STORE_NAME               2 (lock)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  6          24 LOAD_CONST               2 (<code object loops, file 'example.py', line 6>)"
+        },
+        {
+            "text": "             27 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             30 STORE_NAME               3 (loops)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 21          33 LOAD_CONST               3 (<code object either, file 'example.py', line 21>)"
+        },
+        {
+            "text": "             36 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             39 STORE_NAME               4 (either)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 29          42 LOAD_CONST               4 (<code object catches, file 'example.py', line 29>)"
+        },
+        {
+            "text": "             45 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             48 STORE_NAME               5 (catches)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 41          51 LOAD_CONST               5 (<code object guarded, file 'example.py', line 41>)"
+        },
+        {
+            "text": "             54 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             57 STORE_NAME               6 (guarded)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 48          60 LOAD_CONST               6 (<code object gen, file 'example.py', line 48>)"
+        },
+        {
+            "text": "             63 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             66 STORE_NAME               7 (gen)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 57          69 LOAD_CONST               7 ('Shape')"
+        },
+        {
+            "text": "             72 BUILD_TUPLE              0"
+        },
+        {
+            "text": "             75 LOAD_CONST               8 (<code object Shape, file 'example.py', line 57>)"
+        },
+        {
+            "text": "             78 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             81 CALL_FUNCTION            0"
+        },
+        {
+            "text": "             84 BUILD_CLASS         "
+        },
+        {
+            "text": "             85 STORE_NAME               8 (Shape)"
+        },
+        {
+            "text": "             88 LOAD_CONST               1 (None)"
+        },
+        {
+            "text": "             91 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object loops, file 'example.py', line 6>:"
+        },
+        {
+            "text": "  7           0 LOAD_CONST               1 (0)"
+        },
+        {
+            "text": "              3 STORE_FAST               2 (total)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  8           6 SETUP_LOOP              61 (to 70)"
+        },
+        {
+            "text": "              9 LOAD_FAST                0 (items)"
+        },
+        {
+            "text": "             12 GET_ITER            "
+        },
+        {
+            "text": "        >>   13 FOR_ITER                47 (to 63)"
+        },
+        {
+            "text": "             16 STORE_FAST               3 (item)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  9          19 LOAD_FAST                3 (item)"
+        },
+        {
+            "text": "             22 LOAD_CONST               1 (0)"
+        },
+        {
+            "text": "             25 COMPARE_OP               0 (<)"
+        },
+        {
+            "text": "             28 POP_JUMP_IF_FALSE       34"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 10          31 JUMP_ABSOLUTE           13"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 11     >>   34 LOAD_FAST                2 (total)"
+        },
+        {
+            "text": "             37 LOAD_FAST                1 (limit)"
+        },
+        {
+            "text": "             40 COMPARE_OP               4 (>)"
+        },
+        {
+            "text": "             43 POP_JUMP_IF_FALSE       50"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 12          46 BREAK_LOOP          "
+        },
+        {
+            "text": "             47 JUMP_FORWARD             0 (to 50)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 13     >>   50 LOAD_FAST                2 (total)"
+        },
+        {
+            "text": "             53 LOAD_FAST                3 (item)"
+        },
+        {
+            "text": "             56 INPLACE_ADD         "
+        },
+        {
+            "text": "             57 STORE_FAST               2 (total)"
+        },
+        {
+            "text": "             60 JUMP_ABSOLUTE           13"
+        },
+        {
+            "text": "        >>   63 POP_BLOCK           "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 15          64 LOAD_CONST               2 (-1)"
+        },
+        {
+            "text": "             67 STORE_FAST               2 (total)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 16     >>   70 SETUP_LOOP              26 (to 99)"
+        },
+        {
+            "text": "        >>   73 LOAD_FAST                2 (total)"
+        },
+        {
+            "text": "             76 LOAD_CONST               3 (10)"
+        },
+        {
+            "text": "             79 COMPARE_OP               4 (>)"
+        },
+        {
+            "text": "             82 POP_JUMP_IF_FALSE       98"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 17          85 LOAD_FAST                2 (total)"
+        },
+        {
+            "text": "             88 LOAD_CONST               4 (3)"
+        },
+        {
+            "text": "             91 INPLACE_SUBTRACT    "
+        },
+        {
+            "text": "             92 STORE_FAST               2 (total)"
+        },
+        {
+            "text": "             95 JUMP_ABSOLUTE           73"
+        },
+        {
+            "text": "        >>   98 POP_BLOCK           "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 18     >>   99 LOAD_FAST                2 (total)"
+        },
+        {
+            "text": "            102 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object either, file 'example.py', line 21>:"
+        },
+        {
+            "text": " 22           0 LOAD_FAST                0 (a)"
+        },
+        {
+            "text": "              3 JUMP_IF_TRUE_OR_POP      9"
+        },
+        {
+            "text": "              6 LOAD_FAST                1 (b)"
+        },
+        {
+            "text": "        >>    9 STORE_FAST               3 (x)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 23          12 LOAD_FAST                0 (a)"
+        },
+        {
+            "text": "             15 JUMP_IF_FALSE_OR_POP    21"
+        },
+        {
+            "text": "             18 LOAD_FAST                2 (c)"
+        },
+        {
+            "text": "        >>   21 STORE_FAST               4 (y)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 24          24 LOAD_CONST               1 (0)"
+        },
+        {
+            "text": "             27 LOAD_FAST                0 (a)"
+        },
+        {
+            "text": "             30 DUP_TOP             "
+        },
+        {
+            "text": "             31 ROT_THREE           "
+        },
+        {
+            "text": "             32 COMPARE_OP               0 (<)"
+        },
+        {
+            "text": "             35 JUMP_IF_FALSE_OR_POP    47"
+        },
+        {
+            "text": "             38 LOAD_CONST               2 (10)"
+        },
+        {
+            "text": "             41 COMPARE_OP               0 (<)"
+        },
+        {
+            "text": "             44 JUMP_FORWARD             2 (to 49)"
+        },
+        {
+            "text": "        >>   47 ROT_TWO             "
+        },
+        {
+            "text": "             48 POP_TOP             "
+        },
+        {
+            "text": "        >>   49 POP_JUMP_IF_FALSE       68"
+        },
+        {
+            "text": "             52 LOAD_FAST                3 (x)"
+        },
+        {
+            "text": "             55 LOAD_CONST               0 (None)"
+        },
+        {
+            "text": "             58 COMPARE_OP               9 (is not)"
+        },
+        {
+            "text": "             61 POP_JUMP_IF_FALSE       68"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 25          64 LOAD_FAST                4 (y)"
+        },
+        {
+            "text": "             67 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 26     >>   68 LOAD_FAST                1 (b)"
+        },
+        {
+            "text": "             71 LOAD_CONST               0 (None)"
+        },
+        {
+            "text": "             74 COMPARE_OP               8 (is)"
+        },
+        {
+            "text": "             77 POP_JUMP_IF_FALSE       84"
+        },
+        {
+            "text": "             80 LOAD_FAST                3 (x)"
+        },
+        {
+            "text": "             83 RETURN_VALUE        "
+        },
+        {
+            "text": "        >>   84 LOAD_FAST                2 (c)"
+        },
+        {
+            "text": "             87 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object catches, file 'example.py', line 29>:"
+        },
+        {
+            "text": " 30           0 SETUP_FINALLY           60 (to 63)"
+        },
+        {
+            "text": "              3 SETUP_EXCEPT            11 (to 17)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 31           6 LOAD_FAST                0 (f)"
+        },
+        {
+            "text": "              9 CALL_FUNCTION            0"
+        },
+        {
+            "text": "             12 POP_TOP             "
+        },
+        {
+            "text": "             13 POP_BLOCK           "
+        },
+        {
+            "text": "             14 JUMP_FORWARD            42 (to 59)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 32     >>   17 DUP_TOP             "
+        },
+        {
+            "text": "             18 LOAD_GLOBAL              0 (ValueError)"
+        },
+        {
+            "text": "             21 COMPARE_OP              10 (exception match)"
+        },
+        {
+            "text": "             24 POP_JUMP_IF_FALSE       36"
+        },
+        {
+            "text": "             27 POP_TOP             "
+        },
+        {
+            "text": "             28 STORE_FAST               1 (e)"
+        },
+        {
+            "text": "             31 POP_TOP             "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 33          32 LOAD_FAST                1 (e)"
+        },
+        {
+            "text": "             35 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 34     >>   36 DUP_TOP             "
+        },
+        {
+            "text": "             37 LOAD_GLOBAL              1 (KeyError)"
+        },
+        {
+            "text": "             40 LOAD_GLOBAL              2 (TypeError)"
+        },
+        {
+            "text": "             43 BUILD_TUPLE              2"
+        },
+        {
+            "text": "             46 COMPARE_OP              10 (exception match)"
+        },
+        {
+            "text": "             49 POP_JUMP_IF_FALSE       58"
+        },
+        {
+            "text": "             52 POP_TOP             "
+        },
+        {
+            "text": "             53 POP_TOP             "
+        },
+        {
+            "text": "             54 POP_TOP             "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 35          55 RAISE_VARARGS            0"
+        },
+        {
+            "text": "        >>   58 END_FINALLY         "
+        },
+        {
+            "text": "        >>   59 POP_BLOCK           "
+        },
+        {
+            "text": "             60 LOAD_CONST               0 (None)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 37     >>   63 LOAD_GLOBAL              3 (print)"
+        },
+        {
+            "text": "             66 LOAD_CONST               1 ('done')"
+        },
+        {
+            "text": "             69 CALL_FUNCTION            1"
+        },
+        {
+            "text": "             72 POP_TOP             "
+        },
+        {
+            "text": "             73 END_FINALLY         "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 38          74 LOAD_CONST               2 (0)"
+        },
+        {
+            "text": "             77 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object guarded, file 'example.py', line 41>:"
+        },
+        {
+            "text": " 42           0 LOAD_GLOBAL              0 (lock)"
+        },
+        {
+            "text": "              3 SETUP_WITH              18 (to 24)"
+        },
+        {
+            "text": "              6 POP_TOP             "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 43           7 LOAD_FAST                0 (f)"
+        },
+        {
+            "text": "             10 POP_JUMP_IF_FALSE       20"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 44          13 LOAD_FAST                0 (f)"
+        },
+        {
+            "text": "             16 CALL_FUNCTION            0"
+        },
+        {
+            "text": "             19 RETURN_VALUE        "
+        },
+        {
+            "text": "        >>   20 POP_BLOCK           "
+        },
+        {
+            "text": "             21 LOAD_CONST               0 (None)"
+        },
+        {
+            "text": "        >>   24 WITH_CLEANUP        "
+        },
+        {
+            "text": "             25 END_FINALLY         "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 45          26 LOAD_GLOBAL              1 (RuntimeError)"
+        },
+        {
+            "text": "             29 LOAD_CONST               1 ('no f')"
+        },
+        {
+            "text": "             32 CALL_FUNCTION            1"
+        },
+        {
+            "text": "             35 RAISE_VARARGS            1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object gen, file 'example.py', line 48>:"
+        },
+        {
+            "text": " 49           0 LOAD_CONST               1 (0)"
+        },
+        {
+            "text": "              3 STORE_FAST               1 (i)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 50           6 SETUP_LOOP              52 (to 61)"
+        },
+        {
+            "text": "        >>    9 LOAD_FAST                1 (i)"
+        },
+        {
+            "text": "             12 LOAD_FAST                0 (n)"
+        },
+        {
+            "text": "             15 COMPARE_OP               0 (<)"
+        },
+        {
+            "text": "             18 POP_JUMP_IF_FALSE       60"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 51          21 LOAD_FAST                1 (i)"
+        },
+        {
+            "text": "             24 YIELD_VALUE         "
+        },
+        {
+            "text": "             25 STORE_FAST               2 (got)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 52          28 LOAD_FAST                2 (got)"
+        },
+        {
+            "text": "             31 POP_JUMP_IF_FALSE       47"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 53          34 LOAD_FAST                1 (i)"
+        },
+        {
+            "text": "             37 LOAD_FAST                2 (got)"
+        },
+        {
+            "text": "             40 INPLACE_ADD         "
+        },
+        {
+            "text": "             41 STORE_FAST               1 (i)"
+        },
+        {
+            "text": "             44 JUMP_FORWARD             0 (to 47)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 54     >>   47 LOAD_FAST                1 (i)"
+        },
+        {
+            "text": "             50 LOAD_CONST               2 (1)"
+        },
+        {
+            "text": "             53 INPLACE_ADD         "
+        },
+        {
+            "text": "             54 STORE_FAST               1 (i)"
+        },
+        {
+            "text": "             57 JUMP_ABSOLUTE            9"
+        },
+        {
+            "text": "        >>   60 POP_BLOCK           "
+        },
+        {
+            "text": "        >>   61 LOAD_CONST               0 (None)"
+        },
+        {
+            "text": "             64 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object Shape, file 'example.py', line 57>:"
+        },
+        {
+            "text": " 57           0 LOAD_NAME                0 (__name__)"
+        },
+        {
+            "text": "              3 STORE_NAME               1 (__module__)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 58           6 LOAD_CONST               0 (<code object <lambda>, file 'example.py', line 58>)"
+        },
+        {
+            "text": "              9 MAKE_FUNCTION            0"
+        },
+        {
+            "text": "             12 LOAD_CONST               1 (<code object area, file 'example.py', line 58>)"
+        },
+        {
+            "text": "             15 MAKE_FUNCTION            1"
+        },
+        {
+            "text": "             18 STORE_NAME               2 (area)"
+        },
+        {
+            "text": "             21 LOAD_LOCALS         "
+        },
+        {
+            "text": "             22 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object <lambda>, file 'example.py', line 58>:"
+        },
+        {
+            "text": " 58           0 LOAD_FAST                0 (x)"
+        },
+        {
+            "text": "              3 LOAD_CONST               1 (1)"
+        },
+        {
+            "text": "              6 BINARY_ADD          "
+        },
+        {
+            "text": "              7 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "Disassembly of <code object area, file 'example.py', line 58>:"
+        },
+        {
+            "text": " 59           0 JUMP_IF_NOT_DEBUG       18 (to 21)"
+        },
+        {
+            "text": "              3 LOAD_FAST                1 (k)"
+        },
+        {
+            "text": "              6 POP_JUMP_IF_TRUE        21"
+        },
+        {
+            "text": "              9 LOAD_GLOBAL              0 (AssertionError)"
+        },
+        {
+            "text": "             12 LOAD_CONST               1 ('k')"
+        },
+        {
+            "text": "             15 CALL_FUNCTION            1"
+        },
+        {
+            "text": "             18 RAISE_VARARGS            1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": " 60     >>   21 BUILD_LIST               0"
+        },
+        {
+            "text": "             24 LOAD_GLOBAL              1 (range)"
+        },
+        {
+            "text": "             27 LOAD_CONST               2 (3)"
+        },
+        {
+            "text": "             30 CALL_FUNCTION            1"
+        },
+        {
+            "text": "             33 GET_ITER            "
+        },
+        {
+            "text": "        >>   34 FOR_ITER                28 (to 65)"
+        },
+        {
+            "text": "             37 STORE_FAST               2 (v)"
+        },
+        {
+            "text": "             40 LOAD_FAST                2 (v)"
+        },
+        {
+            "text": "             43 LOAD_CONST               3 (2)"
+        },
+        {
+            "text": "             46 BINARY_MODULO       "
+        },
+        {
+            "text": "             47 POP_JUMP_IF_FALSE       62"
+        },
+        {
+            "text": "             50 LOAD_FAST                1 (k)"
+        },
+        {
+            "text": "             53 LOAD_FAST                2 (v)"
+        },
+        {
+            "text": "             56 CALL_FUNCTION            1"
+        },
+        {
+            "text": "             59 LIST_APPEND              2"
+        },
+        {
+            "text": "        >>   62 JUMP_ABSOLUTE           34"
+        },
+        {
+            "text": "        >>   65 RETURN_VALUE        "
+        },
+        {
+            "text": ""
+        }
+    ],
+    "cfg": {
+        "loops": {
+            "nodes": [
+                {
+                    "id": "loops:",
+                    "label": "loops:\n7           0 LOAD_CONST               1 (0)\n            3 STORE_FAST               2 (total)\n8           6 SETUP_LOOP              61 (to 70)\n            9 LOAD_FAST                0 (items)\n           12 GET_ITER"
+                },
+                {
+                    "id": "13",
+                    "label": "13:\n>>   13 FOR_ITER                47 (to 63)"
+                },
+                {
+                    "id": "16",
+                    "label": "16:\n           16 STORE_FAST               3 (item)\n9          19 LOAD_FAST                3 (item)\n           22 LOAD_CONST               1 (0)\n           25 COMPARE_OP               0 (<)\n           28 POP_JUMP_IF_FALSE       34"
+                },
+                {
+                    "id": "31",
+                    "label": "31:\n10          31 JUMP_ABSOLUTE           13"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n11     >>   34 LOAD_FAST                2 (total)\n            37 LOAD_FAST                1 (limit)\n            40 COMPARE_OP               4 (>)\n            43 POP_JUMP_IF_FALSE       50"
+                },
+                {
+                    "id": "46",
+                    "label": "46:\n12          46 BREAK_LOOP"
+                },
+                {
+                    "id": "47",
+                    "label": "47:\n47 JUMP_FORWARD             0 (to 50)"
+                },
+                {
+                    "id": "50",
+                    "label": "50:\n13     >>   50 LOAD_FAST                2 (total)\n            53 LOAD_FAST                3 (item)\n            56 INPLACE_ADD\n            57 STORE_FAST               2 (total)\n            60 JUMP_ABSOLUTE           13"
+                },
+                {
+                    "id": "63",
+                    "label": "63:\n       >>   63 POP_BLOCK\n15          64 LOAD_CONST               2 (-1)\n            67 STORE_FAST               2 (total)"
+                },
+                {
+                    "id": "70",
+                    "label": "70:\n16     >>   70 SETUP_LOOP              26 (to 99)"
+                },
+                {
+                    "id": "73",
+                    "label": "73:\n>>   73 LOAD_FAST                2 (total)\n     76 LOAD_CONST               3 (10)\n     79 COMPARE_OP               4 (>)\n     82 POP_JUMP_IF_FALSE       98"
+                },
+                {
+                    "id": "85",
+                    "label": "85:\n17          85 LOAD_FAST                2 (total)\n            88 LOAD_CONST               4 (3)\n            91 INPLACE_SUBTRACT\n            92 STORE_FAST               2 (total)\n            95 JUMP_ABSOLUTE           73"
+                },
+                {
+                    "id": "98",
+                    "label": "98:\n       >>   98 POP_BLOCK\n18     >>   99 LOAD_FAST                2 (total)\n           102 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "loops:",
+                    "to": "13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "13",
+                    "to": "63",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "13",
+                    "to": "16",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "16",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "16",
+                    "to": "31",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "31",
+                    "to": "13",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "34",
+                    "to": "50",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "34",
+                    "to": "46",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "46",
+                    "to": "70",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "47",
+                    "to": "50",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "50",
+                    "to": "13",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "63",
+                    "to": "70",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "70",
+                    "to": "73",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "73",
+                    "to": "98",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "73",
+                    "to": "85",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "85",
+                    "to": "73",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "either": {
+            "nodes": [
+                {
+                    "id": "either:",
+                    "label": "either:\n22           0 LOAD_FAST                0 (a)\n             3 JUMP_IF_TRUE_OR_POP      9"
+                },
+                {
+                    "id": "6",
+                    "label": "6:\n6 LOAD_FAST                1 (b)"
+                },
+                {
+                    "id": "9",
+                    "label": "9:\n       >>    9 STORE_FAST               3 (x)\n23          12 LOAD_FAST                0 (a)\n            15 JUMP_IF_FALSE_OR_POP    21"
+                },
+                {
+                    "id": "18",
+                    "label": "18:\n18 LOAD_FAST                2 (c)"
+                },
+                {
+                    "id": "21",
+                    "label": "21:\n       >>   21 STORE_FAST               4 (y)\n24          24 LOAD_CONST               1 (0)\n            27 LOAD_FAST                0 (a)\n            30 DUP_TOP\n            31 ROT_THREE\n            32 COMPARE_OP               0 (<)\n            35 JUMP_IF_FALSE_OR_POP    47"
+                },
+                {
+                    "id": "38",
+                    "label": "38:\n38 LOAD_CONST               2 (10)\n41 COMPARE_OP               0 (<)\n44 JUMP_FORWARD             2 (to 49)"
+                },
+                {
+                    "id": "47",
+                    "label": "47:\n>>   47 ROT_TWO\n     48 POP_TOP"
+                },
+                {
+                    "id": "49",
+                    "label": "49:\n>>   49 POP_JUMP_IF_FALSE       68"
+                },
+                {
+                    "id": "52",
+                    "label": "52:\n52 LOAD_FAST                3 (x)\n55 LOAD_CONST               0 (None)\n58 COMPARE_OP               9 (is not)\n61 POP_JUMP_IF_FALSE       68"
+                },
+                {
+                    "id": "64",
+                    "label": "64:\n25          64 LOAD_FAST                4 (y)\n            67 RETURN_VALUE"
+                },
+                {
+                    "id": "68",
+                    "label": "68:\n26     >>   68 LOAD_FAST                1 (b)\n            71 LOAD_CONST               0 (None)\n            74 COMPARE_OP               8 (is)\n            77 POP_JUMP_IF_FALSE       84"
+                },
+                {
+                    "id": "80",
+                    "label": "80:\n80 LOAD_FAST                3 (x)\n83 RETURN_VALUE"
+                },
+                {
+                    "id": "84",
+                    "label": "84:\n>>   84 LOAD_FAST                2 (c)\n     87 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "either:",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "either:",
+                    "to": "6",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "6",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "9",
+                    "to": "21",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "9",
+                    "to": "18",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "18",
+                    "to": "21",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "21",
+                    "to": "47",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "21",
+                    "to": "38",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "38",
+                    "to": "49",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "47",
+                    "to": "49",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "49",
+                    "to": "68",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "49",
+                    "to": "52",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "52",
+                    "to": "68",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "52",
+                    "to": "64",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "68",
+                    "to": "84",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "68",
+                    "to": "80",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "catches": {
+            "nodes": [
+                {
+                    "id": "catches:",
+                    "label": "catches:\n30           0 SETUP_FINALLY           60 (to 63)"
+                },
+                {
+                    "id": "3",
+                    "label": "3:\n3 SETUP_EXCEPT            11 (to 17)"
+                },
+                {
+                    "id": "6",
+                    "label": "6:\n31           6 LOAD_FAST                0 (f)\n             9 CALL_FUNCTION            0\n            12 POP_TOP\n            13 POP_BLOCK\n            14 JUMP_FORWARD            42 (to 59)"
+                },
+                {
+                    "id": "17",
+                    "label": "17:\n32     >>   17 DUP_TOP\n            18 LOAD_GLOBAL              0 (ValueError)\n            21 COMPARE_OP              10 (exception match)\n            24 POP_JUMP_IF_FALSE       36"
+                },
+                {
+                    "id": "27",
+                    "label": "27:\n            27 POP_TOP\n            28 STORE_FAST               1 (e)\n            31 POP_TOP\n33          32 LOAD_FAST                1 (e)\n            35 RETURN_VALUE"
+                },
+                {
+                    "id": "36",
+                    "label": "36:\n34     >>   36 DUP_TOP\n            37 LOAD_GLOBAL              1 (KeyError)\n            40 LOAD_GLOBAL              2 (TypeError)\n            43 BUILD_TUPLE              2\n            46 COMPARE_OP              10 (exception match)\n            49 POP_JUMP_IF_FALSE       58"
+                },
+                {
+                    "id": "52",
+                    "label": "52:\n            52 POP_TOP\n            53 POP_TOP\n            54 POP_TOP\n35          55 RAISE_VARARGS            0"
+                },
+                {
+                    "id": "58",
+                    "label": "58:\n>>   58 END_FINALLY"
+                },
+                {
+                    "id": "59",
+                    "label": "59:\n>>   59 POP_BLOCK\n     60 LOAD_CONST               0 (None)"
+                },
+                {
+                    "id": "63",
+                    "label": "63:\n37     >>   63 LOAD_GLOBAL              3 (print)\n            66 LOAD_CONST               1 ('done')\n            69 CALL_FUNCTION            1\n            72 POP_TOP\n            73 END_FINALLY\n38          74 LOAD_CONST               2 (0)\n            77 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "catches:",
+                    "to": "63",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "catches:",
+                    "to": "3",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "3",
+                    "to": "17",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "3",
+                    "to": "6",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "6",
+                    "to": "59",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "17",
+                    "to": "36",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "17",
+                    "to": "27",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "36",
+                    "to": "58",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "36",
+                    "to": "52",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "58",
+                    "to": "59",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "59",
+                    "to": "63",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "guarded": {
+            "nodes": [
+                {
+                    "id": "guarded:",
+                    "label": "guarded:\n42           0 LOAD_GLOBAL              0 (lock)\n             3 SETUP_WITH              18 (to 24)"
+                },
+                {
+                    "id": "6",
+                    "label": "6:\n             6 POP_TOP\n43           7 LOAD_FAST                0 (f)\n            10 POP_JUMP_IF_FALSE       20"
+                },
+                {
+                    "id": "13",
+                    "label": "13:\n44          13 LOAD_FAST                0 (f)\n            16 CALL_FUNCTION            0\n            19 RETURN_VALUE"
+                },
+                {
+                    "id": "20",
+                    "label": "20:\n>>   20 POP_BLOCK\n     21 LOAD_CONST               0 (None)"
+                },
+                {
+                    "id": "24",
+                    "label": "24:\n       >>   24 WITH_CLEANUP\n            25 END_FINALLY\n45          26 LOAD_GLOBAL              1 (RuntimeError)\n            29 LOAD_CONST               1 ('no f')\n            32 CALL_FUNCTION            1\n            35 RAISE_VARARGS            1"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "guarded:",
+                    "to": "24",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "guarded:",
+                    "to": "6",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "6",
+                    "to": "20",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "6",
+                    "to": "13",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "20",
+                    "to": "24",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "gen": {
+            "nodes": [
+                {
+                    "id": "gen:",
+                    "label": "gen:\n49           0 LOAD_CONST               1 (0)\n             3 STORE_FAST               1 (i)\n50           6 SETUP_LOOP              52 (to 61)"
+                },
+                {
+                    "id": "9",
+                    "label": "9:\n>>    9 LOAD_FAST                1 (i)\n     12 LOAD_FAST                0 (n)\n     15 COMPARE_OP               0 (<)\n     18 POP_JUMP_IF_FALSE       60"
+                },
+                {
+                    "id": "21",
+                    "label": "21:\n51          21 LOAD_FAST                1 (i)\n            24 YIELD_VALUE\n            25 STORE_FAST               2 (got)\n52          28 LOAD_FAST                2 (got)\n            31 POP_JUMP_IF_FALSE       47"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n53          34 LOAD_FAST                1 (i)\n            37 LOAD_FAST                2 (got)\n            40 INPLACE_ADD\n            41 STORE_FAST               1 (i)\n            44 JUMP_FORWARD             0 (to 47)"
+                },
+                {
+                    "id": "47",
+                    "label": "47:\n54     >>   47 LOAD_FAST                1 (i)\n            50 LOAD_CONST               2 (1)\n            53 INPLACE_ADD\n            54 STORE_FAST               1 (i)\n            57 JUMP_ABSOLUTE            9"
+                },
+                {
+                    "id": "60",
+                    "label": "60:\n>>   60 POP_BLOCK\n>>   61 LOAD_CONST               0 (None)\n     64 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "gen:",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "9",
+                    "to": "60",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "9",
+                    "to": "21",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "21",
+                    "to": "47",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "21",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "34",
+                    "to": "47",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "47",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "Shape": {
+            "nodes": [
+                {
+                    "id": "Shape:",
+                    "label": "Shape:\n57           0 LOAD_NAME                0 (__name__)\n             3 STORE_NAME               1 (__module__)\n58           6 LOAD_CONST               0 (<code object <lambda>, file 'example.py', line 58>)\n             9 MAKE_FUNCTION            0\n            12 LOAD_CONST               1 (<code object area, file 'example.py', line 58>)\n            15 MAKE_FUNCTION            1\n            18 STORE_NAME               2 (area)\n            21 LOAD_LOCALS\n            22 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "<lambda>": {
+            "nodes": [
+                {
+                    "id": "<lambda>:",
+                    "label": "<lambda>:\n58           0 LOAD_FAST                0 (x)\n             3 LOAD_CONST               1 (1)\n             6 BINARY_ADD\n             7 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "area": {
+            "nodes": [
+                {
+                    "id": "area:",
+                    "label": "area:\n59           0 JUMP_IF_NOT_DEBUG       18 (to 21)"
+                },
+                {
+                    "id": "3",
+                    "label": "3:\n3 LOAD_FAST                1 (k)\n6 POP_JUMP_IF_TRUE        21"
+                },
+                {
+                    "id": "9",
+                    "label": "9:\n 9 LOAD_GLOBAL              0 (AssertionError)\n12 LOAD_CONST               1 ('k')\n15 CALL_FUNCTION            1\n18 RAISE_VARARGS            1"
+                },
+                {
+                    "id": "21",
+                    "label": "21:\n60     >>   21 BUILD_LIST               0\n            24 LOAD_GLOBAL              1 (range)\n            27 LOAD_CONST               2 (3)\n            30 CALL_FUNCTION            1\n            33 GET_ITER"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n>>   34 FOR_ITER                28 (to 65)"
+                },
+                {
+                    "id": "37",
+                    "label": "37:\n37 STORE_FAST               2 (v)\n40 LOAD_FAST                2 (v)\n43 LOAD_CONST               3 (2)\n46 BINARY_MODULO\n47 POP_JUMP_IF_FALSE       62"
+                },
+                {
+                    "id": "50",
+                    "label": "50:\n50 LOAD_FAST                1 (k)\n53 LOAD_FAST                2 (v)\n56 CALL_FUNCTION            1\n59 LIST_APPEND              2"
+                },
+                {
+                    "id": "62",
+                    "label": "62:\n>>   62 JUMP_ABSOLUTE           34"
+                },
+                {
+                    "id": "65",
+                    "label": "65:\n>>   65 RETURN_VALUE"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "area:",
+                    "to": "21",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "area:",
+                    "to": "3",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "3",
+                    "to": "21",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "3",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "21",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "34",
+                    "to": "65",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "34",
+                    "to": "37",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "37",
+                    "to": "62",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "37",
+                    "to": "50",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "50",
+                    "to": "62",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "62",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
