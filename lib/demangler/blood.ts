@@ -22,6 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import _ from 'underscore';
+
 import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
 import type {DemanglerExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
 import {SymbolStore} from '../symbol-store.js';
@@ -31,7 +33,7 @@ import {BaseDemangler} from './base.js';
 export const bloodPackageName = 'example';
 
 const symbolsInTextRe = /blood\$[\w.$]+?\$[\da-f]{32}\b/g;
-const symbolRe = /^blood\$(?<name>.+)\$[\da-f]{32}$/;
+const symbolRe = /^blood\$(?<name>.+)\$(?<hash>[\da-f]{32})$/;
 const instanceRe = /_(?<short>[\da-f]{8})[\da-f]{32,}$/;
 
 /**
@@ -70,8 +72,13 @@ export class BloodDemangler extends BaseDemangler {
                 if (!this.symbolstore.contains(symbol)) this.othersymbols.add(symbol);
             }
         }
-        for (const symbol of [...this.symbolstore.listSymbols(), ...this.othersymbols.listSymbols()]) {
-            this.addTranslation(symbol, demangleBloodSymbol(symbol));
+        const symbols = [...this.symbolstore.listSymbols(), ...this.othersymbols.listSymbols()];
+        const uses = _.countBy(symbols, demangleBloodSymbol);
+        for (const symbol of symbols) {
+            const name = demangleBloodSymbol(symbol);
+            const hash = symbol.match(symbolRe)?.groups?.hash;
+            // The program's main has the same name as the C one that starts it.
+            this.addTranslation(symbol, hash && uses[name] > 1 ? `${name}_${hash.slice(0, 8)}` : name);
         }
         return this.applyTranslations(execOptions?.identifierChar);
     }

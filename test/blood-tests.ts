@@ -24,7 +24,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {BloodCompiler, findBloodEntry} from '../lib/compilers/blood.js';
+import {BloodCompiler} from '../lib/compilers/blood.js';
 import {BloodDemangler, demangleBloodSymbol} from '../lib/demangler/blood.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
@@ -49,29 +49,6 @@ function argumentsFor(userOptions: string[]) {
         [],
     );
 }
-
-describe('Blood entry point', () => {
-    it.each([
-        ['pub fn main() { }', 'main'],
-        ['namespace demo\n\npub fn main() { }', 'demo.main'],
-        ['namespace a.b\nfn f() { }\nnamespace c\n@inline(never) pub fn main() { }\nnamespace d', 'c.main'],
-        ['namespace a\n// fn main() { }\nnamespace b\nfn main() { }', 'b.main'],
-        ['namespace a\nfn mainly() { }', 'main'],
-        ['namespace a\n@doc("//") pub fn main() { }', 'a.main'],
-        ['namespace a\nlet s = """\n  namespace b\n  fn main() { }\n  """\nnamespace c\nfn main() { }', 'c.main'],
-        ['namespace a\nlet s = """\n"""\nfn main() { }', 'a.main'],
-        ['namespace a\nlet s = r#"\nnamespace b\n" fn main()\n"#\nfn main() { }', 'a.main'],
-        ["namespace a\nlet q = '\"'\nnamespace b\nfn main() { }", 'b.main'],
-    ])('finds the entry of %j', (source, entry) => {
-        expect(findBloodEntry(source)).toEqual(entry);
-    });
-
-    it('copes with a large source full of strings left open', () => {
-        const start = performance.now();
-        for (const opening of ['r#"', '"""\n', '"', "'", 'r#']) findBloodEntry(opening.repeat(200_000));
-        expect(performance.now() - start).toBeLessThan(2000);
-    });
-});
 
 describe('Blood arguments', () => {
     it('makes a development build by default', () => {
@@ -129,6 +106,20 @@ describe('Blood output', () => {
 });
 
 describe('Blood demangler', () => {
+    it('keeps the program and C mains apart', async () => {
+        const symbol = `blood$example_main$${hash}`;
+        const result = await new BloodDemangler('', makeCompiler()).process({
+            asm: [
+                {text: `${symbol}:`, source: null, labels: []},
+                {text: 'main:', source: null, labels: []},
+                {text: ` call   5a30 <${symbol}>`, source: null, labels: []},
+            ],
+            labelDefinitions: {[symbol]: 1, main: 2},
+        });
+        expect(result.asm.map(line => line.text)).toEqual(['main_97eaf095:', 'main:', ' call   5a30 <main_97eaf095>']);
+        expect(result.labelDefinitions).toEqual({main_97eaf095: 1, main: 2});
+    });
+
     it('renames calls to functions that were filtered out', async () => {
         const result = await new BloodDemangler('', makeCompiler()).process({
             asm: [{text: ` call   9a40 <blood$std.rt.push$${hash}+0x4>`, source: null, labels: []}],

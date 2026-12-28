@@ -42,21 +42,13 @@ import {parseRustOutput} from '../utils.js';
 
 const manifestFilename = 'package.blood';
 
-// Comments, block strings, raw strings, strings and characters. One left open runs to the end of the source, or of its
-// line, so that no text is scanned over and over.
-const nonCodeRe =
-    /\/\/.*|"""(?=[ \t\r]*\n)[\s\S]*?(?:\n[ \t]*"""|$)|\br(#*)"[\s\S]*?(?:"\1|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])'/g;
-
-/** The full name of the program's `main`, which depends on the namespace it's in. */
-export function findBloodEntry(source: string): string {
-    let namespace = '';
-    for (const line of source.replace(nonCodeRe, '').split('\n')) {
-        const namespaceMatch = line.match(/^\s*namespace\s+([\w.]+)/);
-        if (namespaceMatch) namespace = `${namespaceMatch[1]}.`;
-        else if (/\bfn\s+main\s*\(/.test(line)) return `${namespace}main`;
-    }
-    return 'main';
+// Blood finds an entry given by its bare name in whichever namespace and file it is.
+const manifest = `Package {
+    name: "${bloodPackageName}"
+    version: "0.1.0"
+    entry: "main"
 }
+`;
 
 // `blood build` only builds packages, whose manifest names the function to start from, and writes no assembly.
 // So each program gets a manifest, and the assembly view is always the executable's disassembly.
@@ -84,14 +76,6 @@ export class BloodCompiler extends BaseCompiler {
     }
 
     protected override async writeAllFiles(dirPath: string, source: string, files: FiledataPair[]) {
-        const manifest = [
-            'Package {',
-            `    name: "${bloodPackageName}"`,
-            '    version: "0.1.0"',
-            `    entry: "${findBloodEntry(source)}"`,
-            '}',
-            '',
-        ].join('\n');
         // Written first, so that a manifest among the user's files replaces it.
         await fs.writeFile(path.join(dirPath, manifestFilename), manifest);
         return super.writeAllFiles(dirPath, source, files);
