@@ -22,13 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import {CompilationEnvironment} from '../compilation-env.js';
 import {GlslangParser} from './argument-parsers.js';
 import {BaseSPIRVCompiler} from './spirv-base.js';
 
 export class GLSLCompiler extends BaseSPIRVCompiler {
     static get key() {
         return 'glsl';
+    }
+
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(info, env);
+        this.compiler.handoffLanguage ??= 'spirv';
     }
 
     override getArgumentParserClass() {

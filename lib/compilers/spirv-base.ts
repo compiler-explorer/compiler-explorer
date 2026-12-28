@@ -76,6 +76,10 @@ export abstract class BaseSPIRVCompiler extends BaseCompiler {
         return this.addDisassembly(result, sourceDir, execOptions);
     }
 
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromParsed(this.spirvAsm.processAsm(text, {}).asm);
+    }
+
     protected async runDisassembler(dirPath: string, execOptions: ExecutionOptionsWithEnv) {
         const spvasmFilename = this.getOutputFilename(dirPath, this.outputFilebase);
         const disassemblerFlags = [this.getSpirvFilename(dirPath), '-o', spvasmFilename, '--comment'];

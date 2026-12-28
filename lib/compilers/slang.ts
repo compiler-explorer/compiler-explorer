@@ -38,6 +38,13 @@ export class SlangCompiler extends BaseSPIRVCompiler {
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
         this.asm = new AsmParser(this.compilerProps);
+        this.compiler.handoffLanguage ??= 'spirv';
+    }
+
+    override getHandoffLanguage(options: string[]) {
+        return ['spirv', 'spirv-asm'].includes(this.getTarget(options))
+            ? super.getHandoffLanguage(options)
+            : {error: 'Only SPIR-V (-target spirv) can be handed on'};
     }
 
     getTarget(options?: string[]) {

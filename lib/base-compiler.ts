@@ -4634,14 +4634,21 @@ export class BaseCompiler {
         return undefined;
     }
 
-    /** The line of the user's source that a line of C or C++ output came from, by a #line directive naming it. */
+    /** The line of the user's source that a line of output came from, if its #line directive or debug info names it. */
     protected userSourceLine(source: AsmResultSource | null | undefined): number | null {
         return source?.file && path.basename(source.file) === this.compileFilename ? (source.line ?? null) : null;
     }
 
     /** Where each line of a C or C++ hand-off came from in the user's source, by its #line directives. */
     protected lineSourcesFromDirectives(text: string): {file: string; lines: (number | null)[]} | undefined {
-        const lines = new AsmParserCpp().process(text, {}).asm.map(line => this.userSourceLine(line.source));
+        return this.lineSourcesFromParsed(new AsmParserCpp().process(text, {}).asm);
+    }
+
+    /** Where each line of a hand-off came from in the user's source, given all its lines as a parser linked them. */
+    protected lineSourcesFromParsed(
+        parsed: ParsedAsmResultLine[],
+    ): {file: string; lines: (number | null)[]} | undefined {
+        const lines = parsed.map(line => this.userSourceLine(line.source));
         return lines.some(line => line !== null) ? {file: this.compileFilename, lines} : undefined;
     }
 
