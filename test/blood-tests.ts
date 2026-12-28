@@ -57,8 +57,19 @@ describe('Blood entry point', () => {
         ['namespace a.b\nfn f() { }\nnamespace c\n@inline(never) pub fn main() { }\nnamespace d', 'c.main'],
         ['namespace a\n// fn main() { }\nnamespace b\nfn main() { }', 'b.main'],
         ['namespace a\nfn mainly() { }', 'main'],
+        ['namespace a\n@doc("//") pub fn main() { }', 'a.main'],
+        ['namespace a\nlet s = """\n  namespace b\n  fn main() { }\n  """\nnamespace c\nfn main() { }', 'c.main'],
+        ['namespace a\nlet s = """\n"""\nfn main() { }', 'a.main'],
+        ['namespace a\nlet s = r#"\nnamespace b\n" fn main()\n"#\nfn main() { }', 'a.main'],
+        ["namespace a\nlet q = '\"'\nnamespace b\nfn main() { }", 'b.main'],
     ])('finds the entry of %j', (source, entry) => {
         expect(findBloodEntry(source)).toEqual(entry);
+    });
+
+    it('copes with a large source full of strings left open', () => {
+        const start = performance.now();
+        for (const opening of ['r#"', '"""\n', '"', "'", 'r#']) findBloodEntry(opening.repeat(200_000));
+        expect(performance.now() - start).toBeLessThan(2000);
     });
 });
 
@@ -73,9 +84,20 @@ describe('Blood arguments', () => {
 
     it('refuses options that change what is written', () => {
         const compiler = makeCompiler();
-        for (const option of ['-o', '-o=x', '--emit', '--emit=ir', '--target=wasm32-wasi', '--export-rt'])
+        for (const option of [
+            '-o',
+            '-o=x',
+            '--emit',
+            '--emit=ir',
+            '--emit-ir',
+            '--dylib',
+            '--cdylib',
+            '--staticlib',
+            '--target=wasm32-wasi',
+            '--export-rt',
+        ])
             expect(compiler.checkOptions([option])).toContain('not supported');
-        expect(compiler.checkOptions(['--opt', '3', '--asan'])).toBeNull();
+        expect(compiler.checkOptions(['--opt', '3', '--asan', '--emit-header=x.h'])).toBeNull();
     });
 });
 

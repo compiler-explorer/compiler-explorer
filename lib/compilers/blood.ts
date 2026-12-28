@@ -42,13 +42,18 @@ import {parseRustOutput} from '../utils.js';
 
 const manifestFilename = 'package.blood';
 
+// Comments, block strings, raw strings, strings and characters. One left open runs to the end of the source, or of its
+// line, so that no text is scanned over and over.
+const nonCodeRe =
+    /\/\/.*|"""(?=[ \t\r]*\n)[\s\S]*?(?:\n[ \t]*"""|$)|\br(#*)"[\s\S]*?(?:"\1|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])'/g;
+
 /** The full name of the program's `main`, which depends on the namespace it's in. */
 export function findBloodEntry(source: string): string {
     let namespace = '';
-    for (const line of source.split('\n')) {
+    for (const line of source.replace(nonCodeRe, '').split('\n')) {
         const namespaceMatch = line.match(/^\s*namespace\s+([\w.]+)/);
         if (namespaceMatch) namespace = `${namespaceMatch[1]}.`;
-        else if (/^[^"/]*\bfn\s+main\s*\(/.test(line)) return `${namespace}main`;
+        else if (/\bfn\s+main\s*\(/.test(line)) return `${namespace}main`;
     }
     return 'main';
 }
@@ -104,7 +109,9 @@ export class BloodCompiler extends BaseCompiler {
     }
 
     override checkOptions(options: string[]) {
-        const unsupported = options.find(option => /^(-o|--(emit|export-rt|target))(=|$)/.test(option));
+        const unsupported = options.find(option =>
+            /^(-o|--(emit|emit-ir|dylib|cdylib|staticlib|export-rt|target))(=|$)/.test(option),
+        );
         if (unsupported) return `${unsupported} is not supported here: only Linux x86-64 executables can be shown`;
         return super.checkOptions(options);
     }
