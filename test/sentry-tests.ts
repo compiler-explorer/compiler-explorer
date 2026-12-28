@@ -27,6 +27,7 @@ import {describe, expect, it} from 'vitest';
 
 import {
     isFetchNetworkError,
+    isInjectedFetchError,
     isUnactionableFetchError,
     isWorkerErrorNoise,
     restoreRethrownFrames,
@@ -106,6 +107,63 @@ describe('isUnactionableFetchError', () => {
 
     it('keeps an error that merely mentions a 429', () => {
         expect(isUnactionableFetchError(new Error('Failed to fetch /api/languages (status 429)'))).toBe(false);
+    });
+});
+
+describe('isInjectedFetchError', () => {
+    const page = 'https://godbolt.org/';
+    const wrapper = 'https://static.ce-cdn.net/vendor.17d5c2c4c0254fa82610.js';
+    const main = 'https://static.ce-cdn.net/main.e6982e2ff269ee661bef.js';
+
+    function makeRejection(filenames: string[], overrides: {type?: string; value?: string; mechanism?: string} = {}) {
+        return {
+            type: undefined,
+            exception: {
+                values: [
+                    {
+                        type: overrides.type ?? 'TypeError',
+                        value: overrides.value ?? 'Failed to fetch (everyview.info)',
+                        mechanism: {
+                            type: overrides.mechanism ?? 'auto.browser.global_handlers.onunhandledrejection',
+                            handled: false,
+                        },
+                        stacktrace: {frames: filenames.map(filename => ({filename}))},
+                    },
+                ],
+            },
+        } satisfies ErrorEvent;
+    }
+
+    it('matches a fetch made only from page frames, with or without the Sentry wrapper', () => {
+        expect(isInjectedFetchError(makeRejection([page, page, wrapper]))).toBe(true);
+        expect(isInjectedFetchError(makeRejection([page, page]))).toBe(true);
+        expect(isInjectedFetchError(makeRejection([page, wrapper], {value: 'Failed to fetch'}))).toBe(true);
+    });
+
+    it('matches when the page is a shared link', () => {
+        const clientState = 'https://compiler-explorer.com/clientstate/eyJzZXNzaW9ucyI6W119==';
+        expect(isInjectedFetchError(makeRejection([clientState, clientState, wrapper]))).toBe(true);
+    });
+
+    it('keeps a fetch that involves our own bundles', () => {
+        expect(isInjectedFetchError(makeRejection([main, wrapper]))).toBe(false);
+        expect(isInjectedFetchError(makeRejection([page, main, wrapper]))).toBe(false);
+        expect(isInjectedFetchError(makeRejection(['http://localhost:10240/main.js?v=1', wrapper]))).toBe(false);
+    });
+
+    it('keeps a fetch whose caller is unknown', () => {
+        expect(isInjectedFetchError(makeRejection([wrapper]))).toBe(false);
+        expect(isInjectedFetchError(makeRejection([]))).toBe(false);
+        expect(isInjectedFetchError({type: undefined})).toBe(false);
+    });
+
+    it('keeps other errors from page frames', () => {
+        const frames = [page, page, wrapper];
+        expect(isInjectedFetchError(makeRejection(frames, {value: 'x is not a function'}))).toBe(false);
+        expect(isInjectedFetchError(makeRejection(frames, {type: 'Error'}))).toBe(false);
+        expect(isInjectedFetchError(makeRejection(frames, {mechanism: 'auto.browser.global_handlers.onerror'}))).toBe(
+            false,
+        );
     });
 });
 

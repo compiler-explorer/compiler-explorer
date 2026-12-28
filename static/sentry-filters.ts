@@ -27,6 +27,7 @@ import * as Sentry from '@sentry/browser';
 import {isRateLimited} from './services/fetch-json.js';
 
 const WORKER_ERROR_VALUE = 'Event `Event` (type=error) captured as exception';
+const UNHANDLED_REJECTION_MECHANISM = 'auto.browser.global_handlers.onunhandledrejection';
 const TIMER_MECHANISM = 'auto.browser.browserapierrors.setTimeout';
 // What Chrome, Safari and Firefox say when fetch() gets no response at all. Sentry's fetch instrumentation appends
 // the host, e.g. "Failed to fetch (godbolt.org)".
@@ -41,6 +42,28 @@ export function isFetchNetworkError(value: unknown): boolean {
 
 export function isUnactionableFetchError(value: unknown): boolean {
     return isFetchNetworkError(value) || isRateLimited(value);
+}
+
+function isPageFrame(frame: Sentry.StackFrame): boolean {
+    return /^https?:\/\//.test(frame.filename ?? '') && !/\.m?js(\?.*)?$/.test(frame.filename ?? '');
+}
+
+// Browser extensions and adware inject scripts whose frames are attributed to the page itself. None of our own inline
+// scripts call fetch(), so a failed fetch made purely from page frames isn't ours. The innermost frame may be Sentry's
+// fetch wrapper, which lives in one of our bundles; source maps aren't applied yet, so only its position identifies it.
+export function isInjectedFetchError(event: Sentry.ErrorEvent): boolean {
+    const exception = event.exception?.values?.[0];
+    if (
+        exception?.type !== 'TypeError' ||
+        exception.mechanism?.type !== UNHANDLED_REJECTION_MECHANISM ||
+        !FETCH_NETWORK_ERROR.test(exception.value ?? '')
+    ) {
+        return false;
+    }
+    const frames = exception.stacktrace?.frames ?? [];
+    const innermost = frames.at(-1);
+    const callers = innermost && !isPageFrame(innermost) ? frames.slice(0, -1) : frames;
+    return callers.length > 0 && callers.every(isPageFrame);
 }
 
 // Scanner browsers (e.g. old Chromium on Windows from cloud data centres) fail to start our web workers. The
