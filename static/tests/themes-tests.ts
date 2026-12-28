@@ -143,62 +143,72 @@ describe('Themer', () => {
         expect(off).toHaveBeenCalledWith('requestTheme', requestThemeCall?.[1], themer);
     });
 
-    it('skips eager theme bundle load when _layout.pug already loaded the active theme, then defers all-themes preload', () => {
-        vi.useFakeTimers();
-        try {
-            const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
-            const preloadSpy = vi.spyOn(allThemesStylesheet, 'preload').mockImplementation(() => {});
-            vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
-
-            const link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.setAttribute('data-ce-theme', 'one-dark');
-            Object.defineProperty(link, 'sheet', {value: {}, configurable: true});
-            document.head.append(link);
-            try {
-                const {eventHub} = makeEventHub();
-                const themer = new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
-                expect(loadSpy).not.toHaveBeenCalled();
-                expect(preloadSpy).not.toHaveBeenCalled();
-
-                vi.runAllTimers();
-                expect(preloadSpy).toHaveBeenCalledTimes(1);
-                themer.dispose();
-            } finally {
-                link.remove();
-            }
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
-    it('cancels deferred all-themes preload when disposed before idle callback fires', () => {
-        vi.useFakeTimers();
-        try {
-            vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
-            const preloadSpy = vi.spyOn(allThemesStylesheet, 'preload').mockImplementation(() => {});
-            vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
-
-            const {eventHub} = makeEventHub();
-            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
-            themer.dispose();
-
-            vi.runAllTimers();
-            expect(preloadSpy).not.toHaveBeenCalled();
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
-    it('loads the batched all-themes stylesheet immediately if switching themes before deferred preload finishes', async () => {
+    it('activates an already-loaded media="print" all-themes stylesheet synchronously without JS chunk loads', () => {
         const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
         vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
 
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.setAttribute('data-ce-theme', 'default');
-        Object.defineProperty(link, 'sheet', {value: {}, configurable: true});
-        document.head.append(link);
+        const allLink = document.createElement('link');
+        allLink.rel = 'stylesheet';
+        allLink.media = 'print';
+        allLink.setAttribute('data-ce-theme', 'all');
+        Object.defineProperty(allLink, 'sheet', {value: {}, configurable: true});
+        document.head.append(allLink);
+        try {
+            const {eventHub} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'onedark'} as SiteSettings);
+
+            expect(allLink.media).toBe('all');
+            expect(loadSpy).not.toHaveBeenCalled();
+
+            themer.setTheme(themes.pink);
+            expect(loadSpy).not.toHaveBeenCalled();
+            themer.dispose();
+        } finally {
+            allLink.remove();
+        }
+    });
+
+    it('promotes an in-flight media="print" all-themes link on load and aborts its listener on dispose', () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+        const allLink = document.createElement('link');
+        allLink.rel = 'stylesheet';
+        allLink.media = 'print';
+        allLink.setAttribute('data-ce-theme', 'all');
+        document.head.append(allLink);
+        try {
+            const {eventHub, emit} = makeEventHub();
+            const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
+            expect(allLink.media).toBe('print');
+
+            allLink.dispatchEvent(new Event('load'));
+            expect(allLink.media).toBe('all');
+            expect(emit).toHaveBeenCalledWith('resize');
+            expect(loadSpy).not.toHaveBeenCalled();
+            themer.dispose();
+
+            // A disposed Themer must not react to late load events.
+            allLink.media = 'print';
+            const {eventHub: eventHub2} = makeEventHub();
+            const themer2 = new Themer(eventHub2, {theme: 'default'} as SiteSettings);
+            themer2.dispose();
+            allLink.dispatchEvent(new Event('load'));
+            expect(allLink.media).toBe('print');
+        } finally {
+            allLink.remove();
+        }
+    });
+
+    it('falls back to loading the batched all-themes JS chunk when the head link is absent', async () => {
+        const loadSpy = vi.spyOn(allThemesStylesheet, 'load').mockResolvedValue({});
+        vi.spyOn(allThemesStylesheet, 'isLoaded').mockReturnValue(false);
+
+        const activeLink = document.createElement('link');
+        activeLink.rel = 'stylesheet';
+        activeLink.setAttribute('data-ce-theme', 'default');
+        Object.defineProperty(activeLink, 'sheet', {value: {}, configurable: true});
+        document.head.append(activeLink);
         try {
             const {eventHub, emit} = makeEventHub();
             const themer = new Themer(eventHub, {theme: 'default'} as SiteSettings);
@@ -211,7 +221,7 @@ describe('Themer', () => {
             expect(emit).toHaveBeenCalledWith('resize');
             themer.dispose();
         } finally {
-            link.remove();
+            activeLink.remove();
         }
     });
 });

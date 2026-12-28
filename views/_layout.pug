@@ -61,6 +61,7 @@ html(lang="en")
       |     document.write('<link rel="stylesheet" href="' + themeStylesheets[theme] + '" data-ce-theme="' + theme + '">');
       |   }
       | })();
+    link(href=require("themes-all.css") rel="stylesheet" media="print" fetchpriority="low" data-ce-theme="all")
 
   body(class=extraBodyClass)
     block content

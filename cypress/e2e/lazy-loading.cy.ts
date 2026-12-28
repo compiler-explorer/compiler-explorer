@@ -209,6 +209,11 @@ describe('Lazy-loaded JS and CSS chunks', () => {
 
         let countBeforeSwitch = 0;
         cy.get('head link[rel="stylesheet"][data-ce-theme="default"]').should('exist');
+        cy.get('head link[rel="stylesheet"][data-ce-theme="all"]', {timeout: 10_000}).should(
+            'have.attr',
+            'media',
+            'all',
+        );
         cy.wrap(null, {timeout: 10_000})
             .should(() => {
                 expect(
