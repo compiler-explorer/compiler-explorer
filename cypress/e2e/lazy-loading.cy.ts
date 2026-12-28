@@ -133,6 +133,19 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
         setMonacoEditorContent('int \u0430 = 1;\nint b\u200b = 2;\n');
         sourceEditor().find('.unicode-highlight').should('have.length.at.least', 2);
     });
+
+    it('opens autocomplete suggestions on Ctrl+Space', () => {
+        waitForEditors();
+        setMonacoEditorContent('int customAutocompleteSymbol = 1;\nint x = custom\n');
+        cy.window().then((win: Cypress.AUTWindow) => {
+            const editor = win.monaco.editor.getEditors()[0];
+            editor.setPosition({lineNumber: 2, column: 15});
+            editor.focus();
+        });
+        sourceEditor().find('textarea.inputarea').type('{ctrl} ', {force: true});
+        cy.get('.suggest-widget.visible').should('contain.text', 'customAutocompleteSymbol');
+        cy.get('body').type('{esc}');
+    });
 });
 
 describe('Lazy-loaded JS and CSS chunks', () => {
