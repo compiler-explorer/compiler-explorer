@@ -157,26 +157,37 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
             'const root = Math.sq',
         ].join('\n');
 
+        // Wait for tsMode.js to register providers and ts.worker.js to finish its initial typecheck
+        // (`Math.sq` produces a 'typescript' diagnostic marker once the worker is ready).
+        cy.window({timeout: 15_000}).then(
+            (win: Cypress.AUTWindow) =>
+                new Cypress.Promise<void>(resolve => {
+                    const editor = win.monaco.editor.getEditors()[0];
+                    const model = editor.getModel()!;
+                    const isWorkerReady = () =>
+                        win.monaco.editor.getModelMarkers({resource: model.uri, owner: 'typescript'}).length > 0;
+                    const disposable = win.monaco.editor.onDidChangeMarkers(() => {
+                        if (isWorkerReady()) {
+                            disposable.dispose();
+                            resolve();
+                        }
+                    });
+                    win.monaco.editor.setModelLanguage(model, 'typescript');
+                    model.setValue(tsSource);
+                    if (isWorkerReady()) {
+                        disposable.dispose();
+                        resolve();
+                    }
+                }),
+        );
+
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
-            const model = editor.getModel()!;
-            win.monaco.editor.setModelLanguage(model, 'typescript');
-            model.setValue(tsSource);
             editor.setPosition({lineNumber: 5, column: 21});
             editor.focus();
+            editor.trigger('test', 'editor.action.triggerSuggest', {});
         });
-        let lastSuggestTrigger = 0;
-        cy.window({timeout: 15_000}).should((win: Cypress.AUTWindow) => {
-            const widget = win.document.querySelector('.suggest-widget.visible');
-            if (!widget && Date.now() - lastSuggestTrigger > 500) {
-                lastSuggestTrigger = Date.now();
-                const editor = win.monaco.editor.getEditors()[0];
-                editor.setPosition({lineNumber: 5, column: 21});
-                editor.focus();
-                editor.trigger('test', 'editor.action.triggerSuggest', {});
-            }
-            expect(widget?.textContent ?? '', 'TypeScript Math.sq suggest widget').to.include('sqrt');
-        });
+        cy.get('.suggest-widget.visible', {timeout: 15_000}).should('contain.text', 'sqrt');
         cy.get('body').type('{esc}');
 
         // Parameter hints inside addNumbers(1, 2)
