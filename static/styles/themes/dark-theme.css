@@ -740,14 +740,13 @@ html[data-theme="dark"] {
         border-color: #ffbf3f;
         &:before {
             border-color: #ffbf3f;
-            background: #ffbf3f;
+            background-color: #ffbf3f;
         }
         &.info {
             border-color: #3f92ff;
             &:before {
                 border-color: #3f92ff;
-                background: #3f92ff;
-                content: "\f05a";
+                background-color: #3f92ff;
                 color: rgb(20, 21, 22);
             }
         }
