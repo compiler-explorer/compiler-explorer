@@ -110,18 +110,21 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
     it('folds and unfolds a multi-line function block', () => {
         waitForEditors();
         setMonacoEditorContent('int compute(int x) {\n    int y = x + 1;\n    int z = y * 2;\n    return z;\n}\n');
+        // The editor briefly still shows the old content, so wait for all six lines before folding
+        sourceEditor().find('.view-line').should('have.length', 6);
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
             editor.setPosition({lineNumber: 1, column: 1});
             editor.focus();
             editor.trigger('test', 'editor.fold', {});
         });
-        sourceEditor().find('.view-line').should('have.length', 1);
+        // The function's first line, its closing brace and the empty last line
+        sourceEditor().find('.view-line').should('have.length', 3);
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
             editor.trigger('test', 'editor.unfold', {});
         });
-        sourceEditor().find('.view-line').should('have.length.at.least', 5);
+        sourceEditor().find('.view-line').should('have.length', 6);
     });
 
     it('highlights lookalike and invisible Unicode characters', () => {
