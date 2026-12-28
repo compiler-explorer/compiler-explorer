@@ -114,10 +114,19 @@ describe('FontAwesome CSS subset', () => {
         ).toEqual([]);
     });
 
-    it('emits self-contained mask-image CSS with zero webfont references', () => {
+    it('emits self-contained mask-image CSS with high-contrast, fixed width, and CC BY 4.0 attribution', () => {
         const css: string = buildFontAwesomeSubsetCss(REPO_ROOT);
+        expect(css).toContain('/*!');
+        expect(css).toContain('Font Awesome Free');
+        expect(css).toContain('CC BY 4.0');
+        expect(css).toContain('https://creativecommons.org/licenses/by/4.0/');
+        expect(css).toContain('display: inline-block;');
+        expect(css).toContain('width: var(--fa-w, 0);');
+        expect(css).toContain('forced-color-adjust: none;');
         expect(css).toContain('mask: var(--fa-svg, none)');
         expect(css).toContain('.fa-check-circle');
+        expect(css).toContain('.fa-info { --fa-svg:');
+        expect(css).toMatch(/\.fa-info \{[^}]*--fa-w: 1\.25em;/);
         expect(css).toContain(':is(.far, .fa-regular).fa-star');
         expect(css).toContain('.fa-github');
         expect(css).not.toContain('@font-face');

@@ -25,11 +25,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const ICON_MIN_WIDTH_EM = 1.25;
+
 function encodeSvgDataUri(svgText) {
     const viewBoxMatch = svgText.match(/viewBox="([^"]+)"/);
     const viewBox = viewBoxMatch ? viewBoxMatch[1] : '0 0 512 512';
     const [, , rawWidth, rawHeight] = viewBox.split(/\s+/).map(Number);
-    const widthEm = rawWidth && rawHeight ? +(rawWidth / rawHeight).toFixed(4) : 1;
+    const aspectEm = rawWidth && rawHeight ? +(rawWidth / rawHeight).toFixed(4) : ICON_MIN_WIDTH_EM;
+    const widthEm = Math.max(ICON_MIN_WIDTH_EM, aspectEm);
 
     const paths = [...svgText.matchAll(/<path\b[^>]*\bd="([^"]+)"[^>]*\/?>/g)]
         .map(m => `<path d='${m[1]}'/>`)
@@ -54,11 +57,27 @@ function encodeSvgDataUri(svgText) {
 
 export function buildFontAwesomeSubsetCss(repoRoot, addDependency) {
     const manifestPath = path.join(repoRoot, 'static', 'styles', 'fontawesome-icons.json');
-    const svgRoot = path.join(repoRoot, 'node_modules', '@fortawesome', 'fontawesome-free', 'svgs');
-    if (addDependency) addDependency(manifestPath);
+    const faRoot = path.join(repoRoot, 'node_modules', '@fortawesome', 'fontawesome-free');
+    const pkgPath = path.join(faRoot, 'package.json');
+    const svgRoot = path.join(faRoot, 'svgs');
+    if (addDependency) {
+        addDependency(manifestPath);
+        addDependency(pkgPath);
+    }
 
+    const {version} = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const rules = [
+        `/*!`,
+        ` * Font Awesome Free ${version} by @fontawesome - https://fontawesome.com`,
+        ` * Icons licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)`,
+        ` * License - https://fontawesome.com/license/free`,
+        ` * Copyright Fonticons, Inc.`,
+        ` */`,
+        `:is(.fa, .fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands) {`,
+        `    display: inline-block;`,
+        `    text-align: center;`,
+        `}`,
         `:is(.fa, .fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands)::before {`,
         `    content: "";`,
         `    display: inline-block;`,
@@ -66,6 +85,7 @@ export function buildFontAwesomeSubsetCss(repoRoot, addDependency) {
         `    height: 1em;`,
         `    vertical-align: -0.125em;`,
         `    background-color: currentColor;`,
+        `    forced-color-adjust: none;`,
         `    -webkit-mask: var(--fa-svg, none) no-repeat center / contain;`,
         `    mask: var(--fa-svg, none) no-repeat center / contain;`,
         `}`,
