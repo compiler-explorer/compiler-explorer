@@ -87,6 +87,8 @@ export class DerivedEditor extends Editor {
     private besideMain?: string;
     // Files the main one includes, which an ordinary editor can't hold.
     private filesBeside = false;
+    // Shows demangled asm, while our panes analyse the mangled asm that the server compiles for them.
+    private demangled = false;
     private upstreamEditorId = 0;
     private upstreamError?: string;
     private upstreamRequest?: UpstreamRequest;
@@ -94,15 +96,19 @@ export class DerivedEditor extends Editor {
     private lineSources?: {file: string; lines: (number | null)[]};
     private sourceColours: Record<number, number> = {};
     // The diagnostics passed on to the upstream's source editor, by owner, to move or take them back.
-    private passedOn = new Map<string, ResultLineWithSourcePane[]>();
+    private readonly passedOn = new Map<string, ResultLineWithSourcePane[]>();
 
     override get isDerived(): boolean {
         return true;
     }
 
-    /** The compiler whose hand-off this takes: none for an output it doesn't support. */
+    /** The compiler whose hand-off this takes: none for another output. */
     override get handoffCompiler(): number | undefined {
-        return this.unsupportedOutput() ? undefined : this.upstream;
+        return this.upstreamOutput === undefined || this.upstreamOutput === 'handoff' ? this.upstream : undefined;
+    }
+
+    override get displayedCompiler(): number | undefined {
+        return this.upstreamOutput === 'displayed' ? this.upstream : undefined;
     }
 
     override get upstreamEditor(): number {
@@ -159,7 +165,7 @@ export class DerivedEditor extends Editor {
         // Once the hub knows about this editor: the upstream has to compile again to hand on its output, and
         // findCompilers gets us its name and editor.
         this.container.on('open', () => {
-            if (this.handoffCompiler) this.eventHub.emit('derivedEditorOpen', this.handoffCompiler);
+            if (!this.unsupportedOutput()) this.eventHub.emit('derivedEditorOpen', this.upstream);
             this.eventHub.emit('findCompilers');
         });
         // A link naming a compiler that isn't in it would otherwise wait for good.
@@ -177,10 +183,9 @@ export class DerivedEditor extends Editor {
         else layout.on('initialised', checkUpstream);
     }
 
-    // Only the hand-off so far. The field is there for another kind, so that a link that takes it doesn't show it as the
-    // hand-off.
+    // A link from a newer site may take an output this one doesn't know.
     private unsupportedOutput(): boolean {
-        return this.upstreamOutput !== undefined && this.upstreamOutput !== 'handoff';
+        return this.handoffCompiler === undefined && this.displayedCompiler === undefined;
     }
 
     override getUpstreamError(): string | undefined {
@@ -188,9 +193,9 @@ export class DerivedEditor extends Editor {
     }
 
     // The server compiles the upstream's request (usually a cache hit) to get the source, so the hand-off isn't sent
-    // back. A remote compiler's server hasn't the upstream's compiler, so it gets the hand-off itself.
-    override useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {
-        if (!this.upstreamRequest || this.upstreamError || compiler?.remote) return;
+    // back. That's our server even for a remote compiler: it passes the result on.
+    override useUpstream(request: CompilationRequest): void {
+        if (!this.upstreamRequest || this.upstreamError) return;
         request.source = '';
         request.options.compilerOptions.upstream = this.upstreamRequest;
     }
@@ -217,7 +222,7 @@ export class DerivedEditor extends Editor {
     override onCompiler(compilerId: number, compiler: CompilerInfo | null, options: string, editorId: number): void {
         if (compilerId !== this.upstream) return;
         this.upstreamName = compiler?.name ?? '';
-        this.handoffStart = compiler ? handoffPaneStart(compiler) : undefined;
+        this.handoffStart = compiler && this.handoffCompiler ? handoffPaneStart(compiler) : undefined;
         if (editorId !== this.upstreamEditorId) {
             const passedOn = [...this.passedOn];
             this.takeBackDiagnostics();
@@ -260,6 +265,10 @@ export class DerivedEditor extends Editor {
         }
         // checkUpstream has said so.
         if (this.unsupportedOutput()) return;
+        if (this.displayedCompiler) {
+            this.onUpstreamDisplayed(compiler, result, request);
+            return;
+        }
         const handoff = result.handoff;
         if (!canHandOn(compiler)) {
             this.showError(`${compiler.name} can't hand on its output`);
@@ -299,18 +308,39 @@ export class DerivedEditor extends Editor {
         }
     }
 
+    // The asm as the upstream shows it, which any compiler has: our server takes it from the same request.
+    private onUpstreamDisplayed(compiler: CompilerInfo, result: CompilationResult, request?: CompilationRequest): void {
+        if (compiler.remote) {
+            this.showError(`${compiler.name} compiles on another server, which this one can't take its asm from`);
+        } else if (result.code !== 0) {
+            this.showError(`${compiler.name}'s compilation failed`);
+        } else if (!request) {
+            this.showError(`${compiler.name}'s request is unknown`);
+        } else {
+            this.upstreamError = undefined;
+            const {bypassCache, ...upstreamRequest} = request;
+            this.upstreamRequest = {...upstreamRequest, output: 'displayed'};
+            // A compiler with no demangler leaves its asm as it is, whatever the filter says.
+            this.demangled = !!request.options.filters?.demangle && !!compiler.supportsDemangle;
+            const asm = result.asm ?? [];
+            this.show(typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'));
+        }
+    }
+
     private showError(error: string): void {
         this.takeBackDiagnostics();
         this.upstreamError = error;
         this.lineSources = undefined;
         this.besideMain = undefined;
         this.filesBeside = false;
+        this.demangled = false;
         this.show(`<${error}>`);
     }
 
     private show(source: string, force = false): void {
-        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes.
-        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside);
+        // A detached copy of an error message is no use to anyone, nor is one without the headers it includes, nor
+        // demangled asm, which an analyser can't read.
+        this.domRoot.find('.detach').prop('disabled', !!this.upstreamError || this.filesBeside || this.demangled);
         // Replacing the text, even with the same text, would drop the markers of our compilers' diagnostics.
         if (source !== this.getSource()) this.setSource(source);
         // Straight away: the text didn't come from typing, so there's nothing to wait for. The upstream compiled, so

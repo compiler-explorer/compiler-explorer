@@ -322,7 +322,7 @@ export class Benchmark extends Executor {
     // What the filter keeps from being compared, if anything.
     private filterNote?: string;
     // The other panes that run programs, by id. Only those with benchmark results can be compared with.
-    private otherPanes = new Map<number, OtherPane>();
+    private readonly otherPanes = new Map<number, OtherPane>();
     private comparePane?: number;
     private showSourceCosts = true;
     private perfView: PerfView = 'table';
@@ -369,7 +369,7 @@ export class Benchmark extends Executor {
     private perfBlocks = false;
     private allBlocks = false;
     // The cold blocks that the user asked for, by address, in the function whose blocks were last drawn.
-    private openedBlocks = new Set<string>();
+    private readonly openedBlocks = new Set<string>();
     private blocksOf?: PerfFunction;
     // What was last drawn, so that a redraw of the pane leaves it as it is.
     private blocksDrawnFor = '';

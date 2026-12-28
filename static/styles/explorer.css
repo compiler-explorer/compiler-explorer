@@ -1,17 +1,11 @@
-@use 'themes/default-theme';
-@use 'themes/dark-theme';
-@use 'themes/pink-theme';
-@use 'themes/one-dark-theme';
-@use 'markdown.scss';
-
-@import '~@fortawesome/fontawesome-free/css/all.min.css';
-
-// SCSS function to generate TomSelect dropdown arrow SVG with custom color
-// Based on the SVG from tom-select.bootstrap5.css line 575 in selector:
-// .ts-wrapper:not(.form-control, .form-select).single .ts-control
-@function dropdown-arrow-svg($color) {
-    @return url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='#{$color}' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/></svg>");
-}
+@import "./themes/tokens.css";
+@import "./themes/goldenlayout-light.css";
+@import "./themes/goldenlayout-dark.css";
+@import "./themes/default-theme.css";
+@import "./themes/dark-theme.css";
+@import "./themes/pink-theme.css";
+@import "./themes/one-dark-theme.css";
+@import "./markdown.css";
 
 /*
  * https://github.com/Microsoft/monaco-editor/issues/417
@@ -21,8 +15,8 @@
     visibility: visible;
 }
 
-// Monaco sizes the code action (quick fix) popup for content-box: under Bootstrap's global border-box its padding and
-// border come out of the width it measured for the longest title, truncating it
+/* Monaco sizes the code action (quick fix) popup for content-box: under Bootstrap's global border-box its padding and */
+/* border come out of the width it measured for the longest title, truncating it */
 .action-widget {
     box-sizing: content-box;
 }
@@ -32,12 +26,12 @@
     cursor: pointer;
 }
 
-// The :root and .monaco-editor .codelens-decoration are used to set the codelens font
-// Official support using the IEditorOptions.codeLensFontFamily property has landed in vscode
-// These blocks should be removed once a downstream release of monaco is cut
+/* The :root and .monaco-editor .codelens-decoration are used to set the codelens font */
+/* Official support using the IEditorOptions.codeLensFontFamily property has landed in vscode */
+/* These blocks should be removed once a downstream release of monaco is cut */
 :root {
-    // setupSettings in main.ts sets this from the user's font setting
-    --user-selected-font-stack: Consolas, 'Liberation Mono', Courier, monospace;
+    /* setupSettings in main.ts sets this from the user's font setting */
+    --user-selected-font-stack: Consolas, "Liberation Mono", Courier, monospace;
 }
 .monaco-editor .codelens-decoration {
     font-family: var(--user-selected-font-stack);
@@ -47,7 +41,7 @@ body {
     overflow: hidden;
 }
 
-// Styles for Claude Explain component
+/* Styles for Claude Explain component */
 .explain-container {
     position: absolute;
     top: 0;
@@ -67,8 +61,6 @@ body {
     max-width: 50em;
 }
 
-
-
 .explain-bottom-bar {
     min-height: 2.5rem;
 }
@@ -87,7 +79,7 @@ body {
     padding: 0;
 }
 
-// Fix for Bootstrap 5 navbar
+/* Fix for Bootstrap 5 navbar */
 .navbar .container-fluid {
     padding-left: 0;
 }
@@ -131,10 +123,10 @@ body {
 
 .compiler-picker {
     min-width: 14em;
-    flex-grow: 0.2 !important; // Ensures the compiler picker doesn't flex-grow too much and take up more space
+    flex-grow: 0.2 !important; /* Ensures the compiler picker doesn't flex-grow too much and take up more space */
 }
 
-// Prevent TomSelect items from spilling onto multiple lines
+/* Prevent TomSelect items from spilling onto multiple lines */
 .ts-wrapper .item {
     white-space: nowrap;
     overflow: hidden;
@@ -213,7 +205,7 @@ li.tweet {
 #printview {
     display: none;
     code {
-        font-family: Consolas, 'Liberation Mono', Courier, monospace, Consolas, 'Courier New', monospace;
+        font-family: Consolas, "Liberation Mono", Courier, "Courier New", monospace;
     }
     .pagebreak {
         page-break-before: always;
@@ -246,7 +238,7 @@ li.tweet {
 }
 
 pre.content {
-    // Bootstrap's font for pre, code etc: compiler and program output use the same font as the editors
+    /* Bootstrap's font for pre, code etc: compiler and program output use the same font as the editors */
     --bs-font-monospace: var(--user-selected-font-stack);
     width: 100%;
     padding-top: 3px;
@@ -258,6 +250,7 @@ pre.content {
 pre.content.output-content {
     padding-left: 1rem;
     padding-right: 1rem;
+    contain: layout style paint;
 }
 
 pre.content p {
@@ -270,8 +263,8 @@ pre.content.wrap {
     white-space: pre-wrap;
 }
 
-// Monaco lays out its own fixed-height lines (the benchmark pane's annotation sits in here), so it keeps its own wrapping.
-// The benchmark results are laid out as a page, not program output, so they keep theirs too.
+/* Monaco lays out its own fixed-height lines (the benchmark pane's annotation sits in here), so it keeps its own wrapping. */
+/* The benchmark results are laid out as a page, not program output, so they keep theirs too. */
 pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .benchmark-results *) {
     word-wrap: break-word;
     white-space: pre-wrap; /* Preserve sequences of white space */
@@ -467,7 +460,7 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     max-height: 70vh !important;
     overflow-y: auto;
     width: auto;
-    // For my fellow Firefox users
+    /* For my fellow Firefox users */
     scrollbar-width: thin;
     padding: 0.25rem 0;
 }
@@ -526,8 +519,8 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
                 position: absolute;
                 padding: 5px;
                 display: inline-block;
-                // TODO(jeremy-rifkin) settings.editorsFont
-                font-family: Consolas, 'Liberation Mono', Courier, monospace;
+                /* TODO(jeremy-rifkin) settings.editorsFont */
+                font-family: Consolas, "Liberation Mono", Courier, monospace;
                 white-space: nowrap;
                 line-height: 100%;
                 .fold {
@@ -543,7 +536,7 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .cfg-fold-popover {
-    font-family: Consolas, 'Liberation Mono', Courier, monospace;
+    font-family: Consolas, "Liberation Mono", Courier, monospace;
     max-width: calc(min(95vw, 1000px));
 }
 
@@ -592,7 +585,7 @@ label#vim-label {
 }
 
 #settings select,
-#settings input:not([type='checkbox']):not([type='range']) {
+#settings input:not([type="checkbox"]):not([type="range"]) {
     display: block;
 }
 
@@ -647,7 +640,7 @@ input.vim-check {
 }
 
 .compiler-picker-dropdown .ts-dropdown-content {
-    // Default max-height, the compiler picker will override this to prevent overflowing the window
+    /* Default max-height, the compiler picker will override this to prevent overflowing the window */
     max-height: 600px;
 }
 
@@ -721,7 +714,7 @@ kbd {
 
 .quickfix-action::after {
     font-style: normal;
-    content: '💡';
+    content: "💡";
     border: 1px solid var(--terminal-bright-blue);
     margin-left: 3em;
     border-radius: 5px;
@@ -909,7 +902,8 @@ div.populararguments div.dropdown-menu {
 .ces-content-root {
     min-height: 100px;
     max-height: calc(
-        100vh - 306px
+        100vh -
+        306px
     ); /* works on my machine :) - 306px = the height of the footer + borders/margins/paddings - guessed/tried out */
     overflow: auto; /* move scrollbar into sponsor part - keep quickaccess buttons on screen */
 }
@@ -987,18 +981,18 @@ div.populararguments div.dropdown-menu {
 }
 
 .corporate .ces {
+    height: 20em;
     .btn {
         --bs-btn-font-size: 24px;
     }
-    height: 20em;
 }
 
 .legendary .ces {
+    height: 20em;
     .btn {
         --bs-btn-font-size: 24px;
         padding: 1em;
     }
-    height: 20em;
 }
 
 .ces-logo {
@@ -1036,18 +1030,18 @@ div.populararguments div.dropdown-menu {
     font-size: smaller;
 }
 
-// Selected and Favorites share a sidebar so Favorites can never wrap below the (very long) Results list.
+/* Selected and Favorites share a sidebar so Favorites can never wrap below the (very long) Results list. */
 #library-selection .libs-sidebar-col {
     flex: 0 0 250px;
     width: 250px;
     padding: 0 15px 0 0;
-    // Keep Selected and Favorites in view while scrolling through Results.
+    /* Keep Selected and Favorites in view while scrolling through Results. */
     position: sticky;
     top: 0;
     align-self: flex-start;
 }
 
-// Capped so that selecting many libraries can't push Favorites out from under the pointer.
+/* Capped so that selecting many libraries can't push Favorites out from under the pointer. */
 #library-selection .libs-selected-items {
     max-height: 12rem;
     overflow-y: auto;
@@ -1113,7 +1107,7 @@ div.populararguments div.dropdown-menu {
 
     input.compiler-search {
         margin-left: 10px;
-        //outline: 0 !important;
+        /* outline: 0 !important; */
         padding: 5px 10px;
     }
 
@@ -1137,7 +1131,7 @@ div.populararguments div.dropdown-menu {
     }
 
     .card-body > .container {
-        max-width: 650px + 15px + 15px + 350px !important;
+        max-width: 1030px !important;
     }
 
     .compilers-col {
@@ -1199,7 +1193,7 @@ div.populararguments div.dropdown-menu {
 @media (max-width: 1200px) {
     #compiler-picker-modal {
         .card-body > .container {
-            max-width: 330px + 15px + 15px + 330px !important;
+            max-width: 690px !important;
         }
         .compilers-col {
             .compilers {
@@ -1242,29 +1236,27 @@ span.badge.rounded-pill {
     display: none;
 }
 
-html[data-theme='default'] {
-    @import '~golden-layout/src/css/goldenlayout-light-theme';
+html[data-theme="default"] {
     .theme-light-only {
         display: inline;
     }
 }
 
-html[data-theme='dark'] {
-    @import '~golden-layout/src/css/goldenlayout-dark-theme';
+html[data-theme="dark"] {
     background-color: #333 !important;
     .theme-dark-only {
         display: inline;
     }
 }
 
-html[data-theme='pink'] {
+html[data-theme="pink"] {
     background-color: var(--lighter) !important;
     .theme-light-only {
         display: inline;
     }
 }
 
-html[data-theme='one-dark'] {
+html[data-theme="one-dark"] {
     background-color: var(--light) !important;
     .theme-dark-only {
         display: inline;
@@ -1281,7 +1273,7 @@ html[data-theme='one-dark'] {
 
 .ts-input,
 .ts-dropdown .option {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
     font-size: 14px;
     line-height: 20px;
 }
@@ -1301,14 +1293,13 @@ html[data-theme='one-dark'] {
     padding-right: 2rem !important;
 }
 
-
-// Fix Bootstrap 5's input-group border overlap issues with TomSelect
-// Bootstrap applies a -1px margin to elements matching `:not(:first-child)` in input groups
-// TomSelect creates a wrapper (.ts-wrapper) around the select element, which becomes a
-// child of the input-group. This wrapper gets the negative margin, causing it to shift
-// left by 1px and visually overflow its container boundary.
+/* Fix Bootstrap 5's input-group border overlap issues with TomSelect */
+/* Bootstrap applies a -1px margin to elements matching `:not(:first-child)` in input groups */
+/* TomSelect creates a wrapper (.ts-wrapper) around the select element, which becomes a */
+/* child of the input-group. This wrapper gets the negative margin, causing it to shift */
+/* left by 1px and visually overflow its container boundary. */
 .input-group > .ts-wrapper:not(:first-child) {
-  margin-left: 0 !important; // Reset Bootstrap's negative margin for TomSelect wrappers
+    margin-left: 0 !important; /* Reset Bootstrap's negative margin for TomSelect wrappers */
 }
 
 .copy-link-btn {
@@ -1377,7 +1368,7 @@ html[data-theme='one-dark'] {
     position: absolute;
     top: 100%;
     background: inherit;
-    box-shadow: rgba(0, 0, 0, 0.176) 0px 6px 12px 0px; // same as the tomselect dropdown
+    box-shadow: rgba(0, 0, 0, 0.176) 0px 6px 12px 0px; /* same as the tomselect dropdown */
     left: 0;
     .compiler-picker-dropdown-popout {
         padding: 10px;
@@ -1417,7 +1408,7 @@ html[data-theme='one-dark'] {
     cursor: pointer;
 }
 
-// A compiler's list of panes can be longer than the window is tall.
+/* A compiler's list of panes can be longer than the window is tall. */
 .new-pane-dropdown {
     max-height: 75vh;
     overflow-y: auto;
@@ -1430,7 +1421,7 @@ html[data-theme='one-dark'] {
     opacity: 0.8;
 }
 
-// A derived editor shows another compiler's output, which can't be edited: hatch it like a disabled control.
+/* A derived editor shows another compiler's output, which can't be edited: hatch it like a disabled control. */
 .derived-editor {
     .read-only-note {
         display: flex;
@@ -1451,7 +1442,7 @@ html[data-theme='one-dark'] {
 .currentCursorPosition {
     position: absolute;
     bottom: 0;
-    right: 14px; // width of monaco scrollbar
+    right: 14px; /* width of monaco scrollbar */
     font-size: small;
     border-radius: 0.5rem;
     z-index: 1;
@@ -1495,6 +1486,7 @@ html[data-theme='one-dark'] {
         justify-content: space-between;
         margin-bottom: 4px;
         gap: 3px;
+        cursor: pointer;
         .title {
             flex: 1 1 auto;
         }
@@ -1506,13 +1498,11 @@ html[data-theme='one-dark'] {
                 background: rgba(0, 0, 0, 0.4);
             }
         }
-        cursor: pointer;
     }
 }
 
 #add-user-template {
     margin: 0;
-    padding: 0;
     background: rgb(0, 123, 255);
     color: white;
     padding: 3px 5px;
@@ -1549,7 +1539,7 @@ html[data-theme='one-dark'] {
                     position: absolute;
                     top: -5px;
                     left: 0;
-                    content: '';
+                    content: "";
                     height: 4px;
                     width: 100%;
                     background: white;
@@ -1588,7 +1578,7 @@ html[data-theme='one-dark'] {
 #alert {
     &.error-alert {
         .modal-content {
-            border: 4px solid #f43636; // #ff4e4e
+            border: 4px solid #f43636; /* #ff4e4e */
             .modal-header,
             .modal-footer {
                 border-radius: 0;
@@ -1602,13 +1592,13 @@ html[data-theme='one-dark'] {
     overflow: auto;
 }
 
-// This is part of a fix for #4714
+/* This is part of a fix for #4714 */
 .lm_tabs {
     overflow: hidden;
     max-height: 100%;
 }
 
-// shamelessly stolen from https://css-tricks.com/snippets/css/shake-css-keyframe-animation/
+/* shamelessly stolen from https://css-tricks.com/snippets/css/shake-css-keyframe-animation/ */
 @keyframes shake {
     10%,
     90% {
@@ -1642,23 +1632,23 @@ html[data-theme='one-dark'] {
 }
 
 .compiler-arg-warning {
-    $sidebar-width: 20px;
-    $border-width: 2px;
-    margin-left: $sidebar-width;
+    --sidebar-width: 20px;
+    --border-width: 2px;
+    margin-left: var(--sidebar-width);
     position: relative;
-    border: $border-width solid;
+    border: var(--border-width) solid;
     padding: 0 5px;
     margin-bottom: 5px;
     &:before {
         position: absolute;
-        top: -$border-width;
-        left: -$sidebar-width;
-        width: $sidebar-width;
-        height: calc(100% + 2 * $border-width);
-        border: $border-width solid;
-        content: '\f071';
+        top: calc(-1 * var(--border-width));
+        left: calc(-1 * var(--sidebar-width));
+        width: var(--sidebar-width);
+        height: calc(100% + 2 * var(--border-width));
+        border: var(--border-width) solid;
+        content: "\f071";
         color: #292726;
-        font-family: 'Font Awesome 6 Free';
+        font-family: "Font Awesome 6 Free", sans-serif;
         font-weight: 900;
         text-align: center;
     }
@@ -1668,8 +1658,7 @@ html[data-theme='one-dark'] {
 }
 
 #real-dark {
-    display: none; // turned on conditionally by a script
-    background: rgb(2, 0, 36);
+    display: none; /* turned on conditionally by a script */
     background: radial-gradient(
         circle,
         rgba(2, 0, 36, 0) 0%,
@@ -1683,7 +1672,7 @@ html[data-theme='one-dark'] {
     left: -50vw;
     position: fixed;
     z-index: 100000000000000;
-    // square with a little hole in the middle
+    /* square with a little hole in the middle */
     clip-path: polygon(0% 0%, 0% 100%, 49% 100%, 49% 49%, 51% 49%, 51% 51%, 49% 51%, 49% 100%, 100% 100%, 100% 0%);
 }
 
@@ -1693,9 +1682,20 @@ html[data-theme='one-dark'] {
     }
 }
 
+@keyframes glide {
+    0%,
+    90% {
+        background-position: 0vw;
+    }
+    90%,
+    100% {
+        background-position: 20vw;
+    }
+}
+
 #true-dark {
     .content {
-        display: none; // turned on conditionally by a script
+        display: none; /* turned on conditionally by a script */
         font-weight: bold;
         font-size: 18px;
         padding: 10px 30px;
@@ -1705,7 +1705,7 @@ html[data-theme='one-dark'] {
         top: 5px;
         left: 50%;
         transform: translateX(-50%);
-        z-index: 1000; // below a modal
+        z-index: 1000; /* below a modal */
         border-radius: 5px;
         cursor: pointer;
         box-shadow:
@@ -1723,17 +1723,6 @@ html[data-theme='one-dark'] {
         animation: glide 10s linear infinite;
 
         background-size: 200px 50px;
-
-        @keyframes glide {
-            0%,
-            90% {
-                background-position: 0vw;
-            }
-            90%,
-            100% {
-                background-position: 20vw;
-            }
-        }
 
         .dark-close {
             position: absolute;
@@ -1760,27 +1749,6 @@ html[data-theme='one-dark'] {
     }
 }
 
-:root {
-    // Default terminal 3 and 4 bit color codes, colors come from the original ansi-to-html script
-    // A theme should override these to make them look nicer, this can be done at the `body` level
-    --terminal-black: #000;
-    --terminal-red: #a00;
-    --terminal-green: #0a0;
-    --terminal-yellow: #a50;
-    --terminal-blue: #00a;
-    --terminal-magenta: #a0a;
-    --terminal-cyan: #0aa;
-    --terminal-white: #aaa;
-    --terminal-bright-black: #555;
-    --terminal-bright-red: #f55;
-    --terminal-bright-green: #5f5;
-    --terminal-bright-yellow: #ff5;
-    --terminal-bright-blue: #55f;
-    --terminal-bright-magenta: #f5f;
-    --terminal-bright-cyan: #5ff;
-    --terminal-bright-white: #fff;
-}
-
 span.lib-info {
     cursor: pointer;
     margin-left: 10px;
@@ -1790,12 +1758,12 @@ span.lib-info {
 }
 
 .opens-singleton-pane:disabled:after {
-    content: ' [already open]';
+    content: " [already open]";
 }
 
-// Ensure goldenlayout tabs are on top of the minimap
+/* Ensure goldenlayout tabs are on top of the minimap */
 .lm_header .lm_tabdropdown_list {
-    z-index: 6; // 5 by default, same as the minimap
+    z-index: 6; /* 5 by default, same as the minimap */
 }
 
 .link-primary {
@@ -1808,10 +1776,10 @@ span.lib-info {
     padding: 0.5rem 0.5rem 1rem;
     margin-bottom: 0.5rem;
     border-bottom: 1px solid rgba(128, 128, 128, 0.3);
-    // The toolbar's labels give way to their icons as the pane narrows, as the pane's own top bar does.
+    /* The toolbar's labels give way to their icons as the pane narrows, as the pane's own top bar does. */
     container: benchmark-results / inline-size;
 
-    // The themes take the browser's own mark away.
+    /* The themes take the browser's own mark away. */
     .btn:focus-visible,
     select:focus-visible {
         outline: 2px solid currentcolor;
@@ -1830,7 +1798,7 @@ span.lib-info {
         }
     }
 
-    // A small basis, so the toolbar shrinks the picker (with an ellipsis) before wrapping it onto a line of its own.
+    /* A small basis, so the toolbar shrinks the picker (with an ellipsis) before wrapping it onto a line of its own. */
     .benchmark-perf-function {
         width: auto;
         min-width: 0;
@@ -1876,7 +1844,7 @@ span.lib-info {
             visibility: hidden;
         }
 
-        [aria-checked='true'] .benchmark-menu-check {
+        [aria-checked="true"] .benchmark-menu-check {
             visibility: visible;
         }
     }
@@ -1916,7 +1884,7 @@ span.lib-info {
         margin: 0.5rem 0;
     }
 
-    // Its numbers don't wrap, so a narrow pane scrolls the table rather than clipping it (Wrap lines hides overflow).
+    /* Its numbers don't wrap, so a narrow pane scrolls the table rather than clipping it (Wrap lines hides overflow). */
     .benchmark-table-scroll {
         overflow-x: auto;
     }
@@ -1934,7 +1902,7 @@ span.lib-info {
         }
     }
 
-    // The hardware counter columns are set apart by a rule, in the same translucent grey as the pane's other rules.
+    /* The hardware counter columns are set apart by a rule, in the same translucent grey as the pane's other rules. */
     .benchmark-hw-first {
         border-left: 1px solid rgba(128, 128, 128, 0.3);
     }
@@ -1969,7 +1937,7 @@ span.lib-info {
             margin-left: 0.35em;
         }
 
-        // A long name is cut short before the row wraps.
+        /* A long name is cut short before the row wraps. */
         select {
             width: auto;
             min-width: 0;
@@ -2007,7 +1975,7 @@ span.lib-info {
         }
     }
 
-    // The two kinds are told apart by the text in the tooltip too. See-through, so that they suit every theme.
+    /* The two kinds are told apart by the text in the tooltip too. See-through, so that they suit every theme. */
     .benchmark-own {
         --benchmark-kind: 42, 120, 214;
     }
@@ -2027,7 +1995,7 @@ span.lib-info {
         gap: 0.75rem;
 
         span::before {
-            content: '';
+            content: "";
             display: inline-block;
             width: 0.8em;
             height: 0.8em;
@@ -2055,7 +2023,7 @@ span.lib-info {
         align-self: flex-start;
     }
 
-    // Always as high, so that the graph stays where it is while the mouse moves over it.
+    /* Always as high, so that the graph stays where it is while the mouse moves over it. */
     .benchmark-graph-detail {
         flex: 1;
         min-width: min(12rem, 100%);
@@ -2084,7 +2052,7 @@ span.lib-info {
             line-height: inherit;
         }
 
-        // A clicked box's: it can be read and copied.
+        /* A clicked box's: it can be read and copied. */
         &.benchmark-graph-pinned-detail {
             overflow-y: auto;
             user-select: text;
@@ -2102,7 +2070,7 @@ span.lib-info {
         }
     }
 
-    // The pane sets the height.
+    /* The pane sets the height. */
     .benchmark-graph,
     .benchmark-blocks {
         overflow: auto;
@@ -2143,7 +2111,7 @@ span.lib-info {
         margin-bottom: 0.25rem;
         cursor: row-resize;
         touch-action: none;
-        // A line in the middle.
+        /* A line in the middle. */
         background: linear-gradient(rgba(128, 128, 128, 0.5), rgba(128, 128, 128, 0.5)) center / 100% 1px no-repeat;
 
         &:hover,
@@ -2152,7 +2120,7 @@ span.lib-info {
         }
     }
 
-    // The graph has the whole pane.
+    /* The graph has the whole pane. */
     .benchmark-graph-full {
         .benchmark-perf-asm-row,
         .benchmark-perf-editor,
@@ -2169,7 +2137,7 @@ span.lib-info {
     .benchmark-flame {
         position: relative;
         width: 100%;
-        // Each box is at least as wide as its borders, which can be more than there is at the right edge.
+        /* Each box is at least as wide as its borders, which can be more than there is at the right edge. */
         overflow-x: clip;
 
         button {
@@ -2191,20 +2159,20 @@ span.lib-info {
             box-shadow: inset 0 0 0 1px currentcolor;
         }
 
-        // The same function, wherever else it is called.
+        /* The same function, wherever else it is called. */
         .benchmark-graph-same {
             background-color: rgba(var(--benchmark-kind), 0.75);
         }
     }
 
     .benchmark-graph-fit {
-        // Stays in the middle of a wider pane.
+        /* Stays in the middle of a wider pane. */
         margin: 0 auto;
         overflow: hidden;
     }
 
     .benchmark-graph .benchmark-graph-fit {
-        // The more of the time a function takes, the stronger its color.
+        /* The more of the time a function takes, the stronger its color. */
         button {
             background-color: rgba(var(--benchmark-kind), var(--benchmark-strength));
         }
@@ -2270,12 +2238,12 @@ span.lib-info {
         thead th {
             position: sticky;
             top: 0;
-            // The table's own lines would scroll away from under it.
+            /* The table's own lines would scroll away from under it. */
             box-shadow: inset 0 -1px rgba(128, 128, 128, 0.5);
             background-color: var(--benchmark-behind);
         }
 
-        // The functions stay in sight beside the columns that a narrow pane scrolls to.
+        /* The functions stay in sight beside the columns that a narrow pane scrolls to. */
         tr > :first-child {
             position: sticky;
             left: 0;
@@ -2288,7 +2256,7 @@ span.lib-info {
         }
     }
 
-    // In the text's color: the themes don't adapt the one of links.
+    /* In the text's color: the themes don't adapt the one of links. */
     .benchmark-perf .btn-link {
         color: inherit;
         text-decoration: underline;
@@ -2310,7 +2278,7 @@ span.lib-info {
             width: 1%;
         }
 
-        // Can be a benchmark's name.
+        /* Can be a benchmark's name. */
         th.benchmark-perf-number {
             max-width: 14rem;
             overflow: hidden;
@@ -2326,7 +2294,7 @@ span.lib-info {
             cursor: pointer;
         }
 
-        // Takes the width that is left, and cuts a long C++ name short rather than widening the table.
+        /* Takes the width that is left, and cuts a long C++ name short rather than widening the table. */
         td:first-child {
             width: 100%;
             max-width: 0;
@@ -2344,14 +2312,14 @@ span.lib-info {
             text-overflow: ellipsis;
         }
 
-        // The function whose disassembly is shown below. Bootstrap's own row states set a text colour for a light page.
+        /* The function whose disassembly is shown below. Bootstrap's own row states set a text colour for a light page. */
         .benchmark-perf-function-shown td {
-            // Not the color, which covers what scrolls under the first cell.
+            /* Not the color, which covers what scrolls under the first cell. */
             background-image: linear-gradient(rgba(128, 128, 128, 0.2), rgba(128, 128, 128, 0.2));
             font-weight: 600;
         }
 
-        // The two benchmarks' totals, which the rows under them account for.
+        /* The two benchmarks' totals, which the rows under them account for. */
         .benchmark-perf-total td {
             font-weight: 600;
         }
@@ -2386,7 +2354,7 @@ span.lib-info {
         }
     }
 
-    // As in the control flow graph pane: jumps that are taken, that are not, and what always happens.
+    /* As in the control flow graph pane: jumps that are taken, that are not, and what always happens. */
     .benchmark-jump-taken {
         --benchmark-jump: 46, 160, 67;
     }
@@ -2400,7 +2368,7 @@ span.lib-info {
     }
 
     .benchmark-jump-legend span::before {
-        content: '';
+        content: "";
         display: inline-block;
         width: 1rem;
         margin-right: 0.3rem;
@@ -2408,7 +2376,7 @@ span.lib-info {
         border-top: 2px solid rgb(var(--benchmark-jump));
     }
 
-    // Told apart by more than the color.
+    /* Told apart by more than the color. */
     .benchmark-jump-legend .benchmark-jump-not-taken::before {
         border-top-style: dashed;
     }
@@ -2503,18 +2471,28 @@ span.lib-info {
     }
 }
 
-// With a second picker in the row there is room for fewer labels.
+/* With a second picker in the row there is room for fewer labels. */
 @container benchmark-results (max-width: 900px) {
     .benchmark-perf-compare:not(.d-none) ~ .benchmark-perf-actions .benchmark-label {
         display: none;
     }
 }
 
-// Hot lines in the archived Quick Bench annotation, by share of the function's samples: <1%, <5%, <10%, <20%, more.
-@each $level, $alpha in (1: 0.08, 2: 0.18, 3: 0.3, 4: 0.45, 5: 0.6) {
-    .benchmark-perf-heat-#{$level} {
-        background-color: rgba(230, 120, 30, $alpha);
-    }
+/* Hot lines in the archived Quick Bench annotation, by share of the function's samples: <1%, <5%, <10%, <20%, more. */
+.benchmark-perf-heat-1 {
+    background-color: rgba(230, 120, 30, 0.08);
+}
+.benchmark-perf-heat-2 {
+    background-color: rgba(230, 120, 30, 0.18);
+}
+.benchmark-perf-heat-3 {
+    background-color: rgba(230, 120, 30, 0.3);
+}
+.benchmark-perf-heat-4 {
+    background-color: rgba(230, 120, 30, 0.45);
+}
+.benchmark-perf-heat-5 {
+    background-color: rgba(230, 120, 30, 0.6);
 }
 
 .benchmark-perf-sampled {

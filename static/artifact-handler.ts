@@ -35,7 +35,7 @@ import {speedscopeUrl} from './speedscope.js';
 import {Alert} from './widgets/alert.js';
 
 export class ArtifactHandler {
-    private alertSystem: Alert;
+    private readonly alertSystem: Alert;
 
     constructor(alertSystem: Alert) {
         this.alertSystem = alertSystem;

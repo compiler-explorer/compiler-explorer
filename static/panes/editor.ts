@@ -145,7 +145,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private treeCompilers: Record<number, Record<number, boolean> | undefined>;
     protected decorations: Record<string, IModelDeltaDecoration[] | undefined>;
     // The costs per line of each benchmark pane that shows them here, the latest last.
-    private sourceCosts = new Map<number, SourceCostLine[]>();
+    private readonly sourceCosts = new Map<number, SourceCostLine[]>();
     // What stands in the margin, by line.
     private costAmounts = new Map<number, string>();
     private prevDecorations: string[];
@@ -174,7 +174,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private conformanceViewerButton: JQuery<HTMLElement>;
     private cppInsightsButton: JQuery<HTMLElement>;
     private abiExplorerButton: JQuery<HTMLElement>;
-    private abiExplorerCompilers = new Map<string, CompilerInfo>();
+    private readonly abiExplorerCompilers = new Map<string, CompilerInfo>();
     private abiExplorerUpdate = 0;
     private languageInfoButton: JQuery;
     private nothingCtrlSSince?: number;
@@ -390,7 +390,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     /** Lets a derived editor have a pane's request name its upstream's compile in place of sending the source. */
-    useUpstream(request: CompilationRequest, compiler: CompilerInfo | null): void {}
+    useUpstream(request: CompilationRequest): void {}
 
     /** What a new compiler or executor on this editor starts with, in place of its language's defaults. */
     newPaneStart(): NewPaneStart | undefined {
@@ -2168,6 +2168,11 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     /** The compiler whose output this editor takes, if it takes one. */
     get handoffCompiler(): number | undefined {
+        return undefined;
+    }
+
+    /** The compiler whose asm, as it shows it, this editor takes, if it takes it. */
+    get displayedCompiler(): number | undefined {
         return undefined;
     }
 

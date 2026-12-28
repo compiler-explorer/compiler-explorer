@@ -666,12 +666,16 @@ do()
                         }
                     }
                 }
-                if (currentOption === '--targetarch') {
-                    const value = options.shift();
-                    if (value) {
-                        toolOptions.push(value);
-                        codegenArch = value.trim().toLowerCase();
+                // The value can be attached (--targetarch=arm64, --targetarch:arm64) or the next option
+                // (--targetarch arm64, --targetarch= arm64).
+                const targetArch = currentOption.match(/^--targetarch(?:[:=](.*))?$/);
+                if (targetArch) {
+                    let value: string | undefined = targetArch[1];
+                    if (!value) {
+                        value = options.shift();
+                        if (value) toolOptions.push(value);
                     }
+                    if (value) codegenArch = value.trim().toLowerCase();
                 }
             }
         }

@@ -21,7 +21,8 @@ compiler-explorer.service:
 [Service]
 Type=simple
 WorkingDirectory={{path_to_installation_directory}}/compiler-explorer
-ExecStart=/usr/bin/node {{path_to_installation_directory}}/compiler-explorer/out/dist/app.js
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node {{path_to_installation_directory}}/compiler-explorer/out/dist/app.js --static {{path_to_installation_directory}}/compiler-explorer/out/webpack/static
 TimeoutStartSec=60
 TimeoutStopSec=60
 User={{run_as_this_user}}
@@ -29,6 +30,8 @@ Group={{run_as_this_group}}
 ```
 
 Replace the bracketed `{{}}` placeholders with your system specifics.
+
+Run `make prebuild` in the `compiler-explorer` directory to create the files in `out` that the service runs.
 
 Once the two above files are created Systemd needs to be made aware of the changes:
 

@@ -70,7 +70,8 @@ Library configurations are part of the compiler's properties, which is done thro
 files (for C++, other languages follow the obvious pattern). For a comprehensive overview of the configuration system, 
 see [Configuration.md](Configuration.md).
 
-Within the file, configuration is a set of key and value pairs, separated by an `=`. Whitespace is _not_ trimmed. Lines
+Within the file, configuration is a set of key and value pairs, separated by an `=`. Whitespace around the key and the
+value is trimmed. Lines
 starting with `#` are considered comments and not parsed.
 
 Library identifiers are automatically discovered from the property keys in the file. Any key matching `libs.ID.*` will
@@ -175,8 +176,8 @@ Once you've done that, running `make` should pick up the configuration, and you 
 library dropdown on the compiler view (The book icon)
 
 If you're looking to add libraries for another language, obviously create the `etc/config/LANG.local.properties` in the
-above steps, and run with `make EXTRA_ARGS='--language LANG` (e.g. `etc/config/rust.local.properties` and
-`make EXTRA_ARGS='--language Rust'`).
+above steps, and run with `make EXTRA_ARGS='--language LANG'` (e.g. `etc/config/rust.local.properties` and
+`make EXTRA_ARGS='--language rust'`).
 
 Test locally, and for many compilers that's probably all you need to do. Some compilers might need a few options tweaks
 (like the intel asm setting, or the version flag). For a completely new compiler, you might need to define a whole new
@@ -234,7 +235,7 @@ default, all libraries are visible for all compilers.
 For example if you only want all versions of fmt, and version 0.3.0 of Ranges, you can do the following:
 
 ```ini
-compiler.mycompiler.supportedLibraries=fmt:rangesv3.030
+compiler.mycompiler.supportsLibraries=fmt:rangesv3.030
 ```
 
 ## Putting it all together
@@ -251,8 +252,7 @@ Supporting library binaries are a complicated matter.
 
 For "C" shared libraries is relatively easy, is mostly a "solved problem", and the most common way of connecting
 software and libraries together. OpenSSL has .so's to link against for x86-64 and x86. However, we currently do not
-offer any other platforms, and it gets a lot harder if we tried to support that. Not to mention we currently do not have
-hardware in the cloud for other platforms to actually execute your code.
+offer any other platforms, and it gets a lot harder if we tried to support that.
 
 For C++ libraries, static or shared, there is no standard or common way of building libraries. To be sure linking will
 work, we have to rebuild the libraries for every compiler we support. We try to support at least x86-64, x86 and if
@@ -269,8 +269,7 @@ into account that we will need ways to set at least CC, CXX, CXXFLAGS. Be also a
 -Wl-rpath's and/or -L to ensure that the library knows where to find their dependencies.
 
 Because of the amount of combinations we need to produce, only the later tagged versions of most libraries have priority
-in providing builds for. Daily trunk/master versions are out as well, until we figure out a way to efficiently provide
-builds for this.
+in providing builds for. Trunk/master versions are only built for the popular compilers.
 
 ## Behind the scenes
 
@@ -278,11 +277,11 @@ We use a `conan` service to warehouse all the built libraries, on a per-library,
 at https://conan.compiler-explorer.com/. You can see the list of failed builds
 [here](https://conan.compiler-explorer.com/failedbuilds.html), which can be useful in working out what's going on.
 
-Because of the expense we only build libraries for the top few compilers each night (on a crontab). However, each Sunday
-night we build everything we can.
+Because of the expense we only build libraries for the popular compilers each day (on a crontab). However, each Sunday
+we build everything we can.
 
-We're working on a newer improved process, and are trialling it for our Windows builds
-(see [here](https://github.com/compiler-explorer/infra/actions/workflows/win-lib-build.yaml) for example). For all the
+The builds are GitHub workflows, one for [Linux](https://github.com/compiler-explorer/infra/actions/workflows/lin-lib-build.yaml)
+and one for [Windows](https://github.com/compiler-explorer/infra/actions/workflows/win-lib-build.yaml). For all the
 reasons you might expect in dealing with so many compilers, libraries and build systems, the process is necessarily
 fragile.
 

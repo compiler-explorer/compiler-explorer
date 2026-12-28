@@ -86,8 +86,9 @@ import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js'
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'golden-layout/src/css/goldenlayout-base.css';
 import 'tom-select/dist/css/tom-select.bootstrap5.css';
-import './styles/colours.scss';
-import './styles/explorer.scss';
+import '@fortawesome/fontawesome-free/css/all.min.css';
+import './styles/colours.css';
+import './styles/explorer.css';
 
 // Check to see if the current unload is a UI reset.
 // Forgive me the global usage here

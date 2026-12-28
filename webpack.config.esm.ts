@@ -26,18 +26,18 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 
 import CopyWebpackPlugin from 'copy-webpack-plugin';
-import CssMinimizerPlugin from 'css-minimizer-webpack-plugin';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 import MonacoEditorWebpackPlugin from 'monaco-editor-webpack-plugin';
-import TerserPlugin from 'terser-webpack-plugin';
 import Webpack from 'webpack';
 import {WebpackManifestPlugin} from 'webpack-manifest-plugin';
 
-const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
+import {EsbuildMinimizerPlugin} from './etc/webpack/esbuild-minimizer-plugin.js';
+
+const __dirname = import.meta.dirname;
 const isDev = process.env.NODE_ENV !== 'production';
+const isCI = Boolean(process.env.CI);
 
 function log(message: string) {
     console.log('webpack: ', message);
@@ -55,20 +55,14 @@ const hasGit = fs.existsSync(path.resolve(__dirname, '.git'));
 // monaco-editor-webpack-plugin computes a worker's [contenthash] from its tiny entry stub, not from the bundle webpack
 // builds from it, so toolchain changes alter the worker's bytes without altering its name. The CDN requires a name to
 // always map to the same bytes, so fold the versions of everything that shapes the bundle into the name.
-const workerBuildPackages = [
-    'monaco-editor',
-    'monaco-editor-webpack-plugin',
-    'terser',
-    'terser-webpack-plugin',
-    'webpack',
-];
+const workerBuildPackages = ['monaco-editor', 'monaco-editor-webpack-plugin', 'esbuild', 'webpack'];
+const esbuildMinimizerPath = path.resolve(__dirname, 'etc/webpack/esbuild-minimizer-plugin.js');
 function installedVersion(pkg: string): string {
     return JSON.parse(fs.readFileSync(path.resolve(__dirname, 'node_modules', pkg, 'package.json'), 'utf8')).version;
 }
 const workerBuildSalt = createHash('sha256')
-    .update(
-        workerBuildPackages.map(pkg => `${pkg}@${installedVersion(pkg)}`).join('\n'),
-    )
+    .update(workerBuildPackages.map(pkg => `${pkg}@${installedVersion(pkg)}`).join('\n'))
+    .update(fs.readFileSync(esbuildMinimizerPath, 'utf8'))
     .digest('hex')
     .slice(0, 8);
 
@@ -104,6 +98,7 @@ const plugins: Webpack.WebpackPluginInstance[] = [
     }),
     new MiniCssExtractPlugin({
         filename: isDev ? '[name].css' : '[name].[contenthash].css',
+        chunkFilename: isDev ? '[name].chunk.css' : '[name].[contenthash].css',
     }),
     new WebpackManifestPlugin({
         fileName: path.resolve(manifestPath, 'manifest.json'),
@@ -129,20 +124,25 @@ export default {
     },
     output: {
         filename: isDev ? '[name].js' : '[name].[contenthash].js',
+        chunkFilename: isDev ? '[name].chunk.js' : '[name].[contenthash].js',
         path: staticPath,
+        allowOutside: [manifestPath],
     },
-    cache: {
-        type: 'filesystem',
-        buildDependencies: {
-            config: [
-                fileURLToPath(import.meta.url),
-                // Depend on the package.json to force a recache if something changes:
-                // this is only because something in Monaco upsets the cache if its version changes
-                path.resolve(__dirname, 'package.json'),
-            ],
-        },
-    },
+    cache: isCI
+        ? false
+        : {
+              type: 'filesystem',
+              buildDependencies: {
+                  config: [
+                      import.meta.filename,
+                      // Depend on the package.json to force a recache if something changes:
+                      // this is only because something in Monaco upsets the cache if its version changes
+                      path.resolve(__dirname, 'package.json'),
+                  ],
+              },
+          },
     resolve: {
+        tsconfig: path.resolve(__dirname, 'tsconfig.frontend.json'),
         alias: {
             'monaco-editor$': 'monaco-editor/editor/editor.api',
             // monaco-vim still imports Monaco through pre-0.56 deep paths, which the package's "exports" map no longer
@@ -174,20 +174,18 @@ export default {
                 vendors: {
                     test: /[/\\]node_modules[/\\]/,
                     name: 'vendor',
-                    chunks: 'all',
+                    chunks: 'initial',
                     priority: -10,
                 },
             },
         },
         moduleIds: 'deterministic',
         minimizer: [
-            new CssMinimizerPlugin(),
-            new TerserPlugin({
-                parallel: true,
-                terserOptions: {
-                    ecma: 5,
-                    sourceMap: true,
-                },
+            new EsbuildMinimizerPlugin({
+                target: 'es2022',
+                cssTarget: ['chrome120', 'edge120', 'firefox117', 'safari17.2'],
+                css: true,
+                concurrency: Math.min(parallelism, 8),
             }),
         ],
     },
@@ -195,7 +193,7 @@ export default {
     module: {
         rules: [
             {
-                test: /\.s?css$/,
+                test: /\.css$/,
                 use: [
                     {
                         loader: MiniCssExtractPlugin.loader,
@@ -204,17 +202,6 @@ export default {
                         },
                     },
                     'css-loader',
-                    {
-                        loader: 'sass-loader',
-                        options: {
-                            sassOptions: {
-                                fatalDeprecations: ['import'],
-                            },
-                        },
-                    },
-                    {
-                        loader: path.resolve(__dirname, 'etc/webpack/replace-golden-layout-imports.js'),
-                    },
                 ],
             },
             {
