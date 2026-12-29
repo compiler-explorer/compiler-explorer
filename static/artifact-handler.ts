@@ -22,8 +22,6 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Buffer} from 'buffer';
-
 import $ from 'jquery';
 
 import {assert, unwrap} from '../shared/assert.js';
@@ -133,7 +131,7 @@ export class ArtifactHandler {
 
                                 const data = {
                                     perfetto: {
-                                        buffer: Buffer.from(artifact.content, 'base64'),
+                                        buffer: Uint8Array.from(atob(artifact.content), c => c.charCodeAt(0)),
                                         title: artifact.name,
                                         filename: artifact.name,
                                     },

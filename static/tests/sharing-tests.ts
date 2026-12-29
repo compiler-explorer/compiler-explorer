@@ -22,7 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {Tooltip} from 'bootstrap';
 import GoldenLayout from 'golden-layout';
+import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {options} from '../options.js';
@@ -33,6 +35,9 @@ import {LAYOUT_SETTLE_MS, LinkType, Sharing, SharingBase} from '../sharing.js';
 class FakeLayout {
     private handler: (() => void) | null = null;
     public config: any;
+    public eventHub = {
+        on: vi.fn(),
+    };
 
     constructor(config: any) {
         this.config = config;
@@ -207,5 +212,171 @@ describe('Sharing.getLinks', () => {
         const done = vi.fn();
         Sharing.getLinks(HUGE_STATE, type, done);
         expect(done).toHaveBeenCalledExactlyOnceWith('This is too large to share as a link', null);
+    });
+});
+
+describe('Sharing modal clipboard copy', () => {
+    let originalClipboardDescriptor: PropertyDescriptor | undefined;
+    let originalExecCommandDescriptor: PropertyDescriptor | undefined;
+    let wasEmbedded: unknown;
+    let wasSharingEnabled: boolean;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        originalExecCommandDescriptor = Object.getOwnPropertyDescriptor(document, 'execCommand');
+        wasEmbedded = options.embedded;
+        wasSharingEnabled = options.sharingEnabled;
+        options.embedded = false;
+        options.sharingEnabled = false;
+        window.httpRoot = '/';
+
+        document.body.innerHTML = `
+            <div id="share"></div>
+            <div id="share-tooltip-target"></div>
+            <a id="shareShort" data-bind="Short"></a>
+            <a id="shareFull" data-bind="Full"></a>
+            <a id="shareEmbed" data-bind="Embed"></a>
+            <div id="sharelinkdialog">
+                <input class="permalink" type="text" readonly />
+                <button class="btn clippy" type="button"></button>
+                <div id="embedsettings"></div>
+                <div class="socialsharing"></div>
+            </div>
+        `;
+    });
+
+    afterEach(() => {
+        const permalink = document.querySelector<HTMLElement>('#sharelinkdialog .permalink');
+        if (permalink) Tooltip.getInstance(permalink)?.dispose();
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+        $(window).off('blur');
+
+        if (originalClipboardDescriptor) {
+            Object.defineProperty(navigator, 'clipboard', originalClipboardDescriptor);
+        } else {
+            delete (navigator as {clipboard?: Clipboard}).clipboard;
+        }
+        if (originalExecCommandDescriptor) {
+            Object.defineProperty(document, 'execCommand', originalExecCommandDescriptor);
+        } else {
+            delete (document as {execCommand?: Document['execCommand']}).execCommand;
+        }
+
+        options.embedded = wasEmbedded;
+        options.sharingEnabled = wasSharingEnabled;
+        document.body.innerHTML = '';
+    });
+
+    function setNavigatorClipboard(value: {writeText: (text: string) => Promise<void>} | undefined): void {
+        Object.defineProperty(navigator, 'clipboard', {
+            value,
+            configurable: true,
+        });
+    }
+
+    function openShareModal(): {dialog: HTMLElement; permalink: HTMLInputElement; clippyButton: HTMLButtonElement} {
+        const dialog = document.getElementById('sharelinkdialog')!;
+        const trigger = document.getElementById('shareFull')!;
+        const event = new Event('show.bs.modal');
+        Object.defineProperty(event, 'relatedTarget', {value: trigger});
+        dialog.dispatchEvent(event);
+
+        return {
+            dialog,
+            permalink: dialog.querySelector<HTMLInputElement>('.permalink')!,
+            clippyButton: dialog.querySelector<HTMLButtonElement>('button.clippy')!,
+        };
+    }
+
+    function closeShareModal(dialog: HTMLElement): void {
+        dialog.dispatchEvent(new Event('hidden.bs.modal'));
+    }
+
+    async function flushMicrotasks(): Promise<void> {
+        for (let i = 0; i < 4; i++) {
+            await Promise.resolve();
+        }
+    }
+
+    function tooltipText(): string | null | undefined {
+        return document.querySelector('.tooltip .tooltip-inner')?.textContent;
+    }
+
+    it('copies the permalink via navigator.clipboard.writeText on click', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        setNavigatorClipboard({writeText});
+
+        new Sharing(new FakeLayout(AFTER_INIT) as unknown as GoldenLayout);
+        const {permalink, clippyButton} = openShareModal();
+
+        clippyButton.dispatchEvent(new MouseEvent('click'));
+        await flushMicrotasks();
+
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(permalink.value);
+        expect(tooltipText()).toBe('Link copied to clipboard');
+    });
+
+    it('shows an error tooltip when navigator.clipboard.writeText rejects', async () => {
+        const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'));
+        setNavigatorClipboard({writeText});
+
+        new Sharing(new FakeLayout(AFTER_INIT) as unknown as GoldenLayout);
+        const {permalink, clippyButton} = openShareModal();
+
+        clippyButton.dispatchEvent(new MouseEvent('click'));
+        await flushMicrotasks();
+
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(permalink.value);
+        expect(tooltipText()).toBe('Error copying to clipboard');
+    });
+
+    it.each([
+        ['succeeds', () => true, 'Link copied to clipboard'],
+        ['returns false', () => false, 'Error copying to clipboard'],
+        [
+            'throws',
+            () => {
+                throw new Error('copy failed');
+            },
+            'Error copying to clipboard',
+        ],
+    ])('falls back to document.execCommand when navigator.clipboard is undefined and %s', async (_, impl, expected) => {
+        setNavigatorClipboard(undefined);
+        const execCommand = vi.fn(impl);
+        Object.defineProperty(document, 'execCommand', {
+            value: execCommand,
+            configurable: true,
+        });
+
+        new Sharing(new FakeLayout(AFTER_INIT) as unknown as GoldenLayout);
+        const {permalink, clippyButton} = openShareModal();
+        const selectSpy = vi.spyOn(permalink, 'select');
+
+        clippyButton.dispatchEvent(new MouseEvent('click'));
+        await flushMicrotasks();
+
+        expect(selectSpy).toHaveBeenCalledOnce();
+        expect(execCommand).toHaveBeenCalledExactlyOnceWith('copy');
+        expect(tooltipText()).toBe(expected);
+    });
+
+    it('removes the click listener when the modal closes and avoids duplicate copies on reopen', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        setNavigatorClipboard({writeText});
+
+        new Sharing(new FakeLayout(AFTER_INIT) as unknown as GoldenLayout);
+        const {dialog, clippyButton} = openShareModal();
+
+        closeShareModal(dialog);
+        clippyButton.dispatchEvent(new MouseEvent('click'));
+        await flushMicrotasks();
+        expect(writeText).not.toHaveBeenCalled();
+
+        const {permalink} = openShareModal();
+        clippyButton.dispatchEvent(new MouseEvent('click'));
+        await flushMicrotasks();
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(permalink.value);
     });
 });

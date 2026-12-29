@@ -78,3 +78,28 @@ describe('Alert questions', () => {
         expect(overwrite).toHaveBeenCalledOnce();
     });
 });
+
+describe('Alert text prompts', () => {
+    beforeEach(() => {
+        $('#enter-something').remove();
+        $('body').append(`<div id="enter-something">
+            <h5 class="modal-title"></h5>
+            <div class="modal-body"><div class="question"></div><input class="question-answer"></div>
+            <div class="modal-footer"><button class="no"></button><button class="yes"></button></div>
+        </div>`);
+    });
+
+    it("answers only the last to ask, so a dismissed prompt isn't answered by a later one", () => {
+        const dismissed = {yes: vi.fn(), no: vi.fn()};
+        const later = {yes: vi.fn(), no: vi.fn()};
+
+        new Alert().enterSomething('Rename file', 'New filename', 'a.cpp', dismissed);
+        new Alert().enterSomething('Rename pane', 'New pane name', 'Tree #1', later);
+        $('#enter-something .question-answer').val('My tree');
+        $('#enter-something button.yes').trigger('click');
+
+        expect(later.yes).toHaveBeenCalledExactlyOnceWith('My tree');
+        expect(dismissed.yes).not.toHaveBeenCalled();
+        expect(dismissed.no).not.toHaveBeenCalled();
+    });
+});

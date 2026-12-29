@@ -1081,6 +1081,8 @@ describe('Maven build system', () => {
                 path.join(dirPath, 'output.jar'),
             );
             expect('args' in jdk10Plan && jdk10Plan.args).toContain('-XX:UseAVX=2');
+            const build = await mavenBuildSystem.getBuildPlan(makeMavenContext(jdk10, env, makeParsedRequest()));
+            expect(build.steps[0].execParams.env.MAVEN_OPTS).toContain('-XX:UseAVX=2');
 
             const jdk11 = makeJavaCompiler(env, {semver: '11.0.2'});
             const jdk11Plan = await mavenBuildSystem.prepareExecution(

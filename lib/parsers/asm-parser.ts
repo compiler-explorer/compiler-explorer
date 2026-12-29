@@ -601,7 +601,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return labelsInLine;
     }
 
-    private isUserFunctionByLookingAhead({asmLines, files}: ParsingState, startIndex: number): boolean {
+    protected isUserFunctionByLookingAhead({asmLines, files}: ParsingState, startIndex: number): boolean {
         for (let idx = startIndex; idx < asmLines.length; idx++) {
             const line = asmLines[idx];
             if (this.endBlock.test(line)) return false;
@@ -686,6 +686,33 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
     }
 
+    /** The result line for a disassembled instruction, linked to the label in its operand if there is one. */
+    protected parseOpcodeLine(
+        line: string,
+        groups: Record<string, string>,
+        source: AsmResultSource | undefined | null,
+        filters: ParseFiltersAndOutputOptions,
+    ): ParsedAsmResultLine {
+        const text = ' ' + AsmRegex.filterAsmLine(groups.disasm, filters);
+        const labels: AsmResultLabel[] = [];
+        const destMatch = line.match(this.destRe);
+        if (destMatch) {
+            const name = destMatch[2];
+            const startCol = text.indexOf(name) + 1;
+            labels.push({name, range: {startCol, endCol: startCol + name.length}});
+        }
+        return {
+            opcodes: (groups.opcodes || '').split(' ').filter(Boolean),
+            address: Number.parseInt(groups.address, 16),
+            text,
+            source,
+            labels,
+        };
+    }
+
+    // Called when a function ends because the next one starts at `nextFunction`, for subclasses to override
+    protected removePadding(_asm: ParsedAsmResultLine[], _nextFunction: number) {}
+
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -754,8 +781,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         filterLibraryCode = !!filters.libraryCode && asmLines.some(line => this.lineRe.test(line));
 
         for (const line of asmLines) {
-            const labelsInLine: AsmResultLabel[] = [];
-
             // A function that may still be removed doesn't use up the limit, otherwise a large statically linked
             // runtime would hide the user's functions behind it
             if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
@@ -788,6 +813,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 // labels inside a function (RISC-V keeps `.Lpcrel_hi*` in the symbol table), not new functions.
                 if (!func.startsWith('.L')) {
                     source = null;
+                    this.removePadding(asm, Number.parseInt(match[1], 16));
                     removeFunctionIfLibrary();
                     functionStart = asm.length;
                     functionLabels = [];
@@ -796,7 +822,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 const header = {
                     text: func + ':',
                     source: null,
-                    labels: labelsInLine,
+                    labels: [],
                 };
                 addFunction(match[1], func, header);
                 if (func && this.isUserFunction(func)) {
@@ -818,31 +844,14 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
-                const address = Number.parseInt(match.groups.address, 16);
-                const opcodes = (match.groups.opcodes || '').split(' ').filter(x => !!x);
-                const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
+                const parsed = this.parseOpcodeLine(line, match.groups, source, filters);
                 const destMatch = line.match(this.destRe);
-                if (destMatch) {
-                    const labelName = destMatch[2];
-                    const startCol = disassembly.indexOf(labelName) + 1;
-                    const label = {
-                        name: labelName,
-                        range: {
-                            startCol: startCol,
-                            endCol: startCol + labelName.length,
-                        },
-                    };
-                    labelsInLine.push(label);
+                const label = parsed.labels?.[0];
+                if (destMatch && label) {
                     const start = Number.parseInt(destMatch[1], 16) - Number.parseInt(destMatch[3] ?? '0', 16);
-                    destinations.push({label, key: `${start.toString(16)} ${labelName}`});
+                    destinations.push({label, key: `${start.toString(16)} ${label.name}`});
                 }
-                asm.push({
-                    opcodes: opcodes,
-                    address: address,
-                    text: disassembly,
-                    source: source,
-                    labels: labelsInLine,
-                });
+                asm.push(parsed);
             }
 
             match = line.match(this.relocationRe);

@@ -75,6 +75,7 @@ import 'monaco-editor/features/wordPartOperations/register';
 
 // Built-in Monaco languages: each register module only installs a lightweight lazy loader via onLanguage().
 import 'monaco-editor/languages/definitions/clojure/register';
+import 'monaco-editor/languages/definitions/coffee/register';
 import 'monaco-editor/languages/definitions/cpp/register';
 import 'monaco-editor/languages/definitions/csharp/register';
 import 'monaco-editor/languages/definitions/dart/register';

@@ -23,9 +23,11 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import GoldenLayout from 'golden-layout';
+import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {Hub} from '../../hub.js';
+import {Alert} from '../../widgets/alert.js';
 import {PaneRenaming} from '../../widgets/pane-renaming.js';
 
 // GoldenLayout picks up jQuery from the window when it is loaded
@@ -34,10 +36,7 @@ await vi.hoisted(async () => {
     Object.assign(window, {$: jQuery, jQuery});
 });
 
-const enterSomething = vi.fn();
-
 class TestPane {
-    alertSystem = {enterSomething};
     updateTitle = vi.fn();
     getPaneName = () => 'Pane';
 
@@ -51,6 +50,7 @@ describe('PaneRenaming', () => {
     let layout: GoldenLayout;
 
     beforeEach(() => {
+        vi.spyOn(Alert.prototype, 'enterSomething').mockReturnValue($());
         root = document.createElement('div');
         document.body.append(root);
         layout = new GoldenLayout({content: [{type: 'component', componentName: 'pane', componentState: {}}]}, root);
@@ -61,7 +61,7 @@ describe('PaneRenaming', () => {
     afterEach(() => {
         layout.destroy();
         root.remove();
-        vi.clearAllMocks();
+        vi.restoreAllMocks();
     });
 
     function touchStart(selector: string) {
@@ -74,7 +74,7 @@ describe('PaneRenaming', () => {
     it('asks for the new name when the pencil is clicked', () => {
         root.querySelector<HTMLElement>('.lm_modify_tab_title')!.click();
 
-        expect(enterSomething).toHaveBeenCalledTimes(1);
+        expect(Alert.prototype.enterSomething).toHaveBeenCalledTimes(1);
     });
 
     it('lets a tap on the pencil become a click', () => {
@@ -103,8 +103,7 @@ describe('PaneRenaming', () => {
             expect(capturedContainer?.tab).toBeDefined();
 
             const pane = {
-                container: capturedContainer,
-                alertSystem: {enterSomething},
+                container: capturedContainer!,
                 updateTitle: vi.fn(),
                 getPaneName: () => 'Lazy Pane',
             };
@@ -114,7 +113,7 @@ describe('PaneRenaming', () => {
             const pencils = lazyRoot.querySelectorAll<HTMLElement>('.lm_modify_tab_title');
             expect(pencils).toHaveLength(1);
             pencils[0].click();
-            expect(enterSomething).toHaveBeenCalledTimes(1);
+            expect(Alert.prototype.enterSomething).toHaveBeenCalledTimes(1);
         } finally {
             lazyLayout.destroy();
             lazyRoot.remove();

@@ -145,6 +145,7 @@ export class PersistentEventsSender extends EventsWsBase {
     private readonly stableConnectionMs = 30000;
     private lastOpenedAt = 0;
     private readonly pongTimeoutMs = 10000;
+    private readonly handshakeTimeoutMs = 10000;
     private lastActivityTime = 0;
     private readonly pendingAcks = new Map<string, PendingAck>();
     private readonly maxRetries = 3;
@@ -178,7 +179,7 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = withoutRequestId(() => new WebSocket(this.events_url));
+        this.ws = withoutRequestId(() => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}));
 
         this.ws.on('open', () => {
             this.isConnected = true;

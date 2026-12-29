@@ -58,8 +58,12 @@ export class Alert {
         return asker;
     }
 
+    /**
+     * Every Alert prompts with the one enter-something dialog, and a prompt dismissed unanswered leaves its listener on
+     * the dialog's button. Replacing it means only the last prompt is answered.
+     */
     private toggleEventListener(element: JQuery, eventName: string, callback: (event: JQuery.Event) => void): void {
-        element.on(eventName, (event: JQuery.Event) => {
+        element.off(eventName).on(eventName, (event: JQuery.Event) => {
             callback(event);
             element.off(eventName);
             this.yesHandler = null;

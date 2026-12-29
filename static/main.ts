@@ -30,11 +30,9 @@ import {SentryCapture, setSentryLayout} from './sentry.js';
 import './options.js';
 import './monaco-setup.js';
 
-import 'whatwg-fetch';
 import '@popperjs/core';
 import 'bootstrap';
 
-import clipboard from 'clipboard';
 import GoldenLayout from 'golden-layout';
 import $ from 'jquery';
 import JsCookie from 'js-cookie';
@@ -88,7 +86,7 @@ import {setupSiteTemplateWidgetButton} from './widgets/site-templates-widget.js'
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'golden-layout/src/css/goldenlayout-base.css';
 import 'tom-select/dist/css/tom-select.bootstrap5.css';
-import '@fortawesome/fontawesome-free/css/all.min.css';
+import './styles/fontawesome-subset.css';
 import './styles/colours.css';
 import './styles/explorer.css';
 
@@ -725,8 +723,6 @@ async function start() {
         layout.updateSize();
         sizeCheckNavHideables();
     }
-
-    new clipboard('.btn.clippy');
 
     function handleCtrlS(event: JQuery.KeyDownEvent<Window, undefined, Window, Window>): void {
         event.preventDefault();

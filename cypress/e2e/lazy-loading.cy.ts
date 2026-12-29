@@ -110,18 +110,21 @@ describe('Monaco editor features after trimming unused contrib modules', () => {
     it('folds and unfolds a multi-line function block', () => {
         waitForEditors();
         setMonacoEditorContent('int compute(int x) {\n    int y = x + 1;\n    int z = y * 2;\n    return z;\n}\n');
+        // The editor briefly still shows the old content, so wait for all six lines before folding
+        sourceEditor().find('.view-line').should('have.length', 6);
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
             editor.setPosition({lineNumber: 1, column: 1});
             editor.focus();
             editor.trigger('test', 'editor.fold', {});
         });
-        sourceEditor().find('.view-line').should('have.length', 1);
+        // The function's first line, its closing brace and the empty last line
+        sourceEditor().find('.view-line').should('have.length', 3);
         cy.window().then((win: Cypress.AUTWindow) => {
             const editor = win.monaco.editor.getEditors()[0];
             editor.trigger('test', 'editor.unfold', {});
         });
-        sourceEditor().find('.view-line').should('have.length.at.least', 5);
+        sourceEditor().find('.view-line').should('have.length', 6);
     });
 
     it('highlights lookalike and invisible Unicode characters', () => {
@@ -425,8 +428,8 @@ describe('Lazy-loaded JS and CSS chunks', () => {
                 tokens.some(t => t.includes('keyword')),
                 'preloaded nc mode tokenized C keywords',
             ).to.be.true;
-            // Verify an async chunk beyond runtime/vendor/main/editor.worker was fetched during main load.
-            const asyncChunks = loadedJs.filter(url => !/\/(runtime|vendor|main|editor\.worker)\./.test(url));
+            // Verify an async chunk beyond runtime/monaco/vendor/main/editor.worker was fetched during main load.
+            const asyncChunks = loadedJs.filter(url => !/\/(runtime|monaco|vendor|main|editor\.worker)\./.test(url));
             expect(asyncChunks.length, 'preloaded nc mode async JS chunk fetched during main load').to.be.greaterThan(
                 0,
             );
@@ -464,6 +467,28 @@ describe('Lazy-loaded JS and CSS chunks', () => {
 
         cy.wrap(null).should(() => {
             expect(loadedJs.length, 'async chart.js chunk fetched on demand').to.be.greaterThan(0);
+        });
+    });
+
+    it('renders FontAwesome icons via inline SVG mask-image without loading woff2 webfonts', () => {
+        const woffRequests: string[] = [];
+        cy.intercept('GET', '**/*.woff*', req => {
+            woffRequests.push(req.url);
+        });
+        setupAndWaitForCompilation();
+
+        cy.get('.status-icon.fa-check-circle')
+            .first()
+            .then($el => {
+                const win = $el[0].ownerDocument.defaultView!;
+                const before = win.getComputedStyle($el[0], '::before');
+                const mask = before.maskImage || before.webkitMaskImage;
+                expect(mask, 'fa-check-circle ::before mask-image').to.contain('data:image/svg+xml');
+                expect(Number.parseFloat(before.width), 'fa-check-circle ::before width > 0').to.be.greaterThan(0);
+            });
+
+        cy.wrap(null).should(() => {
+            expect(woffRequests, 'zero FontAwesome woff2 requests').to.have.length(0);
         });
     });
 });

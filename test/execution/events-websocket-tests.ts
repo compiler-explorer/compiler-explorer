@@ -40,7 +40,10 @@ vi.mock('ws', async () => {
         sent: string[] = [];
         requestId: string | undefined;
 
-        constructor(public url: string) {
+        constructor(
+            public url: string,
+            public options?: {handshakeTimeout?: number},
+        ) {
             super();
             FakeWebSocket.instances.push(this);
             this.requestId = currentRequestId();
@@ -118,6 +121,11 @@ describe('PersistentEventsSender permanent failure', () => {
     it('does not tie the connection to the request during which it was made', () => {
         withRequestId('a-request', () => new PersistentEventsSender(props));
         expect(latestSocket().requestId).toBeUndefined();
+    });
+
+    it('passes a handshakeTimeout so an unanswered upgrade cannot hang forever', () => {
+        new PersistentEventsSender(props);
+        expect(latestSocket().options?.handshakeTimeout).toBe(10000);
     });
 
     it('rejects queued messages that never made it onto the wire', async () => {
