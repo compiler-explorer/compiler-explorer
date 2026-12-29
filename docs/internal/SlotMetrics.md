@@ -1,0 +1,8 @@
+# Slot metrics
+
+- A `SlotPool` (`lib/slot-pool.ts`) is a fixed number of slots jobs run in, with each slot's busy time accounted for. There are two:
+  - `compile`: `CompilationQueue`'s, sized by `maxConcurrentCompiles`. Everything that goes through `env.enqueue()` runs in it: compilations, local executions on compile nodes, formatting and the health check, whether the request came over HTTP or from the SQS compile queue
+  - `execute`: the SQS execution worker's, sized by `execqueue.worker_threads`, only on execution workers. Each remote execution (download and run) takes a slot
+- `slotMetricsPools`: comma-separated pools whose metrics are published, empty (the default) for none. Each environment sets it in its own properties file: `compile` for prod (amazon), staging, beta, gpu and Windows; `execute` for aarch64* and profile*. Naming a pool the process doesn't run fails startup
+- `metricsEnvironment`: the `Environment` dimension, set in each environment's own properties file. With pools named, a missing `metricsEnvironment`, AWS region or `--instance-color` fails startup rather than being guessed
+- Once a minute, per pool, two CloudWatch Sums in the `CompilerExplorer` namespace with `Environment`, `Color` (from `--instance-color`) and `Pool` dimensions: `SlotBusySeconds`, the time jobs held a slot (from starting to run until the slot is given back, on settling or timing out), and `SlotAvailableSeconds`, the pool's size times the elapsed time. Utilisation is `SUM(busy) / SUM(available)`; never publish or average per-host ratios. A busy slot may be waiting on a remote execution or S3, which counts: it can't take other work. Failures while publishing are logged, rate-limited, and never affect jobs

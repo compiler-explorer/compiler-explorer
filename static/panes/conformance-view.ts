@@ -83,7 +83,7 @@ export class Conformance extends Pane<ConformanceViewState> {
     private currentLibs: Lib[];
     // Runs the library updates in order, each using the compilers and language current when it starts: an update that
     // finished after a later one would set the libraries for compilers no longer there.
-    private librariesSetup = new SetupQueue(() => {});
+    private readonly librariesSetup = new SetupQueue(() => {});
     private stateByLang: Record<string, ConformanceViewState>;
     private libsButton: JQuery<HTMLElement>;
     private conformanceContentRoot: JQuery<HTMLElement>;
@@ -201,6 +201,9 @@ export class Conformance extends Pane<ConformanceViewState> {
         this.container.on('open', () => {
             if (this.compilerInfo.editorId) this.eventHub.emit('conformanceViewOpen', this.compilerInfo.editorId);
         });
+        if (this.container.layoutManager.isInitialised && this.compilerInfo.editorId) {
+            this.eventHub.emit('conformanceViewOpen', this.compilerInfo.editorId);
+        }
 
         this.container.on('resize', this.resize, this);
         this.container.on('shown', this.resize, this);
@@ -448,12 +451,12 @@ export class Conformance extends Pane<ConformanceViewState> {
                 .then((x: any) => {
                     this.onCompileResponse(compilerEntry, x.result);
                 })
-                .catch(x => {
+                .catch((x: unknown) => {
                     this.onCompileResponse(compilerEntry, {
                         asm: [],
                         code: -1,
                         stdout: [],
-                        stderr: x.error || x.message || x,
+                        stderr: [{text: x instanceof Error ? x.message : String(x)}],
                         timedOut: false,
                     });
                 });

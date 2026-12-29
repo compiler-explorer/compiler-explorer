@@ -24,7 +24,6 @@
 
 import fs from 'node:fs';
 
-import cloneDeep from 'lodash.clonedeep';
 import {beforeAll, describe, expect, it} from 'vitest';
 
 import {LlvmAstParser} from '../lib/llvm-ast.js';
@@ -60,13 +59,13 @@ describe('llvm-ast', () => {
 
     it('keeps fewer lines than the original', () => {
         const origHeight = astDump.length;
-        const processed = astParser.processAst(cloneDeep(compilerOutput));
+        const processed = astParser.processAst(structuredClone(compilerOutput));
         expect(processed.length).toBeLessThan(origHeight);
     });
 
     it('removes invalid slocs', () => {
         expect(astDump.join('\n')).toMatch(/<invalid sloc>/);
-        const processed = astParser.processAst(cloneDeep(compilerOutput));
+        const processed = astParser.processAst(structuredClone(compilerOutput));
         const fullText = processed.map(l => l.text).join('\n');
         expect(fullText).not.toMatch(/<invalid sloc>/);
     });
@@ -82,7 +81,7 @@ describe('llvm-ast', () => {
     it('links some source lines', () => {
         expect(compilerOutput.stdout.find(l => l.text.match(/col:21, line:4:1/))).toBeTruthy();
         expect(compilerOutput.stdout.find(l => l.text.match(/line:3:5, col:18/))).toBeTruthy();
-        const processed = astParser.processAst(cloneDeep(compilerOutput));
+        const processed = astParser.processAst(structuredClone(compilerOutput));
         expect(processed.find(l => l.source && 0 < l.source.from.line)).toBeTruthy();
         expect(processed.find(l => l.text.match(/col:21, line:4:1/))).toMatchObject({
             source: {to: {line: 4, col: 1}, from: {line: 2, col: 21}},

@@ -4,7 +4,8 @@ This document explains how to add assembly documentation for a new instruction s
 on).
 
 If you were not already aware, CE has both quick-tip and more thorough assembly instruction documentation available for
-a couple instruction sets (currently JVM bytecode, amd64 and arm32). The feature is demonstrated in the gif below.
+many instruction sets (see `lib/asm-docs/_all.ts` and `lib/asm-docs/simple.ts`). The feature is demonstrated in the gif
+below.
 
 ![Demo of Assembly Documentation](images/show_assembly_documentation.gif)
 

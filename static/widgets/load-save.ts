@@ -40,11 +40,11 @@ type PopulateItem = {name: string; load: () => void; delete?: () => void; overwr
 
 export class LoadSave {
     private modal: JQuery | null = null;
-    private alertSystem: Alert;
+    private readonly alertSystem: Alert;
     private onLoadCallback: (...args: any) => void = _.identity;
     private editorText = '';
     private extension = '.txt';
-    private base: string;
+    private readonly base: string;
     private currentLanguage: Language | null;
 
     constructor() {

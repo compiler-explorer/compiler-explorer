@@ -22,9 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
+import type {OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {assert} from '../assert.js';
+import {addDumpLine, makePass} from './pass-dump.js';
 
 type PassDump = {
     header: string;
@@ -78,8 +79,6 @@ export class RacketPassDumpParser {
         let linklet: string | null = null;
         let linkletPhase: number | null = null;
 
-        let lastWasBlank = false; // skip duplicate blank lines
-
         for (const line of logLines) {
             const moduleMatch = line.text.match(this.moduleHeader);
             if (moduleMatch) {
@@ -101,10 +100,7 @@ export class RacketPassDumpParser {
             if (stepMatch || passMatch) {
                 const name = stepMatch?.[1] || passMatch?.[1];
                 assert(name);
-                if (pass !== null) {
-                    rawPasses.push(pass);
-                    pass = null;
-                }
+                pass = null;
                 if (mod?.match(this.mainModule)) {
                     // Skip modules with `main` at the root
                     continue;
@@ -118,7 +114,7 @@ export class RacketPassDumpParser {
                     group: moduleAndLinkletName,
                     lines: [],
                 };
-                lastWasBlank = true; // skip leading newlines after the header
+                rawPasses.push(pass);
             } else {
                 if (!pass) {
                     continue;
@@ -127,75 +123,34 @@ export class RacketPassDumpParser {
                     // Skip any other header lines
                     continue;
                 }
-                if (line.text.trim() === '') {
-                    if (!lastWasBlank) {
-                        pass.lines.push(line);
-                    }
-                    lastWasBlank = true;
-                } else {
-                    pass.lines.push(line);
-                    lastWasBlank = false;
-                }
+                addDumpLine(pass.lines, line);
                 if (line.text === 'done') {
                     // The last step just emits "done", so stop once we've seen
                     // it. This conveniently drops any trailing logs we don't
                     // want as well.
-                    rawPasses.push(pass);
                     pass = null;
                 }
             }
         }
-        if (pass !== null) {
-            rawPasses.push(pass);
-        }
         return rawPasses;
     }
 
-    associatePassDumpsWithGroups(passDumps: PassDump[]) {
-        const passDumpsByGroup: Record<string, PassDump[]> = {};
-        for (const pass of passDumps) {
-            passDumpsByGroup[pass.group] ??= [];
-            passDumpsByGroup[pass.group].push(pass);
-        }
-        return passDumpsByGroup;
-    }
-
-    matchPassDumps(passDumpsByGroup: Record<string, PassDump[]>) {
+    matchPassDumps(passDumpsByGroup: Map<string, PassDump[]>) {
         // We have collected output for each step
         // grouped by module and linklet name
         // We now assemble them into before / after pairs
         const finalOutput: OptPipelineResults = {};
-        for (const [group, passDumps] of Object.entries(passDumpsByGroup)) {
-            const passes: Pass[] = [];
-            for (let i = 0; i < passDumps.length; i++) {
-                const pass: Pass = {
-                    name: '',
-                    machine: false,
-                    before: [],
-                    after: [],
-                    irChanged: true,
-                };
-                const previousDump = i > 0 ? passDumps[i - 1] : null;
-                const currentDump = passDumps[i];
-
-                pass.name = currentDump.header;
-                if (previousDump) {
-                    pass.before = previousDump.lines;
-                }
-                pass.after = currentDump.lines;
-
-                // check for equality
-                pass.irChanged = pass.before.map(x => x.text).join('\n') !== pass.after.map(x => x.text).join('\n');
-                passes.push(pass);
-            }
-            finalOutput[group] = passes;
+        for (const [group, passDumps] of passDumpsByGroup) {
+            finalOutput[group] = passDumps.map(({header, lines}, i) =>
+                makePass(header, passDumps[i - 1]?.lines ?? [], lines),
+            );
         }
         return finalOutput;
     }
 
     process(output: ResultLine[]) {
         const rawPasses = this.breakdownOutputIntoPassDumps(output);
-        const passDumpsByGroup = this.associatePassDumpsWithGroups(rawPasses);
+        const passDumpsByGroup = Map.groupBy(rawPasses, pass => pass.group);
         // Match before / after pass dumps and we're done
         return this.matchPassDumps(passDumpsByGroup);
     }

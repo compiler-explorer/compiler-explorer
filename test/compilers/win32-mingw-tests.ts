@@ -29,8 +29,7 @@ import path from 'node:path';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {copyNeededDlls} from '../../lib/binaries/win-utils.js';
-import {Win32MingWClang} from '../../lib/compilers/win32-mingw-clang.js';
-import {Win32MingWGcc} from '../../lib/compilers/win32-mingw-gcc.js';
+import {Win32MingWClang, Win32MingWGcc} from '../../lib/compilers/win32-mingw.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from '../utils.js';
 
 vi.mock('../../lib/binaries/win-utils.js', () => ({copyNeededDlls: vi.fn()}));

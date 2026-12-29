@@ -27,6 +27,7 @@ import $ from 'jquery';
 import {editor} from 'monaco-editor';
 
 import {isString} from '../shared/common-utils.js';
+import {defineLazyLoader, defineLazyRegistry} from './lazy.js';
 import {options} from './options.js';
 import {SiteSettings} from './settings.js';
 
@@ -564,41 +565,188 @@ editor.defineTheme('ce-one-dark', {
 // context menus in an editor's container, outside `.monaco-editor`.
 editor.onDidCreateEditor(codeEditor => codeEditor.getContainerDomNode().classList.add('monaco-component'));
 
+export type ThemeStylesheetKey = 'default' | 'dark' | 'one-dark' | 'pink';
+
+/**
+ * Per-theme CSS chunks emitted for views/_layout.pug to load only the user's active theme in <head>.
+ */
+export const themeStylesheets = defineLazyRegistry<ThemeStylesheetKey, unknown>({
+    default: () => import(/* webpackChunkName: "theme-default" */ './styles/themes/default-theme.css'),
+    dark: () => import(/* webpackChunkName: "theme-dark" */ './styles/themes/dark-theme.css'),
+    'one-dark': () => import(/* webpackChunkName: "theme-one-dark" */ './styles/themes/one-dark-theme.css'),
+    pink: () => import(/* webpackChunkName: "theme-pink" */ './styles/themes/pink-theme.css'),
+});
+
+/**
+ * Single batched stylesheet containing all themes, preloaded non-render-blocking via
+ * `<link media="print" fetchpriority="low" data-ce-theme="all">` in `_layout.pug` and
+ * kept as a JS fallback if that link is absent or errors.
+ */
+export const allThemesStylesheet = defineLazyLoader(
+    () => import(/* webpackChunkName: "themes-all" */ './styles/themes/all-themes.css'),
+);
+
+function getThemeLink(key: ThemeStylesheetKey | 'all'): HTMLLinkElement | null {
+    return document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][data-ce-theme="${key}"]`);
+}
+
+function loadAllThemesFallback(eventHub: GoldenLayout.EventEmitter): void {
+    void allThemesStylesheet
+        .load()
+        .then(() => {
+            eventHub.emit('resize');
+        })
+        .catch(() => {});
+}
+
+function activateAllThemesLink(
+    link: HTMLLinkElement,
+    eventHub: GoldenLayout.EventEmitter,
+    signal: AbortSignal,
+    shouldFallbackOnError: () => boolean,
+): void {
+    if (link.sheet) {
+        link.media = 'all';
+        return;
+    }
+    link.addEventListener(
+        'load',
+        () => {
+            link.media = 'all';
+            eventHub.emit('resize');
+        },
+        {once: true, signal},
+    );
+    link.addEventListener(
+        'error',
+        () => {
+            link.remove();
+            if (shouldFallbackOnError()) {
+                loadAllThemesFallback(eventHub);
+            }
+        },
+        {once: true, signal},
+    );
+}
+
+function loadThemeStylesheet(
+    themePath: string,
+    eventHub: GoldenLayout.EventEmitter,
+    signal: AbortSignal,
+    markNeedsAllThemes: () => void,
+): void {
+    if (!themeStylesheets.has(themePath) || allThemesStylesheet.isLoaded()) return;
+
+    const allLink = getThemeLink('all');
+    if (allLink?.sheet) {
+        allLink.media = 'all';
+        return;
+    }
+
+    const activeLink = getThemeLink(themePath);
+    if (activeLink) {
+        if (activeLink.sheet) return;
+        activeLink.addEventListener(
+            'load',
+            () => {
+                eventHub.emit('resize');
+            },
+            {once: true, signal},
+        );
+        activeLink.addEventListener(
+            'error',
+            () => {
+                activeLink.remove();
+                loadAllThemesFallback(eventHub);
+            },
+            {once: true, signal},
+        );
+        return;
+    }
+
+    if (allLink) {
+        markNeedsAllThemes();
+        return;
+    }
+
+    loadAllThemesFallback(eventHub);
+}
+
 export class Themer {
     private currentTheme: Theme | null = null;
+    private isSystemTheme = false;
+    private disposed = false;
+    private needsAllThemesFallback = false;
+    private systemColorSchemeQuery: MediaQueryList | null = null;
+    private readonly abortController = new AbortController();
+    private readonly onSystemColorSchemeChange = () => {
+        if (this.isSystemTheme) {
+            this.setTheme(themes.system);
+        }
+    };
+    private readonly onSettingsChangeHandler = (newSettings: SiteSettings) => {
+        this.onSettingsChange(newSettings);
+    };
+    private readonly onRequestTheme = () => {
+        this.eventHub.emit('themeChange', this.currentTheme);
+    };
 
     constructor(
-        private eventHub: GoldenLayout.EventEmitter,
+        private readonly eventHub: GoldenLayout.EventEmitter,
         initialSettings: SiteSettings,
     ) {
+        if (typeof window.matchMedia === 'function') {
+            this.systemColorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+            this.systemColorSchemeQuery.addEventListener?.('change', this.onSystemColorSchemeChange);
+        }
+
+        const allLink = getThemeLink('all');
+        if (allLink) {
+            activateAllThemesLink(
+                allLink,
+                this.eventHub,
+                this.abortController.signal,
+                () => this.needsAllThemesFallback,
+            );
+        }
+
         this.onSettingsChange(initialSettings);
 
-        this.eventHub.on('settingsChange', this.onSettingsChange, this);
-
-        this.eventHub.on(
-            'requestTheme',
-            () => {
-                this.eventHub.emit('themeChange', this.currentTheme);
-            },
-            this,
-        );
+        this.eventHub.on('settingsChange', this.onSettingsChangeHandler, this);
+        this.eventHub.on('requestTheme', this.onRequestTheme, this);
     }
 
     public setTheme(theme: Theme) {
-        if (this.currentTheme === theme) return;
-        if (theme.id === 'system') {
-            if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                theme = themes.dark;
-            } else {
-                theme = themes.default;
-            }
+        this.isSystemTheme = theme.id === 'system';
+        if (this.isSystemTheme) {
+            const prefersDark =
+                this.systemColorSchemeQuery?.matches ??
+                (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            theme = prefersDark ? themes.dark : themes.default;
         }
-        $('html').attr('data-theme', theme.path);
+        loadThemeStylesheet(theme.path, this.eventHub, this.abortController.signal, () => {
+            this.needsAllThemesFallback = true;
+        });
+        if (this.currentTheme === theme) {
+            document.documentElement.dataset.theme = theme.path;
+            return;
+        }
+        document.documentElement.dataset.theme = theme.path;
         $('#meta-theme').prop('content', theme.mainColor);
         editor.setTheme(theme.monaco);
         this.eventHub.emit('resize');
         this.currentTheme = theme;
         this.eventHub.emit('themeChange', theme);
+    }
+
+    public dispose() {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.abortController.abort();
+        this.systemColorSchemeQuery?.removeEventListener?.('change', this.onSystemColorSchemeChange);
+        this.systemColorSchemeQuery = null;
+        this.eventHub.off('settingsChange', this.onSettingsChangeHandler, this);
+        this.eventHub.off('requestTheme', this.onRequestTheme, this);
     }
 
     public getCurrentTheme() {
@@ -610,10 +758,11 @@ export class Themer {
             newSettings.theme = 'darkplus';
         }
         const themeId = options.embedded && options.theme !== undefined ? options.theme : newSettings.theme;
-        const newTheme =
-            themeId && Object.prototype.hasOwnProperty.call(themes, themeId)
+        const newTheme = themeId
+            ? Object.prototype.hasOwnProperty.call(themes, themeId)
                 ? themes[themeId as Themes]
-                : themes.default;
+                : themes.default
+            : themes.system;
         if (!newTheme.monaco) newTheme.monaco = 'vs';
         this.setTheme(newTheme);
     }
