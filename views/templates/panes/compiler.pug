@@ -113,12 +113,12 @@ mixin newPaneButton(classId, text, title, icon)
             span.diag-count-sep /
             span.fas.fa-info-circle(aria-hidden="true")
             span.diag-note-count 0
-      .compile-info-group.ms-auto
-        span.compile-stats(aria-label="Compilation statistics")
-          span.compile-stat-size
+      .compile-stats(aria-label="Compilation statistics")
+        span.compile-stat-size.d-none
+        span.compile-stat-filtered-wrap.d-none
           span.compile-stat-sep.d-none(aria-hidden="true") ·
           span.compile-stat-filtered
-        span.compile-info-divider.d-none(aria-hidden="true")
+      .compile-info-group
         button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
           span.compile-info
         button.btn.btn-sm.btn-light.compiler-license(type="button" data-trigger="click" title="View compiler license" aria-label="View compiler license")

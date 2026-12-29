@@ -228,14 +228,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private benchmarkButton: JQuery<HTMLButtonElement>;
     private libsButton: JQuery<HTMLButtonElement>;
     private compileInfoLabel: JQuery<HTMLElement>;
-    private compileStats?: JQuery<HTMLElement>;
     private compileStatSize?: JQuery<HTMLElement>;
+    private compileStatFilteredWrap?: JQuery<HTMLElement>;
     private compileStatSep?: JQuery<HTMLElement>;
     private compileStatFiltered?: JQuery<HTMLElement>;
-    private compileInfoDivider?: JQuery<HTMLElement>;
-    private hasCompileStatSize = false;
-    private hasCompileStatFiltered = false;
-    private hasCompileTimingLabel = false;
     private compileClearCache: JQuery<HTMLElement>;
     private outputBtn: JQuery<HTMLButtonElement>;
     private outputTextCount: JQuery<HTMLElement>;
@@ -938,12 +934,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.needsCompile = false;
         this.compileRequested = false;
         this.compileInfoLabel.text('Compiling...');
-        this.hasCompileStatSize = false;
-        this.hasCompileStatFiltered = false;
-        this.hasCompileTimingLabel = true;
-        this.compileStatSize?.text('').removeAttr('title');
+        this.compileStatSize?.text('').removeAttr('title').addClass('d-none');
         this.compileStatFiltered?.text('').removeAttr('title');
-        this.fitBottomBarStats();
+        this.compileStatFilteredWrap?.addClass('d-none');
+        this.compileStatSep?.addClass('d-none');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
             compilerOptions: {
@@ -1505,9 +1499,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             const unitKind = this.filters?.get().binary ? 'obj' : 'asm';
             this.compileStatSize
                 ?.text(`${sizeLabel} ${unitKind}`)
-                .attr('title', `Unfiltered output file: ${result.asmSize.toLocaleString()} bytes`);
+                .attr('title', `Unfiltered output file: ${result.asmSize.toLocaleString()} bytes`)
+                .removeClass('d-none');
         } else {
-            this.compileStatSize?.text('').removeAttr('title');
+            this.compileStatSize?.text('').removeAttr('title').addClass('d-none');
         }
 
         const hasFiltered = Boolean(result.filteredCount && result.filteredCount > 0);
@@ -1516,15 +1511,14 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.compileStatFiltered
                 ?.text(`${result.filteredCount} ${noun} hidden`)
                 .attr('title', `~${result.filteredCount} assembly ${noun} hidden by active filters`);
+            this.compileStatFilteredWrap?.removeClass('d-none');
         } else {
             this.compileStatFiltered?.text('').removeAttr('title');
+            this.compileStatFilteredWrap?.addClass('d-none');
         }
 
-        this.hasCompileStatSize = hasSize;
-        this.hasCompileStatFiltered = hasFiltered;
-        this.hasCompileTimingLabel = Boolean(infoLabelText);
+        this.compileStatSep?.toggleClass('d-none', !(hasSize && hasFiltered));
         this.compileInfoLabel.text(infoLabelText);
-        this.fitBottomBarStats();
         // Resize in case the compile info wraps the bottom bar onto another line
         this.resize();
 
@@ -2002,11 +1996,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.libsButton = this.domRoot.find('.btn.show-libs');
 
         this.compileInfoLabel = this.domRoot.find('.compile-info');
-        this.compileStats = this.domRoot.find('.compile-stats');
         this.compileStatSize = this.domRoot.find('.compile-stat-size');
+        this.compileStatFilteredWrap = this.domRoot.find('.compile-stat-filtered-wrap');
         this.compileStatSep = this.domRoot.find('.compile-stat-sep');
         this.compileStatFiltered = this.domRoot.find('.compile-stat-filtered');
-        this.compileInfoDivider = this.domRoot.find('.compile-info-divider');
         this.compileClearCache = this.domRoot.find('.clear-cache');
 
         this.outputBtn = this.domRoot.find('.output-btn');
@@ -3314,39 +3307,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
     }
 
-    private fitBottomBarStats(): void {
-        const bar = this.bottomBar?.[0];
-        const hasAnyStat = this.hasCompileStatSize || this.hasCompileStatFiltered;
-
-        this.compileStats?.toggleClass('d-none', !hasAnyStat);
-        this.compileStatSize?.toggleClass('d-none', !this.hasCompileStatSize);
-        this.compileStatFiltered?.toggleClass('d-none', !this.hasCompileStatFiltered);
-        this.compileStatSep?.toggleClass('d-none', !(this.hasCompileStatSize && this.hasCompileStatFiltered));
-        this.compileInfoDivider?.toggleClass('d-none', !(hasAnyStat && this.hasCompileTimingLabel));
-
-        if (!bar || !hasAnyStat || bar.clientWidth === 0) return;
-
-        // Step 1: drop the verbose hidden-lines stat first if the bar actually overflows
-        if (bar.scrollWidth > bar.clientWidth && this.hasCompileStatFiltered) {
-            this.compileStatFiltered?.addClass('d-none');
-            this.compileStatSep?.addClass('d-none');
-            if (!this.hasCompileStatSize) {
-                this.compileStats?.addClass('d-none');
-                this.compileInfoDivider?.addClass('d-none');
-            }
-        }
-
-        // Step 2: drop the remaining size stat only if the bar still overflows
-        if (bar.scrollWidth > bar.clientWidth) {
-            this.compileStats?.addClass('d-none');
-            this.compileInfoDivider?.addClass('d-none');
-        }
-    }
-
     override resize() {
         _.defer(() => {
             const topBarHeight = utils.updateAndCalcTopBarHeight(this.domRoot, this.topBar, this.hideable);
-            this.fitBottomBarStats();
             const bottomBarHeight = this.bottomBar.outerHeight(true) ?? 0;
             this.editor.layout({
                 width: unwrap(this.domRoot.width()),

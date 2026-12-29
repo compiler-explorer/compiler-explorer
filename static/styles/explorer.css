@@ -279,6 +279,11 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     flex-shrink: 0;
 }
 
+.compiler-bottom-bar > .compile-stats {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
 .compiler-bottom-bar .btn.btn-light {
     display: inline-flex;
     align-items: center;
@@ -339,9 +344,13 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .compile-stats {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
-    gap: 0.3rem;
+    align-content: flex-start;
+    height: 22px;
+    overflow: hidden;
     font-size: 0.75rem;
     font-weight: 400;
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
@@ -349,15 +358,26 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     font-variant-numeric: tabular-nums;
 }
 
-.compile-stat-sep {
-    opacity: 0.55;
+/* Zero-width sentinel on row 1 so even the first stat wraps cleanly out of view instead of clipping mid-word. */
+.compile-stats::before {
+    content: "";
+    flex: 0 0 0;
+    height: 22px;
 }
 
-.compile-info-divider {
-    width: 1px;
-    height: 14px;
-    background-color: var(--ce-border, var(--bs-border-color, #dee2e6));
-    opacity: 0.75;
+.compile-stat-size,
+.compile-stat-filtered-wrap {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    line-height: 22px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.compile-stat-sep {
+    margin: 0 0.3rem;
+    opacity: 0.55;
 }
 
 .compile-info {
