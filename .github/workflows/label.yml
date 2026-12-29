@@ -15,11 +15,11 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/labeler@v7.0.0
+      - uses: actions/labeler@v7
         with:
           repo-token: '${{ secrets.GITHUB_TOKEN }}'
       - name: Label by title
-        uses: actions/github-script@v9.0.0
+        uses: actions/github-script@v9
         with:
           script: |
             const title = context.payload.pull_request.title;
