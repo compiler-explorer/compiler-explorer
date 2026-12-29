@@ -87,40 +87,42 @@ mixin newPaneButton(classId, text, title, icon)
   .monaco-placeholder
   .bottom-bar.compiler-bottom-bar.bg-light
     if !embedded
-      .btn-group.btn-group-sm
-        .input-group
-          button.btn.btn-sm.btn-light.clear-cache(title="Clear cache & recompile" aria-label="Clear cache and recompile")
-            span.fas.fa-redo
-          button.btn.btn-sm.btn-light.opens-singleton-pane.output-btn(data-cy="new-output-pane-btn" aria-label="Show compiler output")
-            span.output-label Output
-            span.output-count.d-none(aria-live="polite")
-              | &nbsp;(
-              span.text-count
-                | 0
-              | /
-              span.err-count
-                | 0
-              | )
-            span.output-diag-ok.d-none(aria-live="polite" data-cy="output-diag-ok")
-              span.fas.fa-check-circle(aria-hidden="true")
-            span.output-diag-counts.d-none(aria-live="polite" data-cy="output-diag-counts")
-              span.diag-count-group.diag-count-errors
-                span.fas.fa-times-circle(aria-hidden="true")
-                span.diag-err-count 0
-              span.diag-count-sep /
-              span.diag-count-group.diag-count-warnings
-                span.fas.fa-triangle-exclamation(aria-hidden="true")
-                span.diag-warn-count 0
-              span.diag-count-group.diag-count-notes.d-none
-                span.diag-count-sep /
-                span.fas.fa-info-circle(aria-hidden="true")
-                span.diag-note-count 0
+      button.btn.btn-sm.btn-light.clear-cache(type="button" title="Clear cache & recompile" aria-label="Clear cache and recompile")
+        span.fas.fa-redo
+      button.btn.btn-sm.btn-light.opens-singleton-pane.output-btn(type="button" data-cy="new-output-pane-btn" aria-label="Show compiler output")
+        span.output-label Output
+        span.output-count.d-none(aria-live="polite")
+          | &nbsp;(
+          span.text-count
+            | 0
+          | /
+          span.err-count
+            | 0
+          | )
+        span.output-diag-ok.d-none(aria-live="polite" data-cy="output-diag-ok")
+          span.fas.fa-check-circle(aria-hidden="true")
+        span.output-diag-counts.d-none(aria-live="polite" data-cy="output-diag-counts")
+          span.diag-count-group.diag-count-errors
+            span.fas.fa-times-circle(aria-hidden="true")
+            span.diag-err-count 0
+          span.diag-count-sep /
+          span.diag-count-group.diag-count-warnings
+            span.fas.fa-triangle-exclamation(aria-hidden="true")
+            span.diag-warn-count 0
+          span.diag-count-group.diag-count-notes.d-none
+            span.diag-count-sep /
+            span.fas.fa-info-circle(aria-hidden="true")
+            span.diag-note-count 0
       button.btn.btn-sm.btn-light.compiler-license(data-trigger="click" style="cursor: pointer;" role="button" aria-label="View compiler license")
         span Compiler License
       .compile-info-group.ms-auto
         span.compile-stats(aria-label="Compilation statistics")
+          span.compile-stat-size
+          span.compile-stat-sep.d-none(aria-hidden="true") ·
+          span.compile-stat-filtered
+        span.compile-info-divider.d-none(aria-hidden="true")
         button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
           span.compile-info
         span.full-compiler-name-wrap
-          button.btn.btn-sm.btn-light.full-compiler-name(data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
-            span.fas.fa-info
+          button.btn.btn-sm.btn-light.full-compiler-name(type="button" data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
+            span.fas.fa-circle-info

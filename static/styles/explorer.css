@@ -269,38 +269,83 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.2rem;
-    padding-right: 0.25rem;
+    gap: 0.3rem;
+    padding: 2px 6px;
+}
+
+.compiler-bottom-bar .clear-cache,
+.compiler-bottom-bar .full-compiler-name {
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    font-size: 0.85rem;
+    padding: 0.12rem 0.35rem;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background-color: transparent;
+}
+
+.compiler-bottom-bar .clear-cache:hover,
+.compiler-bottom-bar .clear-cache:focus-visible,
+.compiler-bottom-bar .full-compiler-name:hover,
+.compiler-bottom-bar .full-compiler-name:focus-visible {
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    background-color: color-mix(in oklab, var(--ce-text, currentColor) 8%, transparent);
+}
+
+.compiler-bottom-bar .output-btn,
+.compiler-bottom-bar .compile-info-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid var(--ce-border-subtle, transparent);
+    background-color: color-mix(in oklab, var(--ce-text, currentColor) 4%, transparent);
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+.compiler-bottom-bar .output-btn:hover,
+.compiler-bottom-bar .output-btn:focus-visible,
+.compiler-bottom-bar .compile-info-btn:hover,
+.compiler-bottom-bar .compile-info-btn:focus-visible {
+    background-color: color-mix(in oklab, var(--ce-text, currentColor) 9%, transparent);
+    border-color: var(--ce-border, var(--bs-border-color, #dee2e6));
 }
 
 .compile-info-group {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.4rem;
 }
 
 .compile-stats {
-    font-size: 0.8125rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 400;
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    opacity: 0.9;
     font-variant-numeric: tabular-nums;
 }
 
-.compile-info-btn {
-    cursor: pointer;
-    font-variant-numeric: tabular-nums;
+.compile-stat-sep {
+    opacity: 0.55;
+}
+
+.compile-info-divider {
+    width: 1px;
+    height: 14px;
+    background-color: var(--ce-border, var(--bs-border-color, #dee2e6));
+    opacity: 0.75;
 }
 
 .compile-info {
-    font-size: 0.8125rem;
-    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
-    text-decoration: underline dotted;
-    text-underline-offset: 2px;
-}
-
-.compile-info-btn:hover .compile-info,
-.compile-info-btn:focus-visible .compile-info {
     color: var(--ce-text, var(--bs-body-color, #212529));
-    text-decoration-style: solid;
+    font-size: 0.8rem;
+    font-weight: 500;
 }
 
 .full-compiler-name-wrap {

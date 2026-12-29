@@ -228,7 +228,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private benchmarkButton: JQuery<HTMLButtonElement>;
     private libsButton: JQuery<HTMLButtonElement>;
     private compileInfoLabel: JQuery<HTMLElement>;
-    private compileStatsLabel?: JQuery<HTMLElement>;
+    private compileStatSize?: JQuery<HTMLElement>;
+    private compileStatSep?: JQuery<HTMLElement>;
+    private compileStatFiltered?: JQuery<HTMLElement>;
+    private compileInfoDivider?: JQuery<HTMLElement>;
     private compileClearCache: JQuery<HTMLElement>;
     private outputBtn: JQuery<HTMLButtonElement>;
     private outputTextCount: JQuery<HTMLElement>;
@@ -931,7 +934,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.needsCompile = false;
         this.compileRequested = false;
         this.compileInfoLabel.text('Compiling...');
-        this.compileStatsLabel?.text('');
+        this.compileStatSize?.text('').removeAttr('title');
+        this.compileStatFiltered?.text('').removeAttr('title');
+        this.compileStatSep?.addClass('d-none');
+        this.compileInfoDivider?.addClass('d-none');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
             compilerOptions: {
@@ -1486,18 +1492,31 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             infoLabelText = timeTaken + 'ms';
         }
 
-        const statsParts: string[] = [];
+        const hasSize = Boolean(result.asmSize);
         if (result.asmSize) {
-            statsParts.push('(' + result.asmSize + 'B)');
-        }
-        if (result.filteredCount && result.filteredCount > 0) {
-            statsParts.push(
-                '~' + result.filteredCount + (result.filteredCount === 1 ? ' line' : ' lines') + ' filtered',
-            );
+            const sizeLabel =
+                result.asmSize < 1024 ? `${result.asmSize} B` : `${(result.asmSize / 1024).toFixed(1)} KB`;
+            const unitKind = this.filters?.get().binary ? 'obj' : 'asm';
+            this.compileStatSize
+                ?.text(`${sizeLabel} ${unitKind}`)
+                .attr('title', `Unfiltered output file: ${result.asmSize.toLocaleString()} bytes`);
+        } else {
+            this.compileStatSize?.text('').removeAttr('title');
         }
 
+        const hasFiltered = Boolean(result.filteredCount && result.filteredCount > 0);
+        if (result.filteredCount && result.filteredCount > 0) {
+            const noun = result.filteredCount === 1 ? 'line' : 'lines';
+            this.compileStatFiltered
+                ?.text(`${result.filteredCount} hidden`)
+                .attr('title', `~${result.filteredCount} assembly ${noun} hidden by active filters`);
+        } else {
+            this.compileStatFiltered?.text('').removeAttr('title');
+        }
+
+        this.compileStatSep?.toggleClass('d-none', !(hasSize && hasFiltered));
+        this.compileInfoDivider?.toggleClass('d-none', !((hasSize || hasFiltered) && Boolean(infoLabelText)));
         this.compileInfoLabel.text(infoLabelText);
-        this.compileStatsLabel?.text(statsParts.join(' '));
         // Resize in case the compile info wraps the bottom bar onto another line
         this.resize();
 
@@ -1975,7 +1994,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.libsButton = this.domRoot.find('.btn.show-libs');
 
         this.compileInfoLabel = this.domRoot.find('.compile-info');
-        this.compileStatsLabel = this.domRoot.find('.compile-stats');
+        this.compileStatSize = this.domRoot.find('.compile-stat-size');
+        this.compileStatSep = this.domRoot.find('.compile-stat-sep');
+        this.compileStatFiltered = this.domRoot.find('.compile-stat-filtered');
+        this.compileInfoDivider = this.domRoot.find('.compile-info-divider');
         this.compileClearCache = this.domRoot.find('.clear-cache');
 
         this.outputBtn = this.domRoot.find('.output-btn');
