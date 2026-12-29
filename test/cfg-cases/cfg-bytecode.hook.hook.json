@@ -1,0 +1,891 @@
+{
+    "asm": [
+        {
+            "text": "; main in /app/example.hk at 0x5fc9f33da550"
+        },
+        {
+            "text": "; 1 parameter(s), 0 non-local(s), 0 constant(s), 3 function(s)"
+        },
+        {
+            "text": "  1         0 Closure                   0"
+        },
+        {
+            "text": "  16        2 Closure                   1"
+        },
+        {
+            "text": "  19        4 Closure                   2"
+        },
+        {
+            "text": "  26        6 Global                    1"
+        },
+        {
+            "text": "            8 GetLocal                  2"
+        },
+        {
+            "text": "           10 Int                      10"
+        },
+        {
+            "text": "           13 Call                      1"
+        },
+        {
+            "text": "           15 Call                      1"
+        },
+        {
+            "text": "           17 Pop"
+        },
+        {
+            "text": "  27       18 Global                    1"
+        },
+        {
+            "text": "           20 GetLocal                  3"
+        },
+        {
+            "text": "           22 Int                       1"
+        },
+        {
+            "text": "           25 Int                       2"
+        },
+        {
+            "text": "           28 Call                      2"
+        },
+        {
+            "text": "           30 Call                      1"
+        },
+        {
+            "text": "           32 Pop"
+        },
+        {
+            "text": "           33 ReturnNil"
+        },
+        {
+            "text": "; 17 instruction(s)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "; sum in /app/example.hk at 0x5fc9f33da770"
+        },
+        {
+            "text": "; 1 parameter(s), 0 non-local(s), 0 constant(s), 0 function(s)"
+        },
+        {
+            "text": "  2         0 Int                       0"
+        },
+        {
+            "text": "  3         3 Int                       0"
+        },
+        {
+            "text": "  4         6 GetLocal                  3"
+        },
+        {
+            "text": "            8 GetLocal                  1"
+        },
+        {
+            "text": "           10 Less"
+        },
+        {
+            "text": "           11 JumpIfFalse              71"
+        },
+        {
+            "text": "  5        14 GetLocal                  3"
+        },
+        {
+            "text": "           16 Int                       3"
+        },
+        {
+            "text": "           19 Remainder"
+        },
+        {
+            "text": "           20 Int                       0"
+        },
+        {
+            "text": "           23 Equal"
+        },
+        {
+            "text": "           24 JumpIfFalse              37"
+        },
+        {
+            "text": "  6        27 GetLocal                  2"
+        },
+        {
+            "text": "           29 GetLocal                  3"
+        },
+        {
+            "text": "           31 Add"
+        },
+        {
+            "text": "           32 SetLocal                  2"
+        },
+        {
+            "text": "           34 Jump                     60"
+        },
+        {
+            "text": "  7        37 GetLocal                  3"
+        },
+        {
+            "text": "           39 Int                       7"
+        },
+        {
+            "text": "           42 Equal"
+        },
+        {
+            "text": "           43 JumpIfFalse              52"
+        },
+        {
+            "text": "  8        46 Jump                     71"
+        },
+        {
+            "text": "           49 Jump                     60"
+        },
+        {
+            "text": "  10       52 GetLocal                  2"
+        },
+        {
+            "text": "           54 Int                       1"
+        },
+        {
+            "text": "           57 Subtract"
+        },
+        {
+            "text": "           58 SetLocal                  2"
+        },
+        {
+            "text": "  12       60 GetLocal                  3"
+        },
+        {
+            "text": "           62 Int                       1"
+        },
+        {
+            "text": "           65 Add"
+        },
+        {
+            "text": "           66 SetLocal                  3"
+        },
+        {
+            "text": "           68 Jump                      6"
+        },
+        {
+            "text": "  14       71 GetLocal                  2"
+        },
+        {
+            "text": "           73 Return"
+        },
+        {
+            "text": "           74 Pop"
+        },
+        {
+            "text": "           75 Pop"
+        },
+        {
+            "text": "           76 ReturnNil"
+        },
+        {
+            "text": "; 37 instruction(s)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "; pick in /app/example.hk at 0x5fc9f33daae0"
+        },
+        {
+            "text": "; 2 parameter(s), 0 non-local(s), 0 constant(s), 0 function(s)"
+        },
+        {
+            "text": "  17        0 GetLocal                  1"
+        },
+        {
+            "text": "            2 Int                       1"
+        },
+        {
+            "text": "            5 Greater"
+        },
+        {
+            "text": "            6 JumpIfFalseOrPop         15"
+        },
+        {
+            "text": "            9 GetLocal                  2"
+        },
+        {
+            "text": "           11 Int                       2"
+        },
+        {
+            "text": "           14 Less"
+        },
+        {
+            "text": "           15 JumpIfTrueOrPop          23"
+        },
+        {
+            "text": "           18 GetLocal                  1"
+        },
+        {
+            "text": "           20 GetLocal                  2"
+        },
+        {
+            "text": "           22 Equal"
+        },
+        {
+            "text": "           23 Return"
+        },
+        {
+            "text": "           24 ReturnNil"
+        },
+        {
+            "text": "; 13 instruction(s)"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "; w in /app/example.hk at 0x5fc9f33dac70"
+        },
+        {
+            "text": "; 1 parameter(s), 0 non-local(s), 3 constant(s), 0 function(s)"
+        },
+        {
+            "text": "  20        0 GetLocal                  1"
+        },
+        {
+            "text": "  21        2 GetLocal                  2"
+        },
+        {
+            "text": "            4 Int                       1"
+        },
+        {
+            "text": "            7 Subtract"
+        },
+        {
+            "text": "            8 SetLocal                  2"
+        },
+        {
+            "text": "           10 GetLocal                  2"
+        },
+        {
+            "text": "           12 Int                       5"
+        },
+        {
+            "text": "           15 Equal"
+        },
+        {
+            "text": "           16 JumpIfFalse              25"
+        },
+        {
+            "text": "           19 Jump                      2"
+        },
+        {
+            "text": "           22 Jump                     25"
+        },
+        {
+            "text": "           25 GetLocal                  2"
+        },
+        {
+            "text": "           27 Int                       0"
+        },
+        {
+            "text": "           30 Greater"
+        },
+        {
+            "text": "           31 JumpIfFalse              37"
+        },
+        {
+            "text": "           34 Jump                      2"
+        },
+        {
+            "text": "  22       37 Int                       0"
+        },
+        {
+            "text": "           40 GetLocal                  3"
+        },
+        {
+            "text": "           42 Int                       3"
+        },
+        {
+            "text": "           45 Less"
+        },
+        {
+            "text": "           46 JumpIfFalse              73"
+        },
+        {
+            "text": "           49 Jump                     63"
+        },
+        {
+            "text": "           52 GetLocal                  3"
+        },
+        {
+            "text": "           54 Int                       1"
+        },
+        {
+            "text": "           57 Add"
+        },
+        {
+            "text": "           58 SetLocal                  3"
+        },
+        {
+            "text": "           60 Jump                     40"
+        },
+        {
+            "text": "           63 Global                    1"
+        },
+        {
+            "text": "           65 GetLocal                  3"
+        },
+        {
+            "text": "           67 Call                      1"
+        },
+        {
+            "text": "           69 Pop"
+        },
+        {
+            "text": "           70 Jump                     52"
+        },
+        {
+            "text": "           73 Pop"
+        },
+        {
+            "text": "  23       74 Nil"
+        },
+        {
+            "text": "           75 Int                       1"
+        },
+        {
+            "text": "           78 Int                       2"
+        },
+        {
+            "text": "           81 Array                     2"
+        },
+        {
+            "text": "           83 Iterator"
+        },
+        {
+            "text": "           84 Jump                     88"
+        },
+        {
+            "text": "           87 Next"
+        },
+        {
+            "text": "           88 JumpIfNotValid          102"
+        },
+        {
+            "text": "           91 Current"
+        },
+        {
+            "text": "           92 Global                    1"
+        },
+        {
+            "text": "           94 GetLocal                  3"
+        },
+        {
+            "text": "           96 Call                      1"
+        },
+        {
+            "text": "           98 Pop"
+        },
+        {
+            "text": "           99 Jump                     87"
+        },
+        {
+            "text": "          102 Pop"
+        },
+        {
+            "text": "          103 Pop"
+        },
+        {
+            "text": "  24      104 GetLocal                  2"
+        },
+        {
+            "text": "          106 Int                       1"
+        },
+        {
+            "text": "          109 JumpIfNotEqual          117"
+        },
+        {
+            "text": "          112 Constant                  0"
+        },
+        {
+            "text": "          114 Jump                    131"
+        },
+        {
+            "text": "          117 Int                       2"
+        },
+        {
+            "text": "          120 JumpIfNotEqual          128"
+        },
+        {
+            "text": "          123 Constant                  1"
+        },
+        {
+            "text": "          125 Jump                    131"
+        },
+        {
+            "text": "          128 Pop"
+        },
+        {
+            "text": "          129 Constant                  2"
+        },
+        {
+            "text": "          131 Return"
+        },
+        {
+            "text": "          132 Pop"
+        },
+        {
+            "text": "          133 ReturnNil"
+        },
+        {
+            "text": "; 63 instruction(s)"
+        },
+        {
+            "text": ""
+        }
+    ],
+    "cfg": {
+        "main": {
+            "nodes": [
+                {
+                    "id": "main:",
+                    "label": "main:\n1         0 Closure                   0\n16        2 Closure                   1\n19        4 Closure                   2\n26        6 Global                    1\n          8 GetLocal                  2\n         10 Int                      10\n         13 Call                      1\n         15 Call                      1\n         17 Pop\n27       18 Global                    1\n         20 GetLocal                  3\n         22 Int                       1\n         25 Int                       2\n         28 Call                      2\n         30 Call                      1\n         32 Pop\n         33 ReturnNil"
+                }
+            ],
+            "edges": []
+        },
+        "sum": {
+            "nodes": [
+                {
+                    "id": "sum:",
+                    "label": "sum:\n2         0 Int                       0\n3         3 Int                       0"
+                },
+                {
+                    "id": "6",
+                    "label": "6:\n4         6 GetLocal                  3\n          8 GetLocal                  1\n         10 Less\n         11 JumpIfFalse              71"
+                },
+                {
+                    "id": "14",
+                    "label": "14:\n5        14 GetLocal                  3\n         16 Int                       3\n         19 Remainder\n         20 Int                       0\n         23 Equal\n         24 JumpIfFalse              37"
+                },
+                {
+                    "id": "27",
+                    "label": "27:\n6        27 GetLocal                  2\n         29 GetLocal                  3\n         31 Add\n         32 SetLocal                  2\n         34 Jump                     60"
+                },
+                {
+                    "id": "37",
+                    "label": "37:\n7        37 GetLocal                  3\n         39 Int                       7\n         42 Equal\n         43 JumpIfFalse              52"
+                },
+                {
+                    "id": "46",
+                    "label": "46:\n8        46 Jump                     71"
+                },
+                {
+                    "id": "49",
+                    "label": "49:\n49 Jump                     60"
+                },
+                {
+                    "id": "52",
+                    "label": "52:\n10       52 GetLocal                  2\n         54 Int                       1\n         57 Subtract\n         58 SetLocal                  2"
+                },
+                {
+                    "id": "60",
+                    "label": "60:\n12       60 GetLocal                  3\n         62 Int                       1\n         65 Add\n         66 SetLocal                  3\n         68 Jump                      6"
+                },
+                {
+                    "id": "71",
+                    "label": "71:\n14       71 GetLocal                  2\n         73 Return"
+                },
+                {
+                    "id": "74",
+                    "label": "74:\n74 Pop\n75 Pop\n76 ReturnNil"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "sum:",
+                    "to": "6",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "6",
+                    "to": "71",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "6",
+                    "to": "14",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "14",
+                    "to": "37",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "14",
+                    "to": "27",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "27",
+                    "to": "60",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "37",
+                    "to": "52",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "37",
+                    "to": "46",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "46",
+                    "to": "71",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "49",
+                    "to": "60",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "52",
+                    "to": "60",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "60",
+                    "to": "6",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "pick": {
+            "nodes": [
+                {
+                    "id": "pick:",
+                    "label": "pick:\n17        0 GetLocal                  1\n          2 Int                       1\n          5 Greater\n          6 JumpIfFalseOrPop         15"
+                },
+                {
+                    "id": "9",
+                    "label": "9:\n 9 GetLocal                  2\n11 Int                       2\n14 Less"
+                },
+                {
+                    "id": "15",
+                    "label": "15:\n15 JumpIfTrueOrPop          23"
+                },
+                {
+                    "id": "18",
+                    "label": "18:\n18 GetLocal                  1\n20 GetLocal                  2\n22 Equal"
+                },
+                {
+                    "id": "23",
+                    "label": "23:\n23 Return"
+                },
+                {
+                    "id": "24",
+                    "label": "24:\n24 ReturnNil"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "pick:",
+                    "to": "15",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "pick:",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "9",
+                    "to": "15",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "15",
+                    "to": "23",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "15",
+                    "to": "18",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "18",
+                    "to": "23",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "w": {
+            "nodes": [
+                {
+                    "id": "w:",
+                    "label": "w:\n20        0 GetLocal                  1"
+                },
+                {
+                    "id": "2",
+                    "label": "2:\n21        2 GetLocal                  2\n          4 Int                       1\n          7 Subtract\n          8 SetLocal                  2\n         10 GetLocal                  2\n         12 Int                       5\n         15 Equal\n         16 JumpIfFalse              25"
+                },
+                {
+                    "id": "19",
+                    "label": "19:\n19 Jump                      2"
+                },
+                {
+                    "id": "22",
+                    "label": "22:\n22 Jump                     25"
+                },
+                {
+                    "id": "25",
+                    "label": "25:\n25 GetLocal                  2\n27 Int                       0\n30 Greater\n31 JumpIfFalse              37"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n34 Jump                      2"
+                },
+                {
+                    "id": "37",
+                    "label": "37:\n22       37 Int                       0"
+                },
+                {
+                    "id": "40",
+                    "label": "40:\n40 GetLocal                  3\n42 Int                       3\n45 Less\n46 JumpIfFalse              73"
+                },
+                {
+                    "id": "49",
+                    "label": "49:\n49 Jump                     63"
+                },
+                {
+                    "id": "52",
+                    "label": "52:\n52 GetLocal                  3\n54 Int                       1\n57 Add\n58 SetLocal                  3\n60 Jump                     40"
+                },
+                {
+                    "id": "63",
+                    "label": "63:\n63 Global                    1\n65 GetLocal                  3\n67 Call                      1\n69 Pop\n70 Jump                     52"
+                },
+                {
+                    "id": "73",
+                    "label": "73:\n         73 Pop\n23       74 Nil\n         75 Int                       1\n         78 Int                       2\n         81 Array                     2\n         83 Iterator\n         84 Jump                     88"
+                },
+                {
+                    "id": "87",
+                    "label": "87:\n87 Next"
+                },
+                {
+                    "id": "88",
+                    "label": "88:\n88 JumpIfNotValid          102"
+                },
+                {
+                    "id": "91",
+                    "label": "91:\n91 Current\n92 Global                    1\n94 GetLocal                  3\n96 Call                      1\n98 Pop\n99 Jump                     87"
+                },
+                {
+                    "id": "102",
+                    "label": "102:\n        102 Pop\n        103 Pop\n24      104 GetLocal                  2\n        106 Int                       1\n        109 JumpIfNotEqual          117"
+                },
+                {
+                    "id": "112",
+                    "label": "112:\n112 Constant                  0\n114 Jump                    131"
+                },
+                {
+                    "id": "117",
+                    "label": "117:\n117 Int                       2\n120 JumpIfNotEqual          128"
+                },
+                {
+                    "id": "123",
+                    "label": "123:\n123 Constant                  1\n125 Jump                    131"
+                },
+                {
+                    "id": "128",
+                    "label": "128:\n128 Pop\n129 Constant                  2"
+                },
+                {
+                    "id": "131",
+                    "label": "131:\n131 Return"
+                },
+                {
+                    "id": "132",
+                    "label": "132:\n132 Pop\n133 ReturnNil"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "w:",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "2",
+                    "to": "25",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "2",
+                    "to": "19",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "19",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "22",
+                    "to": "25",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "25",
+                    "to": "37",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "25",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "34",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "37",
+                    "to": "40",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "40",
+                    "to": "73",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "40",
+                    "to": "49",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "49",
+                    "to": "63",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "52",
+                    "to": "40",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "63",
+                    "to": "52",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "73",
+                    "to": "88",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "87",
+                    "to": "88",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "88",
+                    "to": "102",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "88",
+                    "to": "91",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "91",
+                    "to": "87",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "102",
+                    "to": "117",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "102",
+                    "to": "112",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "112",
+                    "to": "131",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "117",
+                    "to": "128",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "117",
+                    "to": "123",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "123",
+                    "to": "131",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "128",
+                    "to": "131",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        }
+    }
+}

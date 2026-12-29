@@ -57,11 +57,12 @@ export interface TreeState extends MultifileServiceState {
      * and one whose entry is empty was deliberately cleared and stays that way.
      */
     buildSystemArgs?: Partial<Record<BuildSystemId, string>>;
+    paneName?: string;
 }
 
 export class Tree {
     public readonly id: number;
-    private readonly container: Container;
+    readonly container: Container;
     private readonly domRoot: JQuery;
     private readonly hub: Hub;
     private readonly eventHub: EventHub;
@@ -789,7 +790,7 @@ export class Tree {
         }, newSettings.delayAfterChange);
     }
 
-    private getPaneName() {
+    getPaneName() {
         return `Tree #${this.id}`;
     }
 

@@ -380,7 +380,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         // labelRe is made very greedy as it's also used with demangled objdump output (eg. it can have c++ template with <>).
         this.labelRe = /^([\da-f]+)\s+<(.+)>:$/;
-        this.destRe = /\s(?:0x)?([\da-f]+)\s+<([^+>]+)(\+0x[\da-f]+)?>$/;
+        this.destRe = /\s(?:0x)?([\da-f]+)\s+<(.+?)(\+0x[\da-f]+)?>$/;
         this.commentRe = /[#;]/;
         this.instOpcodeRe = /(\.inst\.?\w?)\s*(.*)/;
 
@@ -689,6 +689,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         };
     }
 
+    // Called when a function ends because the next one starts at `nextFunction`, for subclasses to override
+    protected removePadding(_asm: ParsedAsmResultLine[], _nextFunction: number) {}
+
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -773,6 +776,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 // labels inside a function (RISC-V keeps `.Lpcrel_hi*` in the symbol table), not new functions.
                 if (!func.startsWith('.L')) {
                     source = null;
+                    this.removePadding(asm, Number.parseInt(match[1], 16));
                     removeFunctionIfLibrary();
                     functionStart = asm.length;
                     functionLabels = [];

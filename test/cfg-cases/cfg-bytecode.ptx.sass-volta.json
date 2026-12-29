@@ -1,0 +1,620 @@
+{
+    "asm": [
+        {
+            "text": ".L_x_0:"
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R2.reuse, c[0x0][0x168], PT "
+        },
+        {
+            "text": " IADD3 R3, -R2, c[0x0][0x168], RZ "
+        },
+        {
+            "text": " ISETP.LE.U32.OR P1, PT, R3, 0x3, P1 "
+        },
+        {
+            "text": " @P1 BRA `(.L_x_1) "
+        },
+        {
+            "text": " I2F.U32.RP R3, 0x3 "
+        },
+        {
+            "text": " PLOP3.LUT P0, PT, PT, PT, PT, 0x8, 0x0 "
+        },
+        {
+            "text": " ULDC UR4, c[0x0][0x168] "
+        },
+        {
+            "text": " UIADD3 UR4, UR4, -0x3, URZ "
+        },
+        {
+            "text": " ULDC.64 UR6, c[0x0][0x160] "
+        },
+        {
+            "text": " I2F.U32.RP R8, 0x3 "
+        },
+        {
+            "text": " MUFU.RCP R3, R3 "
+        },
+        {
+            "text": " MUFU.RCP R8, R8 "
+        },
+        {
+            "text": " IADD3 R4, R3, 0xffffffe, RZ "
+        },
+        {
+            "text": " F2I.FTZ.U32.TRUNC.NTZ R5, R4 "
+        },
+        {
+            "text": " IADD3 R6, R8, 0xffffffe, RZ "
+        },
+        {
+            "text": " F2I.FTZ.U32.TRUNC.NTZ R7, R6 "
+        },
+        {
+            "text": " IMAD.MOV.U32 R4, RZ, RZ, RZ "
+        },
+        {
+            "text": " IMAD R9, R5.reuse, -0x3, RZ "
+        },
+        {
+            "text": " IMAD.MOV.U32 R6, RZ, RZ, RZ "
+        },
+        {
+            "text": " IMAD.HI.U32 R9, R5, R9, R4 "
+        },
+        {
+            "text": " IMAD R11, R7, -0x3, RZ "
+        },
+        {
+            "text": " IMAD.HI.U32 R12, R7, R11, R6 "
+        },
+        {
+            "text": ".L_x_2:"
+        },
+        {
+            "text": " IMAD.HI.U32 R3, R9, R2, RZ "
+        },
+        {
+            "text": " IADD3 R4, R2.reuse, 0x1, RZ "
+        },
+        {
+            "text": " IADD3 R6, R2.reuse, 0x2, RZ "
+        },
+        {
+            "text": " IMAD.MOV.U32 R9, RZ, RZ, R12 "
+        },
+        {
+            "text": " IADD3 R7, R2, 0x3, RZ "
+        },
+        {
+            "text": " IMAD R3, R3, -0x3, R2 "
+        },
+        {
+            "text": " IMAD.HI.U32 R5, R9, R4, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R3, 0x3, PT "
+        },
+        {
+            "text": " IMAD R4, R5, -0x3, R4 "
+        },
+        {
+            "text": " IMAD.HI.U32 R5, R9, R6, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P3, PT, R4, 0x3, PT "
+        },
+        {
+            "text": " IMAD R5, R5, -0x3, R6 "
+        },
+        {
+            "text": " IMAD.HI.U32 R6, R9, R7, RZ "
+        },
+        {
+            "text": " @P1 IADD3 R3, R3, -0x3, RZ "
+        },
+        {
+            "text": " IMAD R6, R6, -0x3, R7 "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R5, 0x3, PT "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P2, PT, R3, 0x3, PT "
+        },
+        {
+            "text": " @P3 IADD3 R4, R4, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P3, PT, R6, 0x3, PT "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P4, PT, R4, 0x3, PT "
+        },
+        {
+            "text": " @P1 IADD3 R5, R5, -0x3, RZ "
+        },
+        {
+            "text": " @P2 IADD3 R3, R3, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R5, 0x3, PT "
+        },
+        {
+            "text": " ISETP.NE.AND P2, PT, R3, RZ, PT "
+        },
+        {
+            "text": " @P3 IADD3 R6, R6, -0x3, RZ "
+        },
+        {
+            "text": " @P4 IADD3 R4, R4, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P4, PT, R6, 0x3, PT "
+        },
+        {
+            "text": " ISETP.NE.AND P3, PT, R4, RZ, PT "
+        },
+        {
+            "text": " @P1 IADD3 R5, R5, -0x3, RZ "
+        },
+        {
+            "text": " @P2 LDG.E.SYS R3, [UR6] "
+        },
+        {
+            "text": " ISETP.NE.AND P1, PT, R5, RZ, PT "
+        },
+        {
+            "text": " @!P2 LDG.E.SYS R5, [UR6+0x4] "
+        },
+        {
+            "text": " @P4 IADD3 R6, R6, -0x3, RZ "
+        },
+        {
+            "text": " @P3 LDG.E.SYS R4, [UR6] "
+        },
+        {
+            "text": " ISETP.NE.AND P4, PT, R6, RZ, PT "
+        },
+        {
+            "text": " @P1 LDG.E.SYS R7, [UR6] "
+        },
+        {
+            "text": " @!P3 LDG.E.SYS R6, [UR6+0x4] "
+        },
+        {
+            "text": " @!P1 LDG.E.SYS R11, [UR6+0x4] "
+        },
+        {
+            "text": " @P4 LDG.E.SYS R8, [UR6] "
+        },
+        {
+            "text": " @!P4 LDG.E.SYS R10, [UR6+0x4] "
+        },
+        {
+            "text": " IADD3 R2, R2, 0x4, RZ "
+        },
+        {
+            "text": " @P2 IMAD.IADD R3, R3, 0x1, R0 "
+        },
+        {
+            "text": " @!P2 IMAD.IADD R3, R0, 0x1, -R5 "
+        },
+        {
+            "text": " @P3 IMAD.IADD R0, R4, 0x1, R3 "
+        },
+        {
+            "text": " @!P3 IMAD.IADD R0, R3, 0x1, -R6 "
+        },
+        {
+            "text": " @P1 IMAD.IADD R3, R7, 0x1, R0 "
+        },
+        {
+            "text": " @!P1 IMAD.IADD R3, R0, 0x1, -R11 "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R2, UR4, PT "
+        },
+        {
+            "text": " @P4 IMAD.IADD R0, R8, 0x1, R3 "
+        },
+        {
+            "text": " @!P4 IMAD.IADD R0, R3, 0x1, -R10 "
+        },
+        {
+            "text": " @!P1 BRA `(.L_x_2) "
+        },
+        {
+            "text": ".L_x_1:"
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R2.reuse, c[0x0][0x168], PT "
+        },
+        {
+            "text": " IADD3 R3, -R2, c[0x0][0x168], RZ "
+        },
+        {
+            "text": " ISETP.LE.U32.OR P1, PT, R3, 0x1, P1 "
+        },
+        {
+            "text": " @P1 BRA `(.L_x_3) "
+        },
+        {
+            "text": " I2F.U32.RP R3, 0x3 "
+        },
+        {
+            "text": " IADD3 R6, R2, 0x1, RZ "
+        },
+        {
+            "text": " ULDC.64 UR4, c[0x0][0x160] "
+        },
+        {
+            "text": " MUFU.RCP R3, R3 "
+        },
+        {
+            "text": " IADD3 R4, R3, 0xffffffe, RZ "
+        },
+        {
+            "text": " F2I.FTZ.U32.TRUNC.NTZ R5, R4 "
+        },
+        {
+            "text": " IMAD.MOV.U32 R4, RZ, RZ, RZ "
+        },
+        {
+            "text": " IMAD R7, R5, -0x3, RZ "
+        },
+        {
+            "text": " IMAD.HI.U32 R7, R5, R7, R4 "
+        },
+        {
+            "text": " IMAD.HI.U32 R5, R7, R2, RZ "
+        },
+        {
+            "text": " IMAD R5, R5, -0x3, R2 "
+        },
+        {
+            "text": " IMAD.HI.U32 R2, R7, R6, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R5, 0x3, PT "
+        },
+        {
+            "text": " IMAD R2, R2, -0x3, R6 "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R2, 0x3, PT "
+        },
+        {
+            "text": " @P1 IADD3 R5, R5, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P1, PT, R5, 0x3, PT "
+        },
+        {
+            "text": " @P0 IADD3 R2, R2, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R2, 0x3, PT "
+        },
+        {
+            "text": " @P1 IADD3 R5, R5, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.NE.AND P2, PT, R5, RZ, PT "
+        },
+        {
+            "text": " @P0 IADD3 R2, R2, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.NE.AND P1, PT, R2, RZ, PT "
+        },
+        {
+            "text": " @P2 LDG.E.SYS R3, [UR4] "
+        },
+        {
+            "text": " @!P2 LDG.E.SYS R5, [UR4+0x4] "
+        },
+        {
+            "text": " @P1 LDG.E.SYS R2, [UR4] "
+        },
+        {
+            "text": " @!P1 LDG.E.SYS R4, [UR4+0x4] "
+        },
+        {
+            "text": " PLOP3.LUT P0, PT, PT, PT, PT, 0x8, 0x0 "
+        },
+        {
+            "text": " @P2 IMAD.IADD R3, R0, 0x1, R3 "
+        },
+        {
+            "text": " @!P2 IMAD.IADD R3, R0, 0x1, -R5 "
+        },
+        {
+            "text": " @P1 IMAD.IADD R0, R2, 0x1, R3 "
+        },
+        {
+            "text": " IADD3 R2, R6, 0x1, RZ "
+        },
+        {
+            "text": " @!P1 IMAD.IADD R0, R3, 0x1, -R4 "
+        },
+        {
+            "text": ".L_x_3:"
+        },
+        {
+            "text": " ISETP.LT.U32.OR P0, PT, R2, c[0x0][0x168], P0 "
+        },
+        {
+            "text": " @!P0 BRA `(.L_x_4) "
+        },
+        {
+            "text": " I2F.U32.RP R6, 0x3 "
+        },
+        {
+            "text": " ULDC.64 UR4, c[0x0][0x160] "
+        },
+        {
+            "text": " MUFU.RCP R6, R6 "
+        },
+        {
+            "text": " IADD3 R4, R6, 0xffffffe, RZ "
+        },
+        {
+            "text": " F2I.FTZ.U32.TRUNC.NTZ R5, R4 "
+        },
+        {
+            "text": " IMAD.MOV.U32 R4, RZ, RZ, RZ "
+        },
+        {
+            "text": " IMAD R3, R5, -0x3, RZ "
+        },
+        {
+            "text": " IMAD.HI.U32 R3, R5, R3, R4 "
+        },
+        {
+            "text": " IMAD.HI.U32 R3, R3, R2, RZ "
+        },
+        {
+            "text": " IMAD R2, R3, -0x3, R2 "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R2, 0x3, PT "
+        },
+        {
+            "text": " @P0 IADD3 R2, R2, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.GE.U32.AND P0, PT, R2, 0x3, PT "
+        },
+        {
+            "text": " @P0 IADD3 R2, R2, -0x3, RZ "
+        },
+        {
+            "text": " ISETP.NE.AND P0, PT, R2, RZ, PT "
+        },
+        {
+            "text": " @P0 LDG.E.SYS R3, [UR4] "
+        },
+        {
+            "text": " @!P0 LDG.E.SYS R5, [UR4+0x4] "
+        },
+        {
+            "text": " @P0 IMAD.IADD R0, R0, 0x1, R3 "
+        },
+        {
+            "text": " @!P0 IMAD.IADD R0, R0, 0x1, -R5 "
+        },
+        {
+            "text": ".L_x_4:"
+        },
+        {
+            "text": " LOP3.LUT R2, R0, 0x3, RZ, 0xc0, !PT "
+        },
+        {
+            "text": " ULDC.64 UR4, c[0x0][0x160] "
+        },
+        {
+            "text": " STG.E.SYS [UR4], R0 "
+        },
+        {
+            "text": " IMAD.SHL.U32 R4, R2, 0x4, RZ "
+        },
+        {
+            "text": " LDC R2, c[0x2][R4] "
+        },
+        {
+            "text": " SHF.R.S32.HI R3, RZ, 0x1f, R2 "
+        },
+        {
+            "text": ".L_x_6:"
+        },
+        {
+            "text": " BRX R2 -0xa50                                         (*\"BRANCH_TARGETS .L_x_7,.L_x_8,.L_x_9\"*)"
+        },
+        {
+            "text": ".L_x_7:"
+        },
+        {
+            "text": " STG.E.SYS [UR4+0x8], R0 "
+        },
+        {
+            "text": " EXIT "
+        },
+        {
+            "text": ".L_x_8:"
+        },
+        {
+            "text": " STG.E.SYS [UR4+0x10], R0 "
+        },
+        {
+            "text": " EXIT "
+        },
+        {
+            "text": ".L_x_9:"
+        },
+        {
+            "text": " STG.E.SYS [UR4+0x18], R0 "
+        },
+        {
+            "text": " EXIT "
+        },
+        {
+            "text": ".L_x_5:"
+        },
+        {
+            "text": " BRA `(.L_x_5)"
+        },
+        {
+            "text": " NOP"
+        },
+        {
+            "text": " NOP"
+        },
+        {
+            "text": " NOP"
+        },
+        {
+            "text": " NOP"
+        },
+        {
+            "text": ".L_x_10:"
+        }
+    ],
+    "cfg": {
+        ".L_x_0": {
+            "nodes": [
+                {
+                    "id": ".L_x_0:",
+                    "label": ".L_x_0:\nISETP.GE.U32.AND P1, PT, R2.reuse, c[0x0][0x168], PT\nIADD3 R3, -R2, c[0x0][0x168], RZ\nISETP.LE.U32.OR P1, PT, R3, 0x3, P1\n@P1 BRA `(.L_x_1)"
+                },
+                {
+                    "id": ".L_x_0@4",
+                    "label": ".L_x_0@4:\nI2F.U32.RP R3, 0x3\nPLOP3.LUT P0, PT, PT, PT, PT, 0x8, 0x0\nULDC UR4, c[0x0][0x168]\nUIADD3 UR4, UR4, -0x3, URZ\nULDC.64 UR6, c[0x0][0x160]\nI2F.U32.RP R8, 0x3\nMUFU.RCP R3, R3\nMUFU.RCP R8, R8\nIADD3 R4, R3, 0xffffffe, RZ\nF2I.FTZ.U32.TRUNC.NTZ R5, R4\nIADD3 R6, R8, 0xffffffe, RZ\nF2I.FTZ.U32.TRUNC.NTZ R7, R6\nIMAD.MOV.U32 R4, RZ, RZ, RZ\nIMAD R9, R5.reuse, -0x3, RZ\nIMAD.MOV.U32 R6, RZ, RZ, RZ\nIMAD.HI.U32 R9, R5, R9, R4\nIMAD R11, R7, -0x3, RZ\nIMAD.HI.U32 R12, R7, R11, R6"
+                },
+                {
+                    "id": ".L_x_2",
+                    "label": ".L_x_2:\nIMAD.HI.U32 R3, R9, R2, RZ\nIADD3 R4, R2.reuse, 0x1, RZ\nIADD3 R6, R2.reuse, 0x2, RZ\nIMAD.MOV.U32 R9, RZ, RZ, R12\nIADD3 R7, R2, 0x3, RZ\nIMAD R3, R3, -0x3, R2\nIMAD.HI.U32 R5, R9, R4, RZ\nISETP.GE.U32.AND P1, PT, R3, 0x3, PT\nIMAD R4, R5, -0x3, R4\nIMAD.HI.U32 R5, R9, R6, RZ\nISETP.GE.U32.AND P3, PT, R4, 0x3, PT\nIMAD R5, R5, -0x3, R6\nIMAD.HI.U32 R6, R9, R7, RZ\n@P1 IADD3 R3, R3, -0x3, RZ\nIMAD R6, R6, -0x3, R7\nISETP.GE.U32.AND P1, PT, R5, 0x3, PT\nISETP.GE.U32.AND P2, PT, R3, 0x3, PT\n@P3 IADD3 R4, R4, -0x3, RZ\nISETP.GE.U32.AND P3, PT, R6, 0x3, PT\nISETP.GE.U32.AND P4, PT, R4, 0x3, PT\n@P1 IADD3 R5, R5, -0x3, RZ\n@P2 IADD3 R3, R3, -0x3, RZ\nISETP.GE.U32.AND P1, PT, R5, 0x3, PT\nISETP.NE.AND P2, PT, R3, RZ, PT\n@P3 IADD3 R6, R6, -0x3, RZ\n@P4 IADD3 R4, R4, -0x3, RZ\nISETP.GE.U32.AND P4, PT, R6, 0x3, PT\nISETP.NE.AND P3, PT, R4, RZ, PT\n@P1 IADD3 R5, R5, -0x3, RZ\n@P2 LDG.E.SYS R3, [UR6]\nISETP.NE.AND P1, PT, R5, RZ, PT\n@!P2 LDG.E.SYS R5, [UR6+0x4]\n@P4 IADD3 R6, R6, -0x3, RZ\n@P3 LDG.E.SYS R4, [UR6]\nISETP.NE.AND P4, PT, R6, RZ, PT\n@P1 LDG.E.SYS R7, [UR6]\n@!P3 LDG.E.SYS R6, [UR6+0x4]\n@!P1 LDG.E.SYS R11, [UR6+0x4]\n@P4 LDG.E.SYS R8, [UR6]\n@!P4 LDG.E.SYS R10, [UR6+0x4]\nIADD3 R2, R2, 0x4, RZ\n@P2 IMAD.IADD R3, R3, 0x1, R0\n@!P2 IMAD.IADD R3, R0, 0x1, -R5\n@P3 IMAD.IADD R0, R4, 0x1, R3\n@!P3 IMAD.IADD R0, R3, 0x1, -R6\n@P1 IMAD.IADD R3, R7, 0x1, R0\n@!P1 IMAD.IADD R3, R0, 0x1, -R11\nISETP.GE.U32.AND P1, PT, R2, UR4, PT\n@P4 IMAD.IADD R0, R8, 0x1, R3\n@!P4 IMAD.IADD R0, R3, 0x1, -R10\n@!P1 BRA `(.L_x_2)"
+                },
+                {
+                    "id": ".L_x_1",
+                    "label": ".L_x_1:\nISETP.GE.U32.AND P1, PT, R2.reuse, c[0x0][0x168], PT\nIADD3 R3, -R2, c[0x0][0x168], RZ\nISETP.LE.U32.OR P1, PT, R3, 0x1, P1\n@P1 BRA `(.L_x_3)"
+                },
+                {
+                    "id": ".L_x_0@77",
+                    "label": ".L_x_0@77:\nI2F.U32.RP R3, 0x3\nIADD3 R6, R2, 0x1, RZ\nULDC.64 UR4, c[0x0][0x160]\nMUFU.RCP R3, R3\nIADD3 R4, R3, 0xffffffe, RZ\nF2I.FTZ.U32.TRUNC.NTZ R5, R4\nIMAD.MOV.U32 R4, RZ, RZ, RZ\nIMAD R7, R5, -0x3, RZ\nIMAD.HI.U32 R7, R5, R7, R4\nIMAD.HI.U32 R5, R7, R2, RZ\nIMAD R5, R5, -0x3, R2\nIMAD.HI.U32 R2, R7, R6, RZ\nISETP.GE.U32.AND P1, PT, R5, 0x3, PT\nIMAD R2, R2, -0x3, R6\nISETP.GE.U32.AND P0, PT, R2, 0x3, PT\n@P1 IADD3 R5, R5, -0x3, RZ\nISETP.GE.U32.AND P1, PT, R5, 0x3, PT\n@P0 IADD3 R2, R2, -0x3, RZ\nISETP.GE.U32.AND P0, PT, R2, 0x3, PT\n@P1 IADD3 R5, R5, -0x3, RZ\nISETP.NE.AND P2, PT, R5, RZ, PT\n@P0 IADD3 R2, R2, -0x3, RZ\nISETP.NE.AND P1, PT, R2, RZ, PT\n@P2 LDG.E.SYS R3, [UR4]\n@!P2 LDG.E.SYS R5, [UR4+0x4]\n@P1 LDG.E.SYS R2, [UR4]\n@!P1 LDG.E.SYS R4, [UR4+0x4]\nPLOP3.LUT P0, PT, PT, PT, PT, 0x8, 0x0\n@P2 IMAD.IADD R3, R0, 0x1, R3\n@!P2 IMAD.IADD R3, R0, 0x1, -R5\n@P1 IMAD.IADD R0, R2, 0x1, R3\nIADD3 R2, R6, 0x1, RZ\n@!P1 IMAD.IADD R0, R3, 0x1, -R4"
+                },
+                {
+                    "id": ".L_x_3",
+                    "label": ".L_x_3:\nISETP.LT.U32.OR P0, PT, R2, c[0x0][0x168], P0\n@!P0 BRA `(.L_x_4)"
+                },
+                {
+                    "id": ".L_x_0@112",
+                    "label": ".L_x_0@112:\nI2F.U32.RP R6, 0x3\nULDC.64 UR4, c[0x0][0x160]\nMUFU.RCP R6, R6\nIADD3 R4, R6, 0xffffffe, RZ\nF2I.FTZ.U32.TRUNC.NTZ R5, R4\nIMAD.MOV.U32 R4, RZ, RZ, RZ\nIMAD R3, R5, -0x3, RZ\nIMAD.HI.U32 R3, R5, R3, R4\nIMAD.HI.U32 R3, R3, R2, RZ\nIMAD R2, R3, -0x3, R2\nISETP.GE.U32.AND P0, PT, R2, 0x3, PT\n@P0 IADD3 R2, R2, -0x3, RZ\nISETP.GE.U32.AND P0, PT, R2, 0x3, PT\n@P0 IADD3 R2, R2, -0x3, RZ\nISETP.NE.AND P0, PT, R2, RZ, PT\n@P0 LDG.E.SYS R3, [UR4]\n@!P0 LDG.E.SYS R5, [UR4+0x4]\n@P0 IMAD.IADD R0, R0, 0x1, R3\n@!P0 IMAD.IADD R0, R0, 0x1, -R5"
+                },
+                {
+                    "id": ".L_x_4",
+                    "label": ".L_x_4:\nLOP3.LUT R2, R0, 0x3, RZ, 0xc0, !PT\nULDC.64 UR4, c[0x0][0x160]\nSTG.E.SYS [UR4], R0\nIMAD.SHL.U32 R4, R2, 0x4, RZ\nLDC R2, c[0x2][R4]\nSHF.R.S32.HI R3, RZ, 0x1f, R2\n.L_x_6:\nBRX R2 -0xa50                                         (*\"BRANCH_TARGETS .L_x_7,.L_x_8,.L_x_9\"*)"
+                },
+                {
+                    "id": ".L_x_7",
+                    "label": ".L_x_7:\nSTG.E.SYS [UR4+0x8], R0\nEXIT"
+                },
+                {
+                    "id": ".L_x_8",
+                    "label": ".L_x_8:\nSTG.E.SYS [UR4+0x10], R0\nEXIT"
+                },
+                {
+                    "id": ".L_x_9",
+                    "label": ".L_x_9:\nSTG.E.SYS [UR4+0x18], R0\nEXIT"
+                }
+            ],
+            "edges": [
+                {
+                    "from": ".L_x_0:",
+                    "to": ".L_x_1",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L_x_0:",
+                    "to": ".L_x_0@4",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".L_x_0@4",
+                    "to": ".L_x_2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L_x_2",
+                    "to": ".L_x_2",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L_x_2",
+                    "to": ".L_x_1",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".L_x_1",
+                    "to": ".L_x_3",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L_x_1",
+                    "to": ".L_x_0@77",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".L_x_0@77",
+                    "to": ".L_x_3",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L_x_3",
+                    "to": ".L_x_4",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".L_x_3",
+                    "to": ".L_x_0@112",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": ".L_x_0@112",
+                    "to": ".L_x_4",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".L_x_4",
+                    "to": ".L_x_7",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L_x_4",
+                    "to": ".L_x_8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ".L_x_4",
+                    "to": ".L_x_9",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}
