@@ -268,12 +268,15 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 .compiler-bottom-bar {
     position: relative;
     z-index: 10;
-    container-type: inline-size;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.3rem;
     padding: 2px 6px;
+}
+
+.compiler-bottom-bar > * {
+    flex-shrink: 0;
 }
 
 .compiler-bottom-bar .btn.btn-light {
@@ -355,13 +358,6 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     height: 14px;
     background-color: var(--ce-border, var(--bs-border-color, #dee2e6));
     opacity: 0.75;
-}
-
-@container (max-width: 480px) {
-    .compile-stats,
-    .compile-info-divider {
-        display: none;
-    }
 }
 
 .compile-info {
