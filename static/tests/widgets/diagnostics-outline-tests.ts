@@ -30,7 +30,7 @@ import {DiagnosticsOutline, updateOutputButtonDiagnostics} from '../../widgets/d
 function createPanelHost() {
     const root = document.createElement('div');
     const panelEl = document.createElement('div');
-    panelEl.className = 'diagnostics-outline d-none';
+    panelEl.className = 'diagnostics-outline';
     root.appendChild(panelEl);
     document.body.appendChild(root);
     return {root, panelEl};
@@ -94,7 +94,7 @@ describe('updateOutputButtonDiagnostics', () => {
 });
 
 describe('DiagnosticsOutline widget', () => {
-    it('auto-shows docked panel on diagnostics, collapses/expands, filters by severity, and jumps on click', () => {
+    it('keeps docked panel visible when empty, collapses/expands, filters by severity, and jumps on click', () => {
         const {root, panelEl} = createPanelHost();
         const jumped: DiagnosticLocation[] = [];
         const highlighted: DiagnosticLocation[] = [];
@@ -107,8 +107,9 @@ describe('DiagnosticsOutline widget', () => {
             onResize,
         });
 
-        expect(outline.isVisible()).toBe(false);
-        expect(panelEl.classList.contains('d-none')).toBe(true);
+        expect(outline.isVisible()).toBe(true);
+        expect(panelEl.classList.contains('d-none')).toBe(false);
+        expect(panelEl.querySelector('.diagnostics-outline-empty')?.textContent).toBe('No diagnostics');
 
         const diagnostics: Diagnostic[] = [
             {
@@ -169,10 +170,11 @@ describe('DiagnosticsOutline widget', () => {
         expect(outline.getCounts()).toEqual({errors: 1, warnings: 2, notes: 0, total: 3});
         expect(panelEl.querySelectorAll('[data-cy="diag-outline-item"]')).toHaveLength(2);
 
-        // Clearing diagnostics hides the docked panel again
+        // Clearing diagnostics keeps the docked panel visible with its empty state (no layout jump)
         outline.clear();
-        expect(outline.isVisible()).toBe(false);
-        expect(panelEl.classList.contains('d-none')).toBe(true);
+        expect(outline.isVisible()).toBe(true);
+        expect(panelEl.classList.contains('d-none')).toBe(false);
+        expect(panelEl.querySelector('.diagnostics-outline-empty')?.textContent).toBe('No diagnostics');
         expect(onResize).toHaveBeenCalled();
 
         outline.dispose();

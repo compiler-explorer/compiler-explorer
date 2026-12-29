@@ -333,7 +333,7 @@ export class DiagnosticsOutline {
     }
 
     public isVisible(): boolean {
-        return !this.disposed && this.counts.total > 0;
+        return !this.disposed;
     }
 
     public isCollapsed(): boolean {
@@ -442,7 +442,7 @@ export class DiagnosticsOutline {
 
     private syncVisibilityAndCounts(): void {
         const {errors, warnings, notes, total} = this.counts;
-        this.panelEl.classList.toggle('d-none', total === 0);
+        this.panelEl.classList.remove('d-none');
 
         this.updateFilterLabel('all', 'All', total);
         this.updateFilterLabel('error', 'Errors', errors);
