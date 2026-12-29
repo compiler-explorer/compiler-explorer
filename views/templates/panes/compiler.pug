@@ -117,8 +117,7 @@ mixin newPaneButton(classId, text, title, icon)
       span.short-compiler-name.me-1(aria-hidden="true")
       button.btn.btn-sm.btn-light.full-compiler-name(data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
         span.fas.fa-info
-      span.compile-info.me-1(title="Compilation info" aria-label="Compilation information")
-      button.btn.btn-sm.btn-light.full-timing-info(data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show full timing information")
-        span.fas.fa-chart-bar
+      button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn.me-1(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
+        span.compile-info
       button.btn.btn-sm.btn-light.compiler-license(data-trigger="click" style="cursor: pointer;" role="button" aria-label="View compiler license")
         span Compiler License

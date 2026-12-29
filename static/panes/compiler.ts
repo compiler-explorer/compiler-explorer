@@ -929,7 +929,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.needsCompile = false;
         this.compileRequested = false;
-        this.compileInfoLabel.text(' - Compiling...');
+        this.compileInfoLabel.text('Compiling...');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
             compilerOptions: {
@@ -1122,7 +1122,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             onStatus: status => {
                 if (!isCurrent()) return;
                 const description = describeRequestStatus(status, executionStatusWording);
-                if (description) this.compileInfoLabel.text(` - ${description}`);
+                if (description) this.compileInfoLabel.text(description);
             },
         };
     }
@@ -1476,18 +1476,22 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         }
         let infoLabelText = '';
         if (cached) {
-            infoLabelText = ' - cached';
+            infoLabelText = 'cached';
         } else if (wasRealReply) {
-            infoLabelText = ' - ' + timeTaken + 'ms';
+            infoLabelText = timeTaken + 'ms';
         }
 
         if (result.asmSize) {
-            infoLabelText += ' (' + result.asmSize + 'B)';
+            infoLabelText += (infoLabelText ? ' ' : '') + '(' + result.asmSize + 'B)';
         }
 
         if (result.filteredCount && result.filteredCount > 0) {
             infoLabelText +=
-                ' ~' + result.filteredCount + (result.filteredCount === 1 ? ' line' : ' lines') + ' filtered';
+                (infoLabelText ? ' ' : '') +
+                '~' +
+                result.filteredCount +
+                (result.filteredCount === 1 ? ' line' : ' lines') +
+                ' filtered';
         }
 
         this.compileInfoLabel.text(infoLabelText);

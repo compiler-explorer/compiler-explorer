@@ -265,9 +265,22 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
 
+.compile-info-btn {
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
 .compile-info {
-    font-size: x-small;
-    font-style: italic;
+    font-size: 0.75rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.compile-info-btn:hover .compile-info,
+.compile-info-btn:focus-visible .compile-info {
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    text-decoration-style: solid;
 }
 
 .compile-time {
