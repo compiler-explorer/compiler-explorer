@@ -2018,6 +2018,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.optionsField.val(this.options);
 
         this.fullCompilerNameWrap = this.domRoot.find('.full-compiler-name-wrap');
+        if (this.compiler) {
+            this.fullCompilerNameWrap.attr('data-compiler-name', this.getCompilerName());
+        }
         this.setCompilerVersionPopover();
 
         this.topBar = this.domRoot.find('.top-bar');
