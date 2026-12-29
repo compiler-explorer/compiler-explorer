@@ -1013,6 +1013,18 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         previewFilter: null,
         monacoDisassembly: 'llvm-ir',
     },
+    roc: {
+        name: 'Roc',
+        monaco: 'coffeescript',
+        extensions: ['.roc'],
+        alias: [],
+        logoFilename: 'roc.svg',
+        logoFilenameDark: null,
+        formatter: 'rocfmt',
+        previewFilter: null,
+        monacoDisassembly: null,
+        digitSeparator: '_',
+    },
     ruby: {
         name: 'Ruby',
         monaco: 'rubyp',
