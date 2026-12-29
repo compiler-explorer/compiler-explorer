@@ -54,3 +54,19 @@ export abstract class BaseAssemblyDocumentationProvider {
         return null;
     }
 }
+
+/** Make a provider whose documentation is a single lookup of the opcode, usually in one of the generated files. */
+export function makeDocumentationProvider(
+    key: string,
+    getAsmOpcode: (opcode: string) => AssemblyInstructionInfo | undefined,
+) {
+    return class extends BaseAssemblyDocumentationProvider {
+        public static get key() {
+            return key;
+        }
+
+        public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
+            return getAsmOpcode(instruction) || null;
+        }
+    };
+}

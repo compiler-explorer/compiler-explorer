@@ -138,7 +138,9 @@ git tag --points-at origin/main | grep '^gh-'
 Confirm the build was uploaded: `ce admin exec -- ce --env staging builds list`.
 
 All `ce` commands run on the admin node through `ce admin exec -- ...`, using the local
-`/opt/compiler-explorer/infra/bin/ce`. Running there lets the deploy do its HTTP health checks.
+`/opt/compiler-explorer/infra/bin/ce`. Running there lets the deploy do its HTTP health checks. If your AWS user is an
+agent's (`<name>-agent`), use `ce admin run '<command>' --reason '<why>'` instead: infra's `docs/admin_run.md` has the
+rules.
 
 ## 6. Staging
 
@@ -157,7 +159,7 @@ ce admin exec -- ce --env staging blue-green deploy gh-xxxx --skip-confirmation
 ```
 
 If it fails with a bounce lock, stop and tell me; don't bypass it. If it fails on a hash mismatch, stop and tell me
-(the fix is a webpack hack-version bump, which is not a dependabot change).
+(files on the CDN never change, so the fix is to give the changed static file a new name, which is not a dependabot change).
 
 ### Verify staging
 
@@ -192,14 +194,10 @@ Then ask whether to deploy to prod. Don't continue without an explicit yes.
 
 ## 8. Prod
 
-Run discovery for prod first, so `--skip-confirmation` doesn't refuse the deploy over missing discovery:
+Never run discovery for prod. `--promote-discovery` copies the one staging used for the same build:
 
 ```bash
-gh workflow run -R compiler-explorer/infra 'Compiler discovery' \
-    -f environment=prod -f branch=main -f buildnumber=gh-xxxx
-gh run watch -R compiler-explorer/infra <run-id>
-
-ce admin exec -- ce --env prod blue-green deploy gh-xxxx --skip-confirmation --no-notify
+ce admin exec -- ce --env prod blue-green deploy gh-xxxx --skip-confirmation --promote-discovery --no-notify
 ```
 
 Always pass `--no-notify`: dependabot PRs don't get "now live" comments.
@@ -208,6 +206,6 @@ Afterwards, run a smoke compile against https://godbolt.org and check `ce admin 
 If prod misbehaves, roll back right away (`ce admin exec -- ce --env prod blue-green rollback --skip-confirmation`)
 and tell me.
 
-Once prod is live, clean up staging: `ce admin exec -- ce --env staging blue-green cleanup --skip-confirmation`.
+Once prod is live, shut staging down: `ce admin exec -- ce --env staging blue-green shutdown --skip-confirmation`.
 Leave prod's old colour up for rollback, and remind me to run `ce --env prod blue-green cleanup` once it's
 proven stable.

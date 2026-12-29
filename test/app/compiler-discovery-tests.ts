@@ -63,7 +63,7 @@ describe('compiler-discovery module', () => {
     });
 
     it('should load prediscovered compilers', async () => {
-        vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify(mockCompilers));
+        vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify({compilers: mockCompilers, sharedValues: []}));
 
         const mockCompilerFinder = {
             loadPrediscovered: vi.fn().mockResolvedValue(mockCompilers),
@@ -77,7 +77,7 @@ describe('compiler-discovery module', () => {
     });
 
     it('should throw an error if no compilers are loaded from prediscovered file', async () => {
-        vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify(mockCompilers));
+        vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify({compilers: mockCompilers, sharedValues: []}));
 
         const mockCompilerFinder = {
             loadPrediscovered: vi.fn().mockResolvedValue([]),
@@ -192,12 +192,43 @@ describe('compiler-discovery module', () => {
             },
         ];
 
-        expect(fs.writeFile).toHaveBeenCalledWith('/save/path.json', JSON.stringify(expectedCompilers));
+        expect(fs.writeFile).toHaveBeenCalledWith(
+            '/save/path.json',
+            JSON.stringify({compilers: expectedCompilers, sharedValues: []}),
+        );
         expect(process.exit).toHaveBeenCalledWith(0);
     });
 
-    it('should discover compilers from prediscovered file', async () => {
+    it('should write repeated overrides and runtime tools once and restore them on load', async () => {
+        const stdver = {type: 'options', name: 'stdver', values: [{name: 'c++20', value: 'c++20'}]};
+        const arch = {type: 'options', name: 'arch', values: [{name: 'x86-64', value: 'x86-64'}]};
+        const heaptrack = {name: 'heaptrack', possibleOptions: []};
+        const tool = {id: 'ldd', tool: {exe: '/usr/bin/ldd'}};
+        const compilers = [
+            {id: 'a', possibleOverrides: [arch, stdver], possibleRuntimeTools: [heaptrack], tools: {ldd: tool}},
+            {id: 'b', possibleOverrides: [{...stdver}], possibleRuntimeTools: [{...heaptrack}], tools: {}},
+            {id: 'c', possibleOverrides: [], remote: {target: 'there'}, tools: {ldd: tool}},
+        ];
+
+        await handleDiscoveryOnlyMode('/save/path.json', compilers as any, {} as CompilerFinder);
+        const saved = vi.mocked(fs.writeFile).mock.lastCall![1] as string;
+        expect(JSON.parse(saved).sharedValues).toEqual([arch, stdver, heaptrack]);
+
+        vi.mocked(fs.readFile).mockResolvedValue(saved);
+        const finder = {loadPrediscovered: vi.fn(async loaded => loaded)} as unknown as CompilerFinder;
+        const loaded = await loadPrediscoveredCompilers('/save/path.json', finder);
+        expect(loaded).toEqual([{...compilers[0], tools: {ldd: {}}}, compilers[1], compilers[2]]);
+    });
+
+    it('should ask for a new discovery when given a file in the old format', async () => {
         vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify(mockCompilers));
+        await expect(loadPrediscoveredCompilers('/test/path.json', {} as CompilerFinder)).rejects.toThrow(
+            'run discovery again',
+        );
+    });
+
+    it('should discover compilers from prediscovered file', async () => {
+        vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify({compilers: mockCompilers, sharedValues: []}));
 
         const mockCompilerFinder = {
             loadPrediscovered: vi.fn().mockResolvedValue(mockCompilers),

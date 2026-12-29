@@ -28,7 +28,7 @@ import {BaseTool} from './base-tool.js';
 
 export class MiriTool extends BaseTool {
     static get key() {
-        return 'miri-tool';
+        return ['miri-tool', 'co2miri-tool'];
     }
 
     override parseOutput(lines: string, inputFilename?: string, pathPrefix?: string): ResultLine[] {

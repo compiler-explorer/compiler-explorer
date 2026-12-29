@@ -337,8 +337,7 @@ export class Dex2OatCompiler extends BaseCompiler {
     }
 
     private async generateDefaultProfile(d8DirPath: string, profilePath: string): Promise<void> {
-        const files = await fs.readdir(d8DirPath);
-        const smaliFiles = files.filter(f => f.endsWith('.smali'));
+        const smaliFiles = await D8Compiler.findSmaliFiles(d8DirPath);
         const profileLines: string[] = [];
         for (const smaliFile of smaliFiles) {
             let rawSmaliText: string;
@@ -714,8 +713,7 @@ export class Dex2OatCompiler extends BaseCompiler {
 
             const dexPcsToLines: Record<string, Record<number, number>> = {};
             try {
-                const files = await fs.readdir(cwd);
-                const smaliFiles = files.filter(f => f.endsWith('.smali'));
+                const smaliFiles = await D8Compiler.findSmaliFiles(cwd);
                 for (const smaliFile of smaliFiles) {
                     const rawSmaliText = await utils.readOutputFile(
                         path.join(cwd, smaliFile),

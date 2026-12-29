@@ -24,27 +24,20 @@
 
 import path from 'node:path';
 
-import type {ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
-import {logger} from '../logger.js';
-import {SPIRVAsmParser} from '../parsers/asm-parser-spirv.js';
-import * as utils from '../utils.js';
+import {CompilationEnvironment} from '../compilation-env.js';
+import {AsmParser} from '../parsers/asm-parser.js';
+import {BaseSPIRVCompiler} from './spirv-base.js';
 
-export class SlangCompiler extends BaseCompiler {
-    protected disassemblerPath: string;
-    protected spirvAsm: SPIRVAsmParser;
-
+export class SlangCompiler extends BaseSPIRVCompiler {
     static get key() {
         return 'slang';
     }
 
-    constructor(info: any, env: any) {
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
-
-        this.spirvAsm = new SPIRVAsmParser(this.compilerProps);
-
-        this.disassemblerPath = this.compilerProps<string>('disassemblerPath');
+        this.asm = new AsmParser(this.compilerProps);
     }
 
     getTarget(options?: string[]) {
@@ -57,64 +50,15 @@ export class SlangCompiler extends BaseCompiler {
         return 'spirv'; // no target found, slang default to 'spirv'
     }
 
-    getPrimaryOutputFilename(dirPath: string, outputFilebase: string, target: string) {
-        if (target === 'spirv') {
-            return path.join(dirPath, `${outputFilebase}.spv`);
-        }
-        // If there is no intermediate file needed, can use file output
-        return this.getOutputFilename(dirPath, outputFilebase);
-    }
-
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string, userOptions?: string[]) {
-        const sourceDir = path.dirname(outputFilename);
-        const target = this.getTarget(userOptions);
-        const spvBinFilename = this.getPrimaryOutputFilename(sourceDir, this.outputFilebase, target);
-        return ['-o', spvBinFilename, '-gminimal']; // -g provides debug info
-    }
-
-    override getOutputFilename(dirPath: string, outputFilebase: string) {
-        return path.join(dirPath, `${outputFilebase}.spvasm`);
-    }
-
-    override async runCompiler(
-        compiler: string,
-        options: string[],
-        inputFilename: string,
-        execOptions: ExecutionOptions & {env: Record<string, string>},
-    ) {
-        const sourceDir = path.dirname(inputFilename);
-        const target = this.getTarget(options);
-        const slangOutputFilename = this.getPrimaryOutputFilename(sourceDir, this.outputFilebase, target);
-
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-        execOptions.customCwd = path.dirname(inputFilename);
-
-        const slangOutput = await this.exec(compiler, options, execOptions);
-        const result = this.transformToCompilationResult(slangOutput, inputFilename);
-
-        if (slangOutput.code !== 0 || !(await utils.fileExists(slangOutputFilename))) {
-            return result;
-        }
-
-        // While slang does have a way to dump spirv assembly, using spirv-dis will make the SPIR-V we
-        // display unified with other things that produce SPIR-V
-        if (target === 'spirv') {
-            const spvasmFilename = this.getOutputFilename(sourceDir, this.outputFilebase);
-            const disassemblerFlags = [slangOutputFilename, '-o', spvasmFilename, '--comment'];
-
-            const spvasmOutput = await this.exec(this.disassemblerPath, disassemblerFlags, execOptions);
-            if (spvasmOutput.code !== 0) {
-                logger.error('SPIR-V binary to text failed', spvasmOutput);
-            }
-
-            result.stdout = result.stdout.concat(utils.parseOutput(spvasmOutput.stdout));
-            result.stderr = result.stderr.concat(utils.parseOutput(spvasmOutput.stderr));
-            result.languageId = 'spirv';
-        }
-
-        return result;
+        const dirPath = path.dirname(outputFilename);
+        // While slang does have a way to dump spirv assembly, using spirv-dis will make the SPIR-V we display unified
+        // with other things that produce SPIR-V. Any other target is text, so goes straight to the output file.
+        const slangOutputFilename =
+            this.getTarget(userOptions) === 'spirv'
+                ? this.getSpirvFilename(dirPath)
+                : this.getOutputFilename(dirPath, this.outputFilebase);
+        return ['-o', slangOutputFilename, '-gminimal']; // -g provides debug info
     }
 
     // slangc defaults to SPIR-V as a target, but has many target it can output

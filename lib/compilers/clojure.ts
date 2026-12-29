@@ -33,7 +33,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import * as utils from '../utils.js';
-import {ClojureParser} from './argument-parsers.js';
+import {BaseParser} from './argument-parsers.js';
 import {JavaCompiler} from './java.js';
 
 export class ClojureCompiler extends JavaCompiler {
@@ -90,7 +90,7 @@ export class ClojureCompiler extends JavaCompiler {
     }
 
     override getArgumentParserClass() {
-        return ClojureParser;
+        return BaseParser;
     }
 
     override async readdir(dirPath: string): Promise<string[]> {
@@ -98,15 +98,35 @@ export class ClojureCompiler extends JavaCompiler {
         return fs.readdir(dirPath, {recursive: true});
     }
 
+    // Clojure's own jars, as resolved by its command line tool
+    async getClojureRuntimeClasspath(compiler: string, execOptions: ExecutionOptionsWithEnv): Promise<string> {
+        const pathOption = ['-Sdeps', this.defaultDeps, '-Spath'];
+        const output = await this.exec(compiler, pathOption, execOptions);
+        return output.stdout.trim();
+    }
+
     async getClojureClasspathArgument(
         dirPath: string,
         compiler: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<string[]> {
-        const pathOption = ['-Sdeps', this.defaultDeps, '-Spath'];
-        const output = await this.exec(compiler, pathOption, execOptions);
-        const cp = dirPath + ':' + output.stdout.trim();
+        const cp = dirPath + ':' + (await this.getClojureRuntimeClasspath(compiler, execOptions));
         return ['-Scp', cp];
+    }
+
+    // The same as Scala and Kotlin: with Java's 256K, a plain recursive function overflows before 1000 calls
+    override getExecutionThreadStackSize(): string {
+        return '512K';
+    }
+
+    override async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
+        const execOptions = this.getDefaultExecOptions();
+        execOptions.customCwd = dirPath;
+        execOptions.env.CLJ_CACHE = dirPath;
+        const runtimeClasspath = await this.getClojureRuntimeClasspath(this.compiler.exe, execOptions);
+        // Clojure compiles into "classes" below dirPath, which is the program's working directory. A relative path
+        // also works when a sandbox remaps dirPath.
+        return ['-cp', `classes:${runtimeClasspath}`, await this.getMainClassName(dirPath), ...programArgs];
     }
 
     override async runCompiler(
@@ -116,9 +136,6 @@ export class ClojureCompiler extends JavaCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         if (!execOptions.customCwd) {
             execOptions.customCwd = path.dirname(inputFilename);
         }

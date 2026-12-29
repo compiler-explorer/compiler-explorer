@@ -59,7 +59,7 @@ export class Win32Demangler extends CppDemangler {
         //   - 0x20000 : Disable expansion of __ptr64 keyword
         this.flags = '0x28090';
         this.allDecoratedLabels = /\?[$?@A-Z_a-z][\w$<>?@]*/g;
-        this.allDecoratedLabelsWithQuotes = /"\?[$?@A-Z_a-z][\w$<>?@]*"/;
+        this.allDecoratedLabelsWithQuotes = /"\?[$?@A-Z_a-z][\w$<>?@]*"/g;
 
         // this is true for clang output on windows
         // we set this to true if we see it, and false if we don't

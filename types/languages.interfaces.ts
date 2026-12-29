@@ -29,6 +29,7 @@ export type LanguageKey =
     | 'android-java'
     | 'android-kotlin'
     | 'assembly'
+    | 'blood'
     | 'c'
     | 'c++'
     | 'c3'

@@ -472,7 +472,7 @@ const FIXTURES: Record<string, object> = {
         ['BM_Chase/134217728', 69.5, [44201439, 7366906, 21364029, 9576978, 3683]],
     ]),
 };
-for (const reason of ['not-counted', 'unmatched', 'interleaved', 'failed']) {
+for (const reason of ['not-counted', 'no-timings', 'failed']) {
     FIXTURES[`run-${reason}`] = benchmarkJson([['BM_Sort', 18400]], {unavailable: reason});
 }
 
@@ -566,8 +566,10 @@ describe('Hardware counters in benchmark results', () => {
 
     it.each([
         ['not-counted', "No hardware counters for this run: the CPU's counters were not available."],
-        ['unmatched', "Hardware counters could not be matched to this run's benchmarks."],
-        ['interleaved', "Hardware counters can't be split between benchmarks when random interleaving is on."],
+        [
+            'no-timings',
+            'No hardware counters for this run: either it stopped early, or this Google Benchmark version does not support them.',
+        ],
         ['failed', 'Hardware counters could not be read for this run.'],
     ])('says in one note, with no cells, that a run is %s', (reason, note) => {
         const parsed = parseBenchmarkJson(fixture(`run-${reason}`))!;

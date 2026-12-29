@@ -22,95 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
+import {TextView, TextViewDescription} from './text-view.js';
 
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
-import {HaskellStgState} from './haskellstg-view.interfaces.js';
-import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
-
-export class HaskellStg extends MonacoPane<monaco.editor.IStandaloneCodeEditor, HaskellStgState> {
-    override initialize(state: HaskellStgState & MonacoPaneState): void {
-        super.initialize(state);
-        if (state.haskellStgOutput) {
-            this.showHaskellStgResults(state.haskellStgOutput);
-        }
-    }
-
-    override getInitialHTML(): string {
-        return $('#haskellStg').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'haskell',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'GHC STG Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'GHC STG Viewer';
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('haskellStgViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.haskellStgOutput) {
-            this.showHaskellStgResults(result.haskellStgOutput);
-        } else if (compiler.supportsHaskellStgView) {
-            this.showHaskellStgResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsHaskellStgView) {
-                this.showHaskellStgResults([{text: '<GHC STG output is not supported for this compiler>'}]);
-            }
-        }
-    }
-
-    showHaskellStgResults(result: Record<'text', string>[]): void {
-        this.editor.getModel()?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No GHC STG generated>');
-
-        this.restoreSelectionOnFirstResults();
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('haskellStgViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
-    }
+export class HaskellStg extends TextView {
+    protected override readonly description: TextViewDescription = {
+        name: 'haskellStg',
+        title: 'GHC STG',
+        templateId: 'haskellStg',
+        language: 'haskell',
+        supportedBy: 'supportsHaskellStgView',
+    };
 }

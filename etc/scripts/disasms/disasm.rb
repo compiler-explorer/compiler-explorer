@@ -26,13 +26,14 @@ require 'optparse'
 
 options = {}
 OptionParser.new do |opts|
-  opts.banner = "Usage: disasm.rb [options]"
+  opts.banner = "Usage: disasm.rb [options] FILE"
 
-  opts.on("-i", "--inputfile FILE", "Use FILE as input") { |v| options[:inputfile] = v }
   opts.on("-o", "--outputfile FILE", "Use FILE as output") { |v| options[:outputfile] = v }
   opts.on("-n", "--fname NAME", "Use NAME as input file name") { |v| options[:fname] = v }
+  opts.on("--dump WHAT", ["-optimize"], "Compile without optimizations, like ruby --dump=insns,-optimize") { options[:compile_option] = false }
 end.parse!
 
-src = File.read(options[:inputfile])
-insns = RubyVM::InstructionSequence.compile(src, options[:fname] || options[:inputfile], options[:inputfile], 1)
+inputfile = ARGV.fetch(0)
+src = File.read(inputfile)
+insns = RubyVM::InstructionSequence.compile(src, options[:fname] || inputfile, inputfile, 1, options[:compile_option])
 File.write(options[:outputfile], insns.disassemble)

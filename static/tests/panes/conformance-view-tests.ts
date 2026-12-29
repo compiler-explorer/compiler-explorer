@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import {describe, expect, it, vi} from 'vitest';
 
 import {Conformance} from '../../panes/conformance-view.js';
@@ -77,5 +78,32 @@ describe('Conformance view libraries', () => {
         });
         await view.initLibraries({} as any);
         expect(LibsWidget).toHaveBeenCalledWith('c++', 'g162', undefined, {}, expect.any(Function), null);
+    });
+});
+
+describe('Conformance view compilation', () => {
+    it('shows why a request failed in the output button title', async () => {
+        const view = Object.create(Conformance.prototype) as Conformance;
+        const saveState = vi.fn();
+        const parent = $('<div><button class="compiler-out d-none"></button></div>');
+        Object.assign(view, {
+            hub: {getEditorById: () => undefined},
+            compilerInfo: {editorId: 1},
+            compilerService: {submit: () => Promise.reject(new Error('Request failed: gateway timeout'))},
+            expandToFiles: async () => ({source: '', files: []}),
+            saveState,
+        });
+
+        view.compileChild({
+            parent,
+            picker: {lastCompilerId: 'g162'},
+            optionsField: $('<input>'),
+            compilationOptions: {displaySpinner: vi.fn(), processResult: vi.fn()},
+        } as any);
+
+        await vi.waitFor(() => expect(saveState).toHaveBeenCalled());
+        const outputButton = parent.find('.compiler-out');
+        expect(outputButton.hasClass('d-none')).toBe(false);
+        expect(outputButton.prop('title')).toBe('Request failed: gateway timeout');
     });
 });

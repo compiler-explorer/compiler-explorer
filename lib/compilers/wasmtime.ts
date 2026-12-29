@@ -24,11 +24,19 @@
 
 import path from 'node:path';
 
+import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import type {CompilationEnvironment} from '../compilation-env.js';
+import {WasmtimeAsmParser} from '../parsers/asm-parser-wasmtime.js';
 import {WasmtimeParser} from './argument-parsers.js';
 
 export class WasmtimeCompiler extends BaseCompiler {
+    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(info, env);
+        this.asm = new WasmtimeAsmParser(this.compilerProps);
+    }
+
     static get key() {
         return 'wasmtime';
     }

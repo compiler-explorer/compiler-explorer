@@ -68,10 +68,6 @@ export class SwiftCompiler extends BaseCompiler {
         return SwiftParser;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override couldSupportASTDump() {
         return true;
     }
