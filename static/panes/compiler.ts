@@ -228,6 +228,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private benchmarkButton: JQuery<HTMLButtonElement>;
     private libsButton: JQuery<HTMLButtonElement>;
     private compileInfoLabel: JQuery<HTMLElement>;
+    private compileStatsLabel?: JQuery<HTMLElement>;
     private compileClearCache: JQuery<HTMLElement>;
     private outputBtn: JQuery<HTMLButtonElement>;
     private outputTextCount: JQuery<HTMLElement>;
@@ -930,6 +931,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.needsCompile = false;
         this.compileRequested = false;
         this.compileInfoLabel.text('Compiling...');
+        this.compileStatsLabel?.text('');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
             compilerOptions: {
@@ -1484,20 +1486,18 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             infoLabelText = timeTaken + 'ms';
         }
 
+        const statsParts: string[] = [];
         if (result.asmSize) {
-            infoLabelText += (infoLabelText ? ' ' : '') + '(' + result.asmSize + 'B)';
+            statsParts.push('(' + result.asmSize + 'B)');
         }
-
         if (result.filteredCount && result.filteredCount > 0) {
-            infoLabelText +=
-                (infoLabelText ? ' ' : '') +
-                '~' +
-                result.filteredCount +
-                (result.filteredCount === 1 ? ' line' : ' lines') +
-                ' filtered';
+            statsParts.push(
+                '~' + result.filteredCount + (result.filteredCount === 1 ? ' line' : ' lines') + ' filtered',
+            );
         }
 
         this.compileInfoLabel.text(infoLabelText);
+        this.compileStatsLabel?.text(statsParts.join(' '));
         // Resize in case the compile info wraps the bottom bar onto another line
         this.resize();
 
@@ -1975,6 +1975,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.libsButton = this.domRoot.find('.btn.show-libs');
 
         this.compileInfoLabel = this.domRoot.find('.compile-info');
+        this.compileStatsLabel = this.domRoot.find('.compile-stats');
         this.compileClearCache = this.domRoot.find('.clear-cache');
 
         this.outputBtn = this.domRoot.find('.output-btn');

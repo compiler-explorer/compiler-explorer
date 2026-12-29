@@ -85,7 +85,7 @@ mixin newPaneButton(classId, text, title, icon)
         span.hideable Add tool...
       .dropdown-menu.dropdown-menu-end.new-tool-dropdown
   .monaco-placeholder
-  .bottom-bar.bg-light
+  .bottom-bar.compiler-bottom-bar.bg-light
     if !embedded
       .btn-group.btn-group-sm
         .input-group
@@ -119,7 +119,9 @@ mixin newPaneButton(classId, text, title, icon)
       span.short-compiler-name.me-1(aria-hidden="true")
       button.btn.btn-sm.btn-light.full-compiler-name(data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
         span.fas.fa-info
-      button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn.me-1(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
-        span.compile-info
       button.btn.btn-sm.btn-light.compiler-license(data-trigger="click" style="cursor: pointer;" role="button" aria-label="View compiler license")
         span Compiler License
+      .compile-info-group.ms-auto
+        span.compile-stats(aria-label="Compilation statistics")
+        button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
+          span.compile-info

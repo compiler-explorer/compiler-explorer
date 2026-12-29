@@ -265,6 +265,26 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
 
+.compiler-bottom-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    padding-right: 0.25rem;
+}
+
+.compile-info-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.compile-stats {
+    font-size: 0.75rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    font-variant-numeric: tabular-nums;
+}
+
 .compile-info-btn {
     cursor: pointer;
     font-variant-numeric: tabular-nums;
