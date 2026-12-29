@@ -558,8 +558,10 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .short-compiler-name {
-    font-size: 12px;
+    font-size: 0.875rem;
+    font-weight: 400;
     padding-left: 3px;
+    vertical-align: middle;
 }
 
 .header-fontscale {

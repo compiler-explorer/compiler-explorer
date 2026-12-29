@@ -4,7 +4,7 @@
 .output-btn .output-diag-counts {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.2rem;
     margin-left: 0.35rem;
     font-variant-numeric: tabular-nums;
 }
@@ -12,8 +12,12 @@
 .output-btn .diag-count-group {
     display: inline-flex;
     align-items: center;
-    gap: 0.2rem;
+    gap: 0.15rem;
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+}
+
+.output-btn .output-diag-counts .fas {
+    font-size: 0.78em;
 }
 
 .output-btn.has-errors .diag-count-errors {
@@ -214,6 +218,7 @@
 .diag-severity-icon {
     flex-shrink: 0;
     width: 0.9rem;
+    font-size: 0.85em;
     text-align: center;
 }
 
