@@ -1,0 +1,265 @@
+{
+  "asm": [
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .arch armv8-a",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .file   "ext.cpp"",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .text",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .align  2",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .global run(ns::Base*, int)",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .type   run(ns::Base*, int), %function",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "run(ns::Base*, int):",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_startproc",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        stp     x29, x30, [sp, -16]!",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_def_cfa_offset 16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_offset 29, -16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_offset 30, -8",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        mov     x29, sp",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        adrp    x3, :got:ns::counter;ldr    x3, [x3, :got_lo12:ns::counter]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ldr     w2, [x3]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        add     w2, w2, w1",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        str     w2, [x3]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ldr     x2, [x0]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ldr     x2, [x2]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        blr     x2",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        bl      ns::bump(int)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ldp     x29, x30, [sp], 16",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_restore 30",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_restore 29",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_def_cfa_offset 0",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ret",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_endproc",
+    },
+    {
+      "labels": [
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 36,
+            "startCol": 17,
+          },
+        },
+        {
+          "name": "run(ns::Base*, int)",
+          "range": {
+            "endCol": 59,
+            "startCol": 40,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .size   run(ns::Base*, int), .-run(ns::Base*, int)",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .align  2",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .global addr()",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .type   addr(), %function",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "addr():",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_startproc",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        adrp    x0, :got:ns::counter;ldr    x0, [x0, :got_lo12:ns::counter]",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        ret",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .cfi_endproc",
+    },
+    {
+      "labels": [
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 23,
+            "startCol": 17,
+          },
+        },
+        {
+          "name": "addr()",
+          "range": {
+            "endCol": 33,
+            "startCol": 27,
+          },
+        },
+      ],
+      "source": null,
+      "text": "        .size   addr(), .-addr()",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .ident  "GCC: (GNU) 14.4.0"",
+    },
+    {
+      "labels": [],
+      "source": null,
+      "text": "        .section        .note.GNU-stack,"",@progbits",
+    },
+  ],
+  "labelDefinitions": {
+    "addr()": 32,
+    "run(ns::Base*, int)": 7,
+  },
+}
