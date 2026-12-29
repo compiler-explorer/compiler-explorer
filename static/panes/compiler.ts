@@ -1508,7 +1508,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         if (result.filteredCount && result.filteredCount > 0) {
             const noun = result.filteredCount === 1 ? 'line' : 'lines';
             this.compileStatFiltered
-                ?.text(`${result.filteredCount} hidden`)
+                ?.text(`${result.filteredCount} ${noun} hidden`)
                 .attr('title', `~${result.filteredCount} assembly ${noun} hidden by active filters`);
         } else {
             this.compileStatFiltered?.text('').removeAttr('title');
