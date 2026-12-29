@@ -1750,10 +1750,16 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
                           )
                         : undefined;
 
+                const source =
+                    diag.source &&
+                    diag.source !== defaultSourcePane &&
+                    !defaultSourcePane.startsWith(`${diag.source} #`)
+                        ? `${diag.source} (${defaultSourcePane})`
+                        : defaultSourcePane;
                 const marker: monaco.editor.IMarkerData = {
                     severity: markerSeverity(diag.severity),
                     message: diag.message,
-                    source: diag.source ? `${diag.source} (${defaultSourcePane})` : defaultSourcePane,
+                    source,
                     startLineNumber: lineBegin,
                     startColumn: colBegin,
                     endLineNumber: lineEnd,

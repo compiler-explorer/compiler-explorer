@@ -229,6 +229,34 @@ describe('Editor diagnostics', () => {
         expect(fixes).toHaveLength(1);
         expect(fixes[0].title).toBe('Remove variable');
     });
+
+    it('does not repeat the compiler name in Monaco marker source when diag.source matches defaultSourcePane', () => {
+        const view = pane(1);
+        Object.assign(view, {
+            editor: {getModel: () => ({uri: monaco.Uri.parse('inmemory://example.cpp')})},
+        });
+        const {widgets} = view.collectDiagnosticWidgets(
+            [
+                {
+                    severity: DiagnosticSeverity.Error,
+                    message: "expected '}'",
+                    location: {file: 'example.cpp', line: 3, column: 22},
+                    source: 'g++ default',
+                    origin: 'problem-matcher',
+                },
+                {
+                    severity: DiagnosticSeverity.Warning,
+                    message: 'clang-tidy warning',
+                    location: {file: 'example.cpp', line: 4, column: 1},
+                    source: 'clang-tidy',
+                    origin: 'problem-matcher',
+                },
+            ],
+            'g++ default #1',
+        );
+
+        expect(widgets.map(w => w.source)).toEqual(['g++ default #1', 'clang-tidy (g++ default #1)']);
+    });
 });
 
 describe('vim indentation', () => {
