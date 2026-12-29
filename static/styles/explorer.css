@@ -310,6 +310,24 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     color: var(--ce-text, var(--bs-body-color, #212529));
 }
 
+.compiler-bottom-bar .output-label,
+.compiler-bottom-bar .compile-info,
+.compiler-bottom-bar .compiler-license > span {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    text-underline-offset: 3px;
+}
+
+.compiler-bottom-bar .btn.btn-light:hover .output-label,
+.compiler-bottom-bar .btn.btn-light:focus-visible .output-label,
+.compiler-bottom-bar .btn.btn-light:hover .compile-info,
+.compiler-bottom-bar .btn.btn-light:focus-visible .compile-info,
+.compiler-bottom-bar .btn.btn-light:hover.compiler-license > span,
+.compiler-bottom-bar .btn.btn-light:focus-visible.compiler-license > span {
+    text-decoration-style: solid;
+    text-decoration-color: currentColor;
+}
+
 .compile-info-group {
     display: inline-flex;
     align-items: center;
