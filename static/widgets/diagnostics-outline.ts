@@ -529,13 +529,6 @@ export class DiagnosticsOutline {
             row.appendChild(fixBadge);
         }
 
-        if (diag.source) {
-            const sourceEl = document.createElement('span');
-            sourceEl.className = 'diag-source-badge';
-            sourceEl.textContent = diag.source;
-            row.appendChild(sourceEl);
-        }
-
         wrapper.appendChild(row);
 
         if (diag.related && diag.related.length > 0) {

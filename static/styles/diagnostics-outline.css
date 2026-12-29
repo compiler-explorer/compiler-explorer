@@ -230,8 +230,7 @@
 }
 
 .diag-code-badge,
-.diag-fix-badge,
-.diag-source-badge {
+.diag-fix-badge {
     flex-shrink: 0;
     font-size: 0.7rem;
     padding: 0 0.35rem;
