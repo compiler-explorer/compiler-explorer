@@ -25,14 +25,13 @@
 import {describe, expect, it} from 'vitest';
 
 import {WasmtimeCompiler} from '../../lib/compilers/index.js';
-import {AsmParser} from '../../lib/parsers/asm-parser.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from '../utils.js';
 
 describe('Wasmtime disassembly', () => {
     function disassembly(objdump: string) {
         const env = makeCompilationEnvironment({languages: {wasm: {id: 'wasm'}}});
         const compiler = new WasmtimeCompiler(makeFakeCompilerInfo({lang: 'wasm', remote: {} as any}), env);
-        const {asm} = new AsmParser().process(compiler.postProcessObjdumpOutput(objdump), {binary: true});
+        const {asm} = compiler['asm'].process(objdump, {binary: true});
         return asm.map(({text}) => text.trim().replace(/\s+/g, ' '));
     }
 
@@ -70,6 +69,24 @@ Disassembly of section .text:
             'push rbp',
             'mov rbp, rsp',
         ]);
+    });
+
+    it('hides the padding in AT&T syntax', () => {
+        const objdump = `
+a-x86_64.cwasm:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000000000 <wasm[0]::function[0]>:
+       8: c3                           	retq
+		...
+      1d: 00 00                        	addb	%al, (%rax)
+      1f: 00 55 48                     	addb	%dl, 0x48(%rbp)
+
+0000000000000020 <wasm[0]::function[1]>:
+      20: 55                           	pushq	%rbp
+`;
+        expect(disassembly(objdump)).toEqual(['wasm[0]::function[0]:', 'retq', 'wasm[0]::function[1]:', 'pushq %rbp']);
     });
 
     it('keeps an AArch64 trap at the end of a function', () => {

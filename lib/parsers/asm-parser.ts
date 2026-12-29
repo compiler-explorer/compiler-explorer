@@ -630,6 +630,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return !this.binaryHideFuncRe.test(func);
     }
 
+    // Called when a function ends because the next one starts at `nextFunction`, for subclasses to override
+    protected removePadding(_asm: ParsedAsmResultLine[], _nextFunction: number) {}
+
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
         const asm: ParsedAsmResultLine[] = [];
@@ -716,6 +719,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 // labels inside a function (RISC-V keeps `.Lpcrel_hi*` in the symbol table), not new functions.
                 if (!func.startsWith('.L')) {
                     source = null;
+                    this.removePadding(asm, Number.parseInt(match[1], 16));
                     removeFunctionIfLibrary();
                     functionStart = asm.length;
                     functionLabels = [];
