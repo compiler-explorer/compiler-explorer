@@ -201,7 +201,8 @@ export class MavenBuildSystem extends BaseBuildSystem {
         // Spelled as the build will see it: /app under a sandbox, the real path without one. Ours goes first so
         // that anything the user set through an environment override wins, the JVM taking the last of a duplicate.
         const jansiTmpdir = `-Djansi.tmpdir=${path.join(maybeRemapJailedDir(ctx.dirPath), JANSI_DIR)}`;
-        execParams.env.MAVEN_OPTS = [jansiTmpdir, execParams.env.MAVEN_OPTS].filter(Boolean).join(' ');
+        const jvmFlags = utils.jdk10RuntimeWorkaroundFlags(compiler.lang?.id, compiler.compiler.semver);
+        execParams.env.MAVEN_OPTS = [jansiTmpdir, ...jvmFlags, execParams.env.MAVEN_OPTS].filter(Boolean).join(' ');
 
         return execParams;
     }
