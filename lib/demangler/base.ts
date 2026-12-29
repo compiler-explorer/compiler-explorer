@@ -148,7 +148,9 @@ export class BaseDemangler extends AsmRegex {
                 }
             }
 
-            if (!labelMatch && this.instructionLine.test(line)) {
+            // Most lines have no mangled name, and a plain search is much cheaper than the regexes.
+            const mayHaveMangledName = line.includes('_Z') || line.includes('_R');
+            if (!labelMatch && mayHaveMangledName && this.instructionLine.test(line)) {
                 for (const [, symbol] of line.matchAll(this.mangledOperandDef)) this.othersymbols.add(symbol);
             }
         }
