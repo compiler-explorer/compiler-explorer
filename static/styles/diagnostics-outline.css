@@ -76,6 +76,10 @@
     font-size: 0.8125rem;
 }
 
+.diagnostics-outline:not(.is-collapsed) {
+    min-height: min(140px, 40%);
+}
+
 .diagnostics-outline-header {
     display: flex;
     align-items: center;
