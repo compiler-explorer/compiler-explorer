@@ -452,19 +452,6 @@ export class ClientStateSession {
     findOrCreateCompiler(id: number) {
         return findOrCreateCompiler(this.compilers, id);
     }
-
-    countNumberOfSpecialOutputsAndTools() {
-        let count = 0;
-
-        if (this.conformanceview) count++;
-
-        for (const compiler of this.compilers) {
-            count += compiler.specialoutputs.length;
-            if (compiler.tools) count += compiler.tools.length;
-        }
-
-        return count;
-    }
 }
 
 export type ClientStateJson = {

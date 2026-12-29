@@ -28,36 +28,7 @@ import {
     Pass,
 } from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {assert} from '../assert.js';
-
-// Helper function to extract pass name from header
-function extractPassName(header: string): string {
-    if (header.startsWith('IR Dump Before ')) {
-        return header.slice('IR Dump Before '.length);
-    }
-
-    if (header.startsWith('IR Dump After ')) {
-        let passName = header.slice('IR Dump After '.length);
-        // Handle invalidated passes
-        if (passName.endsWith(' (invalidated)')) {
-            passName = passName.slice(0, passName.length - ' (invalidated)'.length);
-        }
-        return passName;
-    }
-    assert(false, 'Unexpected pass header', header);
-}
-
-// Ir Dump for a pass with raw lines
-type PassDump = {
-    header: string;
-    lines: ResultLine[];
-};
-
-// Ir Dump for a pass with raw lines broken into affected functions
-type SplitPassDump = {
-    header: string;
-    functions: Record<string, ResultLine[]>;
-};
+import {addDumpLine, makePass, type PassDump, parseIrDumpHeader, withoutInvalidated} from './pass-dump.js';
 
 export class MlirPassDumpParser {
     locationDefine: RegExp;
@@ -82,214 +53,67 @@ export class MlirPassDumpParser {
 
     breakdownOutputIntoPassDumps(ir: ResultLine[]) {
         // break down output by "// -----// IR Dump Before/After XYZ //----- //" markers
-        const raw_passes: PassDump[] = [];
-        let pass: PassDump | null = null;
-        let lastWasBlank = false; // skip duplicate blank lines
-
+        const rawPasses: PassDump[] = [];
         for (const line of ir) {
             const irMatch = line.text.match(this.irDumpHeader);
-
             if (irMatch) {
-                if (pass !== null) {
-                    raw_passes.push(pass);
-                }
-
-                const headerText = irMatch[1];
-                pass = {
-                    header: headerText,
-                    lines: [],
-                };
-                lastWasBlank = true; // skip leading newlines after the header
+                rawPasses.push({...parseIrDumpHeader(irMatch[1]), lines: []});
             } else {
-                if (pass === null) continue;
-
-                if (line.text.trim() === '') {
-                    if (!lastWasBlank) {
-                        pass.lines.push(line);
-                    }
-                    lastWasBlank = true;
-                } else {
-                    pass.lines.push(line);
-                    lastWasBlank = false;
-                }
+                const currentPass = rawPasses.at(-1);
+                if (currentPass) addDumpLine(currentPass.lines, line);
             }
         }
-
-        if (pass !== null) {
-            raw_passes.push(pass);
-        }
-
-        return raw_passes;
+        return rawPasses;
     }
 
-    breakdownPassDumpsIntoFunctions(dump: PassDump) {
+    getFunctionName(dump: PassDump) {
         // Simplified version based on the assumption that:
         // 1. Functions always live inside a single module
         // 2. A single module always has a single function in it
         // 3. We use the name of the function to show the entire module
-        const pass: SplitPassDump = {
-            header: dump.header,
-            functions: {},
-        };
-
-        // Find the function name inside the module
-        let functionName: string | null = null;
         for (const line of dump.lines) {
             const funcMatch = line.text.match(this.functionDefine);
-            if (funcMatch) {
-                functionName = funcMatch[2];
-                break;
-            }
+            if (funcMatch) return funcMatch[2];
         }
-
-        // If we found a function name, use it; otherwise use "module"
-        const name = functionName || 'module';
-        pass.functions[name] = dump.lines;
-
-        return pass;
+        return 'module';
     }
 
-    breakdownIntoPassDumpsByFunction(passDumps: SplitPassDump[]) {
-        // Currently we have an array of passes with a map of functions altered in each pass
-        // We want to transpose to a map of functions with an array of passes on the function
-        const passDumpsByFunction: Record<string, PassDump[]> = {};
+    matchPassDumps(passDumps: PassDump[]): Pass[] {
+        // Match the before/after dumps, handling the case where the same pass might occur multiple times
+        const beforeDumps = passDumps.filter(dump => dump.when === 'before');
+        const afterDumps = passDumps.filter(dump => dump.when === 'after');
 
-        for (const pass of passDumps) {
-            const {header, functions} = pass;
-
-            for (const [function_name, lines] of Object.entries(functions)) {
-                if (!(function_name in passDumpsByFunction)) {
-                    passDumpsByFunction[function_name] = [];
-                }
-
-                passDumpsByFunction[function_name].push({
-                    header,
-                    lines,
-                });
-            }
+        // If we only have before passes (no after passes), diff between consecutive before passes
+        // This happened in Triton since it sets enableIRPrinting(printAfterOnlyOnFailure=false)
+        if (afterDumps.length === 0) {
+            return beforeDumps
+                .slice(0, -1)
+                .map(({passName, lines}, i) => makePass(passName, lines, beforeDumps[i + 1].lines));
         }
 
-        return passDumpsByFunction;
-    }
-
-    isIrChanged(before: ResultLine[], after: ResultLine[]) {
-        if (before.length !== after.length) {
-            return true;
-        }
-        for (let i = 0; i < before.length; i++) {
-            if (before[i].text !== after[i].text) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    matchPassDumps(passDumpsByFunction: Record<string, PassDump[]>) {
-        // We have all the passes for each function, now we will go through each function and match the before/after
-        // dumps, handling the case where the same pass might occur multiple times
-        const final_output: OptPipelineResults = {};
-
-        for (const [function_name, passDumps] of Object.entries(passDumpsByFunction)) {
-            const passes: Pass[] = [];
-
-            // Use a stack of "Before" passes
-            const beforePasses: PassDump[] = [];
-
-            // Collect all "Before" passes in order
-            for (const dump of passDumps) {
-                if (dump.header.startsWith('IR Dump Before ')) {
-                    beforePasses.push(dump);
-                }
-            }
-
-            // Process "After" passes and match with "Before" passes
-            for (const dump of passDumps) {
-                if (dump.header.startsWith('IR Dump After ')) {
-                    const afterPassName = extractPassName(dump.header);
-                    const pass: Pass = {
-                        name: afterPassName,
-                        machine: false,
-                        after: dump.lines,
-                        before: [],
-                        irChanged: true,
-                    };
-
-                    // Find matching "Before" pass by name
-                    for (let i = 0; i < beforePasses.length; i++) {
-                        const beforePassName = extractPassName(beforePasses[i].header);
-                        if (beforePassName === afterPassName) {
-                            // Found a match, use it and remove from the stack
-                            pass.before = beforePasses[i].lines;
-
-                            // Check for equality
-                            pass.irChanged = this.isIrChanged(pass.before, pass.after);
-
-                            // Remove the matched "Before" pass
-                            beforePasses.splice(i, 1);
-                            break;
-                        }
-                    }
-
-                    passes.push(pass);
-                }
-            }
-
-            // If we only have before passes (no after passes), diff between consecutive before passes
-            // This happened in Triton since it sets enableIRPrinting(printAfterOnlyOnFailure=false)
-            if (passes.length === 0) {
-                for (let i = 0; i < beforePasses.length - 1; i++) {
-                    const passName = extractPassName(beforePasses[i].header);
-                    const before = beforePasses[i].lines;
-                    const after = beforePasses[i + 1].lines;
-                    const irChanged = this.isIrChanged(before, after);
-                    const pass: Pass = {
-                        name: passName,
-                        machine: false,
-                        before: before,
-                        after: after,
-                        irChanged: irChanged,
-                    };
-                    passes.push(pass);
-                }
-            } else {
-                // Handle any remaining "Before" passes that don't have corresponding "After" passes
-                for (const beforeDump of beforePasses) {
-                    const passName = extractPassName(beforeDump.header);
-                    const pass: Pass = {
-                        name: passName,
-                        machine: false,
-                        before: beforeDump.lines,
-                        after: [],
-                        irChanged: true, // Assume changed since there's no "After" to compare with
-                    };
-                    passes.push(pass);
-                }
-            }
-
-            final_output[function_name] = passes;
-        }
-
-        return final_output;
+        const passes = afterDumps.map(after => {
+            const passName = withoutInvalidated(after.passName);
+            const index = beforeDumps.findIndex(before => before.passName === passName);
+            const before = index === -1 ? [] : beforeDumps.splice(index, 1)[0].lines;
+            return makePass(passName, before, after.lines);
+        });
+        // The dumps left over have no dump after the pass
+        return passes.concat(beforeDumps.map(({passName, lines}) => makePass(passName, lines, [])));
     }
 
     breakdownOutput(ir: ResultLine[], optPipelineOptions: OptPipelineBackendOptions) {
-        // break down output by "// -----// IR Dump Before/After XYZ //----- //" markers
-        const raw_passes = this.breakdownOutputIntoPassDumps(ir);
+        const passDumps = this.breakdownOutputIntoPassDumps(ir);
 
-        if (optPipelineOptions.fullModule) {
-            // We don't work out which function a pass ran on, so all of them go in one entry
-            return this.matchPassDumps({'<Full Module>': raw_passes});
+        // We don't work out which function a pass in a full module dump ran on, so all of them go in one entry
+        const passDumpsByFunction = optPipelineOptions.fullModule
+            ? new Map([['<Full Module>', passDumps]])
+            : Map.groupBy(passDumps, dump => this.getFunctionName(dump));
+
+        const results: OptPipelineResults = {};
+        for (const [functionName, dumps] of passDumpsByFunction) {
+            results[functionName] = this.matchPassDumps(dumps);
         }
-
-        // Further break down by functions in each dump
-        const passDumps = raw_passes.map(this.breakdownPassDumpsIntoFunctions.bind(this));
-
-        // Transform array of passes containing multiple functions into a map from functions to arrays of passes on
-        // those functions
-        const passDumpsByFunction = this.breakdownIntoPassDumpsByFunction(passDumps);
-
-        // Match before / after pass dumps and we're done
-        return this.matchPassDumps(passDumpsByFunction);
+        return results;
     }
 
     applyIrFilters(ir: ResultLine[]) {

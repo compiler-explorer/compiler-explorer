@@ -16,7 +16,6 @@
       "!lib/asm-docs/generated/**/*",
       "!test/**/*.json",
       "!**/*.svg",
-      "!**/*.scss",
       "!**/*.md",
       "!!**/.claude/worktrees"
     ]
@@ -28,6 +27,19 @@
         "rules": {
           "suspicious": {
             "noPrototypeBuiltins": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["static/styles/**/*.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          },
+          "style": {
+            "noDescendingSpecificity": "off"
           }
         }
       }

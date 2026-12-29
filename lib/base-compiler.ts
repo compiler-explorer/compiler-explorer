@@ -2942,6 +2942,11 @@ export class BaseCompiler {
         (executeParameters.args as string[]).unshift(outputFilename);
     }
 
+    /** The program that runs the source in handleInterpreting. */
+    protected getInterpreterExe(): string {
+        return this.compiler.exe;
+    }
+
     async handleInterpreting(key: CacheKey, executeParameters: ExecutableExecutionOptions): Promise<CompilationResult> {
         const source = key.source;
         return await this.withTempDir(async dirPath => {
@@ -2957,7 +2962,7 @@ export class BaseCompiler {
 
             this.fixExecuteParametersForInterpreting(executeParameters, outputFilename);
 
-            const result = await this.runExecutable(this.compiler.exe, executeParameters, dirPath);
+            const result = await this.runExecutable(this.getInterpreterExe(), executeParameters, dirPath);
             return {
                 ...result,
                 didExecute: true,
@@ -4951,9 +4956,9 @@ but nothing was dumped. Possible causes are:
             // passes turned on dynamically by pragmas -- see #7870) and read them all up front,
             // so that switching passes in the UI is a client-side lookup with no recompile.
             const selectedCategories = new Set<string>();
-            if (opts.treeDump) selectedCategories.add('tree');
-            if (opts.ipaDump) selectedCategories.add('ipa');
-            if (opts.rtlDump) selectedCategories.add('rtl');
+            if (opts.treeDump !== false) selectedCategories.add('tree');
+            if (opts.ipaDump !== false) selectedCategories.add('ipa');
+            if (opts.rtlDump !== false) selectedCategories.add('rtl');
             const categoryByLetter: Record<string, string> = {t: 'tree', r: 'rtl', i: 'ipa'};
 
             const sourceBasename = path.basename(result.inputFilename);
@@ -5042,7 +5047,7 @@ but nothing was dumped. Possible causes are:
 
         const selectedPasses: string[] = [];
 
-        if (opts.treeDump) {
+        if (opts.treeDump !== false) {
             selectedPasses.push('tree');
 
             // Fake 2 lines as coming from -fdump-passes
@@ -5068,8 +5073,8 @@ but nothing was dumped. Possible causes are:
             );
         }
 
-        if (opts.ipaDump) selectedPasses.push('ipa');
-        if (opts.rtlDump) selectedPasses.push('rtl');
+        if (opts.ipaDump !== false) selectedPasses.push('ipa');
+        if (opts.rtlDump !== false) selectedPasses.push('rtl');
 
         const dumpFileName = this.getGccDumpFileName(outputFilename);
         let passFound = false;

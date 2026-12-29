@@ -125,8 +125,8 @@ compiler.clang5.name=Clang 5
 compiler.clang5.exe=/usr/bin/clang5
 ```
 
-Note about group properties: Properties defined for a group in one configuration file (e.g., `defaults`) will not be carried 
-forward if that group is redefined in a higher-priority configuration file (e.g., `amazon`) without that property.
+Note about group properties: Properties defined for a group in one configuration file (e.g., `defaults`) still apply if that
+group is redefined in a higher-priority configuration file (e.g., `amazon`) without that property.
 
 You can also use the `+=` operator to append to existing string properties. See [Configuration.md](Configuration.md#property-append-syntax) for details.
 
@@ -249,20 +249,15 @@ Add a case block to `build/build.sh` in [clang-builder](https://github.com/compi
 p3334-trunk)
   BRANCH=p3334-cross-static
   URL=https://github.com/tal-yac/llvm-project
-  VERSION=p3334-trunk-$(date +%Y%m%d)
   ;;
 ```
 
 #### GCC
 
 ```bash
-elif echo "${VERSION}" | grep 'lock3-contracts'; then
-    VERSION=lock3-contracts-trunk-$(date +%Y%m%d)
-    URL=https://github.com/lock3/gcc.git
-    BRANCH=contracts
-    MAJOR=13
-    MAJOR_MINOR=13-trunk
-    LANGUAGES=c,c++
+lock3-contracts-trunk)
+    buildBranch https://github.com/lock3/gcc.git contracts
+    ;;
 ```
 
 ### 2. Configure CI workflow
@@ -270,10 +265,12 @@ elif echo "${VERSION}" | grep 'lock3-contracts'; then
 Add to [compiler-workflows](https://github.com/compiler-explorer/compiler-workflows)' `compilers.yaml` ([example](https://github.com/compiler-explorer/compiler-workflows/commit/688f0008a5f12fb976842926fd9d64d279685dd1)):
 
 ```yaml
-- { image: clang, name: clang_p3334, args: p3334-trunk }
+- { image: clang, name: clang_p3334, args: p3334-trunk, repos: ["https://github.com/tal-yac/llvm-project/tree/p3334-cross-static"] }
 ```
 
-The `args` value must match the case label (or `if` check) in `build.sh`. Run `make build-yamls` to generate the workflow file.
+With `repos`, the nightly run skips the build while the branch is unchanged. Without it, the compiler is rebuilt every night.
+
+The `args` value must match the case label in `build.sh`. Run `make build-yamls` to generate the workflow file.
 
 ### 3. Configure installation
 
@@ -298,7 +295,7 @@ In `etc/config/c++.amazon.properties` ([example](https://github.com/compiler-exp
 
 ```ini
 # Add to group compiler list
-group.clangx86trunk.compilers=clang_trunk:clang_assertions_trunk:clang_p3334:...
+group.clangx86experimental.compilers=clang_concepts:clang_p1144:clang_p3334:...
 
 # Configure the compiler
 compiler.clang_p3334.exe=/opt/compiler-explorer/clang-p3334-trunk/bin/clang++
