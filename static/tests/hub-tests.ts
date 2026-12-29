@@ -22,9 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it, vi} from 'vitest';
+import $ from 'jquery';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {Hub} from '../hub.js';
+import {lazyPaneDefinitions, lazyPaneNames} from '../lazy-panes.js';
 import {MultifileFile, MultifileService} from '../multifile-service.js';
 import {Tree} from '../panes/tree.js';
 import {Alert} from '../widgets/alert.js';
@@ -157,5 +159,211 @@ describe('Hub tree', () => {
         closeEditor(2);
 
         expect(hub.getClosedTreeState()?.files[0]).toMatchObject({filename: 'app.cpp', content: '// edited in 2'});
+    });
+});
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+    return {promise, resolve, reject};
+}
+
+function fakeContainer(isInitialised = true) {
+    const handlers: Record<string, (() => void)[]> = {};
+    const element = $('<div></div>');
+    const parent: Record<string, unknown> = {};
+    return {
+        getElement: () => element,
+        on: (event: string, fn: () => void) => {
+            (handlers[event] ??= []).push(fn);
+        },
+        emit: (event: string) => {
+            for (const fn of handlers[event] ?? []) fn();
+        },
+        parent,
+        layoutManager: {isInitialised},
+    };
+}
+
+describe('Hub async panes', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('automatically registers GoldenLayout factories for every declared lazy pane', () => {
+        const registered = new Set<string>();
+        const layout = {
+            registerComponentFactoryFunction: (name: string) => registered.add(name),
+            on: () => {},
+            eventHub: {on: () => {}, emit: () => {}},
+        };
+
+        new Hub(layout as any, undefined, 'c++');
+
+        for (const name of lazyPaneNames) {
+            expect(registered.has(name), `missing factory for ${name}`).toBe(true);
+        }
+    });
+
+    it('holds undefer and initialised until initial compile-blocking async panes finish loading', async () => {
+        const factories: Record<string, (c: any, s: any) => any> = {};
+        const events: string[] = [];
+        const handlers: Record<string, {fn: (...args: any[]) => void; ctx: unknown}[]> = {};
+        const layout = {
+            registerComponentFactoryFunction: (name: string, fn: (c: any, s: any) => any) => {
+                factories[name] = fn;
+            },
+            on: () => {},
+            init: () => {
+                factories['ast'](fakeContainer(), {id: 1});
+                factories['opt'](fakeContainer(), {id: 1});
+            },
+            eventHub: {
+                on: (event: string, fn: (...args: any[]) => void, ctx?: unknown) =>
+                    (handlers[event] ??= []).push({fn, ctx}),
+                emit: (event: string, ...args: unknown[]) => {
+                    events.push(event);
+                    for (const h of handlers[event] ?? []) h.fn.apply(h.ctx, args);
+                },
+            },
+        };
+
+        const astLoad = deferred<any>();
+        const optLoad = deferred<any>();
+        vi.spyOn(lazyPaneDefinitions.ast.loader, 'load').mockReturnValue(astLoad.promise);
+        vi.spyOn(lazyPaneDefinitions.opt.loader, 'load').mockReturnValue(optLoad.promise);
+
+        const hub = new Hub(layout as any, undefined, 'c++');
+        hub.initLayout();
+
+        expect(hub.deferred).toBe(true);
+        expect(events).toEqual([]);
+
+        astLoad.resolve(
+            class {
+                constructor(private readonly h: Hub) {}
+                initialize() {
+                    this.h.createEventHub().emit('astViewOpened', 1);
+                }
+                resize() {}
+            },
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(hub.deferred).toBe(true);
+        expect(events).toEqual([]);
+
+        optLoad.resolve(
+            class {
+                constructor(private readonly h: Hub) {}
+                initialize() {
+                    this.h.createEventHub().emit('optViewOpened', 1);
+                }
+                resize() {}
+            },
+        );
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(hub.deferred).toBe(false);
+        expect(events).toEqual(['astViewOpened', 'optViewOpened', 'initialised']);
+    });
+
+    it('does not block initLayout for non-compile-blocking lazy panes like conformance', () => {
+        const factories: Record<string, (c: any, s: any) => any> = {};
+        const events: string[] = [];
+        const layout = {
+            registerComponentFactoryFunction: (name: string, fn: (c: any, s: any) => any) => {
+                factories[name] = fn;
+            },
+            on: () => {},
+            init: () => {
+                factories['conformance'](fakeContainer(), {editorid: 1, treeid: 0, langId: 'c++', source: ''});
+            },
+            eventHub: {
+                on: () => {},
+                emit: (event: string) => events.push(event),
+            },
+        };
+
+        const conformanceLoad = deferred<any>();
+        vi.spyOn(lazyPaneDefinitions.conformance.loader, 'load').mockReturnValue(conformanceLoad.promise);
+
+        const hub = new Hub(layout as any, undefined, 'c++');
+        hub.initLayout();
+
+        expect(hub.deferred).toBe(false);
+        expect(events).toEqual(['initialised']);
+    });
+
+    it('still finishes initLayout when an initial async pane fails or closes while loading', async () => {
+        const factories: Record<string, (c: any, s: any) => any> = {};
+        const events: string[] = [];
+        const closingContainer = fakeContainer();
+        const layout = {
+            registerComponentFactoryFunction: (name: string, fn: (c: any, s: any) => any) => {
+                factories[name] = fn;
+            },
+            on: () => {},
+            init: () => {
+                factories['ast'](fakeContainer(), {id: 1});
+                factories['cfg'](closingContainer, {id: 1});
+            },
+            eventHub: {
+                on: () => {},
+                emit: (event: string) => events.push(event),
+            },
+        };
+
+        const cfgLoad = deferred<any>();
+        vi.spyOn(lazyPaneDefinitions.ast.loader, 'load').mockRejectedValue(new Error('network error'));
+        vi.spyOn(lazyPaneDefinitions.cfg.loader, 'load').mockReturnValue(cfgLoad.promise);
+
+        const hub = new Hub(layout as any, undefined, 'c++');
+        hub.initLayout();
+
+        expect(hub.deferred).toBe(true);
+        closingContainer.emit('destroy');
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(hub.deferred).toBe(false);
+        expect(events).toEqual(['initialised']);
+    });
+
+    it('renders an error message with a Retry button on chunk failure and mounts the pane on retry', async () => {
+        const layout = fakeLayout();
+        const hub = new Hub(layout as any, undefined, 'c++');
+        const container = fakeContainer();
+
+        const initialize = vi.fn();
+        const resize = vi.fn();
+        class FakeAstPane {
+            initialize = initialize;
+            resize = resize;
+        }
+
+        const loadSpy = vi
+            .spyOn(lazyPaneDefinitions.ast.loader, 'load')
+            .mockRejectedValueOnce(new Error('ChunkLoadError'))
+            .mockResolvedValueOnce(FakeAstPane as any);
+
+        hub.createLazyPane('ast', container as any, {id: 7});
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const errorEl = container.getElement().find('.async-pane-error');
+        expect(errorEl.length).toBe(1);
+        expect(errorEl.text()).toContain('Failed to load this pane');
+
+        const retryBtn = errorEl.find('.async-pane-retry');
+        expect(retryBtn.length).toBe(1);
+        retryBtn.trigger('click');
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(loadSpy).toHaveBeenCalledTimes(2);
+        expect(container.parent.instance).toBeInstanceOf(FakeAstPane);
+        expect(initialize).toHaveBeenCalledWith({id: 7});
+        expect(resize).toHaveBeenCalledTimes(1);
     });
 });

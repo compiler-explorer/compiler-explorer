@@ -75,12 +75,8 @@ export class WslVcCompiler extends Win32VcCompiler {
         compiler: string,
         options: string[],
         inputFilename: string,
-        execOptions?: ExecutionOptionsWithEnv,
+        execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         // inputFilename is guaranteed to be Windows formatted (e.g. c:/) but
         // Node.js needs the Unix syntax
         const inputDirectory = path.dirname(inputFilename);

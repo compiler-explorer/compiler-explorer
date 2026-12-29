@@ -22,22 +22,15 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import type {OptPipelineResults, Pass} from '../../types/compilation/opt-pipeline-output.interfaces.js';
+import type {OptPipelineResults} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {makePass} from './pass-dump.js';
 
 const passHeader = /^-*(.+): (?:[^:]+): AFTER (.+?)-*$/;
 const dumpLine = /^(?:label \d+:|[ \t].*)?$/;
 const parforBegin = /^-*begin parfor \d+-*$/;
 const parforEnd = /^-*end parfor \d+-*$/;
 const firstPass = 'translate_bytecode';
-
-function sameLines(left: ResultLine[], right: ResultLine[]): boolean {
-    if (left.length !== right.length) return false;
-    for (let i = 0; i < left.length; i++) {
-        if (left[i].text !== right[i].text) return false;
-    }
-    return true;
-}
 
 function freshKey(results: OptPipelineResults, name: string): string {
     if (!(name in results)) return name;
@@ -64,15 +57,7 @@ export class NumbaPassDumpParser {
             const key = groupFor.get(functionName);
             if (!key) return;
             const passes = results[key];
-            const before = passes.length > 0 ? passes[passes.length - 1].after : [];
-            const pass: Pass = {
-                name: passName,
-                machine: false,
-                before,
-                after: lines,
-                irChanged: !sameLines(before, lines),
-            };
-            passes.push(pass);
+            passes.push(makePass(passName, passes.at(-1)?.after ?? [], lines));
         };
 
         for (const line of output) {

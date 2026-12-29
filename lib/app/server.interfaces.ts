@@ -39,6 +39,7 @@ export interface ServerOptions {
     staticRoot: string;
     httpRoot: string;
     sentrySlowRequestMs: number;
+    requestIdHeader: string;
     manifestPath: string;
     extraBodyClass: string;
     siteLogo: string;
@@ -68,7 +69,7 @@ export interface RenderConfig extends PugOptions {
     storedStateId?: string | false;
     require?: PugRequireHandler;
     sponsors?: Sponsors;
-    slides?: any[];
+    slides?: GoldenLayoutRootStruct[];
 }
 
 export type RenderConfigFunction = (extra: Record<string, any>, urlOptions?: Record<string, any>) => RenderConfig;

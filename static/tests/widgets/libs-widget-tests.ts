@@ -222,4 +222,14 @@ describe('LibsWidget compiler and language changes', () => {
         expect(widget.getLibInfoById('fmt')).toBeDefined();
         expect(widget.getLibInfoById('boost')).toBeUndefined();
     });
+
+    it('shows a library version with no annotations page as having no binaries', async () => {
+        const {widget} = await makeWidget({});
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<Error/>', {status: 404}));
+
+        expect(await widget.getBuildInfoAsHtml('toml', '1.2.3+spec-1.1.0')).toBe('No binaries available');
+        expect(fetchSpy).toHaveBeenCalledWith(
+            'https://conan.compiler-explorer.com/annotations/toml/1.2.3%2Bspec-1.1.0',
+        );
+    });
 });

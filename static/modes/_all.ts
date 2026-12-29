@@ -22,77 +22,110 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import './ada-mode';
-import './algol68-mode';
-import './asm6502-mode';
+import * as monaco from 'monaco-editor';
+
+import {defineLazyRegistry, type LazyRegistry} from '../lazy.js';
+
+// Core modes kept eager for the default C++ source + assembly layout.
 import './asm-mode';
-import './asmruby-mode';
-import './c3-mode';
-import './carbon-mode';
-import './clean-mode';
-import './clang-ast-mode';
-import './cmake-mode';
-import './co2-mode';
-import './cobol-mode';
-import './cppcircle-mode';
-import './cpp-for-opencl-mode';
-import './cppfront-mode';
 import './cppp-mode';
-import './cppx-blue-mode';
-import './cppx-gold-mode';
-import './crystal-mode';
-import './cuda-mode';
-import './d-mode';
-import './duckling-mode';
-import './no-highlight-mode';
-import './erlang-mode';
-import './fortran-mode';
-import './gccdump-rtl-gimple-mode';
-import './gleam-mode';
-import './glsl-mode';
-import './haskell-mode';
-import './hlsl-mode';
-import './hook-mode';
-import './hylo-mode';
-import './ispc-mode';
-import './jakt-mode';
-import './koka-mode';
-import './lean-mode';
-import './llvm-ir-mode';
-import './mach-ir-mode';
-import './mach-mode';
-import './makefile-mode';
-import './metal-mode';
-import './mlir-mode';
-import './modula2-mode';
-import './mojo-mode';
-import './nc-mode';
-import './nexium-mode';
-import './nim-mode';
-import './nix-mode';
-import './ocaml-mode';
-import './lapila-mode';
-import './mielia-mode';
-import './odin-mode';
-import './openclc-mode';
-import './pony-mode';
-import './ptx-mode';
-import './perl-concise-mode';
-import './phorm-mode';
-import './revare-mode';
-import './ruby-mode';
-import './rust-mode';
-import './sail-mode';
-import './salam-mode';
-import './slang-mode';
-import './spice-mode';
-import './spirv-mode';
-import './sway-mode';
-import './swift-mode';
-import './tablegen-mode';
-import './toml-mode';
-import './v-mode';
-import './vala-mode';
-import './wat-mode';
-import './yul-mode';
-import './zig-mode';
+
+/** Legacy files whose Monaco language ID differs from their `<stem>-mode.ts` filename. */
+export const LEGACY_MODE_ID_OVERRIDES: Readonly<Record<string, string>> = {
+    cppfront: 'cpp2-cppfront',
+    ruby: 'rubyp',
+    rust: 'rustp',
+    swift: 'swiftp',
+};
+
+/** Subdomain labels (e.g. `rust.godbolt.org`, `c.godbolt.org`) whose Monaco mode ID differs from the subdomain. */
+const SUBDOMAIN_MODE_ALIASES: Readonly<Record<string, string>> = {
+    c: 'nc',
+    cpp2: 'cpp2-cppfront',
+    cppfront: 'cpp2-cppfront',
+    llvm: 'llvm-ir',
+    rs: 'rustp',
+    ruby: 'rubyp',
+    rust: 'rustp',
+    swift: 'swiftp',
+};
+
+export function modeIdFromFilename(filename: string): string {
+    const stem = filename.replace(/^\.\//, '').replace(/-mode\.ts$/, '');
+    return LEGACY_MODE_ID_OVERRIDES[stem] ?? stem;
+}
+
+interface WebpackLazyContext {
+    (id: string): Promise<unknown>;
+    keys(): string[];
+}
+
+declare global {
+    interface ImportMeta {
+        webpackContext(
+            directory: string,
+            options: {recursive: boolean; regExp: RegExp; mode: 'lazy'},
+        ): WebpackLazyContext;
+    }
+}
+
+function buildLazyLanguageModes(): LazyRegistry<string, unknown> {
+    try {
+        // Webpack 5 ESM static context: emits one async chunk per `*-mode.ts` file (excluding eager core modes).
+        // Under Vitest (no Webpack), `import.meta.webpackContext` is undefined and falls through cleanly.
+        const modeContext = import.meta.webpackContext('./', {
+            recursive: false,
+            regExp: /^\.\/(?!asm-mode\.ts$|cppp-mode\.ts$).+-mode\.ts$/,
+            mode: 'lazy',
+        });
+        const factories: Record<string, () => Promise<unknown>> = {};
+        for (const key of modeContext.keys()) {
+            const id = modeIdFromFilename(key);
+            factories[id] = () => modeContext(key);
+        }
+        return defineLazyRegistry(factories);
+    } catch {
+        return defineLazyRegistry<string, unknown>({});
+    }
+}
+
+export const lazyLanguageModes = buildLazyLanguageModes();
+
+for (const id of lazyLanguageModes.keys) {
+    monaco.languages.register({id});
+    monaco.languages.onLanguage(id, () => {
+        void lazyLanguageModes.load(id);
+    });
+}
+
+/**
+ * Resolves a host's leading subdomain (e.g. `haskell.godbolt.org` -> `haskell`,
+ * `rust.godbolt.org` -> `rustp`) to a registered lazy Monaco mode ID, if any.
+ */
+export function resolveSubdomainModeId(
+    hostname: string,
+    knownModes: {has(id: string): boolean} = lazyLanguageModes,
+): string | undefined {
+    const parts = hostname.toLowerCase().split('.');
+    // Need at least `<sublang>.<domain>.<tld>` (skip bare `godbolt.org`, `localhost`, IPv4 addresses).
+    if (parts.length < 3 || /^\d+$/.test(parts[0])) return undefined;
+    const sub = parts[0];
+    const candidate = SUBDOMAIN_MODE_ALIASES[sub] ?? sub;
+    return knownModes.has(candidate) ? candidate : undefined;
+}
+
+/** Starts fetching a lazy Monaco mode chunk in parallel with initial app boot when the subdomain hints a language. */
+export function preloadModeForSubdomain(hostname: string): string | undefined {
+    const modeId = resolveSubdomainModeId(hostname);
+    if (modeId) {
+        lazyLanguageModes.preload(modeId);
+    }
+    return modeId;
+}
+
+/** Preloads a lazy Monaco mode chunk for a known language's Monaco ID (e.g. from defaultLanguage or subdomain alias). */
+export function preloadModeForLanguage(modeId: string | undefined): boolean {
+    if (!modeId || !lazyLanguageModes.has(modeId)) return false;
+    lazyLanguageModes.preload(modeId);
+    return true;
+}

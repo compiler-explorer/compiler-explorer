@@ -22,8 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import * as fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 
+import {CLSPVCompiler} from '../lib/compilers/clspv.js';
+import {SlangCompiler} from '../lib/compilers/slang.js';
 import {SPIRVCompiler} from '../lib/compilers/spirv.js';
 import type {LanguageKey} from '../types/languages.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
@@ -51,5 +57,40 @@ describe('SPIR-V compiler', () => {
         expect(options).toEqual(['-cc1', '-o', '/tmp/dir/output.bc', '/tmp/dir/example.cl']);
         const irCall = calls.find(args => args.includes('-emit-llvm'));
         expect(irCall).not.toContain('-emit-llvm-bc');
+    });
+});
+
+describe('compilers that write a SPIR-V binary', () => {
+    async function programsRun(Compiler: typeof CLSPVCompiler | typeof SlangCompiler, userOptions: string[]) {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ce-spirv-'));
+        try {
+            const compiler = new Compiler(
+                makeFakeCompilerInfo({lang: 'openclc' as LanguageKey, exe: 'compiler'}),
+                makeCompilationEnvironment({languages, props: {disassemblerPath: 'spirv-dis'}}),
+            );
+            const programs: string[] = [];
+            (compiler as any).exec = async (exe: string, args: string[]) => {
+                programs.push(exe);
+                await fs.writeFile(args[args.indexOf('-o') + 1], '');
+                return {code: 0, stdout: '', stderr: `from ${exe}`, filenameTransform: (f: string) => f};
+            };
+            const output = compiler.getOutputFilename(dir, 'output');
+            const options = [...compiler.optionsForFilter({}, output, userOptions), ...userOptions];
+            const result = await compiler.runCompiler('compiler', options, path.join(dir, 'example'), {} as any);
+            expect(result.stderr.map(line => line.text)).toEqual(programs.map(exe => `from ${exe}`));
+            await fs.access(output);
+            return programs;
+        } finally {
+            await fs.rm(dir, {recursive: true});
+        }
+    }
+
+    it('disassembles the binary and shows the messages of both programs', async () => {
+        expect(await programsRun(CLSPVCompiler, [])).toEqual(['compiler', 'spirv-dis']);
+        expect(await programsRun(SlangCompiler, ['-target', 'spirv'])).toEqual(['compiler', 'spirv-dis']);
+    });
+
+    it('leaves the text that Slang writes for other targets alone', async () => {
+        expect(await programsRun(SlangCompiler, ['-target', 'hlsl'])).toEqual(['compiler']);
     });
 });

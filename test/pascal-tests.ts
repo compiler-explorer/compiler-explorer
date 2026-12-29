@@ -370,6 +370,52 @@ describe('Pascal', () => {
             expect(asmLines).toContain('.Le0:');
             expect(asmLines).toContain('  .cfi_endproc');
         });
+
+        it('Should read the ARM source-line comment form', () => {
+            const asmLines = ['// [output.pas]', '// [13] Square := num * num + 14;', '\tmul\tw0,w0,w0'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '// [output.pas]',
+                '  .file 1 "output.pas"',
+                '// [13] Square := num * num + 14;',
+                '  .loc 1 13 0',
+                '\tmul\tw0,w0,w0',
+            ]);
+        });
+
+        it('Should preserve full line numbers for [line:column] comments', () => {
+            const asmLines = ['# [output.pas]', '# [14:1]', '# [123:5]', '// [7:2]'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [14:1]',
+                '  .loc 1 14 0',
+                '# [123:5]',
+                '  .loc 1 123 0',
+                '// [7:2]',
+                '  .loc 1 7 0',
+            ]);
+        });
+
+        it('Should restore the original file id when returning to a file', () => {
+            const asmLines = ['# [output.pas]', '# [13]', '# [other.pas]', '# [4]', '# [output.pas]', '# [14]'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [13]',
+                '  .loc 1 13 0',
+                '# [other.pas]',
+                '  .file 2 "other.pas"',
+                '# [4]',
+                '  .loc 2 4 0',
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [14]',
+                '  .loc 1 14 0',
+            ]);
+        });
     });
 
     // describe('Pascal objdump filtering', function () {

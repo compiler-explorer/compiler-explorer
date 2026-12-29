@@ -178,7 +178,7 @@ describe('Library directories (c++)', () => {
                 compiler: {id: compiler.getInfo().id},
                 source: '',
                 options: [],
-                backendOptions: undefined,
+                backendOptions: {},
                 tools: [],
                 files: [],
             },
@@ -434,7 +434,7 @@ describe('Library directories (glibc sysroot)', () => {
                 compiler: {id: compiler.getInfo().id},
                 source: '',
                 options: [],
-                backendOptions: undefined,
+                backendOptions: {},
                 tools: [],
                 files: [],
             },
@@ -503,7 +503,7 @@ describe('Library directories (cross toolchain sysroot)', () => {
                 compiler: {id: compiler.getInfo().id},
                 source: '',
                 options: [],
-                backendOptions: undefined,
+                backendOptions: {},
                 tools: [],
                 files: [],
             },
@@ -618,16 +618,18 @@ describe('Caching a compilation whose libraries did not resolve', () => {
         return compiler
             .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
             .then(started => started.finish())
-            .then(() => put);
+            .then(result => ({result, put}));
     }
 
     it('caches an execution that resolved every library it was asked for', async () => {
-        const put = await executeWith([{id: 'fmt', version: '10'}]);
+        const {result, put} = await executeWith([{id: 'fmt', version: '10'}]);
+        expect(result.okToCache).toBe(true);
         expect(put).toHaveBeenCalledOnce();
     });
 
     it('does not cache an execution that left a requested library version out', async () => {
-        const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        const {result, put} = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        expect(result.okToCache).toBe(false);
         expect(put).not.toHaveBeenCalled();
     });
 

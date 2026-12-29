@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {AsyncLocalStorage} from 'node:async_hooks';
 import os from 'node:os';
 import {Writable} from 'node:stream';
 
@@ -46,14 +47,65 @@ export interface LoggingOptions {
     paperTrailIdentifier: string;
 }
 
+/** An id sent to us, if it is one that can go in a log line as it is. */
+export function asRequestId(id: unknown): string | undefined {
+    return typeof id === 'string' && /^[\w=.:-]{1,128}$/.test(id) ? id : undefined;
+}
+
+const requestIds = new AsyncLocalStorage<string | undefined>();
+
+/** Runs `fn`, and everything it goes on to start, with every line it logs marked with this request id. */
+export function withRequestId<T>(requestId: string, fn: () => T): T {
+    return requestIds.run(requestId, fn);
+}
+
+/** Runs `fn` apart from any request, to start something that will outlive the request that happened to need it. */
+export function withoutRequestId<T>(fn: () => T): T {
+    return requestIds.run(undefined, fn);
+}
+
+/** The id of the request being worked on, if it has one. Only for logs and error messages: never use it to find or store anything. */
+export function currentRequestId(): string | undefined {
+    return requestIds.getStore();
+}
+
+/** Adds the request id, if there is one, to an error message that a user may report to us. */
+export function quoteRequestId(message: string): string {
+    const requestId = currentRequestId();
+    return requestId ? `${message} (request id ${requestId})` : message;
+}
+
+// A symbol, so that it can't clash with a field of something being logged.
+const REQUEST_ID = Symbol('requestId');
+
+/**
+ * Puts the request id in front of the message, which is kept to one line so that all of it carries the id.
+ * Returns a copy, because `info` can be an Error that the caller goes on to use.
+ */
+const requestIdPrefix = winston.format((info: any) => {
+    const requestId = info[REQUEST_ID];
+    if (!requestId) return info;
+    delete info[REQUEST_ID];
+    return {...info, message: `[${requestId}] ${String(info.message).replaceAll(/\r?\n/g, '\\n')}`};
+});
+
 const consoleTransportInstance = new winston.transports.Console();
 export const logger = winston.createLogger({
     format: winston.format.combine(
         process.stdout.isTTY ? winston.format.colorize() : winston.format.uncolorize(),
         winston.format.splat(),
+        requestIdPrefix(),
         winston.format.simple(),
     ),
     transports: [consoleTransportInstance],
+});
+
+// Read by winston on every log call. The format above can run later than the call, when the request is no longer known.
+Object.defineProperty(logger, 'defaultMeta', {
+    get: () => {
+        const requestId = currentRequestId();
+        return requestId ? {[REQUEST_ID]: requestId} : undefined;
+    },
 });
 
 // Creates a log stream, suitable to passing to something that writes complete lines of output to a stream, for example
@@ -146,7 +198,8 @@ function logToPapertrail(host: string, port: number, identifier: string, hostnam
         port: port,
         identifier: identifier,
         hostnameForLogging,
-        format: winston.format.combine(winston.format.colorize(), winston.format.splat(), winston.format.simple()),
+        // The logger has already applied splat(). A second one would put back the message as it was before the request id.
+        format: winston.format.combine(winston.format.colorize(), winston.format.simple()),
     };
 
     const transport = new MyPapertrailTransport(settings);

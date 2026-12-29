@@ -124,10 +124,6 @@ class DotNetCompiler extends BaseCompiler {
     }
 
     setCompilerExecOptions(execOptions: ExecutionOptionsWithEnv, programDir: string) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         // See https://github.com/dotnet/runtime/issues/50391 - the .NET runtime tries to make a 2TB memfile if we have
         // this feature enabled (which is on by default on .NET 7) This blows out our nsjail sandbox limit, so for now
         // we disable it.
@@ -670,12 +666,16 @@ do()
                         }
                     }
                 }
-                if (currentOption === '--targetarch') {
-                    const value = options.shift();
-                    if (value) {
-                        toolOptions.push(value);
-                        codegenArch = value.trim().toLowerCase();
+                // The value can be attached (--targetarch=arm64, --targetarch:arm64) or the next option
+                // (--targetarch arm64, --targetarch= arm64).
+                const targetArch = currentOption.match(/^--targetarch(?:[:=](.*))?$/);
+                if (targetArch) {
+                    let value: string | undefined = targetArch[1];
+                    if (!value) {
+                        value = options.shift();
+                        if (value) toolOptions.push(value);
                     }
+                    if (value) codegenArch = value.trim().toLowerCase();
                 }
             }
         }

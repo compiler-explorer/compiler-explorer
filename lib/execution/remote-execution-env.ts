@@ -29,7 +29,7 @@ import {Gauge} from '@prometheus-io/client';
 import {ExecutionParams, RequestStatus} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult, ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {currentRequestId, logger, quoteRequestId} from '../logger.js';
 import * as utils from '../utils.js';
 import {BaseExecutionTriple} from './base-execution-triple.js';
 import {EventsWsWaiter, RemoteExecutionTimeoutError} from './events-websocket.js';
@@ -63,14 +63,14 @@ export type RemoteExecution = {
 };
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
-    private packageHash: string;
-    private triple: BaseExecutionTriple;
-    private execQueue: SqsExecuteRequester;
-    private guid: string;
-    private environment: CompilationEnvironment;
-    private timeoutMs: number;
-    private queueWaitMs = 0;
-    private maxQueued = 0;
+    private readonly packageHash: string;
+    private readonly triple: BaseExecutionTriple;
+    private readonly execQueue: SqsExecuteRequester;
+    private readonly guid: string;
+    private readonly environment: CompilationEnvironment;
+    private readonly timeoutMs: number;
+    private readonly queueWaitMs: number;
+    private readonly maxQueued: number;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -81,10 +81,8 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         this.timeoutMs = isBenchmark
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
-        if (isBenchmark) {
-            this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
-            this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
-        }
+        this.queueWaitMs = isBenchmark ? ceProps<number>('benchmarkQueueWaitMs', 0) : 0;
+        this.maxQueued = isBenchmark ? ceProps<number>('benchmarkMaxQueued', 0) : 0;
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);
@@ -103,6 +101,7 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     private async queueRemoteExecution(params: ExecutionParams) {
         await this.execQueue.push(this.triple, {
             guid: this.guid,
+            requestId: currentRequestId(),
             hash: this.packageHash,
             params: params,
             timeoutMs: this.timeoutMs,
@@ -195,8 +194,11 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
     }
 
     private failureResult(e: unknown): BasicExecutionResult {
-        let message = 'Internal error while trying to remotely execute';
-        if (e instanceof RemoteExecutionTimeoutError) message = remoteExecutionTimeoutMessage;
+        let message = quoteRequestId(
+            e instanceof RemoteExecutionTimeoutError
+                ? remoteExecutionTimeoutMessage
+                : 'Internal error while trying to remotely execute',
+        );
         if (e instanceof RemoteExecutionBusyError) message = remoteExecutionBusyMessage;
         return {
             code: -1,
