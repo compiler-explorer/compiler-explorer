@@ -1,6 +1,13 @@
 /* Merged Output button diagnostic counts & pinned Output-pane diagnostics outline.
  * Uses --ce-* tokens when available and falls back to Bootstrap / --terminal-* vars on main.
  */
+.output-btn .output-diag-ok {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.3rem;
+    color: var(--ce-status-ok, #12bb12);
+}
+
 .output-btn .output-diag-counts {
     display: inline-flex;
     align-items: center;
@@ -16,17 +23,18 @@
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
 }
 
+.output-btn .output-diag-ok .fas,
 .output-btn .output-diag-counts .fas {
     font-size: 0.78em;
 }
 
 .output-btn.has-errors .diag-count-errors {
-    color: var(--ce-ansi-1, var(--terminal-red));
+    color: var(--ce-status-error, #ff1212);
     font-weight: 600;
 }
 
 .output-btn.has-warnings .diag-count-warnings {
-    color: var(--ce-ansi-3, var(--terminal-yellow));
+    color: var(--ce-status-warning, #ff6500);
     font-weight: 600;
 }
 
@@ -204,11 +212,11 @@
 }
 
 .diag-item-error .diag-severity-icon {
-    color: var(--ce-ansi-1, var(--terminal-red));
+    color: var(--ce-status-error, #ff1212);
 }
 
 .diag-item-warning .diag-severity-icon {
-    color: var(--ce-ansi-3, var(--terminal-yellow));
+    color: var(--ce-status-warning, #ff6500);
 }
 
 .diag-item-note .diag-severity-icon {
@@ -255,6 +263,6 @@
 }
 
 .diag-fix-badge {
-    border-color: var(--ce-ansi-2, var(--terminal-green));
-    color: var(--ce-ansi-2, var(--terminal-green));
+    border-color: var(--ce-status-ok, #12bb12);
+    color: var(--ce-status-ok, #12bb12);
 }

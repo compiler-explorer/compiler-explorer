@@ -94,7 +94,7 @@ mixin newPaneButton(classId, text, title, icon)
           button.btn.btn-sm.btn-light.opens-singleton-pane.output-btn(data-cy="new-output-pane-btn" aria-label="Show compiler output")
             span.fas.fa-receipt
             | &nbsp;Output
-            span.output-count(aria-live="polite")
+            span.output-count.d-none(aria-live="polite")
               | &nbsp;(
               span.text-count
                 | 0
@@ -102,6 +102,8 @@ mixin newPaneButton(classId, text, title, icon)
               span.err-count
                 | 0
               | )
+            span.output-diag-ok.d-none(aria-live="polite" data-cy="output-diag-ok")
+              span.fas.fa-check-circle(aria-hidden="true")
             span.output-diag-counts.d-none(aria-live="polite" data-cy="output-diag-counts")
               span.diag-count-group.diag-count-errors
                 span.fas.fa-times-circle(aria-hidden="true")

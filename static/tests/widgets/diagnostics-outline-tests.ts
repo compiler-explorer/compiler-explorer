@@ -42,7 +42,8 @@ function createOutputButton() {
     buttonEl.className = 'output-btn';
     buttonEl.setAttribute('aria-label', 'Show compiler output');
     buttonEl.innerHTML =
-        '<span class="output-count">(<span class="text-count">0</span>/<span class="err-count">0</span>)</span>' +
+        '<span class="output-count d-none">(<span class="text-count">0</span>/<span class="err-count">0</span>)</span>' +
+        '<span class="output-diag-ok d-none"><span class="fas fa-check-circle"></span></span>' +
         '<span class="output-diag-counts d-none">' +
         '<span class="diag-count-group diag-count-errors"><span class="diag-err-count">0</span></span>' +
         '<span class="diag-count-group diag-count-warnings"><span class="diag-warn-count">0</span></span>' +
@@ -52,11 +53,12 @@ function createOutputButton() {
 }
 
 describe('updateOutputButtonDiagnostics', () => {
-    it('replaces raw (stdout/stderr) counts with structured severity badges when diagnostics exist and restores fallback when empty', () => {
+    it('shows severity icons on diagnostics, success checkmark on clean compile, and (stdout/stderr) only for raw output fallback', () => {
         const buttonEl = createOutputButton();
 
         updateOutputButtonDiagnostics(buttonEl, {errors: 2, warnings: 1, notes: 0, total: 3});
         expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.querySelector('.output-diag-ok')?.classList.contains('d-none')).toBe(true);
         expect(buttonEl.querySelector('.output-diag-counts')?.classList.contains('d-none')).toBe(false);
         expect(buttonEl.querySelector('.diag-err-count')?.textContent).toBe('2');
         expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('1');
@@ -72,12 +74,21 @@ describe('updateOutputButtonDiagnostics', () => {
         expect(buttonEl.classList.contains('has-notes')).toBe(true);
         expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output: 0 errors, 0 warnings, 1 note');
 
+        // Clean compile: shows success checkmark instead of reverting to (0/0)
         updateOutputButtonDiagnostics(buttonEl, {errors: 0, warnings: 0, notes: 0, total: 0});
-        expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(false);
+        expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.querySelector('.output-diag-ok')?.classList.contains('d-none')).toBe(false);
         expect(buttonEl.querySelector('.output-diag-counts')?.classList.contains('d-none')).toBe(true);
         expect(buttonEl.classList.contains('has-errors')).toBe(false);
         expect(buttonEl.classList.contains('has-warnings')).toBe(false);
         expect(buttonEl.classList.contains('has-notes')).toBe(false);
+        expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output: no diagnostics');
+
+        // Unparsed raw output / failed compile with 0 structured diagnostics: falls back to (stdout/stderr)
+        updateOutputButtonDiagnostics(buttonEl, {errors: 0, warnings: 0, notes: 0, total: 0}, {hasRawOutput: true});
+        expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(false);
+        expect(buttonEl.querySelector('.output-diag-ok')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.querySelector('.output-diag-counts')?.classList.contains('d-none')).toBe(true);
         expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output');
     });
 });

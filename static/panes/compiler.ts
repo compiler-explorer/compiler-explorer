@@ -1467,7 +1467,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.outputErrorCount.text(stderr.length);
         this.diagnosticCounts = countDiagnostics(collectCompilationDiagnostics(result, this.compiler?.name));
         if (this.outputBtn[0]) {
-            updateOutputButtonDiagnostics(this.outputBtn[0], this.diagnosticCounts);
+            updateOutputButtonDiagnostics(this.outputBtn[0], this.diagnosticCounts, {
+                hasRawOutput: stdout.length > 0 || stderr.length > 0,
+                failed,
+            });
         }
         if (this.isOutputOpened || (stdout.length === 0 && stderr.length === 0)) {
             this.outputBtn.prop('title', '');

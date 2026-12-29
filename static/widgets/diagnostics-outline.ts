@@ -40,13 +40,24 @@ export type DiagnosticsOutlineOptions = {
     onResize?: () => void;
 };
 
+export type OutputButtonDiagnosticsOptions = {
+    hasRawOutput?: boolean;
+    failed?: boolean;
+};
+
 /**
- * Updates the merged Output button in the compiler bottom bar: shows structured
- * severity counts (`errors / warnings [/ notes]`) when diagnostics are present
- * and falls back to raw `(stdout/stderr)` line counts when none exist.
+ * Updates the merged Output button in the compiler bottom bar:
+ * - structured diagnostics present -> severity icons (`errors / warnings [/ notes]`)
+ * - clean compile (no diagnostics, no raw output, not failed) -> success checkmark
+ * - raw output or failed compile with no structured diagnostics -> `(stdout/stderr)` fallback
  */
-export function updateOutputButtonDiagnostics(buttonEl: HTMLElement, counts: DiagnosticCounts): void {
+export function updateOutputButtonDiagnostics(
+    buttonEl: HTMLElement,
+    counts: DiagnosticCounts,
+    options: OutputButtonDiagnosticsOptions = {},
+): void {
     const rawCountEl = buttonEl.querySelector<HTMLElement>('.output-count');
+    const okEl = buttonEl.querySelector<HTMLElement>('.output-diag-ok');
     const diagCountsEl = buttonEl.querySelector<HTMLElement>('.output-diag-counts');
     const errCountEl = buttonEl.querySelector<HTMLElement>('.diag-err-count');
     const warnCountEl = buttonEl.querySelector<HTMLElement>('.diag-warn-count');
@@ -55,8 +66,11 @@ export function updateOutputButtonDiagnostics(buttonEl: HTMLElement, counts: Dia
 
     const {errors, warnings, notes, total} = counts;
     const hasDiagnostics = total > 0;
+    const showRawFallback = !hasDiagnostics && Boolean(options.hasRawOutput || options.failed);
+    const showOk = !hasDiagnostics && !showRawFallback;
 
-    if (rawCountEl) rawCountEl.classList.toggle('d-none', hasDiagnostics);
+    if (rawCountEl) rawCountEl.classList.toggle('d-none', !showRawFallback);
+    if (okEl) okEl.classList.toggle('d-none', !showOk);
     if (diagCountsEl) diagCountsEl.classList.toggle('d-none', !hasDiagnostics);
 
     if (errCountEl) errCountEl.textContent = String(errors);
@@ -75,6 +89,8 @@ export function updateOutputButtonDiagnostics(buttonEl: HTMLElement, counts: Dia
         ];
         if (notes > 0) parts.push(`${notes} ${notes === 1 ? 'note' : 'notes'}`);
         buttonEl.setAttribute('aria-label', `Show compiler output: ${parts.join(', ')}`);
+    } else if (showOk) {
+        buttonEl.setAttribute('aria-label', 'Show compiler output: no diagnostics');
     } else {
         buttonEl.setAttribute('aria-label', 'Show compiler output');
     }
