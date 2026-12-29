@@ -83,6 +83,11 @@ describe('Expands tabs', () => {
         expect(utils.expandTabs('0123456\t7A')).toEqual('0123456 7A');
         expect(utils.expandTabs('01234567\tA')).toEqual('01234567        A');
     });
+    it('puts an instruction prefix in the indent', () => {
+        expect(utils.expandTabs('\tshr\tr12d, 6')).toEqual('        shr     r12d, 6');
+        expect(utils.expandTabs('\t{nf}\tshr\tr12d, r8d, 6')).toEqual('   {nf} shr     r12d, r8d, 6');
+        expect(utils.expandTabs('\t{evex}\tvaddps\txmm0, xmm0, xmm1')).toEqual(' {evex} vaddps  xmm0, xmm0, xmm1');
+    });
 });
 
 describe('Parses compiler output', () => {
