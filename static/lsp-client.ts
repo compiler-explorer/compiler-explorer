@@ -25,6 +25,7 @@
 import * as monaco from 'monaco-editor';
 import _ from 'underscore';
 
+import {splitArguments} from '../shared/common-utils.js';
 import {
     LspFilesMessage,
     LspLibrary,
@@ -272,7 +273,7 @@ class LspConnection {
         private readonly onEnd: (reason: ConnectionEnd) => void,
     ) {
         this.socket = new WebSocket(url);
-        const start: LspStartMessage = {type: 'start', lang, ...context};
+        const start: LspStartMessage = {type: 'start', lang, ...context, options: splitArguments(context.options)};
         this.lifeTimer = setTimeout(() => this.end('lost'), openTimeoutMs);
         this.socket.onopen = () => {
             this.send(start);

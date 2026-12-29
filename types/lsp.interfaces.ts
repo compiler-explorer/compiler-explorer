@@ -32,7 +32,8 @@ export type LspStartMessage = {
     type: 'start';
     lang: string;
     compiler: string;
-    options: string;
+    /** What the user typed, split as for a compilation. */
+    options: string[];
     libraries: LspLibrary[];
 };
 

@@ -163,7 +163,7 @@ describe('language server connections', () => {
         wait(1);
         expect(FakeSocket.all).toHaveLength(2);
         latest().openAndGetReady();
-        expect(latest().sent[0]).toMatchObject({type: 'start', ...start});
+        expect(latest().sent[0]).toMatchObject({type: 'start', ...start, options: []});
         expect(latest().sent[1].params.textDocument.text).toBe('int b;');
         expect(notifications).toEqual([]);
     });
@@ -236,6 +236,13 @@ describe('language server connections', () => {
             refuse();
         }
         expect(notifications).toEqual(['Code completion is busy at the moment']);
+    });
+
+    it('sends the options split as for a compilation', () => {
+        client.setContext({...start, options: '-std=c++20  -DNAME="two words" -DX=\\"y\\"'});
+        wait(0.5);
+        latest().open();
+        expect(latest().sent[0].options).toEqual(['-std=c++20', '-DNAME=two words', '-DX="y"']);
     });
 
     it('leaves an unsupported compiler alone until something else is chosen', () => {
