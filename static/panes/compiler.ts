@@ -2746,7 +2746,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const compilerVersion = this.compiler?.version ?? '';
         const compilerFullVersion = this.compiler?.fullVersion ?? compilerVersion;
         const compilerNotification = this.compiler?.notification ?? '';
-        this.fullCompilerNameWrap?.prop('title', compilerName);
+        if (compilerName) {
+            this.fullCompilerNameWrap?.attr('data-compiler-name', compilerName);
+        } else {
+            this.fullCompilerNameWrap?.removeAttr('data-compiler-name');
+        }
         this.fullCompilerName.attr(
             'aria-label',
             compilerName ? `Show compiler information: ${compilerName}` : 'Show compiler information',

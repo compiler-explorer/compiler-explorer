@@ -280,7 +280,7 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .compile-stats {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
     font-variant-numeric: tabular-nums;
 }
@@ -291,7 +291,7 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .compile-info {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
     text-decoration: underline dotted;
     text-underline-offset: 2px;
@@ -301,6 +301,40 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 .compile-info-btn:focus-visible .compile-info {
     color: var(--ce-text, var(--bs-body-color, #212529));
     text-decoration-style: solid;
+}
+
+.full-compiler-name-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.full-compiler-name-wrap[data-compiler-name]::after {
+    content: attr(data-compiler-name);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    padding: 0.35rem 0.65rem;
+    border-radius: 4px;
+    border: 1px solid var(--ce-border, var(--bs-border-color, #dee2e6));
+    background-color: var(--ce-surface-elevated, var(--bs-tertiary-bg, #212529));
+    color: var(--ce-text, var(--bs-body-color, #f8f9fa));
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: 1060;
+    transition: opacity 0.12s ease;
+}
+
+.full-compiler-name-wrap[data-compiler-name]:not(:has(.full-compiler-name[aria-describedby])):hover::after,
+.full-compiler-name-wrap[data-compiler-name]:not(:has(.full-compiler-name[aria-describedby])):focus-within::after {
+    opacity: 1;
+    visibility: visible;
 }
 
 .compile-time {
