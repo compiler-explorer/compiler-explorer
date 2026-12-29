@@ -22,17 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {
-    AsmResultLabel,
-    AsmResultSource,
-    ParsedAsmResult,
-    ParsedAsmResultLine,
-} from '../../types/asmresult/asmresult.interfaces.js';
+import {AsmResultSource, ParsedAsmResult, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {assert} from '../assert.js';
 import * as utils from '../utils.js';
-import {AsmParser} from './asm-parser.js';
-import {AsmRegex} from './asmregex.js';
+import {AsmParser, truncatedLine} from './asm-parser.js';
 
 export class DartAsmParser extends AsmParser {
     constructor() {
@@ -76,15 +70,9 @@ export class DartAsmParser extends AsmParser {
         }
 
         for (const line of asmLines) {
-            const labelsInLine: AsmResultLabel[] = [];
-
             if (asm.length >= this.maxAsmLines && !mayRemovePreviousLabel) {
                 // The function may have run past the limit while it still looked like library code
-                asm.splice(this.maxAsmLines, asm.length, {
-                    text: '[truncated; too many lines]',
-                    source: null,
-                    labels: labelsInLine,
-                });
+                asm.splice(this.maxAsmLines, asm.length, truncatedLine());
                 continue;
             }
             let match = line.match(this.lineRe);
@@ -114,7 +102,7 @@ export class DartAsmParser extends AsmParser {
                     asm.push({
                         text: func + ':',
                         source: null,
-                        labels: labelsInLine,
+                        labels: [],
                     });
                 }
                 continue;
@@ -127,30 +115,14 @@ export class DartAsmParser extends AsmParser {
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
-                const address = Number.parseInt(match.groups.address, 16);
-                const opcodes = (match.groups.opcodes || '').split(' ').filter(x => !!x);
-                const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
+                const asmLine = this.parseOpcodeLine(line, match.groups, source, filters);
                 const destMatch = line.match(this.destRe);
                 if (destMatch) {
-                    const [, destination, labelName, offset = '0'] = destMatch;
-                    const target = Number.parseInt(destination, 16) - Number.parseInt(offset, 16);
-                    const startCol = disassembly.indexOf(labelName) + 1;
-                    labelsInLine.push({
-                        name: labelName,
-                        target: target.toString(16),
-                        range: {
-                            startCol: startCol,
-                            endCol: startCol + labelName.length,
-                        },
-                    });
+                    const [, destination, , offset = '0'] = destMatch;
+                    const target = (Number.parseInt(destination, 16) - Number.parseInt(offset, 16)).toString(16);
+                    asmLine.labels = asmLine.labels?.map(label => ({...label, target}));
                 }
-                asm.push({
-                    opcodes: opcodes,
-                    address: address,
-                    text: disassembly,
-                    source: source,
-                    labels: labelsInLine,
-                });
+                asm.push(asmLine);
             }
         }
 
