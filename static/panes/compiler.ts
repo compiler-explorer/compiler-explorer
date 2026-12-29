@@ -267,8 +267,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private lineHasLinkedSourceCtxKey: monaco.editor.IContextKey<boolean>;
 
     private flagsViewOpen: boolean;
-    // The popular arguments last received, with the compiler and flags they were for, so that showing them again for
-    // the same compiler and flags needs no request to the server.
     private lastPopularArguments?: {compilerId: string; options: string; args: PopularArguments};
     private cfgViewOpenCount: number;
     private irCfgViewOpenCount: number;
@@ -1528,7 +1526,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
     postCompilationResult(request: any, result: any): void {
         if (this.compiler) {
-            this.showPopularArguments(this.compiler.id, request.options.userArguments, result.popularArguments);
+            this.updatePopularArguments(this.compiler.id, request.options.userArguments, result.popularArguments);
         }
 
         this.updateButtons();
@@ -1670,7 +1668,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.optionsField.prop('placeholder', this.initialOptionsFieldPlacehoder);
             this.flagsButton?.prop('disabled', this.flagsViewOpen);
 
-            this.showPopularArguments(this.compiler?.id ?? '', compilerFlags);
+            this.updatePopularArguments(this.compiler?.id ?? '', compilerFlags);
 
             this.updateState();
         }
@@ -2279,13 +2277,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return determineAssemblySyntax(this.compiler?.supportsIntel, this.filters.isSet('intel'));
     }
 
-    /**
-     * Shows the popular arguments for a compiler and its flags: those a compile result came with if there are any,
-     * otherwise the last ones received if they were for the same compiler and flags, and only otherwise asks the
-     * server. Results that come without them (errors, failed project builds) and closing the flags view would
-     * otherwise each make a request for a list the pane already has.
-     */
-    showPopularArguments(compilerId: string, options: string, fromResult?: PopularArguments): void {
+    updatePopularArguments(compilerId: string, options: string, fromResult?: PopularArguments): void {
         if (fromResult) {
             this.lastPopularArguments = {compilerId, options, args: fromResult};
             this.handlePopularArgumentsResult(fromResult);
