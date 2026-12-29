@@ -38,6 +38,8 @@ import type {Language, LanguageKey} from '../types/languages.interfaces.js';
 import {Tool, ToolInfo} from '../types/tool.interfaces.js';
 import {AppArguments} from './app.interfaces.js';
 import {assert, unwrap, unwrapString} from './assert.js';
+import './compilers/rust-diagnostics.js';
+import {parseProblemMatcherProperty, validateProblemMatcherConfig} from './diagnostics/index.js';
 import {CompileHandler} from './handlers/compile.js';
 import {logger} from './logger.js';
 import {ClientOptionsHandler} from './options-handler.js';
@@ -178,6 +180,12 @@ export class CompilerFinder {
                                             // Older CE remotes won't have releaseTrack. Backfill to keep the
                                             // type contract intact for downstream consumers.
                                             backfillReleaseTrack(compiler);
+                                            if (compiler.problemMatcher !== undefined) {
+                                                compiler.problemMatcher = validateProblemMatcherConfig(
+                                                    compiler.problemMatcher,
+                                                    compiler.id,
+                                                );
+                                            }
                                             return compiler;
                                         });
                                         resolve(compilers);
@@ -244,6 +252,7 @@ export class CompilerFinder {
         const semver = props('semver', '');
         const isNightly = !!props('isNightly', false);
         const releaseTrack = resolveReleaseTrack(props('releaseTrack', ''), {isSemVer, isNightly, semver}, compilerId);
+        const problemMatcher = parseProblemMatcherProperty(props('problemMatcher', ''), compilerId);
 
         const name = props<string>('name');
 
@@ -347,6 +356,7 @@ export class CompilerFinder {
             semver,
             isNightly,
             releaseTrack,
+            ...(problemMatcher && {problemMatcher}),
             libsArr: this.getSupportedLibrariesArr(props),
             tools: _.omit(this.optionsHandler.get().tools[langId], tool => tool.isCompilerExcluded(compilerId, props)),
             unwiseOptions: splitArrayPropsOrEmpty('unwiseOptions', '|'),
@@ -637,6 +647,9 @@ export class CompilerFinder {
             // value that doesn't match ReleaseTrack would otherwise slip through and
             // break consumers that trust the type contract.
             backfillReleaseTrack(compiler);
+            if (compiler.problemMatcher !== undefined) {
+                compiler.problemMatcher = validateProblemMatcherConfig(compiler.problemMatcher, compiler.id);
+            }
 
             if (compiler.buildenvsetup) {
                 compiler.buildenvsetup.props = (propName, def) => {

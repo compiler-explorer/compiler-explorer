@@ -29,7 +29,7 @@ import {describe, expect, it} from 'vitest';
 import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {RustCompiler} from '../lib/compilers/rust.js';
-import {DiagnosticExtractorSpec} from '../lib/diagnostics/index.js';
+import {DiagnosticExtractorSpec, parseProblemMatcherProperty} from '../lib/diagnostics/index.js';
 import {executeDirect} from '../lib/exec.js';
 import {ToolEnv} from '../lib/tooling/base-tool.interface.js';
 import {BaseTool} from '../lib/tooling/base-tool.js';
@@ -278,5 +278,88 @@ describe('Compiler & Tool diagnostic extraction integration', () => {
         expect(result.stderr[0].tag).toBeUndefined();
         expect(result.diagnostics).toHaveLength(1);
         expect(result.diagnostics?.[0].location?.file).toBe('example.cpp');
+    });
+
+    it('wires named and custom problemMatcher config from CompilerInfo through BaseCompiler', () => {
+        const ce = makeCompilationEnvironment({languages}) as unknown as CompilationEnvironment;
+
+        const msvcCompiler = new TestableCompiler(
+            makeFakeCompilerInfo({
+                lang: 'c++',
+                exe: '/usr/bin/cl',
+                name: 'MSVC',
+                problemMatcher: parseProblemMatcherProperty('msvc', 'msvc'),
+            }),
+            ce,
+        );
+        const msvcRes = msvcCompiler.runProcessExecutionResult(
+            makeExec('example.cpp(12,5): error C2065: undeclared identifier\nexample.cpp:9:1: error: gcc-style\n'),
+            '/app/example.cpp',
+        );
+        // Only MSVC output matches; GCC output is ignored because problemMatcher narrowed matchers to $msCompile
+        expect(msvcRes.diagnostics).toHaveLength(1);
+        expect(msvcRes.diagnostics?.[0]).toMatchObject({
+            severity: DiagnosticSeverity.Error,
+            code: {value: 'C2065'},
+            location: {file: 'example.cpp', line: 12, column: 5},
+        });
+
+        const customMatcher = parseProblemMatcherProperty(
+            JSON.stringify({
+                owner: 'mycc',
+                pattern: [
+                    {regexp: '^(ERROR|WARN) \\[(\\w+)\\]: (.+)$', severity: 1, code: 2, message: 3},
+                    {regexp: '^  @ (.+):(\\d+):(\\d+)$', file: 1, line: 2, column: 3},
+                ],
+            }),
+            'mycc',
+        );
+        const customCompiler = new TestableCompiler(
+            makeFakeCompilerInfo({
+                lang: 'c++',
+                exe: '/usr/bin/mycc',
+                name: 'MyCC',
+                supportsSarif: true,
+                problemMatcher: customMatcher,
+            }),
+            ce,
+        );
+        const customRes = customCompiler.runProcessExecutionResult(
+            makeExec('WARN [W42]: shady cast\n  @ /app/example.cpp:8:3\n'),
+            '/app/example.cpp',
+        );
+        expect(customRes.diagnostics).toHaveLength(1);
+        expect(customRes.diagnostics?.[0]).toMatchObject({
+            severity: DiagnosticSeverity.Warning,
+            code: {value: 'W42'},
+            message: 'shady cast',
+            source: 'mycc',
+            origin: 'problem-matcher',
+            location: {file: 'example.cpp', line: 8, column: 3},
+        });
+    });
+
+    it('honours configured problemMatcher on RustCompiler while keeping rustc JSON extraction', () => {
+        const ce = makeCompilationEnvironment({languages}) as unknown as CompilationEnvironment;
+        const rustc = new RustCompiler(
+            makeFakeCompilerInfo({
+                lang: 'rust',
+                exe: '/usr/bin/rustc',
+                name: 'rustc 1.85',
+                semver: '1.85.0',
+                problemMatcher: parseProblemMatcherProperty('$rustc', 'r1850'),
+            }),
+            ce,
+        );
+        const textRes = rustc.processExecutionResult(
+            makeExec('error[E0382]: borrow of moved value\n  --> /app/example.rs:4:10\n'),
+            '/app/example.rs',
+        );
+        expect(textRes.diagnostics).toHaveLength(1);
+        expect(textRes.diagnostics?.[0]).toMatchObject({
+            severity: DiagnosticSeverity.Error,
+            code: {value: 'E0382'},
+            location: {file: 'example.rs', line: 4, column: 10},
+        });
     });
 });

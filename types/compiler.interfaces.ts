@@ -23,6 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {AllCompilerOverrideOptions} from './compilation/compiler-overrides.interfaces.js';
+import type {ProblemMatcherConfig} from './diagnostics/diagnostics.interfaces.js';
 import {PossibleRuntimeTools} from './execution/execution.interfaces.js';
 import {InstructionSet} from './instructionsets.js';
 import {LanguageKey} from './languages.interfaces.js';
@@ -136,6 +137,8 @@ export type CompilerInfo = {
     supportsDarkBackgroundColours?: boolean;
     // Whether the compiler natively supports emitting SARIF 2.1.0 diagnostics (e.g. GCC/Clang -fdiagnostics-format=sarif*).
     supportsSarif?: boolean;
+    // Optional VS Code-compatible diagnostic problem matcher(s) declared in .properties.
+    problemMatcher?: ProblemMatcherConfig;
     supportsMarch?: boolean;
     supportsTarget?: boolean;
     supportsTargetIs?: boolean;

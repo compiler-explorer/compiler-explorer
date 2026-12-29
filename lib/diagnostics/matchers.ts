@@ -78,29 +78,6 @@ export const TSC_PROBLEM_MATCHER: ProblemMatcher = {
 };
 
 /**
- * Rust (`rustc` human-readable) multi-line diagnostics:
- *   `error[E0382]: borrow of moved value: \`x\``
- *   ` --> <source>:5:20`
- */
-export const RUSTC_PROBLEM_MATCHER: ProblemMatcher = {
-    name: '$rustc',
-    pattern: [
-        {
-            regexp: /^(error|warning|note|help)(?:\[([A-Z]\d+)\])?:\s*(.+?)\s*$/,
-            severity: 1,
-            code: 2,
-            message: 3,
-        },
-        {
-            regexp: /^\s+-->\s+(.+?):(\d+):(\d+)\s*$/,
-            file: 1,
-            line: 2,
-            column: 3,
-        },
-    ],
-};
-
-/**
  * Generic fallback matching CE's classic `<source>:line(:col)? message` and `file.ext:line(:col)? message`
  * outputs when a compiler omits an explicit `error:`/`warning:` keyword.
  */
@@ -139,3 +116,53 @@ export const CE_DEFAULT_PROBLEM_MATCHERS: readonly ProblemMatcher[] = [
     GENERIC_CE_PROBLEM_MATCHER,
     GENERIC_PAREN_PROBLEM_MATCHER,
 ];
+
+const registeredMatchers = new Map<string, readonly ProblemMatcher[]>();
+const matcherAliases = new Map<string, string>();
+
+/**
+ * Registers a named problem matcher (or ordered list of matchers) so `.properties` files can
+ * reference it by canonical name (e.g. `$gcc`, `$rustc`) or any declared alias.
+ */
+export function registerProblemMatcher(
+    canonicalName: string,
+    matcher: ProblemMatcher | readonly ProblemMatcher[],
+    aliases: readonly string[] = [],
+): void {
+    const trimmed = canonicalName.trim();
+    if (!trimmed) {
+        throw new Error('Problem matcher canonical name must be a non-empty string');
+    }
+    const list: readonly ProblemMatcher[] = Array.isArray(matcher) ? matcher : [matcher];
+    registeredMatchers.set(trimmed, list);
+    matcherAliases.set(trimmed, trimmed);
+    for (const alias of aliases) {
+        const trimmedAlias = alias.trim();
+        if (trimmedAlias) {
+            matcherAliases.set(trimmedAlias, trimmed);
+        }
+    }
+}
+
+/** Resolves a registered matcher name or alias to its canonical `$name`, or `undefined` if unknown. */
+export function canonicalizeProblemMatcherName(name: string): string | undefined {
+    return matcherAliases.get(name.trim());
+}
+
+/** Returns the registered `ProblemMatcher[]` for a canonical name or alias, or `undefined` if unknown. */
+export function getProblemMatcherByName(name: string): readonly ProblemMatcher[] | undefined {
+    const canonical = canonicalizeProblemMatcherName(name);
+    return canonical ? registeredMatchers.get(canonical) : undefined;
+}
+
+/** Lists all registered canonical problem matcher names (in registration order). */
+export function getRegisteredProblemMatcherNames(): readonly string[] {
+    return Array.from(registeredMatchers.keys());
+}
+
+registerProblemMatcher('$gcc', GCC_PROBLEM_MATCHER, ['gcc', '$clang', 'clang']);
+registerProblemMatcher('$msCompile', MSVC_PROBLEM_MATCHER, ['msCompile', '$msvc', 'msvc']);
+registerProblemMatcher('$tsc', TSC_PROBLEM_MATCHER, ['tsc']);
+registerProblemMatcher('$ce-generic', GENERIC_CE_PROBLEM_MATCHER, ['ce-generic']);
+registerProblemMatcher('$ce-generic-paren', GENERIC_PAREN_PROBLEM_MATCHER, ['ce-generic-paren']);
+registerProblemMatcher('$default', CE_DEFAULT_PROBLEM_MATCHERS, ['default']);

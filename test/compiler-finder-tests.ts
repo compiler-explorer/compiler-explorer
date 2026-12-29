@@ -175,6 +175,53 @@ describe('Compiler-finder', () => {
         const compilers = await finder.getCompilers();
         expect(compilers[0].supportsClangirView).toBe(true);
     });
+
+    it('inherits problemMatcher across default, group, nested group, and compiler levels', async () => {
+        const customJson = JSON.stringify({
+            owner: 'override',
+            pattern: {regexp: '^ERR:(\\d+):(.+)$', line: 1, message: 2},
+        });
+        const matcherProps = new properties.CompilerProps(
+            languages,
+            properties.fakeProps({
+                compilers: 'defaultC:&grpA',
+                problemMatcher: '$gcc',
+                'group.grpA.compilers': 'groupC:&grpB',
+                'group.grpA.problemMatcher': 'msvc',
+                'group.grpB.compilers': 'nestedC:overrideC',
+                'group.grpB.problemMatcher': '$rustc',
+                'compiler.overrideC.problemMatcher': customJson,
+            }),
+        );
+        const finder = new CompilerFinder({} as any, matcherProps, {} as any, optionsHandler);
+        const compilers = await finder.getCompilers();
+        const byId = Object.fromEntries(compilers.map(c => [c.id, c]));
+
+        expect(byId.defaultC.problemMatcher).toEqual([{kind: 'named', name: '$gcc'}]);
+        expect(byId.groupC.problemMatcher).toEqual([{kind: 'named', name: '$msCompile'}]);
+        expect(byId.nestedC.problemMatcher).toEqual([{kind: 'named', name: '$rustc'}]);
+        expect(byId.overrideC.problemMatcher).toEqual([
+            {
+                kind: 'custom',
+                matcher: {
+                    owner: 'override',
+                    pattern: {regexp: '^ERR:(\\d+):(.+)$', line: 1, message: 2},
+                },
+            },
+        ]);
+    });
+
+    it('fails compiler discovery loudly on invalid problemMatcher property', async () => {
+        const badProps = new properties.CompilerProps(
+            languages,
+            properties.fakeProps({
+                compilers: 'badCompiler',
+                'compiler.badCompiler.problemMatcher': 'nonexistent-matcher',
+            }),
+        );
+        const finder = new CompilerFinder({} as any, badProps, {} as any, optionsHandler);
+        await expect(finder.getCompilers()).rejects.toThrow(/Unknown problemMatcher "nonexistent-matcher"/);
+    });
 });
 
 describe('Compiler-finder remote compilers', () => {

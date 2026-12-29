@@ -40,22 +40,25 @@ export type {
 export {defineJsonToSarifMapper, readJsonField} from './json-to-sarif.js';
 export {
     CE_DEFAULT_PROBLEM_MATCHERS,
+    canonicalizeProblemMatcherName,
     GCC_PROBLEM_MATCHER,
     GENERIC_CE_PROBLEM_MATCHER,
     GENERIC_PAREN_PROBLEM_MATCHER,
+    getProblemMatcherByName,
+    getRegisteredProblemMatcherNames,
     MSVC_PROBLEM_MATCHER,
-    RUSTC_PROBLEM_MATCHER,
+    registerProblemMatcher,
     TSC_PROBLEM_MATCHER,
 } from './matchers.js';
 export {createProblemMatcherExtractor, parseProblemLocation} from './problem-matcher.js';
+export {
+    parseProblemMatcherProperty,
+    resolveProblemMatcherConfig,
+    validateProblemMatcherConfig,
+} from './problem-matcher-config.js';
 export type {SarifLog} from './sarif.js';
 export {createSarifExtractor, isSarifLog, parseSarifDocument} from './sarif.js';
-export {
-    createRustcJsonExtractor,
-    createStreamFnExtractor,
-    enrichResultLinesWithDiagnostics,
-    rustcJsonDiagnosticStream,
-} from './stream-adapters.js';
+export {createStreamFnExtractor, enrichResultLinesWithDiagnostics} from './stream-adapters.js';
 export type {
     AsyncDiagnosticStreamFn,
     DiagnosticExtractorSpec,

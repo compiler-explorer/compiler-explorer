@@ -76,7 +76,7 @@ import type {
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import {type CompilerInfo, canHandOn, type PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
-import type {Diagnostic} from '../types/diagnostics/diagnostics.interfaces.js';
+import type {Diagnostic, ProblemMatcher} from '../types/diagnostics/diagnostics.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -118,11 +118,11 @@ import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
 import {
     CE_DEFAULT_PROBLEM_MATCHERS,
-    DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC,
     type DiagnosticExtractorSpec,
     DiagnosticStream,
     enrichResultLinesWithDiagnostics,
     remapDiagnosticFiles,
+    resolveProblemMatcherConfig,
 } from './diagnostics/index.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
@@ -2847,11 +2847,22 @@ export class BaseCompiler {
         }
     }
 
-    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
-        if (this.compiler.supportsSarif) {
-            return DEFAULT_DIAGNOSTIC_EXTRACTOR_SPEC;
+    protected getProblemMatchers(): readonly ProblemMatcher[] {
+        if (this.compiler.problemMatcher && this.compiler.problemMatcher.length > 0) {
+            return resolveProblemMatcherConfig(this.compiler.problemMatcher, this.compiler.id);
         }
-        return {kind: 'problem-matcher', matcher: CE_DEFAULT_PROBLEM_MATCHERS};
+        return CE_DEFAULT_PROBLEM_MATCHERS;
+    }
+
+    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
+        const matchers = this.getProblemMatchers();
+        if (this.compiler.supportsSarif) {
+            return {
+                kind: 'composite',
+                extractors: [{kind: 'sarif'}, {kind: 'problem-matcher', matcher: matchers}],
+            };
+        }
+        return {kind: 'problem-matcher', matcher: matchers};
     }
 
     protected processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {

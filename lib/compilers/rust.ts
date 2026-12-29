@@ -33,6 +33,7 @@ import {CompilerBackendOptions, ExecutionOptionsWithEnv} from '../../types/compi
 import {CompilerOverrideType, ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
+import type {ProblemMatcher} from '../../types/diagnostics/diagnostics.interfaces.js';
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
@@ -41,16 +42,16 @@ import {BaseCompiler} from '../base-compiler.js';
 import type {BuildEnvSetupResult} from '../buildenvsetup/buildenv.interfaces.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {
-    createRustcJsonExtractor,
     type DiagnosticExtractorSpec,
     DiagnosticStream,
     enrichResultLinesWithDiagnostics,
-    RUSTC_PROBLEM_MATCHER,
     remapDiagnosticFiles,
+    resolveProblemMatcherConfig,
 } from '../diagnostics/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {changeExtension, parseRustOutput} from '../utils.js';
 import {RustParser} from './argument-parsers.js';
+import {createRustcJsonExtractor, RUSTC_PROBLEM_MATCHER} from './rust-diagnostics.js';
 
 // An emit kind may name its output file, as in `asm=out.s`.
 function isEmitKind(kind: string, name: string): boolean {
@@ -377,12 +378,19 @@ export class RustCompiler extends BaseCompiler {
         return RustParser;
     }
 
+    protected override getProblemMatchers(): readonly ProblemMatcher[] {
+        if (this.compiler.problemMatcher && this.compiler.problemMatcher.length > 0) {
+            return resolveProblemMatcherConfig(this.compiler.problemMatcher, this.compiler.id);
+        }
+        return [RUSTC_PROBLEM_MATCHER];
+    }
+
     protected override getDiagnosticExtractor(): DiagnosticExtractorSpec {
         return {
             kind: 'composite',
             extractors: [
                 {kind: 'custom', create: ctx => createRustcJsonExtractor(ctx)},
-                {kind: 'problem-matcher', matcher: RUSTC_PROBLEM_MATCHER},
+                {kind: 'problem-matcher', matcher: this.getProblemMatchers()},
             ],
         };
     }

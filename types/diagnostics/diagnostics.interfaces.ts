@@ -107,7 +107,8 @@ export type ProblemPattern = {
     loop?: boolean;
 };
 
-export type ProblemMatcherSeverity = 'error' | 'warning' | 'info' | 'note';
+export const PROBLEM_MATCHER_SEVERITIES = ['error', 'warning', 'info', 'note'] as const;
+export type ProblemMatcherSeverity = (typeof PROBLEM_MATCHER_SEVERITIES)[number];
 
 /**
  * Declarative VS Code-compatible Problem Matcher definition.
@@ -120,3 +121,25 @@ export type ProblemMatcher = {
     fileLocation?: 'absolute' | 'relative' | ['relative', string] | 'autoDetect';
     pattern: ProblemPattern | readonly ProblemPattern[];
 };
+
+/** JSON-serialisable pattern step (string `regexp`) for `.properties` config and `CompilerInfo`. */
+export type SerializedProblemPattern = Omit<ProblemPattern, 'regexp'> & {
+    regexp: string;
+};
+
+/** JSON-serialisable VS Code-compatible Problem Matcher definition. */
+export type SerializedProblemMatcher = Omit<ProblemMatcher, 'pattern'> & {
+    pattern: SerializedProblemPattern | SerializedProblemPattern[];
+};
+
+/**
+ * Single validated entry in a compiler's `problemMatcher` configuration:
+ * either a reference to a registered named matcher (e.g. `$gcc`, `$msCompile`, `$rustc`)
+ * or an inline VS Code-compatible matcher definition.
+ */
+export type ProblemMatcherConfigEntry =
+    | {kind: 'named'; name: string}
+    | {kind: 'custom'; matcher: SerializedProblemMatcher};
+
+/** Validated, JSON-serialisable problem matcher configuration stored on `CompilerInfo`. */
+export type ProblemMatcherConfig = ProblemMatcherConfigEntry[];
