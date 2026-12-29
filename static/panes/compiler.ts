@@ -73,7 +73,7 @@ import * as utils from '../utils.js';
 import {Alert} from '../widgets/alert.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {CompilerPicker} from '../widgets/compiler-picker.js';
-import {DiagnosticsOutline} from '../widgets/diagnostics-outline.js';
+import {updateOutputButtonDiagnostics} from '../widgets/diagnostics-outline.js';
 import {WidgetState} from '../widgets/libs-widget.interfaces.js';
 import {LibsWidget} from '../widgets/libs-widget.js';
 import * as TimingWidget from '../widgets/timing-info-widget.js';
@@ -98,7 +98,11 @@ import {escapeHTML, splitArguments} from '../../shared/common-utils.js';
 import {ClangirBackendOptions} from '../../types/compilation/clangir.interfaces.js';
 import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import {YulBackendOptions} from '../../types/compilation/yul.interfaces.js';
-import type {Diagnostic, DiagnosticLocation} from '../../types/diagnostics/diagnostics.interfaces.js';
+import {
+    type Diagnostic,
+    type DiagnosticCounts,
+    DiagnosticSeverity,
+} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {CompilerOutputOptions} from '../../types/features/filters.interfaces.js';
 import {InstructionSet} from '../../types/instructionsets.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
@@ -106,7 +110,7 @@ import {ArtifactHandler} from '../artifact-handler.js';
 import {type AssemblySyntax, addAttSyntaxWarningIfNeeded, determineAssemblySyntax} from '../assembly-syntax.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
-import {collectCompilationDiagnostics} from '../diagnostics.js';
+import {collectCompilationDiagnostics, countDiagnostics} from '../diagnostics.js';
 import {SourceAndFiles} from '../download-service.js';
 import {SentryCapture} from '../sentry.js';
 import {SetupQueue} from '../setup-queue.js';
@@ -260,8 +264,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private noBinaryFiltersButtons: JQuery<HTMLButtonElement>;
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
-    private diagnosticsOutline: DiagnosticsOutline | null = null;
-    private lastHighlightedEditorId: number | null = null;
+    private diagnosticCounts: DiagnosticCounts = {errors: 0, warnings: 0, notes: 0, total: 0};
     private libsWidget: LibsWidget | null;
     private isLabelCtxKey: monaco.editor.IContextKey<boolean>;
     private revealJumpStackHasElementsCtxKey: monaco.editor.IContextKey<boolean>;
@@ -479,8 +482,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         codeLensHandler.unregister(this.id);
         this.eventHub.unsubscribe();
         this.eventHub.emit('compilerClose', this.id, this.sourceTreeId ?? 0);
-        this.diagnosticsOutline?.dispose();
-        this.diagnosticsOutline = null;
         this.editor.dispose();
         this.compilerPicker?.destroy();
     }
@@ -1464,7 +1465,10 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.outputTextCount.text(stdout.length);
         this.outputErrorCount.text(stderr.length);
-        this.diagnosticsOutline?.setDiagnostics(collectCompilationDiagnostics(result, this.compiler?.name));
+        this.diagnosticCounts = countDiagnostics(collectCompilationDiagnostics(result, this.compiler?.name));
+        if (this.outputBtn[0]) {
+            updateOutputButtonDiagnostics(this.outputBtn[0], this.diagnosticCounts);
+        }
         if (this.isOutputOpened || (stdout.length === 0 && stderr.length === 0)) {
             this.outputBtn.prop('title', '');
         } else {
@@ -1988,19 +1992,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.topBar = this.domRoot.find('.top-bar');
         this.bottomBar = this.domRoot.find('.bottom-bar');
-
-        const diagBtn = this.domRoot.find<HTMLButtonElement>('.diagnostics-outline-btn')[0];
-        const diagPanel = this.domRoot.find<HTMLElement>('.diagnostics-outline')[0];
-        if (diagBtn && diagPanel) {
-            this.diagnosticsOutline = new DiagnosticsOutline({
-                buttonEl: diagBtn,
-                panelEl: diagPanel,
-                onJumpToLocation: loc => this.linkDiagnosticLocation(loc, true),
-                onHighlightLocation: loc => this.linkDiagnosticLocation(loc, false),
-                onClearHighlight: () => this.clearDiagnosticHighlight(),
-                onResize: () => this.resize(),
-            });
-        }
 
         this.hideable = this.domRoot.find('.hideable');
 
@@ -3250,44 +3241,26 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     public clearDiagnostics(): void {
-        this.diagnosticsOutline?.clear();
+        this.diagnosticCounts = {errors: 0, warnings: 0, notes: 0, total: 0};
+        if (this.outputBtn[0]) {
+            updateOutputButtonDiagnostics(this.outputBtn[0], this.diagnosticCounts);
+        }
     }
 
     public appendDiagnostics(diagnostics: readonly Diagnostic[]): void {
-        this.diagnosticsOutline?.appendDiagnostics(diagnostics);
-    }
-
-    private resolveEditorIdForLocation(loc: DiagnosticLocation): number | null {
-        if (this.sourceEditorId) return this.sourceEditorId;
-        if (this.sourceTreeId) {
-            const tree = this.hub.getTreeById(this.sourceTreeId);
-            if (tree) {
-                if (loc.file) {
-                    const id = tree.multifileService.getEditorIdByFilename(loc.file);
-                    if (id) return id;
-                }
-                return tree.multifileService.getMainSourceEditorId() || null;
+        if (diagnostics.length === 0) return;
+        for (const diag of diagnostics) {
+            if (diag.severity === DiagnosticSeverity.Warning) {
+                this.diagnosticCounts.warnings++;
+            } else if (diag.severity === DiagnosticSeverity.Note) {
+                this.diagnosticCounts.notes++;
+            } else {
+                this.diagnosticCounts.errors++;
             }
+            this.diagnosticCounts.total++;
         }
-        return null;
-    }
-
-    private linkDiagnosticLocation(loc: DiagnosticLocation, goto: boolean): void {
-        const editorId = this.resolveEditorIdForLocation(loc);
-        if (!editorId) return;
-        const col = loc.column ?? -1;
-        const endCol = loc.endColumn !== undefined && col >= 0 ? Math.max(col, loc.endColumn - 1) : col;
-        if (!goto) {
-            this.lastHighlightedEditorId = editorId;
-        }
-        this.eventHub.emit('editorLinkLine', editorId, loc.line, col, endCol, goto);
-    }
-
-    private clearDiagnosticHighlight(): void {
-        const editorId = this.lastHighlightedEditorId ?? this.sourceEditorId;
-        this.lastHighlightedEditorId = null;
-        if (editorId) {
-            this.eventHub.emit('editorLinkLine', editorId, -1, -1, -1, false);
+        if (this.outputBtn[0]) {
+            updateOutputButtonDiagnostics(this.outputBtn[0], this.diagnosticCounts);
         }
     }
 
@@ -3295,10 +3268,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         _.defer(() => {
             const topBarHeight = utils.updateAndCalcTopBarHeight(this.domRoot, this.topBar, this.hideable);
             const bottomBarHeight = this.bottomBar.outerHeight(true) ?? 0;
-            const outlineHeight = this.diagnosticsOutline?.getHeight() ?? 0;
             this.editor.layout({
                 width: unwrap(this.domRoot.width()),
-                height: Math.max(0, unwrap(this.domRoot.height()) - topBarHeight - bottomBarHeight - outlineHeight),
+                height: Math.max(0, unwrap(this.domRoot.height()) - topBarHeight - bottomBarHeight),
             });
         });
     }

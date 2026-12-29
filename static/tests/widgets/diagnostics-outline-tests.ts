@@ -25,41 +25,79 @@
 import {describe, expect, it, vi} from 'vitest';
 
 import {Diagnostic, DiagnosticLocation, DiagnosticSeverity} from '../../../types/diagnostics/diagnostics.interfaces.js';
-import {DiagnosticsOutline} from '../../widgets/diagnostics-outline.js';
+import {DiagnosticsOutline, updateOutputButtonDiagnostics} from '../../widgets/diagnostics-outline.js';
 
-function createHostDom() {
+function createPanelHost() {
     const root = document.createElement('div');
     const panelEl = document.createElement('div');
     panelEl.className = 'diagnostics-outline d-none';
-
-    const buttonEl = document.createElement('button');
-    buttonEl.type = 'button';
-    buttonEl.className = 'diagnostics-outline-btn';
-    buttonEl.innerHTML =
-        '<span class="diag-count-group diag-count-errors"><span class="diag-err-count">0</span></span>' +
-        '<span class="diag-count-group diag-count-warnings"><span class="diag-warn-count">0</span></span>' +
-        '<span class="diag-count-group diag-count-notes d-none"><span class="diag-note-count">0</span></span>';
-
     root.appendChild(panelEl);
-    root.appendChild(buttonEl);
     document.body.appendChild(root);
-    return {root, panelEl, buttonEl};
+    return {root, panelEl};
 }
 
+function createOutputButton() {
+    const buttonEl = document.createElement('button');
+    buttonEl.type = 'button';
+    buttonEl.className = 'output-btn';
+    buttonEl.setAttribute('aria-label', 'Show compiler output');
+    buttonEl.innerHTML =
+        '<span class="output-count">(<span class="text-count">0</span>/<span class="err-count">0</span>)</span>' +
+        '<span class="output-diag-counts d-none">' +
+        '<span class="diag-count-group diag-count-errors"><span class="diag-err-count">0</span></span>' +
+        '<span class="diag-count-group diag-count-warnings"><span class="diag-warn-count">0</span></span>' +
+        '<span class="diag-count-group diag-count-notes d-none"><span class="diag-note-count">0</span></span>' +
+        '</span>';
+    return buttonEl;
+}
+
+describe('updateOutputButtonDiagnostics', () => {
+    it('replaces raw (stdout/stderr) counts with structured severity badges when diagnostics exist and restores fallback when empty', () => {
+        const buttonEl = createOutputButton();
+
+        updateOutputButtonDiagnostics(buttonEl, {errors: 2, warnings: 1, notes: 0, total: 3});
+        expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.querySelector('.output-diag-counts')?.classList.contains('d-none')).toBe(false);
+        expect(buttonEl.querySelector('.diag-err-count')?.textContent).toBe('2');
+        expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('1');
+        expect(buttonEl.querySelector('.diag-count-notes')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.classList.contains('has-errors')).toBe(true);
+        expect(buttonEl.classList.contains('has-warnings')).toBe(true);
+        expect(buttonEl.classList.contains('has-notes')).toBe(false);
+        expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output: 2 errors, 1 warning');
+
+        updateOutputButtonDiagnostics(buttonEl, {errors: 0, warnings: 0, notes: 1, total: 1});
+        expect(buttonEl.querySelector('.diag-count-notes')?.classList.contains('d-none')).toBe(false);
+        expect(buttonEl.querySelector('.diag-note-count')?.textContent).toBe('1');
+        expect(buttonEl.classList.contains('has-notes')).toBe(true);
+        expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output: 0 errors, 0 warnings, 1 note');
+
+        updateOutputButtonDiagnostics(buttonEl, {errors: 0, warnings: 0, notes: 0, total: 0});
+        expect(buttonEl.querySelector('.output-count')?.classList.contains('d-none')).toBe(false);
+        expect(buttonEl.querySelector('.output-diag-counts')?.classList.contains('d-none')).toBe(true);
+        expect(buttonEl.classList.contains('has-errors')).toBe(false);
+        expect(buttonEl.classList.contains('has-warnings')).toBe(false);
+        expect(buttonEl.classList.contains('has-notes')).toBe(false);
+        expect(buttonEl.getAttribute('aria-label')).toBe('Show compiler output');
+    });
+});
+
 describe('DiagnosticsOutline widget', () => {
-    it('updates bottom-bar counts, toggles drawer, filters by severity, and jumps on click', () => {
-        const {root, panelEl, buttonEl} = createHostDom();
+    it('auto-shows docked panel on diagnostics, collapses/expands, filters by severity, and jumps on click', () => {
+        const {root, panelEl} = createPanelHost();
         const jumped: DiagnosticLocation[] = [];
         const highlighted: DiagnosticLocation[] = [];
         const onResize = vi.fn();
 
         const outline = new DiagnosticsOutline({
-            buttonEl,
             panelEl,
             onJumpToLocation: loc => jumped.push(loc),
             onHighlightLocation: loc => highlighted.push(loc),
             onResize,
         });
+
+        expect(outline.isVisible()).toBe(false);
+        expect(panelEl.classList.contains('d-none')).toBe(true);
 
         const diagnostics: Diagnostic[] = [
             {
@@ -80,17 +118,9 @@ describe('DiagnosticsOutline widget', () => {
         ];
 
         outline.setDiagnostics(diagnostics);
-        expect(buttonEl.querySelector('.diag-err-count')?.textContent).toBe('1');
-        expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('1');
-        expect(buttonEl.classList.contains('has-errors')).toBe(true);
-        expect(buttonEl.classList.contains('has-warnings')).toBe(true);
-        expect(panelEl.querySelector('.diagnostics-sarif-badge')?.classList.contains('d-none')).toBe(false);
-
-        // Toggle open via button click
-        buttonEl.click();
-        expect(outline.isOpen()).toBe(true);
+        expect(outline.isVisible()).toBe(true);
         expect(panelEl.classList.contains('d-none')).toBe(false);
-        expect(onResize).toHaveBeenCalledTimes(1);
+        expect(panelEl.querySelector('.diagnostics-sarif-badge')?.classList.contains('d-none')).toBe(false);
 
         // Click primary diagnostic row -> jumps to line 5 col 12 (and code link is NOT nested inside <button>)
         const firstRowBtn = panelEl.querySelector<HTMLButtonElement>('.diag-outline-row-btn');
@@ -106,8 +136,14 @@ describe('DiagnosticsOutline widget', () => {
         relRow?.click();
         expect(jumped[1]).toEqual({file: 'example.cpp', line: 2, column: 1, message: 'declared here'});
 
-        // Filter to Warnings only
+        // Collapse via header toggle button, then selecting a filter tab expands again
+        const toggleBtn = panelEl.querySelector<HTMLButtonElement>('[data-cy="diagnostics-outline-toggle"]');
+        toggleBtn?.click();
+        expect(outline.isCollapsed()).toBe(true);
+        expect(panelEl.querySelector('.diagnostics-outline-list')?.classList.contains('d-none')).toBe(true);
+
         panelEl.querySelector<HTMLButtonElement>('[data-filter="warning"]')?.click();
+        expect(outline.isCollapsed()).toBe(false);
         expect(panelEl.querySelectorAll('[data-cy="diag-outline-item"]')).toHaveLength(1);
         expect(panelEl.textContent).toContain("unused variable 'x'");
 
@@ -119,17 +155,22 @@ describe('DiagnosticsOutline widget', () => {
                 location: {file: 'example.cpp', line: 8, column: 4},
             },
         ]);
-        expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('2');
+        expect(outline.getCounts()).toEqual({errors: 1, warnings: 2, notes: 0, total: 3});
         expect(panelEl.querySelectorAll('[data-cy="diag-outline-item"]')).toHaveLength(2);
+
+        // Clearing diagnostics hides the docked panel again
+        outline.clear();
+        expect(outline.isVisible()).toBe(false);
+        expect(panelEl.classList.contains('d-none')).toBe(true);
+        expect(onResize).toHaveBeenCalled();
 
         outline.dispose();
         root.remove();
     });
 
     it('renders untrusted diagnostic messages strictly as text (zero innerHTML XSS) and blocks non-https links', () => {
-        const {root, panelEl, buttonEl} = createHostDom();
+        const {root, panelEl} = createPanelHost();
         const outline = new DiagnosticsOutline({
-            buttonEl,
             panelEl,
             onJumpToLocation: () => {},
         });
@@ -152,9 +193,8 @@ describe('DiagnosticsOutline widget', () => {
     });
 
     it('accepts piped diagnostics via createWritableStream()', async () => {
-        const {root, panelEl, buttonEl} = createHostDom();
+        const {root, panelEl} = createPanelHost();
         const outline = new DiagnosticsOutline({
-            buttonEl,
             panelEl,
             onJumpToLocation: () => {},
         });
@@ -177,9 +217,9 @@ describe('DiagnosticsOutline widget', () => {
 
         await source.pipeTo(outline.createWritableStream());
 
+        expect(outline.isVisible()).toBe(true);
+        expect(panelEl.classList.contains('d-none')).toBe(false);
         expect(outline.getCounts()).toEqual({errors: 1, warnings: 1, notes: 0, total: 2});
-        expect(buttonEl.querySelector('.diag-err-count')?.textContent).toBe('1');
-        expect(buttonEl.querySelector('.diag-warn-count')?.textContent).toBe('1');
         expect(panelEl.querySelectorAll('[data-cy="diag-outline-item"]')).toHaveLength(2);
 
         outline.dispose();

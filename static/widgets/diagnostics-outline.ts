@@ -33,13 +33,52 @@ import {countDiagnostics, sanitizeDiagnosticUrl} from '../diagnostics.js';
 export type DiagnosticFilter = 'all' | 'error' | 'warning' | 'note';
 
 export type DiagnosticsOutlineOptions = {
-    buttonEl: HTMLButtonElement;
     panelEl: HTMLElement;
     onJumpToLocation: (location: DiagnosticLocation) => void;
     onHighlightLocation?: (location: DiagnosticLocation) => void;
     onClearHighlight?: () => void;
     onResize?: () => void;
 };
+
+/**
+ * Updates the merged Output button in the compiler bottom bar: shows structured
+ * severity counts (`errors / warnings [/ notes]`) when diagnostics are present
+ * and falls back to raw `(stdout/stderr)` line counts when none exist.
+ */
+export function updateOutputButtonDiagnostics(buttonEl: HTMLElement, counts: DiagnosticCounts): void {
+    const rawCountEl = buttonEl.querySelector<HTMLElement>('.output-count');
+    const diagCountsEl = buttonEl.querySelector<HTMLElement>('.output-diag-counts');
+    const errCountEl = buttonEl.querySelector<HTMLElement>('.diag-err-count');
+    const warnCountEl = buttonEl.querySelector<HTMLElement>('.diag-warn-count');
+    const noteGroupEl = buttonEl.querySelector<HTMLElement>('.diag-count-notes');
+    const noteCountEl = buttonEl.querySelector<HTMLElement>('.diag-note-count');
+
+    const {errors, warnings, notes, total} = counts;
+    const hasDiagnostics = total > 0;
+
+    if (rawCountEl) rawCountEl.classList.toggle('d-none', hasDiagnostics);
+    if (diagCountsEl) diagCountsEl.classList.toggle('d-none', !hasDiagnostics);
+
+    if (errCountEl) errCountEl.textContent = String(errors);
+    if (warnCountEl) warnCountEl.textContent = String(warnings);
+    if (noteCountEl) noteCountEl.textContent = String(notes);
+    if (noteGroupEl) noteGroupEl.classList.toggle('d-none', notes === 0);
+
+    buttonEl.classList.toggle('has-errors', errors > 0);
+    buttonEl.classList.toggle('has-warnings', warnings > 0);
+    buttonEl.classList.toggle('has-notes', notes > 0);
+
+    if (hasDiagnostics) {
+        const parts = [
+            `${errors} ${errors === 1 ? 'error' : 'errors'}`,
+            `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+        ];
+        if (notes > 0) parts.push(`${notes} ${notes === 1 ? 'note' : 'notes'}`);
+        buttonEl.setAttribute('aria-label', `Show compiler output: ${parts.join(', ')}`);
+    } else {
+        buttonEl.setAttribute('aria-label', 'Show compiler output');
+    }
+}
 
 type SeverityMeta = {
     key: Exclude<DiagnosticFilter, 'all'>;
@@ -80,27 +119,22 @@ function formatLocation(loc: DiagnosticLocation): string {
 }
 
 /**
- * Zero-`innerHTML`, streaming-ready bottom-bar Diagnostics Outline widget.
- * Updates severity counters directly on the bottom bar (`errors / warnings [/ notes]`)
- * and expands an interactive, filterable diagnostic outline right above `.bottom-bar`.
+ * Zero-`innerHTML`, streaming-ready Diagnostics Outline widget docked at the bottom
+ * of the Output pane so raw output scrolls independently while structured diagnostics
+ * stay pinned in place.
  */
 export class DiagnosticsOutline {
-    private readonly buttonEl: HTMLButtonElement;
     private readonly panelEl: HTMLElement;
     private readonly onJumpToLocation: (location: DiagnosticLocation) => void;
     private readonly onHighlightLocation?: (location: DiagnosticLocation) => void;
     private readonly onClearHighlight?: () => void;
     private readonly onResize?: () => void;
 
-    private readonly errCountEl: HTMLElement | null;
-    private readonly warnCountEl: HTMLElement | null;
-    private readonly noteGroupEl: HTMLElement | null;
-    private readonly noteCountEl: HTMLElement | null;
-
     private readonly headerEl: HTMLElement;
     private readonly filtersEl: HTMLElement;
     private readonly sarifBadgeEl: HTMLElement;
-    private readonly closeBtnEl: HTMLButtonElement;
+    private readonly toggleBtnEl: HTMLButtonElement;
+    private readonly toggleIconEl: HTMLElement;
     private readonly listEl: HTMLElement;
     private readonly emptyEl: HTMLElement;
 
@@ -109,23 +143,17 @@ export class DiagnosticsOutline {
 
     private diagnostics: Diagnostic[] = [];
     private activeFilter: DiagnosticFilter = 'all';
-    private open = false;
+    private collapsed = false;
     private disposed = false;
     private hasSarif = false;
     private counts: DiagnosticCounts = {errors: 0, warnings: 0, notes: 0, total: 0};
 
     constructor(options: DiagnosticsOutlineOptions) {
-        this.buttonEl = options.buttonEl;
         this.panelEl = options.panelEl;
         this.onJumpToLocation = options.onJumpToLocation;
         this.onHighlightLocation = options.onHighlightLocation;
         this.onClearHighlight = options.onClearHighlight;
         this.onResize = options.onResize;
-
-        this.errCountEl = this.buttonEl.querySelector('.diag-err-count');
-        this.warnCountEl = this.buttonEl.querySelector('.diag-warn-count');
-        this.noteGroupEl = this.buttonEl.querySelector('.diag-count-notes');
-        this.noteCountEl = this.buttonEl.querySelector('.diag-note-count');
 
         // Build drawer shell strictly via DOM APIs (zero innerHTML)
         this.panelEl.textContent = '';
@@ -170,17 +198,18 @@ export class DiagnosticsOutline {
         this.sarifBadgeEl.title = 'Diagnostics extracted from SARIF 2.1.0';
         this.headerEl.appendChild(this.sarifBadgeEl);
 
-        this.closeBtnEl = document.createElement('button');
-        this.closeBtnEl.type = 'button';
-        this.closeBtnEl.className = 'diagnostics-outline-close';
-        this.closeBtnEl.dataset.cy = 'diagnostics-outline-close';
-        this.closeBtnEl.title = 'Close diagnostics outline';
-        this.closeBtnEl.setAttribute('aria-label', 'Close diagnostics outline');
-        const closeIcon = document.createElement('span');
-        closeIcon.className = 'fas fa-times';
-        closeIcon.setAttribute('aria-hidden', 'true');
-        this.closeBtnEl.appendChild(closeIcon);
-        this.headerEl.appendChild(this.closeBtnEl);
+        this.toggleBtnEl = document.createElement('button');
+        this.toggleBtnEl.type = 'button';
+        this.toggleBtnEl.className = 'diagnostics-outline-toggle';
+        this.toggleBtnEl.dataset.cy = 'diagnostics-outline-toggle';
+        this.toggleBtnEl.title = 'Collapse diagnostics outline';
+        this.toggleBtnEl.setAttribute('aria-label', 'Collapse diagnostics outline');
+        this.toggleBtnEl.setAttribute('aria-expanded', 'true');
+        this.toggleIconEl = document.createElement('span');
+        this.toggleIconEl.className = 'fas fa-chevron-down';
+        this.toggleIconEl.setAttribute('aria-hidden', 'true');
+        this.toggleBtnEl.appendChild(this.toggleIconEl);
+        this.headerEl.appendChild(this.toggleBtnEl);
 
         this.listEl = document.createElement('div');
         this.listEl.className = 'diagnostics-outline-list';
@@ -194,25 +223,17 @@ export class DiagnosticsOutline {
         this.panelEl.appendChild(this.listEl);
 
         this.bindEvents();
-        this.updateButtonCounts();
+        this.syncVisibilityAndCounts();
         this.renderList();
     }
 
     private bindEvents(): void {
         const {signal} = this.abortController;
 
-        this.buttonEl.addEventListener(
+        this.toggleBtnEl.addEventListener(
             'click',
             () => {
-                this.setOpen(!this.open);
-            },
-            {signal},
-        );
-
-        this.closeBtnEl.addEventListener(
-            'click',
-            () => {
-                this.setOpen(false);
+                this.setCollapsed(!this.collapsed);
             },
             {signal},
         );
@@ -223,7 +244,10 @@ export class DiagnosticsOutline {
                 const target = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-filter]');
                 if (!target) return;
                 const filter = target.dataset.filter as DiagnosticFilter | undefined;
-                if (filter) this.setFilter(filter);
+                if (filter) {
+                    if (this.collapsed) this.setCollapsed(false);
+                    this.setFilter(filter);
+                }
             },
             {signal},
         );
@@ -268,9 +292,9 @@ export class DiagnosticsOutline {
         this.panelEl.addEventListener(
             'keydown',
             event => {
-                if (event.key === 'Escape' && this.open) {
-                    this.setOpen(false);
-                    this.buttonEl.focus();
+                if (event.key === 'Escape' && !this.collapsed) {
+                    this.setCollapsed(true);
+                    this.toggleBtnEl.focus();
                 }
             },
             {signal},
@@ -292,22 +316,25 @@ export class DiagnosticsOutline {
         return undefined;
     }
 
-    public isOpen(): boolean {
-        return this.open;
+    public isVisible(): boolean {
+        return !this.disposed && this.counts.total > 0;
     }
 
-    public setOpen(open: boolean): void {
-        if (this.disposed || this.open === open) return;
-        this.open = open;
-        this.panelEl.classList.toggle('d-none', !open);
-        this.buttonEl.classList.toggle('active', open);
-        this.buttonEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    public isCollapsed(): boolean {
+        return this.collapsed;
+    }
+
+    public setCollapsed(collapsed: boolean): void {
+        if (this.disposed || this.collapsed === collapsed) return;
+        this.collapsed = collapsed;
+        this.listEl.classList.toggle('d-none', collapsed);
+        this.panelEl.classList.toggle('is-collapsed', collapsed);
+        this.toggleBtnEl.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        const label = collapsed ? 'Expand diagnostics outline' : 'Collapse diagnostics outline';
+        this.toggleBtnEl.title = label;
+        this.toggleBtnEl.setAttribute('aria-label', label);
+        this.toggleIconEl.className = collapsed ? 'fas fa-chevron-up' : 'fas fa-chevron-down';
         this.onResize?.();
-    }
-
-    public getHeight(): number {
-        if (!this.open) return 0;
-        return this.panelEl.offsetHeight;
     }
 
     public getCounts(): DiagnosticCounts {
@@ -323,7 +350,7 @@ export class DiagnosticsOutline {
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
         }
         this.renderList();
-        if (this.open) this.onResize?.();
+        this.onResize?.();
     }
 
     public clear(): void {
@@ -331,9 +358,9 @@ export class DiagnosticsOutline {
         this.diagnostics = [];
         this.counts = {errors: 0, warnings: 0, notes: 0, total: 0};
         this.hasSarif = false;
-        this.updateButtonCounts();
+        this.syncVisibilityAndCounts();
         this.renderList();
-        if (this.open) this.onResize?.();
+        this.onResize?.();
     }
 
     public setDiagnostics(diagnostics: readonly Diagnostic[]): void {
@@ -341,9 +368,9 @@ export class DiagnosticsOutline {
         this.diagnostics = diagnostics.slice();
         this.counts = countDiagnostics(this.diagnostics);
         this.hasSarif = this.diagnostics.some(d => d.origin === 'sarif');
-        this.updateButtonCounts();
+        this.syncVisibilityAndCounts();
         this.renderList();
-        if (this.open) this.onResize?.();
+        this.onResize?.();
     }
 
     /** Appends newly-arrived streaming diagnostics incrementally without tearing down existing rows. */
@@ -364,7 +391,7 @@ export class DiagnosticsOutline {
                 this.hasSarif = true;
             }
         }
-        this.updateButtonCounts();
+        this.syncVisibilityAndCounts();
 
         const frag = document.createDocumentFragment();
         let addedRows = 0;
@@ -379,7 +406,7 @@ export class DiagnosticsOutline {
                 this.emptyEl.remove();
             }
             this.listEl.appendChild(frag);
-            if (this.open) this.onResize?.();
+            this.onResize?.();
         }
     }
 
@@ -397,27 +424,9 @@ export class DiagnosticsOutline {
         return severityMeta(diag.severity).key === this.activeFilter;
     }
 
-    private updateButtonCounts(): void {
+    private syncVisibilityAndCounts(): void {
         const {errors, warnings, notes, total} = this.counts;
-        if (this.errCountEl) this.errCountEl.textContent = String(errors);
-        if (this.warnCountEl) this.warnCountEl.textContent = String(warnings);
-        if (this.noteCountEl) this.noteCountEl.textContent = String(notes);
-        if (this.noteGroupEl) {
-            this.noteGroupEl.classList.toggle('d-none', notes === 0);
-        }
-
-        this.buttonEl.classList.toggle('has-errors', errors > 0);
-        this.buttonEl.classList.toggle('has-warnings', warnings > 0);
-        this.buttonEl.classList.toggle('has-notes', notes > 0);
-
-        const parts = [
-            `${errors} ${errors === 1 ? 'error' : 'errors'}`,
-            `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
-        ];
-        if (notes > 0) parts.push(`${notes} ${notes === 1 ? 'note' : 'notes'}`);
-        const summary = `Diagnostics: ${parts.join(', ')}`;
-        this.buttonEl.setAttribute('aria-label', summary);
-        this.buttonEl.title = `${summary} (click to toggle outline)`;
+        this.panelEl.classList.toggle('d-none', total === 0);
 
         this.updateFilterLabel('all', 'All', total);
         this.updateFilterLabel('error', 'Errors', errors);
@@ -564,7 +573,7 @@ export class DiagnosticsOutline {
     public dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
-        this.open = false;
+        this.collapsed = false;
         this.hasSarif = false;
         this.diagnostics = [];
         this.counts = {errors: 0, warnings: 0, notes: 0, total: 0};
