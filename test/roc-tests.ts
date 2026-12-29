@@ -31,6 +31,7 @@ import {RocCompiler} from '../lib/compilers/roc.js';
 import type {ExecutionOptionsWithEnv} from '../types/compilation/compilation.interfaces.js';
 import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
+import {DiagnosticSeverity} from '../types/resultline/resultline.interfaces.js';
 import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 function makeCompiler() {
@@ -113,5 +114,45 @@ describe('Roc compiler', () => {
         expect(result.code).toBe(0);
         expect(execSpy).toHaveBeenCalledOnce();
         expect(callerEnv).toEqual({PATH: '/usr/bin'});
+    });
+
+    it('tags diagnostic headers with their position', () => {
+        const stderr = [
+            '── ✗ type mismatch ──────────────────── example.roc:5:18',
+            '',
+            'This string literal is being used where a non-string type is needed.',
+            '── ● unused variable ────────────────── example.roc:2:5',
+            '── ✗ missing method ─────────────────── Foo.roc:3:11',
+            '── 2 errors and 1 warning ───────────── example.roc',
+        ].join('\n');
+
+        const result = makeCompiler().processExecutionResult(makeExecResult(1, '', stderr), '/tmp/ce-roc/example.roc');
+
+        expect(result.stderr.map(line => line.tag)).toEqual([
+            {file: 'example.roc', line: 5, column: 18, text: 'type mismatch', severity: DiagnosticSeverity.Error},
+            undefined,
+            undefined,
+            {file: 'example.roc', line: 2, column: 5, text: 'unused variable', severity: DiagnosticSeverity.Warning},
+            {file: 'Foo.roc', line: 3, column: 11, text: 'missing method', severity: DiagnosticSeverity.Error},
+            undefined,
+        ]);
+    });
+
+    it.each([
+        {exitCode: 0, expected: 0},
+        {exitCode: 1, expected: 1},
+        {exitCode: 2, expected: 0},
+    ])('reports exit code $exitCode as $expected', async ({exitCode, expected}) => {
+        const compiler = makeCompiler();
+        vi.spyOn(compiler, 'exec').mockResolvedValue(makeExecResult(exitCode));
+
+        const result = await compiler.runCompiler(
+            '/opt/compiler-explorer/roc/roc',
+            ['build'],
+            path.join(newTempDir(), 'example.roc'),
+            {env: {}} as ExecutionOptionsWithEnv,
+        );
+
+        expect(result.code).toBe(expected);
     });
 });

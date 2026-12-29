@@ -29,8 +29,33 @@ import type {
     ExecutionOptionsWithEnv,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
+import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
+import {DiagnosticSeverity, type ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
+import * as utils from '../utils.js';
+
+// `roc build` exits with this when it built the program but had warnings
+const warningsOnlyExitCode = 2;
+
+// e.g. `── ✗ type mismatch ───────── example.roc:5:18`, with `●` in place of `✗` for warnings
+const diagnosticHeaderRe = /^── (\S) ([^─]+) ─+ ([^─]+):(\d+):(\d+)$/;
+
+function tagDiagnosticHeader(line: ResultLine): ResultLine {
+    const match = utils.filterEscapeSequences(line.text).trimEnd().match(diagnosticHeaderRe);
+    if (!match) return line;
+    const [, marker, message, file, lineNumber, column] = match;
+    return {
+        ...line,
+        tag: {
+            file,
+            line: Number.parseInt(lineNumber, 10),
+            column: Number.parseInt(column, 10),
+            text: message,
+            severity: marker === '●' ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error,
+        },
+    };
+}
 
 export class RocCompiler extends BaseCompiler {
     static get key() {
@@ -61,6 +86,15 @@ export class RocCompiler extends BaseCompiler {
         return [];
     }
 
+    override processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
+        const result = super.processExecutionResult(input, inputFilename);
+        return {
+            ...result,
+            stdout: result.stdout.map(tagDiagnosticHeader),
+            stderr: result.stderr.map(tagDiagnosticHeader),
+        };
+    }
+
     override async runCompiler(
         compiler: string,
         options: string[],
@@ -81,6 +115,7 @@ export class RocCompiler extends BaseCompiler {
                 HOME: dir,
             },
         };
-        return super.runCompiler(compiler, options, inputFilename, execOptions, filters);
+        const result = await super.runCompiler(compiler, options, inputFilename, execOptions, filters);
+        return result.code === warningsOnlyExitCode ? {...result, code: 0} : result;
     }
 }
