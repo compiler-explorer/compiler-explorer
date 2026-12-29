@@ -113,8 +113,6 @@ mixin newPaneButton(classId, text, title, icon)
             span.diag-count-sep /
             span.fas.fa-info-circle(aria-hidden="true")
             span.diag-note-count 0
-      button.btn.btn-sm.btn-light.compiler-license(data-trigger="click" style="cursor: pointer;" role="button" aria-label="View compiler license")
-        span Compiler License
       .compile-info-group.ms-auto
         span.compile-stats(aria-label="Compilation statistics")
           span.compile-stat-size
@@ -123,6 +121,8 @@ mixin newPaneButton(classId, text, title, icon)
         span.compile-info-divider.d-none(aria-hidden="true")
         button.btn.btn-sm.btn-light.full-timing-info.compile-info-btn(type="button" data-trigger="click" title="Show full timing information" aria-label="Show full timing information")
           span.compile-info
+        button.btn.btn-sm.btn-light.compiler-license(type="button" data-trigger="click" title="View compiler license" aria-label="View compiler license")
+          span License
         span.full-compiler-name-wrap
           button.btn.btn-sm.btn-light.full-compiler-name(type="button" data-trigger="click" style="cursor: pointer;" role="button" aria-label="Show compiler information")
             span.fas.fa-circle-info
