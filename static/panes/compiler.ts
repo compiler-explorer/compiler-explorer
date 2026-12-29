@@ -263,7 +263,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private filterVerboseDemanglingButton: JQuery<HTMLButtonElement>;
     private filterVerboseDemanglingTitle: JQuery<HTMLElement>;
     private noBinaryFiltersButtons: JQuery<HTMLButtonElement>;
-    private shortCompilerName: JQuery<HTMLElement>;
+    private fullCompilerNameWrap?: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
     private diagnosticCounts: DiagnosticCounts = {errors: 0, warnings: 0, notes: 0, total: 0};
     private libsWidget: LibsWidget | null;
@@ -1995,7 +1995,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.optionsField.val(this.options);
 
-        this.shortCompilerName = this.domRoot.find('.short-compiler-name');
+        this.fullCompilerNameWrap = this.domRoot.find('.full-compiler-name-wrap');
         this.setCompilerVersionPopover();
 
         this.topBar = this.domRoot.find('.top-bar');
@@ -2746,7 +2746,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const compilerVersion = this.compiler?.version ?? '';
         const compilerFullVersion = this.compiler?.fullVersion ?? compilerVersion;
         const compilerNotification = this.compiler?.notification ?? '';
-        this.shortCompilerName.text(compilerName);
+        this.fullCompilerNameWrap?.prop('title', compilerName);
+        this.fullCompilerName.attr(
+            'aria-label',
+            compilerName ? `Show compiler information: ${compilerName}` : 'Show compiler information',
+        );
         this.setCompilerVersionPopover(
             {
                 version: compilerVersion,
