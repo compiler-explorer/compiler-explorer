@@ -271,7 +271,6 @@ export class GccDump extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Gcc
         this.eventHub.emit('requestSettings');
 
         this.container.on('resize', this.resize, this);
-        this.container.on('shown', this.resize, this);
 
         this.cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);
         this.editor.onDidChangeCursorSelection(e => {

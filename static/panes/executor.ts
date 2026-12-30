@@ -983,7 +983,6 @@ export class Executor extends Pane<ExecutorState> {
 
         this.container.on('destroy', this.close, this);
         this.container.on('resize', this.resize, this);
-        this.container.on('shown', this.resize, this);
         this.container.on('open', () => {
             this.eventHub.emit('executorOpen', this.id, this.sourceEditorId ?? false);
         });
