@@ -22,9 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {marked} from 'marked';
+import {Marked} from 'marked';
 
-import {capitaliseFirst} from '../../shared/common-utils.js';
+import {capitaliseFirst, escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {AvailableOptions, ClaudeExplainResponse, ExplainRequest} from './explain-view.interfaces.js';
@@ -34,6 +34,7 @@ import {AvailableOptions, ClaudeExplainResponse, ExplainRequest} from './explain
 
 export interface ExplainContext {
     lastResult: CompilationResult | null;
+    source: string;
     compiler: CompilerInfo | null;
     selectedAudience: string;
     selectedExplanation: string;
@@ -80,7 +81,7 @@ export function validateExplainPreconditions(context: ExplainContext): Validatio
         };
     }
 
-    if (context.lastResult.source && checkForNoAiDirective(context.lastResult.source)) {
+    if (context.source && checkForNoAiDirective(context.source)) {
         return {
             success: false,
             errorCode: ValidationErrorCode.NO_AI_DIRECTIVE_FOUND,
@@ -103,7 +104,7 @@ export function buildExplainRequest(context: ExplainContext, bypassCache: boolea
     return {
         language: context.compiler.lang,
         compiler: context.compiler.name,
-        code: context.lastResult.source ?? '',
+        code: context.source,
         compilationOptions: context.lastResult.compilationOptions ?? [],
         instructionSet: context.lastResult.instructionSet ?? 'amd64',
         asm: Array.isArray(context.lastResult.asm) ? context.lastResult.asm : [],
@@ -138,19 +139,29 @@ export function generateCacheKey(payload: ExplainRequest): string {
     });
 }
 
+// The model's text can be influenced by the code it is explaining, so it can only produce formatting: HTML is shown as
+// text, images become their description, and links must be to web pages.
+const markdownRenderer = new Marked({
+    gfm: true, // GitHub Flavored Markdown
+    breaks: true, // Convert line breaks to <br>
+    renderer: {
+        html: ({text}) => escapeHTML(text),
+        // After some tags, such as <code>, marked takes the rest of the text to be HTML and would leave it alone.
+        text: token => ('escaped' in token && token.escaped ? escapeHTML(token.text) : false),
+        image: ({text}) => escapeHTML(text),
+        link({href, tokens}) {
+            // Returning false uses the default rendering.
+            return /^https?:\/\//i.test(href) ? false : this.parser.parseInline(tokens);
+        },
+    },
+});
+
 /**
- * Formats markdown text to HTML using marked with consistent options.
- * Returns the HTML string ready for display.
+ * Formats markdown text to HTML that is safe to add to the page.
  */
 export function formatMarkdown(markdown: string): string {
-    const markedOptions = {
-        gfm: true, // GitHub Flavored Markdown
-        breaks: true, // Convert line breaks to <br>
-    };
-
-    // marked.parse() is synchronous and returns a string, but TypeScript types suggest it could be Promise<string>
-    // The cast is safe because we're using the default synchronous implementation
-    return marked.parse(markdown, markedOptions) as string;
+    // parse() only returns a promise if there are async extensions
+    return markdownRenderer.parse(markdown) as string;
 }
 
 /**

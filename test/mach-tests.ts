@@ -547,7 +547,7 @@ describe('Mach targets and entry build', () => {
 
     it('rejects execution on non-hosted targets while allowing hosted targets through', async () => {
         for (const nonHosted of ['freestanding-x86_64-sysv64', 'uefi-x86_64', 'wasi-wasm32', 'vulkan-spirv']) {
-            const res = await compiler.doExecution(
+            const started = await compiler.doExecution(
                 {
                     compiler: compiler.getInfo(),
                     source: '',
@@ -560,6 +560,7 @@ describe('Mach targets and entry build', () => {
                 {} as any,
                 0 as any,
             );
+            const res = await started.finish();
             expect(res.didExecute).toBe(false);
             expect(res.stderr).toEqual([{text: `Execution is not supported for target ${nonHosted}`}]);
         }

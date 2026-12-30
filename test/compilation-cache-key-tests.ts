@@ -41,7 +41,7 @@ import path from 'node:path';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {BaseCache} from '../lib/cache/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -289,7 +289,7 @@ async function recordCacheKeys(
 }
 
 const noRunNeeded = (compiler: BaseCompiler) =>
-    vi.spyOn(compiler, 'doExecution').mockResolvedValue({code: 0, stdout: [], stderr: []} as any);
+    vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({code: 0, stdout: [], stderr: []} as any));
 
 describe('Compilation cache key', () => {
     afterEach(() => vi.restoreAllMocks());

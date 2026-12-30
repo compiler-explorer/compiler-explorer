@@ -113,7 +113,7 @@ export class OnDiskCache extends BaseCache {
         }
     }
 
-    async putInternal(key: string, value: Buffer): Promise<void> {
+    async putInternal(key: string, value: Buffer): Promise<boolean> {
         const info = {
             path: path.join(this.path, key),
             size: value.length,
@@ -123,5 +123,6 @@ export class OnDiskCache extends BaseCache {
         await fs.promises.writeFile(tempFile, value);
         await fs.promises.rename(tempFile, info.path);
         this.cache.set(key, info);
+        return true;
     }
 }

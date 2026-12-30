@@ -58,7 +58,11 @@ describe('External asm parser', () => {
     function makeParser(stdout = '{"asm":[]}', code = 0) {
         const execFunc = vi.fn().mockResolvedValue({code, stdout, stderr: ''});
         const parser = new ExternalParserBase(
-            {id: 'test', objdumper: OBJDUMP, externalparser: {id: 'CEAsmParser', exe: parserExe}} as CompilerInfo,
+            {
+                id: 'test',
+                objdumper: '/compiler/objdump',
+                externalparser: {id: 'CEAsmParser', exe: parserExe},
+            } as CompilerInfo,
             {getEnv: () => ({})} as unknown as CompilationEnvironment,
             execFunc,
         );
@@ -73,10 +77,11 @@ describe('External asm parser', () => {
         onPlatform('linux');
         const {parser, execFunc} = makeParser();
 
-        const result = await parser.objdumpAndParseAssembly(buildfolder, OBJDUMP_ARGS, FILTERS);
+        const result = await parser.objdumpAndParseAssembly(buildfolder, OBJDUMP, OBJDUMP_ARGS, FILTERS);
 
         expect(execFunc).toHaveBeenCalledWith('./dump-and-parse.sh', OBJDUMP_ARGS, expect.anything());
         const script = await fs.readFile(path.join(buildfolder, 'dump-and-parse.sh'), 'utf8');
+        expect(script).toContain(`OBJDUMP=${OBJDUMP}\n`);
         expect(script).toContain('$OBJDUMP "$@" | $ASMPARSER -plt -stdin -binary -unused_labels -library_functions');
         expect(result.externalParserUsed).toBe(true);
     });
@@ -85,7 +90,7 @@ describe('External asm parser', () => {
         onPlatform('win32');
         const {parser, execFunc} = makeParser();
 
-        const result = await parser.objdumpAndParseAssembly(buildfolder, OBJDUMP_ARGS, FILTERS);
+        const result = await parser.objdumpAndParseAssembly(buildfolder, OBJDUMP, OBJDUMP_ARGS, FILTERS);
 
         expect(execFunc).toHaveBeenCalledWith(
             parserExe,
@@ -100,7 +105,7 @@ describe('External asm parser', () => {
         onPlatform('win32');
         const {parser} = makeParser('', 1);
 
-        await expect(parser.objdumpAndParseAssembly(buildfolder, OBJDUMP_ARGS, FILTERS)).rejects.toThrow(
+        await expect(parser.objdumpAndParseAssembly(buildfolder, OBJDUMP, OBJDUMP_ARGS, FILTERS)).rejects.toThrow(
             'Internal error running asm parser',
         );
     });

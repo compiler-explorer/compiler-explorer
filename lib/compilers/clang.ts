@@ -44,11 +44,12 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {InstructionSet} from '../../types/instructionsets.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import {addArtifactToResult} from '../artifact-utils.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, UpstreamCompile} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {LLVMWin32Demangler} from '../demangler/index.js';
 import type {ParsedRequest} from '../handlers/compile.js';
 import {getAmdGpuInstructionSet, getAmdGpuInstructionSetFromLabel} from '../instructionsets.js';
+import {LlvmObjdumper} from '../objdumper/llvm.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
 import {HexagonAsmParser} from '../parsers/asm-parser-hexagon.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
@@ -68,6 +69,18 @@ export class ClangCompiler extends BaseCompiler {
         return 'clang';
     }
 
+    override getHandoffLanguage(options: string[]) {
+        if (!this.compiler.handoffFromOptions) return super.getHandoffLanguage(options);
+        if (options.includes('-E')) return this.preprocessedLanguage(options);
+        if (options.includes('-emit-llvm')) return 'llvm';
+        return {error: 'Only preprocessed output (-E) or LLVM IR (-emit-llvm) can be handed on'};
+    }
+
+    // Preprocessed output's line markers say which lines came from the source; LLVM IR has none.
+    protected override getHandoffLineSources(text: string, lang: string) {
+        return this.compiler.handoffFromOptions && lang !== 'llvm' ? this.lineSourcesFromDirectives(text) : undefined;
+    }
+
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         // Prefer the demangler bundled with this clang version.
         // Still allows overriding from config (for bpf)
@@ -81,6 +94,10 @@ export class ClangCompiler extends BaseCompiler {
         super(info, env);
 
         this.compiler.supportsDeviceAsmView = true;
+        // Its preprocessed output (-E) and LLVM IR (-emit-llvm) are what other compilers can take.
+        if (!this.compiler.handoffLanguage && ['c', 'c++'].includes(this.lang.id)) {
+            this.compiler.handoffFromOptions = true;
+        }
 
         const asanSymbolizerPath = path.join(path.dirname(this.compiler.exe), 'llvm-symbolizer');
         if (fs.existsSync(asanSymbolizerPath)) {
@@ -120,6 +137,15 @@ export class ClangCompiler extends BaseCompiler {
     protected targetsMsvc(options: string[]): boolean {
         const target = this.getEffectiveTarget(options);
         return !!target && /-(windows|win32)(-msvc|$)/.test(target);
+    }
+
+    protected override getObjdumperForResult(result: CompilationResult) {
+        // GNU objdump only reads the host's architecture, while clang targets whatever -target or --target names
+        const target = this.getEffectiveTarget(result.compilationOptions ?? []);
+        if (this.compiler.llvmObjdumper && target && !/^(x86|i[3-7]86|amd64)/.test(target)) {
+            return {exe: this.compiler.llvmObjdumper, cls: LlvmObjdumper};
+        }
+        return super.getObjdumperForResult(result);
     }
 
     override async postProcessAsm(
@@ -247,6 +273,7 @@ export class ClangCompiler extends BaseCompiler {
         bypassCache: BypassCache,
         customBuildPath?: string,
         delayCaching?: boolean,
+        asUpstream?: UpstreamCompile,
     ) {
         const compilationInfo = this.getCompilationInfo(adaptedRequest, result, customBuildPath);
 
@@ -269,22 +296,8 @@ export class ClangCompiler extends BaseCompiler {
             bypassCache,
             customBuildPath,
             delayCaching,
+            asUpstream,
         );
-    }
-
-    override async runCompiler(
-        compiler: string,
-        options: string[],
-        inputFilename: string,
-        execOptions: ExecutionOptionsWithEnv,
-    ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        execOptions.customCwd = path.dirname(inputFilename);
-
-        return await super.runCompiler(compiler, options, inputFilename, execOptions);
     }
 
     async splitDeviceCode(assembly: string) {
@@ -383,6 +396,10 @@ function getCudaPath(args: string[]): string | undefined {
     return arg ? arg.substring('--cuda-path='.length) : undefined;
 }
 
+function isGpuArchOption(option: string): boolean {
+    return option.startsWith('--cuda-gpu-arch=') || option.startsWith('--offload-arch=');
+}
+
 export class ClangCudaCompiler extends ClangCompiler {
     static override get key() {
         return 'clang-cuda';
@@ -405,6 +422,17 @@ export class ClangCudaCompiler extends ClangCompiler {
         const args = super.getExtraCMakeArgs(key);
         const cudaPath = getCudaPath(key.options) ?? getCudaPath(splitArguments(this.compiler.options));
         return cudaPath ? [...args, `-DCUDAToolkit_ROOT=${cudaPath}`] : args;
+    }
+
+    override fixIncompatibleOptions(
+        options: string[],
+        userOptions: string[],
+        overrides: ConfiguredOverrides,
+    ): [string[], ConfiguredOverrides] {
+        // Clang compiles for every GPU architecture it is given, and refuses to write more than one to a single
+        // output file, so an architecture the user names has to replace the configured one.
+        if (userOptions.some(isGpuArchOption)) options = options.filter(option => !isGpuArchOption(option));
+        return super.fixIncompatibleOptions(options, userOptions, overrides);
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {

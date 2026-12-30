@@ -78,24 +78,11 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
-        if (!execOptions.customCwd) {
-            execOptions.customCwd = path.dirname(inputFilename);
-        }
-
         // The items in 'options' before the source file are user inputs (and, from orderArguments, the classpath).
         const sourceFileOptionIndex = this.sourceFileIndex(options, inputFilename);
         const userOptions = options.slice(0, sourceFileOptionIndex);
         const javaOptions = _.compact([...userOptions, inputFilename]);
-        const result = await this.exec(compiler, javaOptions, execOptions);
-        return {
-            ...this.transformToCompilationResult(result, inputFilename),
-            languageId: this.getCompilerResultLanguageId(filters),
-            instructionSet: this.getInstructionSetFromCompilerArgs(options),
-        };
+        return super.runCompiler(compiler, javaOptions, inputFilename, execOptions, filters);
     }
 
     async readdir(dirPath: string): Promise<string[]> {
@@ -179,15 +166,12 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 }
                 assert(compileResult.dirPath !== undefined);
                 executeParameters.args = [
-                    '-Xss136K', // Reduce thread stack size
+                    `-Xss${this.getExecutionThreadStackSize()}`, // Reduce thread stack size
                     '-XX:CICompilerCount=2', // Reduce JIT compilation threads. 2 is minimum
                     '-XX:-UseDynamicNumberOfGCThreads',
                     '-XX:+UseSerialGC', // Disable parallell/concurrent garbage collector
                     ...extraXXFlags,
-                    await this.getMainClassName(compileResult.dirPath),
-                    '-cp',
-                    compileResult.dirPath,
-                    ...executeParameters.args,
+                    ...(await this.getExecutionArguments(compileResult.dirPath, executeParameters.args as string[])),
                 ];
                 const result = await this.runExecutable(this.javaRuntime, executeParameters, compileResult.dirPath);
                 return {
@@ -207,9 +191,19 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         });
     }
 
+    getExecutionThreadStackSize(): string {
+        // Small, but JDK 8 refuses to start with less than 228K
+        return '256K';
+    }
+
+    async getExecutionArguments(dirPath: string, programArgs: string[]): Promise<string[]> {
+        // No -cp: the program runs in dirPath, and java looks in the working directory by default
+        return [await this.getMainClassName(dirPath), ...programArgs];
+    }
+
     async getMainClassName(dirPath: string) {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
-        const classFiles = (await fs.readdir(dirPath)).filter(f => f.endsWith('.class'));
+        const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
         if (classFiles.length > 0) {
             const objResult = await this.exec(this.compiler.objdumper, classFiles, {
                 maxOutput: maxSize,

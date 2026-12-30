@@ -22,7 +22,7 @@ import path from 'node:path';
 
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {BuildEnvSetupBase} from '../lib/buildenvsetup/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {FortranCompiler} from '../lib/compilers/fortran.js';
@@ -535,6 +535,7 @@ describe('Caching a compilation whose libraries did not resolve', () => {
     let compiler: BaseCompiler;
 
     const info: Partial<CompilerInfo> = {
+        envVars: [],
         exe: '/dev/null',
         lang: 'c++',
         ldPath: [],
@@ -613,19 +614,22 @@ describe('Caching a compilation whose libraries did not resolve', () => {
     function executeWith(libraries: {id: string; version: string}[]) {
         const put = vi.spyOn(ce, 'cachePut').mockResolvedValue();
         vi.spyOn(ce, 'cacheGet').mockResolvedValue(null);
-        vi.spyOn(compiler, 'doExecution').mockResolvedValue({okToCache: true} as any);
+        vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({okToCache: true} as any));
         return compiler
             .handleExecution({compiler: {id: 'gcc'}, libraries} as any, {args: [], stdin: ''} as any, BypassCache.None)
-            .then(() => put);
+            .then(started => started.finish())
+            .then(result => ({result, put}));
     }
 
     it('caches an execution that resolved every library it was asked for', async () => {
-        const put = await executeWith([{id: 'fmt', version: '10'}]);
+        const {result, put} = await executeWith([{id: 'fmt', version: '10'}]);
+        expect(result.okToCache).toBe(true);
         expect(put).toHaveBeenCalledOnce();
     });
 
     it('does not cache an execution that left a requested library version out', async () => {
-        const put = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        const {result, put} = await executeWith([{id: 'fmt', version: 'trunk'}]);
+        expect(result.okToCache).toBe(false);
         expect(put).not.toHaveBeenCalled();
     });
 

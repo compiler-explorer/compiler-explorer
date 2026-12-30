@@ -24,11 +24,11 @@
 
 import path from 'node:path';
 
-import {BypassCache, CacheKey, CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import {BypassCache, CacheKey} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, StartedExecution} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {ORCAAsmParser} from '../parsers/asm-parser-orca.js';
 import * as utils from '../utils.js';
@@ -83,7 +83,7 @@ export class ORCACompiler extends BaseCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         if (this.goldenGate) {
             executeParameters.env.GOLDEN_GATE = this.goldenGate;
         }

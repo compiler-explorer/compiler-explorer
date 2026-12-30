@@ -31,7 +31,7 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {Fix} from '../../types/resultline/resultline.interfaces.js';
 import * as AnsiToHtml from '../ansi-to-html.js';
-import {updateAndCalcTopBarHeight} from '../utils.js';
+import {returnCodeText, updateAndCalcTopBarHeight} from '../utils.js';
 import {FontScale} from '../widgets/fontscale.js';
 import {Toggles} from '../widgets/toggles.js';
 import {OutputState} from './output.interfaces.js';
@@ -117,6 +117,7 @@ export class Output extends Pane<OutputState> {
     override registerCallbacks() {
         this.options.on('change', this.onOptionsChange.bind(this));
         this.eventHub.on('compiling', this.onCompiling, this);
+        this.eventHub.on('revealOutput', this.onRevealOutput, this);
         this.selectAllButton.on('click', this.onSelectAllButton.bind(this));
 
         this.clickCallback = e => {
@@ -183,6 +184,10 @@ export class Output extends Pane<OutputState> {
         }
     }
 
+    onRevealOutput(compilerId: number) {
+        if (this.compilerInfo.compilerId === compilerId) this.hub.activateTabForContainer(this.container);
+    }
+
     onCompiling(compilerId: number) {
         if (this.compilerInfo.compilerId === compilerId) {
             this.setCompileStatus(true);
@@ -201,19 +206,19 @@ export class Output extends Pane<OutputState> {
 
         if (result.buildsteps) {
             for (const step of result.buildsteps) {
-                this.add('Step ' + step.step + ' returned: ' + step.code);
+                this.add(returnCodeText(`Step ${step.step} returned`, step));
                 this.addOutputLines(step);
             }
         } else {
             this.addOutputLines(result);
             if (!result.networkError) {
                 if (!result.execResult) {
-                    this.add('Compiler returned: ' + result.code);
+                    this.add(returnCodeText('Compiler returned', result));
                 } else {
-                    this.add('ASM generation compiler returned: ' + result.code);
+                    this.add(returnCodeText('ASM generation compiler returned', result));
                     if (result.execResult.buildResult) {
                         this.addOutputLines(result.execResult.buildResult);
-                        this.add('Execution build compiler returned: ' + result.execResult.buildResult.code);
+                        this.add(returnCodeText('Execution build compiler returned', result.execResult.buildResult));
                     }
                 }
             }
@@ -221,7 +226,7 @@ export class Output extends Pane<OutputState> {
 
         if (result.execResult) {
             if (result.execResult.didExecute || result.didExecute) {
-                this.add('Program returned: ' + result.execResult.code);
+                this.add(returnCodeText('Program returned', result.execResult));
             }
 
             if (result.execResult.stderr.length || result.execResult.stdout.length) {
@@ -257,7 +262,7 @@ export class Output extends Pane<OutputState> {
     ) {}
 
     programOutput(msg: string, color?: string) {
-        const elem = $('<div/>').appendTo(this.contentRoot).html(msg).addClass('program-exec-output');
+        const elem = $('<div/>').appendTo(this.contentRoot).html(msg);
 
         if (color) elem.css('color', color);
     }

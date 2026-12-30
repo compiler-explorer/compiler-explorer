@@ -124,10 +124,6 @@ class DotNetCompiler extends BaseCompiler {
     }
 
     setCompilerExecOptions(execOptions: ExecutionOptionsWithEnv, programDir: string) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         // See https://github.com/dotnet/runtime/issues/50391 - the .NET runtime tries to make a 2TB memfile if we have
         // this feature enabled (which is on by default on .NET 7) This blows out our nsjail sandbox limit, so for now
         // we disable it.
@@ -384,7 +380,19 @@ using System.Reflection;
         await fs.writeFile(assemblyInfoPath, assemblyInfo);
 
         options.push(`-define:${defines.join(';')}`, `-out:${outputFilename}`, inputFilename, assemblyInfoPath);
-        return await super.runCompiler(dotnetPath, [compilerInfo.compilerPath, ...options], inputFilename, execOptions);
+        const args = [compilerInfo.compilerPath, ...options];
+        const result = await super.runCompiler(dotnetPath, args, inputFilename, execOptions);
+
+        // Top-level statements only compile as an executable (CS8805), but library has to stay the default so that
+        // code without an entry point keeps compiling. A target chosen by the user is left alone.
+        const userChoseTarget = compilerOptions.some(option => /^[-/](t|target):/i.test(option));
+        const needsExe = [...result.stdout, ...result.stderr].some(line => line.text.includes('error CS8805:'));
+        if (buildToBinary || userChoseTarget || result.code === 0 || !needsExe) {
+            return result;
+        }
+
+        const exeArgs = args.map(arg => (arg === '-target:library' ? '-target:exe' : arg));
+        return await super.runCompiler(dotnetPath, exeArgs, inputFilename, execOptions);
     }
 
     async runVbc(

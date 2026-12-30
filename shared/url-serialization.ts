@@ -223,10 +223,23 @@ export function unrisonify(text: string): any {
  * 3. If compression saves >20%, compress with lzstring and wrap in {z: ...}
  * 4. Return the final rison-encoded string
  */
+// lz-string keeps its dictionary in a plain object: given a few tens of MB it runs for over a minute and then V8
+// refuses to add more keys ("Too many properties to enumerate"). Anything this long would compress to a URL past the
+// 2MB that Chrome accepts anyway.
+const MaxSerialisableStateLength = 8 * 1024 * 1024;
+
+export class StateTooLargeError extends Error {
+    constructor() {
+        super('This is too large to share as a link');
+        this.name = 'StateTooLargeError';
+    }
+}
+
 export function serialiseState(stateText: any): string {
     const ctx = minifyConfig({content: stateText.content});
     ctx.version = 4;
     const uncompressed = risonify(ctx);
+    if (uncompressed.length > MaxSerialisableStateLength) throw new StateTooLargeError();
     const compressed = risonify({z: lzstring.compressToBase64(uncompressed)});
     const MinimalSavings = 0.2;
     if (compressed.length < uncompressed.length * (1.0 - MinimalSavings)) {

@@ -38,7 +38,7 @@ export class ValaCompiler extends BaseCompiler {
 
     ccPath: string;
     pkgconfigPath: string;
-    generatedCodeParser = new AsmParserCpp();
+    generatedCodeParser = new AsmParserCpp(this.compileFilename);
 
     constructor(compiler: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(compiler, env);
@@ -118,5 +118,10 @@ export class ValaCompiler extends BaseCompiler {
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
         return path.join(dirPath, 'example.c');
+    }
+
+    // valac -g writes a #line directive naming the user's file before each piece of their code.
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromDirectives(text);
     }
 }

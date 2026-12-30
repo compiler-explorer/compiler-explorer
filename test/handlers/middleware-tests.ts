@@ -49,6 +49,7 @@ describe('middleware functions', () => {
             .get('/')
             .expect(200, 'Hello World!')
             .expect('access-control-allow-origin', '*')
-            .expect('access-control-allow-headers', 'Origin, X-Requested-With, Content-Type, Accept');
+            .expect('access-control-allow-headers', 'Origin, X-Requested-With, Content-Type, Accept, Prefer')
+            .expect('access-control-expose-headers', 'Location, Retry-After, Preference-Applied');
     });
 });

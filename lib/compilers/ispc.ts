@@ -36,7 +36,7 @@ import {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
-import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import type {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {unwrap} from '../assert.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -113,7 +113,7 @@ export class ISPCCompiler extends BaseCompiler {
         return ISPCParser;
     }
 
-    override async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         // These options make Clang produce an AST dump
         const newOptions = options.filter(option => option !== '--colored-output').concat(['--ast-dump']);
 

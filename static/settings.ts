@@ -523,7 +523,7 @@ export class Settings {
         );
         assert(
             isString(newTheme) || newTheme === undefined || newTheme == null,
-            'Unexpected value received from colourSchemeSelect.val()',
+            'Unexpected value received from themeSelect.val()',
         );
 
         this.fillColourSchemeSelector(colourSchemeSelect, newTheme);

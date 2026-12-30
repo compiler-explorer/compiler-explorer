@@ -39,6 +39,7 @@ export interface ServerOptions {
     staticRoot: string;
     httpRoot: string;
     sentrySlowRequestMs: number;
+    requestIdHeader: string;
     manifestPath: string;
     extraBodyClass: string;
     siteLogo: string;

@@ -48,6 +48,10 @@ export class CompilerShared implements ICompilerShared {
         return this.overridesWidget.get();
     }
 
+    public setOverrides(overrides: ConfiguredOverrides): void {
+        this.overridesWidget.set(overrides);
+    }
+
     public getRuntimeTools(): ConfiguredRuntimeTools | undefined {
         return this.runtimeToolsWidget?.get();
     }

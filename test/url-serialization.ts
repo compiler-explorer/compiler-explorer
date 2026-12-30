@@ -22,7 +22,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {describe, expect, it} from 'vitest';
+import lzstring from 'lz-string';
+import {describe, expect, it, vi} from 'vitest';
 
 import * as urlSerialization from '../shared/url-serialization.js';
 
@@ -117,5 +118,16 @@ describe('URL Serialization', () => {
 
         // Round-trip should produce identical hash
         expect(hash2).toBe(hash1);
+    });
+
+    it('refuses a state too large for a link without trying to compress it', () => {
+        const compress = vi.spyOn(lzstring, 'compressToBase64');
+        const state = {
+            content: [{componentName: 'codeEditor', componentState: {id: 1, source: 'x'.repeat(9 * 1024 * 1024)}}],
+        };
+
+        expect(() => urlSerialization.serialiseState(state)).toThrow(urlSerialization.StateTooLargeError);
+        expect(compress).not.toHaveBeenCalled();
+        compress.mockRestore();
     });
 });

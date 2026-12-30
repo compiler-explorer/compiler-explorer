@@ -62,3 +62,14 @@ describe('numeric tooltip', () => {
         expect(utils.getNumericToolTip('1.5')).toEqual(null);
     });
 });
+
+describe('return code text', () => {
+    it('shows the code alone for a process that finished', () => {
+        expect(utils.returnCodeText('Program returned', {code: 0, timedOut: false})).toEqual('Program returned: 0');
+    });
+    it('says when the process ran out of time', () => {
+        expect(utils.returnCodeText('Compiler returned', {code: 143, timedOut: true})).toEqual(
+            'Compiler returned: 143 (timed out)',
+        );
+    });
+});

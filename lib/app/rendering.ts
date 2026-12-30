@@ -66,6 +66,7 @@ const FRONTEND_INLINE_OPTION_KEYS = [
     'pageloadUrl',
     'explainApiEndpoint',
     'benchmarkWarning',
+    'benchmarkPerfEvents',
 ] as const satisfies readonly (keyof ClientOptionsType & keyof FrontendOptions)[];
 
 export function createRenderHandlers(
@@ -87,7 +88,7 @@ export function createRenderHandlers(
         extra: Record<string, any>,
         urlOptions?: Record<string, any>,
     ): RenderConfig => {
-        const urlOptionsAllowed = ['readOnly', 'hideEditorToolbars', 'language'];
+        const urlOptionsAllowed = ['readOnly', 'hideEditorToolbars', 'language', 'theme'];
         const filteredUrlOptions = _.mapObject(_.pick(urlOptions || {}, urlOptionsAllowed), val =>
             utils.toProperty(val),
         );

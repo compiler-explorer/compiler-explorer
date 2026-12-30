@@ -70,7 +70,9 @@ CE only required a few changes in order to run properly under WSL. Those changes
   - If the `-tmpDir` option is specified on the command line, os.tmpdir()'s return value is set to the specified value.
     Note that if this is specified as a non-Windows volume, Windows executables will fail to run properly. Otherwise,
     os.tmpdir() is set to the value of the Windows `%TEMP%` directory if CE can get the temp path from invoking
-    `cmd.exe` from WSL.
+    `cmd.exe` from WSL. Creating files on a Windows volume from WSL is slow, so anything that writes many of them,
+    such as unpacking a library package with thousands of headers (Boost), can take minutes there. If you only use
+    Linux compilers, pass `--tmp-dir` with a Linux path.
 - `lib/exec.ts`: Execute the compiler in the temporary directory.
 - `lib/compilers/wsl-vc.ts`: See also `wine-vc.ts`, the Wine version of this compiler-specific file. These files provide
   custom behaviors for a compiler. This file does two interesting things:

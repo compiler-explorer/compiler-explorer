@@ -1,0 +1,161 @@
+{
+  "asm": [
+    {
+      "text": "testFunction(int*, int):",
+      "source": null
+    },
+    {
+      "text": " push   rbp",
+      "address": 0,
+      "source": 1
+    },
+    {
+      "text": " mov    rbp,rsp",
+      "address": 1,
+      "source": 1
+    },
+    {
+      "text": " mov    QWORD PTR [rbp-0x18],rdi",
+      "address": 4,
+      "source": 1
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x1c],esi",
+      "address": 8,
+      "source": 1
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x4],0x0",
+      "address": 11,
+      "source": 2
+    },
+    {
+      "text": " mov    DWORD PTR [rbp-0x8],0x0",
+      "address": 18,
+      "source": 3
+    },
+    {
+      "text": " jmp    38 <testFunction(int*, int)+0x38>",
+      "address": 25,
+      "source": 3
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x8]",
+      "address": 27,
+      "source": 4
+    },
+    {
+      "text": " cdqe",
+      "address": 30,
+      "source": 4
+    },
+    {
+      "text": " lea    rdx,[rax*4+0x0]",
+      "address": 32,
+      "source": 4
+    },
+    {
+      "text": " mov    rax,QWORD PTR [rbp-0x18]",
+      "address": 40,
+      "source": 4
+    },
+    {
+      "text": " add    rax,rdx",
+      "address": 44,
+      "source": 4
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rax]",
+      "address": 47,
+      "source": 4
+    },
+    {
+      "text": " add    DWORD PTR [rbp-0x4],eax",
+      "address": 49,
+      "source": 4
+    },
+    {
+      "text": " add    DWORD PTR [rbp-0x8],0x1",
+      "address": 52,
+      "source": 3
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x8]",
+      "address": 56,
+      "source": 3
+    },
+    {
+      "text": " cmp    eax,DWORD PTR [rbp-0x1c]",
+      "address": 59,
+      "source": 3
+    },
+    {
+      "text": " jl     1b <testFunction(int*, int)+0x1b>",
+      "address": 62,
+      "source": 3
+    },
+    {
+      "text": " mov    eax,DWORD PTR [rbp-0x4]",
+      "address": 64,
+      "source": 6
+    },
+    {
+      "text": " pop    rbp",
+      "address": 67,
+      "source": 7
+    },
+    {
+      "text": " ret",
+      "address": 68,
+      "source": 7
+    }
+  ],
+  "cfg": {
+    "testFunction(int*, int):": {
+      "nodes": [
+        {
+          "id": "testFunction(int*, int):",
+          "label": "testFunction(int*, int):\n push   rbp\n mov    rbp,rsp\n mov    QWORD PTR [rbp-0x18],rdi\n mov    DWORD PTR [rbp-0x1c],esi\n mov    DWORD PTR [rbp-0x4],0x0\n mov    DWORD PTR [rbp-0x8],0x0\n jmp    38 <testFunction(int*, int)+0x38>"
+        },
+        {
+          "id": "1b",
+          "label": "1b:\n mov    eax,DWORD PTR [rbp-0x8]\n cdqe\n lea    rdx,[rax*4+0x0]\n mov    rax,QWORD PTR [rbp-0x18]\n add    rax,rdx\n mov    eax,DWORD PTR [rax]\n add    DWORD PTR [rbp-0x4],eax\n add    DWORD PTR [rbp-0x8],0x1"
+        },
+        {
+          "id": "38",
+          "label": "38:\n mov    eax,DWORD PTR [rbp-0x8]\n cmp    eax,DWORD PTR [rbp-0x1c]\n jl     1b <testFunction(int*, int)+0x1b>"
+        },
+        {
+          "id": "40",
+          "label": "40:\n mov    eax,DWORD PTR [rbp-0x4]\n pop    rbp\n ret"
+        }
+      ],
+      "edges": [
+        {
+          "from": "testFunction(int*, int):",
+          "to": "38",
+          "arrows": "to",
+          "color": "blue"
+        },
+        {
+          "from": "1b",
+          "to": "38",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "38",
+          "to": "1b",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "38",
+          "to": "40",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    }
+  }
+}

@@ -26,7 +26,7 @@ import GoldenLayout from 'golden-layout';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {options} from '../options.js';
-import {LAYOUT_SETTLE_MS, SharingBase} from '../sharing.js';
+import {LAYOUT_SETTLE_MS, LinkType, Sharing, SharingBase} from '../sharing.js';
 
 // A layout that only does what SharingBase asks of it: hand over a config and let
 // something subscribe to `stateChanged`.
@@ -75,6 +75,10 @@ const USER_EDITED = {
         },
     ],
 };
+// Too large for any link.
+const HUGE_STATE = {
+    content: [{componentName: 'codeEditor', componentState: {id: 1, source: 'x'.repeat(9 * 1024 * 1024)}}],
+};
 
 describe('SharingBase URL freshness', () => {
     let replaceState: ReturnType<typeof vi.fn>;
@@ -96,6 +100,7 @@ describe('SharingBase URL freshness', () => {
         vi.runOnlyPendingTimers();
         vi.useRealTimers();
         options.embedded = wasEmbedded;
+        document.body.innerHTML = '';
     });
 
     function newSharing(config: any): FakeLayout {
@@ -178,5 +183,29 @@ describe('SharingBase URL freshness', () => {
         layout.change(USER_EDITED);
 
         expect(replaceState).not.toHaveBeenCalled();
+    });
+
+    it('keeps the embedded link when the state grows too large for one', () => {
+        options.embedded = true;
+        document.body.innerHTML = '<a class="link"></a>';
+        const link = document.querySelector('a.link')!;
+        const layout = newSharing(DURING_INIT);
+        layout.change(AFTER_INIT);
+        const lastLink = link.getAttribute('href');
+
+        expect(() => layout.change(HUGE_STATE)).not.toThrow();
+        expect(lastLink).toMatch(/^\/z\/#/);
+        expect(link.getAttribute('href')).toBe(lastLink);
+    });
+});
+
+describe('Sharing.getLinks', () => {
+    it.each([
+        ['a full', LinkType.Full],
+        ['an embed', LinkType.Embed],
+    ])('reports a state too large for %s link', (_, type) => {
+        const done = vi.fn();
+        Sharing.getLinks(HUGE_STATE, type, done);
+        expect(done).toHaveBeenCalledExactlyOnceWith('This is too large to share as a link', null);
     });
 });

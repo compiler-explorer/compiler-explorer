@@ -74,6 +74,8 @@ const compilers: CompilerInfo[] = [
         lang: 'c++',
     }),
 ];
+// /api/compilers leaves envVars out unless asked for it.
+const compilersWithDefaultFields = compilers.map(({envVars: _envVars, ...rest}) => rest);
 
 describe('API handling', () => {
     let app: express.Express;
@@ -85,6 +87,7 @@ describe('API handling', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler, // TODO(mrg) ideally fake this out or make it a higher-level interface
@@ -105,7 +108,7 @@ describe('API handling', () => {
         apiHandler.setLanguages(languages);
         apiHandler.setOptions({
             options: {
-                defaultCompiler: {},
+                defaultCompiler: {'c++': 'gcc900', pascal: ''},
                 defaultLibs: {},
                 compileOptions: {'c++': '-O2', pascal: '-O3'},
             },
@@ -123,7 +126,7 @@ describe('API handling', () => {
             .get('/api/compilers')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, compilers);
+            .expect(200, compilersWithDefaultFields);
     });
     it('should respond to JSON compiler requests with all fields', async () => {
         await request(app)
@@ -159,21 +162,21 @@ describe('API handling', () => {
             .get('/api/compilers?fields=')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, compilers);
+            .expect(200, compilersWithDefaultFields);
     });
     it('should respond to JSON compilers requests with c++ filter', async () => {
         await request(app)
             .get('/api/compilers/c++')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [compilers[0], compilers[2]]);
+            .expect(200, [compilersWithDefaultFields[0], compilersWithDefaultFields[2]]);
     });
     it('should respond to JSON compilers requests with pascal filter', async () => {
         await request(app)
             .get('/api/compilers/pascal')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [compilers[1]]);
+            .expect(200, [compilersWithDefaultFields[1]]);
     });
     it('should respond to plain text language requests', async () => {
         const res = await request(app).get('/api/languages').expect(200).expect('Content-Type', /text/);
@@ -188,7 +191,10 @@ describe('API handling', () => {
             .get('/api/languages')
             .set('Accept', 'application/json')
             .expect('Content-Type', /json/)
-            .expect(200, [languages['c++'], languages.pascal]);
+            .expect(200, [
+                {...languages['c++'], defaultCompiler: 'gcc900'},
+                {...languages.pascal, defaultCompiler: ''},
+            ]);
     });
     it('should include language default options in filtered JSON requests', async () => {
         await request(app)
@@ -223,6 +229,7 @@ describe('API tools endpoint', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -306,6 +313,7 @@ describe('API compilers tools slimming', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,
@@ -372,6 +380,7 @@ describe('API libraries field filtering', () => {
                 handle: res => res.send('compile'),
                 handleCmake: res => res.send('cmake'),
                 handleBuildProject: res => res.send('build'),
+                handleJob: res => res.send('job'),
                 handlePopularArguments: res => res.send('ok'),
                 handleOptimizationArguments: res => res.send('ok'),
             } as unknown as CompileHandler,

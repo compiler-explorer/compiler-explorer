@@ -51,7 +51,8 @@ export class InMemoryCache extends BaseCache {
         return {hit: !!cached, data: cached};
     }
 
-    override async putInternal(key: string, value: Buffer): Promise<void> {
+    override async putInternal(key: string, value: Buffer): Promise<boolean> {
         this.cache.set(key, value);
+        return true;
     }
 }

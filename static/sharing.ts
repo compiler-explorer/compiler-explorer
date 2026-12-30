@@ -29,7 +29,7 @@ import $ from 'jquery';
 import _ from 'underscore';
 
 import {unwrap} from '../shared/assert.js';
-import {serialiseState} from '../shared/url-serialization.js';
+import {StateTooLargeError, serialiseState} from '../shared/url-serialization.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
 import {sessionThenLocalStorage} from './local.js';
 import {options} from './options.js';
@@ -40,7 +40,7 @@ import ClickEvent = JQuery.ClickEvent;
 
 import cloneDeep from 'lodash.clonedeep';
 
-enum LinkType {
+export enum LinkType {
     Short = 0,
     Full = 1,
     Embed = 2,
@@ -145,7 +145,12 @@ export class SharingBase {
         // Update embedded links if present (works in both modes)
         if (options.embedded) {
             const strippedToLast = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-            $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            try {
+                $('a.link').prop('href', strippedToLast + '#' + serialiseState(config));
+            } catch (e) {
+                // No link can hold this state, so the link keeps the last one that fitted.
+                if (!(e instanceof StateTooLargeError)) throw e;
+            }
         }
     }
 
@@ -331,6 +336,10 @@ export class Sharing extends SharingBase {
                 // Off any prev click handlers to avoid multiple events triggering after opening the modal more than once
                 .off('click')
                 .on('click', () => updatePermaLink());
+            embedsettings
+                .find('select')
+                .off('change')
+                .on('change', () => updatePermaLink());
         } else {
             embedsettings.hide();
         }
@@ -447,24 +456,31 @@ export class Sharing extends SharingBase {
 
     public static getLinks(config: any, currentBind: LinkType, done: CallableFunction): void {
         const root = window.httpRoot;
-        switch (currentBind) {
-            case LinkType.Short:
-                Sharing.getShortLink(config, root, done);
-                return;
-            case LinkType.Full:
-                done(null, window.location.origin + root + '#' + serialiseState(config), false);
-                return;
-            case LinkType.Embed: {
-                const options: Record<string, boolean> = {};
-                $('#sharelinkdialog input:checked').each((i, element) => {
-                    options[$(element).data('option')] = true;
-                });
-                done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
-                return;
+        try {
+            switch (currentBind) {
+                case LinkType.Short:
+                    Sharing.getShortLink(config, root, done);
+                    return;
+                case LinkType.Full:
+                    done(null, window.location.origin + root + '#' + serialiseState(config), false);
+                    return;
+                case LinkType.Embed: {
+                    const options: Record<string, boolean | string> = {};
+                    $('#sharelinkdialog input:checked').each((i, element) => {
+                        options[$(element).data('option')] = true;
+                    });
+                    const theme = $('#share-select-theme').val();
+                    if (theme) options.theme = String(theme);
+                    done(null, Sharing.getEmbeddedHtml(config, root, false, options), false);
+                    return;
+                }
+                default:
+                    // Hmmm
+                    done('Unknown link type', null);
             }
-            default:
-                // Hmmm
-                done('Unknown link type', null);
+        } catch (e) {
+            if (!(e instanceof StateTooLargeError)) throw e;
+            done(e.message, null);
         }
     }
 
@@ -495,7 +511,7 @@ export class Sharing extends SharingBase {
         config: any,
         root: string,
         isReadOnly: boolean,
-        extraOptions: Record<string, boolean>,
+        extraOptions: Record<string, boolean | string>,
     ): string {
         const embedUrl = Sharing.getEmbeddedUrl(config, root, isReadOnly, extraOptions);
         // The attributes must be double quoted, the full url's rison contains single quotes

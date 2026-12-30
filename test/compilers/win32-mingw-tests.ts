@@ -80,3 +80,19 @@ describe.each([
         expect(copyNeededDlls).not.toHaveBeenCalled();
     });
 });
+
+it.each([
+    ['gcc', Win32MingWGcc],
+    ['clang', Win32MingWClang],
+] as const)('MinGW %s moves a separate -l and its library after the input', (_name, Compiler) => {
+    const compiler = new Compiler(
+        makeFakeCompilerInfo({exe: 'g++.exe', lang: 'c++'}),
+        makeCompilationEnvironment({languages: {'c++': {id: 'c++'}}}),
+    );
+    expect(compiler.orderArguments([], 'input.cpp', [], [], [], [], ['-l', 'ws2_32', '-O2'], [])).toEqual([
+        '-O2',
+        'input.cpp',
+        '-l',
+        'ws2_32',
+    ]);
+});

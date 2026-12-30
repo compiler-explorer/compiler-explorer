@@ -36,6 +36,8 @@ import {AsmParser} from './asm-parser.js';
 import {AsmRegex} from './asmregex.js';
 
 export class AsmParserZ88dk extends AsmParser {
+    protected sourceTag: RegExp;
+
     constructor(compilerProps: PropertyGetter) {
         super(compilerProps);
 
@@ -168,7 +170,7 @@ export class AsmParserZ88dk extends AsmParser {
             if (!match) match = line.match(this.assignmentDef);
             if (match) {
                 // It's a label definition.
-                if (labelsUsed[match[1]] === undefined) {
+                if (!labelsUsed.has(match[1])) {
                     // It's an unused label.
                     if (filters.labels) {
                         continue;

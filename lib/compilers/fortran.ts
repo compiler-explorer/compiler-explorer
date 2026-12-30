@@ -88,9 +88,6 @@ export class FortranCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         // Switch working directory of compiler to temp directory that also holds the source.
         // This makes it possible to generate .mod files.
         execOptions.customCwd = path.dirname(inputFilename);

@@ -199,8 +199,15 @@ describe('AsmParser binary source corner cases', () => {
     });
 
     it('should drop an instruction with no source when library code is filtered', () => {
+        const kept = instructions([dump(), '0000000000000020 <bar>:', '/tmp/example.cpp:3', nop].join('\n'), {
+            libraryCode: true,
+        });
+        expect(kept.map(line => line.text.trim())).toEqual(['nop']);
+    });
+
+    it('should not filter library code from a binary without any line records', () => {
         const kept = instructions(dump(), {libraryCode: true});
-        expect(kept).toEqual([]);
+        expect(kept).toHaveLength(2);
     });
 
     it('should take the line record that follows each function label', () => {
@@ -279,6 +286,24 @@ describe('AsmParser binary source corner cases', () => {
     it('should keep a single-line error document', () => {
         const result = parser.processBinaryAsm('<No output file>', {});
         expect(result.asm).toEqual([{text: '<No output file>', source: null}]);
+    });
+
+    it('should link 0x-prefixed llvm-objdump branch targets to their labels', () => {
+        const asm = [
+            '0000000000001000 <helper>:',
+            '    1000: c3                           \tretq',
+            '0000000000001010 <main>:',
+            '    1010: e8 eb ff ff ff               \tcallq\t0x1000 <helper>',
+            '    1015: eb fe                        \tjmp\t0x1015 <main+0x5>',
+            '    1017: e8 00 00 00 00               \tcall\t1000 <helper>',
+        ].join('\n');
+        const result = parser.processBinaryAsm(asm, {binary: true});
+        const calls = result.asm.filter(line => line.address !== undefined).slice(1);
+        expect(calls.map(line => line.labels)).toEqual([
+            [{name: 'helper', range: {startCol: 16, endCol: 22}}],
+            [{name: 'main', range: {startCol: 14, endCol: 18}}],
+            [{name: 'helper', range: {startCol: 13, endCol: 19}}],
+        ]);
     });
 });
 
@@ -1238,6 +1263,13 @@ describe('PolkaVMAsmParser tests', () => {
 
         const result = parser.process(pvm, filters);
         expectParsedAsmResult(result, expected);
+    });
+
+    it('should trim whitespace in jump target lines', () => {
+        const pvm = '      : @16      (gas:   5)\n    64: ra  =   6,  jump @42';
+        const text = (trim: boolean) => parser.process(pvm, {trim}).asm.map(line => line.text);
+        expect(text(true)).toEqual(['        @16 (gas: 5)', '        ra = 6, jump @42']);
+        expect(text(false)).toEqual(['        @16      (gas:   5)', '        ra  =   6,  jump @42']);
     });
 });
 

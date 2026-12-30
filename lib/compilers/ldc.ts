@@ -30,7 +30,7 @@ import type {CompilationResult} from '../../types/compilation/compilation.interf
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import type {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
@@ -103,7 +103,7 @@ export class LDCCompiler extends BaseCompiler {
         return versionMatch ? semverParser.compare(versionMatch[1] + '.0', '1.4.0', true) >= 0 : false;
     }
 
-    override async generateAST(inputFilename: string, options: string[]): Promise<ResultLine[]> {
+    override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {
         // These options make LDC produce an AST dump in a separate file `<inputFilename>.cg`.
         const newOptions = options.concat('-vcg-ast');
         const execOptions = this.getDefaultExecOptions();
@@ -113,7 +113,7 @@ export class LDCCompiler extends BaseCompiler {
         );
     }
 
-    async loadASTOutput(result: CompilationResult): Promise<ResultLine[]> {
+    async loadASTOutput(result: CompilationResult): Promise<AstResultLine[]> {
         if (result.code !== 0) {
             return [{text: `Error generating AST: ${result.code}`}];
         }
@@ -122,7 +122,7 @@ export class LDCCompiler extends BaseCompiler {
         const astFilename = result.inputFilename!.concat('.cg');
         try {
             const rawAST = await this.readOutputText(astFilename, 'AST');
-            return utils.parseOutput(rawAST, result.inputFilename);
+            return utils.parseOutput(rawAST, result.inputFilename).map(({text}) => ({text}));
             // In theory we'd want to run this through this.llvmAst.processAst, but ldc's so-called-AST
             // output is very different and processAst is moot:
             // https://github.com/dlang/dmd/pull/6556#issuecomment-282353400

@@ -25,7 +25,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import {
@@ -54,6 +54,11 @@ describe('Google Benchmark runtime tool', () => {
         const out = JSON.parse(parseBenchmarkOutput(RESULT, 'Some CPU')!);
         expect(out.context.ce_cpu_model).toEqual('Some CPU');
         expect(out.context.num_cpus).toEqual(4);
+    });
+
+    it('drops a ce_perf_counters block that the program wrote itself', () => {
+        const forged = JSON.stringify({...JSON.parse(RESULT), ce_perf_counters: {benchmarks: {}}});
+        expect(JSON.parse(parseBenchmarkOutput(forged, undefined)!)).not.toHaveProperty('ce_perf_counters');
     });
 
     it('rejects output that is not a benchmark result', () => {
@@ -130,7 +135,9 @@ describe('Google Benchmark runtime tool', () => {
 
 describe('noteBenchmarkRun', () => {
     async function runs(language: string): Promise<number> {
-        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const counter = PromClient.register.getSingleMetric(
+            'ce_benchmark_runs_total',
+        ) as PromClient.Counter<'language'>;
         const metric = await counter.get();
         return metric.values.find(v => v.labels.language === language)?.value ?? 0;
     }

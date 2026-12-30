@@ -35,11 +35,11 @@ export class NoScriptController implements HttpController {
 
     createRouter(): express.Router {
         const router = express.Router();
-        router.post(
-            '/api/noscript/compile',
-            this.formDataHandler,
-            this.compileHandler.handle.bind(this.compileHandler),
-        );
+        router.post('/api/noscript/compile', this.formDataHandler, (req, res, next) => {
+            // A form post has nothing to poll a job with, and its route sits outside /api's job endpoint.
+            delete req.headers.prefer;
+            this.compileHandler.handle(req, res, next);
+        });
         return router;
     }
 }

@@ -64,8 +64,8 @@ describe('Health checks', () => {
 
     it('should use compilation queue', async () => {
         let count = 0;
-        // @ts-expect-error: bypass the private _queue property
-        compilationQueue._queue.addEventListener('active', () => {
+        // @ts-expect-error: bypass the private queue property
+        compilationQueue.pool.queue.addEventListener('active', () => {
             count++;
         });
         await request(app).get('/healthcheck');

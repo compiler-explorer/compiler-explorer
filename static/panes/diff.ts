@@ -31,7 +31,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {ToolResult} from '../../types/tool.interfaces.js';
 import {disposeDiffEditor} from '../monaco-config.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import {DiffState, DiffType} from './diff.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
@@ -233,15 +233,21 @@ export class DiffStateObject {
     }
 }
 
-function getItemDisplayTitle(item) {
+function getItemDisplayTitle(item: CompilerEntry) {
+    let title = 'Compiler #' + item.id;
     if (typeof item.id === 'string') {
         const p = item.id.indexOf('_exec');
         if (p !== -1) {
-            return 'Executor #' + item.id.substr(0, p);
+            title = 'Executor #' + item.id.substr(0, p);
         }
     }
 
-    return 'Compiler #' + item.id;
+    return item.paneName ? `${item.paneName} (${title})` : title;
+}
+
+// A compiler pane the user has renamed is labelled with that name rather than the generated one.
+function getEntryLabel(entry: CompilerEntry) {
+    return entry.paneName || entry.name;
 }
 
 type CompilerEntry = {
@@ -252,6 +258,8 @@ type CompilerEntry = {
     editorId: number;
     treeId: number;
     sourceName: string;
+    // The name the user gave the compiler's pane, if they renamed it.
+    paneName?: string;
     compiler: CompilerInfo;
 };
 
@@ -336,6 +344,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.updateState();
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhsdifftype')) {
                 this.selectize.lhsdifftype = instance;
@@ -352,12 +361,12 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                 sortField: 'name',
                 valueField: 'id',
                 labelField: 'name',
-                searchField: ['name'],
+                searchField: ['name', 'paneName'],
                 options: [],
                 items: [],
                 render: <any>{
                     item: (item, escapeHtml) => {
-                        return `<div>${escapeHtml(item.name)}</div>`;
+                        return `<div>${escapeHtml(item.kind === 'compiler' ? getEntryLabel(item) : item.name)}</div>`;
                     },
                     option: (item, escapeHtml) => {
                         if (item.kind === 'source') {
@@ -399,6 +408,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
                     this.onDiffSelect(entry);
                 },
             });
+            highlightBestMatchOnSearch(instance);
 
             if (picker.classList.contains('lhs')) {
                 this.selectize.lhs = instance;
@@ -659,6 +669,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) {
         if (!compiler) return;
         options = options || '';
@@ -672,6 +683,7 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
             editorId: editorId,
             treeId: treeId,
             sourceName: source,
+            paneName: paneName,
             compiler: compiler,
         };
         this.compilers[id] = compilerEntry;
@@ -766,8 +778,9 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) {
-        this.onCompiler(id + '_exec', compiler, options, editorId, treeId, sourceName);
+        this.onCompiler(id + '_exec', compiler, options, editorId, treeId, sourceName, paneName);
     }
 
     override onCompilerClose(id: number | string) {
@@ -786,8 +799,8 @@ export class Diff extends MonacoPane<monaco.editor.IStandaloneDiffEditor, DiffSt
     override getPaneTag() {
         // this gets called during the super's constructor before lhs/rhs have been initialized
         if ((this.lhs as any) !== undefined && (this.rhs as any) !== undefined) {
-            const lhsName = this.lhs.compiler?.name ?? this.lhs.source?.name;
-            const rhsName = this.rhs.compiler?.name ?? this.rhs.source?.name;
+            const lhsName = this.lhs.compiler ? getEntryLabel(this.lhs.compiler) : this.lhs.source?.name;
+            const rhsName = this.rhs.compiler ? getEntryLabel(this.rhs.compiler) : this.rhs.source?.name;
             if (lhsName && rhsName) {
                 return `${lhsName} vs ${rhsName}`;
             }

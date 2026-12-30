@@ -29,6 +29,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {generateStructure} from '../lib/cfg/cfg.js';
+import {GolangInstructionSetInfo} from '../lib/cfg/instruction-sets/golang.js';
 import {
     InstructionType,
     LoongArchInstructionSetInfo,
@@ -80,6 +81,161 @@ describe('Cfg test cases', () => {
                 await DoCfgTest('clang', path.join(testcasespath, filename));
             });
         }
+    });
+
+    describe('arm', () => {
+        const armCompilerInfo = makeFakeCompilerInfo({
+            instructionSet: 'aarch64',
+            group: 'gccarm',
+            version: 'gcc',
+            compilerType: '',
+        });
+        for (const filename of files.filter(x => x.startsWith('cfg-arm'))) {
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, armCompilerInfo);
+            });
+        }
+    });
+
+    describe('dex2oat', () => {
+        it('names every block after its first address, including those split off after a branch', async () => {
+            const compilerInfo = makeFakeCompilerInfo({
+                version: '',
+                group: 'dex2oat',
+                instructionSet: 'aarch64',
+                compilerType: '',
+            });
+            const asm = [
+                {text: 'Instruction set:          Arm64'},
+                {text: ''},
+                {text: 'int Square.f(int) [24 bytes]'},
+                {text: '    0x00004010    mov w0, #0x0'},
+                {text: '    0x00004014    cbz w1, #+0x10 (addr 0x00004024)'},
+                {text: '    0x00004018    cmp w0, w1'},
+                {text: '    0x0000401c    b.ge #+0x8 (addr 0x00004024)'},
+                {text: '    0x00004020    b #+0x4 (addr 0x00004024)'},
+                {text: '    0x00004024    ret'},
+                {text: ''},
+            ];
+            const structure = await generateStructure(compilerInfo, asm, false);
+            const {nodes, edges} = structure['int Square.f(int) [24 bytes]'];
+            expect(nodes.map(node => node.id)).toEqual(['0x4010', '0x4018', '0x4020', '0x4024']);
+            expect(edges.map(({from, to, color}) => `${from} ${color} ${to}`)).toEqual([
+                '0x4010 green 0x4024',
+                '0x4010 red 0x4018',
+                '0x4018 green 0x4024',
+                '0x4018 red 0x4020',
+                '0x4020 blue 0x4024',
+            ]);
+        });
+
+        const oatCompilerInfo = makeFakeCompilerInfo({
+            group: 'dex2oat',
+            instructionSet: 'aarch64',
+            version: '',
+            compilerType: '',
+        });
+
+        async function getOatCfg(instructions: string[]) {
+            const name = 'int Square.f(int[], int) [44 bytes]';
+            const asm = ['Instruction set:          Arm64', '', name, ...instructions, ''].map(text => ({text}));
+            const {[name]: cfg} = await generateStructure(oatCompilerInfo, asm, false);
+            return {
+                blocks: cfg.nodes.map(node => node.label.split('\n')),
+                edges: cfg.edges.map(({from, to, color}) => [from, to, color]),
+            };
+        }
+
+        it('keeps the first instruction after a ret', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004028    cmp w2, w0',
+                '    0x0000402c    b.hs #+0xc (addr 0x00004038)',
+                '    0x00004030    ldr w0, [x0, x2, lsl #2]',
+                '    0x00004034    ret',
+                '    0x00004038    mov x0, x2',
+                '    0x0000403c    ret',
+            ]);
+            expect(blocks).toEqual([
+                ['0x4028:', '    0x00004028    cmp w2, w0', '    0x0000402c    b.hs #+0xc (addr 0x00004038)'],
+                ['0x4030:', '    0x00004030    ldr w0, [x0, x2, lsl #2]', '    0x00004034    ret'],
+                ['0x4038:', '    0x00004038    mov x0, x2', '    0x0000403c    ret'],
+            ]);
+            expect(edges).toEqual([
+                ['0x4028', '0x4038', 'green'],
+                ['0x4028', '0x4030', 'red'],
+            ]);
+        });
+
+        it('starts a block at a branch that is itself a branch target', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004010    cbz w1, #+0xc (addr 0x0000401c)',
+                '    0x00004014    cmp w0, w1',
+                '    0x00004018    mov w0, #0x0',
+                '    0x0000401c    b.ge #+0x8 (addr 0x00004024)',
+                '    0x00004020    mov w0, #0x1',
+                '    0x00004024    ret',
+            ]);
+            expect(blocks.map(([id]) => id)).toEqual(['0x4010:', '0x4014:', '0x401c:', '0x4020:', '0x4024:']);
+            expect(edges).toEqual([
+                ['0x4010', '0x401c', 'green'],
+                ['0x4010', '0x4014', 'red'],
+                ['0x4014', '0x401c', 'grey'],
+                ['0x401c', '0x4024', 'green'],
+                ['0x401c', '0x4020', 'red'],
+                ['0x4020', '0x4024', 'grey'],
+            ]);
+        });
+
+        it('makes one block for a loop back to the first instruction', async () => {
+            const {blocks, edges} = await getOatCfg([
+                '    0x00004010    subs w1, w1, #0x1 (1)',
+                '    0x00004014    b.ne #-0x4 (addr 0x00004010)',
+                '    0x00004018    ret',
+            ]);
+            expect(blocks.map(([id]) => id)).toEqual(['0x4010:', '0x4018:']);
+            expect(edges).toEqual([
+                ['0x4010', '0x4010', 'green'],
+                ['0x4010', '0x4018', 'red'],
+            ]);
+        });
+    });
+
+    describe('disassembled binaries', () => {
+        const compilerInfo = makeFakeCompilerInfo({version: 'g++', compilerType: ''});
+
+        it('finds targets llvm-objdump writes with 0x', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' test   edi,edi', address: 0x0},
+                {text: ' je     0x6 <f()+0x6>', address: 0x2},
+                {text: ' ret', address: 0x4},
+                {text: ' xor    eax,eax', address: 0x6},
+                {text: ' ret', address: 0x8},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '4', '6']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', '6', 'green'],
+                ['f():', '4', 'red'],
+            ]);
+        });
+
+        it('classifies an instruction without the symbol objdump names', async () => {
+            const asm = [
+                {text: 'f():'},
+                {text: ' call   20 <g(int, b)>', address: 0x0},
+                {text: ' jne    b <f()+0xb>', address: 0x5},
+                {text: ' ret', address: 0x7},
+                {text: ' xor    eax,eax', address: 0xb},
+                {text: ' ret', address: 0xd},
+            ];
+            const {'f():': cfg} = await generateStructure(compilerInfo, asm, false);
+            expect(cfg.nodes.map(node => node.id)).toEqual(['f():', '7', 'b']);
+            expect(cfg.edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f():', 'b', 'green'],
+                ['f():', '7', 'red'],
+            ]);
+        });
     });
 
     describe('msvc', () => {
@@ -302,6 +458,105 @@ describe('Cfg test cases', () => {
             ['bitrev.w $a0, $a1', InstructionType.notRetInst],
         ])('classifies %s', (inst, expected) => {
             expect(new LoongArchInstructionSetInfo().getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+    });
+
+    describe('golang', () => {
+        // As configured on godbolt.org
+        const golangCompilerInfo = (group: string, instructionSet: string) =>
+            makeFakeCompilerInfo({
+                instructionSet: instructionSet as CompilerInfo['instructionSet'],
+                group,
+                version: 'go version go1.26.0 linux/amd64',
+                compilerType: 'golang',
+            });
+
+        // The target a fixture was compiled for, by a word in its name; amd64 when none matches
+        const targets = [
+            ['mips', 'mips32legl', 'mips'],
+            ['arm', 'arm32gl', 'arm32'],
+            ['riscv64', 'riscvgl', 'riscv64'],
+            ['s390x', 's390xgl', 's390x'],
+        ];
+        for (const filename of files.filter(x => x.startsWith('cfg-golang'))) {
+            const [, group, isa] = targets.find(([word]) => filename.includes(word)) ?? ['', 'amd64gl', 'amd64'];
+            const compilerInfo = golangCompilerInfo(group, isa);
+            it(filename, async () => {
+                await DoCfgTest('', path.join(testcasespath, filename), false, compilerInfo);
+            });
+        }
+
+        it('leaves a disassembled binary to the base parser', async () => {
+            const asm = [
+                {text: 'main.main:'},
+                {text: ' cmp    rsp,QWORD PTR [r14+0x10]'},
+                {text: ' jbe    49822c <main.main+0x6c>'},
+                {text: ' ret '},
+            ];
+            const golang = await generateStructure(golangCompilerInfo('amd64gl', 'amd64'), asm, false);
+            const base = await generateStructure(makeFakeCompilerInfo({version: '', compilerType: ''}), asm, false);
+            expect(golang).toEqual(base);
+        });
+
+        it.each([
+            ['JLE     main_main_pc85', InstructionType.conditionalJmpInst],
+            ['BEQ     R6, main_Sum_pc80', InstructionType.conditionalJmpInst],
+            ['TBZ     $3, R1, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['CMPUBGE R1, $3, main_f_pc12', InstructionType.conditionalJmpInst],
+            ['JGE     main_Max[go_shape_string,go_shape_int]_pc9', InstructionType.conditionalJmpInst],
+            ['JMP     main_main_pc102', InstructionType.jmp],
+            ['JMP     main_f_pc4_1', InstructionType.jmp],
+            ['RET', InstructionType.retInst],
+            ['RET     (R30)', InstructionType.retInst],
+            ['JMP     (R31)', InstructionType.retInst],
+            ['JMP     LR', InstructionType.retInst],
+            ['JMP     runtime.morestack(SB)', InstructionType.retInst],
+            ['JMP     (CX)(AX*8)', InstructionType.retInst],
+            ['CALL    runtime.panicBounds(SB)', InstructionType.retInst],
+            ['CALL    runtime.gopanic(SB)', InstructionType.retInst],
+            ['CALL    runtime.block(SB)', InstructionType.retInst],
+            ['CALL    os.Chdir(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['CALL    runtime.blockevent(SB)', InstructionType.notRetInst],
+            ['MOVW.P  28(R13), R15', InstructionType.notRetInst],
+            ['MOVQ    main.xs_pc1+8(FP), AX', InstructionType.notRetInst],
+            ['TEXT    main.main(SB), ABIInternal, $56-0', InstructionType.notRetInst],
+        ])('classifies %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('amd64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it.each([
+            ['JAL     X0, main_Sum_pc14', InstructionType.jmp],
+            ['BLTU    X6, SP, main_Pair_pc36', InstructionType.conditionalJmpInst],
+            ['BLEZ    X11, main_Sum_pc44', InstructionType.conditionalJmpInst],
+            ['JALR    X0, X1', InstructionType.retInst],
+            ['JAL     X0, runtime.morestack(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.panicBounds(SB)', InstructionType.retInst],
+            ['JAL     X1, runtime.printint(SB)', InstructionType.notRetInst],
+            ['JAL     X5, runtime.morestack_noctxt(SB)', InstructionType.notRetInst],
+            ['JALR    X1, X5', InstructionType.notRetInst],
+        ])('classifies riscv64 %s', (inst, expected) => {
+            expect(new GolangInstructionSetInfo('riscv64').getInstructionType(`        ${inst}`)).toEqual(expected);
+        });
+
+        it('takes a pop into arm32 R15 for a return', () => {
+            expect(new GolangInstructionSetInfo('arm32').getInstructionType('        MOVW.P  28(R13), R15')).toEqual(
+                InstructionType.retInst,
+            );
+        });
+
+        it.each([
+            ['mips', 'BEQ     R6, main_Sum_pc80', true],
+            ['mips', 'JMP     (R31)', true],
+            ['mips', 'CALL    runtime.morestack(SB)', false],
+            ['mips', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'JLE     main_main_pc85', false],
+            ['amd64', 'CALL    runtime.panicBounds(SB)', true],
+            ['amd64', 'CALL    os.Chdir(SB)', false],
+            ['riscv64', 'JAL     X1, runtime.gopanic(SB)', true],
+            ['riscv64', 'JAL     X0, main_Sum_pc8', false],
+        ])('knows whether %s %s has a delay slot', (isa, inst, expected) => {
+            expect(new GolangInstructionSetInfo(isa).hasDelaySlot(`        ${inst}`)).toEqual(expected);
         });
     });
 });

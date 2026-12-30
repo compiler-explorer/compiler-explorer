@@ -27,6 +27,7 @@ import {beforeAll, describe, expect, it} from 'vitest';
 import {LLVMIRDemangler} from '../lib/demangler/llvm.js';
 import {LlvmIrParser} from '../lib/llvm-ir.js';
 import * as properties from '../lib/properties.js';
+import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import type {LLVMIrBackendOptions} from '../types/compilation/ir.interfaces.js';
 
 const languages = {
@@ -105,6 +106,22 @@ describe('llvm-ir parseMetaNode', () => {
         expect(llvmIrParser.parseMetaNode('!123 = distinct !DIAssignID()')).toEqual({
             metaType: 'AssignID',
             metaId: '!123',
+        });
+    });
+
+    it('should parse a DISubprogram whose name contains parentheses', () => {
+        expect(
+            llvmIrParser.parseMetaNode(
+                '!30 = distinct !DISubprogram(name: "operator()", scope: !31, file: !32, line: 187, unit: !0)',
+            ),
+        ).toEqual({
+            metaType: 'Subprogram',
+            metaId: '!30',
+            name: 'operator()',
+            scope: '!31',
+            file: '!32',
+            line: '187',
+            unit: '!0',
         });
     });
 });
@@ -259,6 +276,177 @@ describe('llvm-ir processIr filters', () => {
         'declare i32 @external_func(i32)',
         'declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)',
     ].join('\n');
+
+    describe('debug info source attribution', () => {
+        it('should attribute lines of an operator() subprogram to its own file', async () => {
+            const ir = [
+                'define linkonce_odr i32 @_ZNKSt4plusIiEclERKiS2_(ptr %0, ptr %1, ptr %2) !dbg !30 {',
+                '  %4 = add nsw i32 %0, %1, !dbg !35',
+                '  ret i32 %4, !dbg !35',
+                '}',
+                '!30 = distinct !DISubprogram(name: "operator()", linkageName: "_ZNKSt4plusIiEclERKiS2_", scope: !31, file: !32, line: 187, unit: !0)',
+                '!32 = !DIFile(filename: "/usr/include/c++/14/bits/stl_function.h", directory: "")',
+                '!35 = !DILocation(line: 188, column: 16, scope: !30)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({
+                file: '/usr/include/c++/14/bits/stl_function.h',
+                line: 188,
+                column: 16,
+            });
+        });
+
+        // Julia 1.12 output for the example in #6318: one module per method, each numbering its
+        // metadata from !0, and `x * x` inlined from Base's int.jl.
+        const juliaModules = [
+            "; ModuleID = 'square_generic'",
+            'source_filename = "square_generic"',
+            'define swiftcc i32 @julia_square_generic_463(ptr nonnull swiftself %pgcstack_arg, i32 signext %"x::Int32") #0 !dbg !4 {',
+            'top:',
+            '  %0 = mul i32 %"x::Int32", %"x::Int32", !dbg !15',
+            '  ret i32 %0, !dbg !20',
+            '}',
+            '!4 = distinct !DISubprogram(name: "square_generic", linkageName: "julia_square_generic_463", scope: null, file: !5, line: 1, scopeLine: 1, unit: !2)',
+            '!5 = !DIFile(filename: "/app/example.jl", directory: ".")',
+            '!15 = !DILocation(line: 88, scope: !16, inlinedAt: !19)',
+            '!16 = distinct !DISubprogram(name: "*;", linkageName: "*", scope: !17, file: !17, type: !18, unit: !2)',
+            '!17 = !DIFile(filename: "int.jl", directory: ".")',
+            '!19 = !DILocation(line: 2, scope: !4)',
+            '!20 = !DILocation(line: 3, scope: !4)',
+            '',
+            "; ModuleID = 'square_intrinsic'",
+            'source_filename = "square_intrinsic"',
+            'define swiftcc i32 @julia_square_intrinsic_471(ptr nonnull swiftself %pgcstack_arg, i32 signext %"x::Int32") #0 !dbg !4 {',
+            'top:',
+            '  %0 = mul i32 %"x::Int32", %"x::Int32", !dbg !15',
+            '  ret i32 %0, !dbg !16',
+            '}',
+            '!4 = distinct !DISubprogram(name: "square_intrinsic", linkageName: "julia_square_intrinsic_471", scope: null, file: !5, line: 6, scopeLine: 6, unit: !2)',
+            '!5 = !DIFile(filename: "/app/example.jl", directory: ".")',
+            '!15 = !DILocation(line: 7, scope: !4)',
+            '!16 = !DILocation(line: 8, scope: !4)',
+        ].join('\n');
+
+        function sourceLineOf(asm: ParsedAsmResultLine[], fragment: string, occurrence = 0) {
+            return asm.filter(line => line.text.includes(fragment))[occurrence].source;
+        }
+
+        function userSourceLine(line: number) {
+            return {file: null, line, column: undefined};
+        }
+
+        it('should resolve each !dbg reference in its own module', async () => {
+            const result = await llvmIrParser.processIr(juliaModules, noFilters);
+            expect(sourceLineOf(result.asm, 'define swiftcc i32 @julia_square_generic_463')).toEqual(userSourceLine(1));
+            expect(sourceLineOf(result.asm, 'ret i32 %0, !dbg !20')).toEqual(userSourceLine(3));
+            expect(sourceLineOf(result.asm, 'define swiftcc i32 @julia_square_intrinsic_471')).toEqual(
+                userSourceLine(6),
+            );
+            expect(sourceLineOf(result.asm, '= mul i32', 1)).toEqual(userSourceLine(7));
+            expect(sourceLineOf(result.asm, 'ret i32 %0, !dbg !16')).toEqual(userSourceLine(8));
+        });
+
+        it('should attribute code inlined from outside the source to its call site', async () => {
+            const result = await llvmIrParser.processIr(juliaModules, noFilters);
+            expect(sourceLineOf(result.asm, '= mul i32', 0)).toEqual(userSourceLine(2));
+        });
+
+        // clang 20 -O2 -g, `void push(std::vector<int>& v, int x) { v.push_back(x); }` with the
+        // push_back on line 3: the store comes from __new_allocator::construct, inlined into
+        // allocator_traits::construct, inlined into push_back, inlined into push.
+        const pushBackChain = [
+            '!17 = !DIFile(filename: "/usr/include/c++/14/bits/stl_vector.h", directory: "")',
+            '!113 = !DIFile(filename: "/usr/include/c++/14/bits/alloc_traits.h", directory: "")',
+            '!215 = distinct !DISubprogram(name: "push", linkageName: "_Z4pushRSt6vectorIiSaIiEEi", scope: !216, file: !216, line: 2, unit: !8)',
+            '!216 = !DIFile(filename: "example.cpp", directory: "/app")',
+            '!225 = distinct !DISubprogram(name: "push_back", linkageName: "_ZNSt6vectorIiSaIiEE9push_backERKi", scope: !19, file: !17, line: 1283, unit: !8)',
+            '!237 = distinct !DILexicalBlock(scope: !225, file: !17, line: 1285, column: 6)',
+            '!248 = distinct !DISubprogram(name: "construct<int, const int &>", scope: !112, file: !113, line: 529, unit: !8)',
+            '!259 = distinct !DILexicalBlock(scope: !237, file: !17, line: 1286, column: 4)',
+            '!261 = distinct !DISubprogram(name: "construct<int, const int &>", scope: !263, file: !262, line: 189, unit: !8)',
+            '!262 = !DIFile(filename: "/usr/include/c++/14/bits/new_allocator.h", directory: "")',
+            '!273 = distinct !DILocation(line: 534, column: 8, scope: !248, inlinedAt: !258)',
+            '!274 = !DILocation(line: 191, column: 4, scope: !261, inlinedAt: !273)',
+        ];
+
+        it('should follow nested inlinedAt locations to the call site in the source', async () => {
+            const ir = [
+                'define dso_local void @_Z4pushRSt6vectorIiSaIiEEi(ptr %0, i32 noundef %1) !dbg !215 {',
+                '  store i32 %1, ptr %4, align 4, !dbg !274',
+                '}',
+                ...pushBackChain,
+                '!235 = distinct !DILocation(line: 3, column: 7, scope: !215)',
+                '!258 = distinct !DILocation(line: 1288, column: 6, scope: !259, inlinedAt: !235)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({file: null, line: 3, column: 7});
+        });
+
+        it('should keep the inlined location when no call site is in the source', async () => {
+            // The same chain, in a push_back that was emitted out of line rather than inlined.
+            const ir = [
+                'define linkonce_odr void @_ZNSt6vectorIiSaIiEE9push_backERKi(ptr %0, ptr %1) !dbg !225 {',
+                '  store i32 %1, ptr %4, align 4, !dbg !274',
+                '}',
+                ...pushBackChain,
+                '!258 = distinct !DILocation(line: 1288, column: 6, scope: !259)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({
+                file: '/usr/include/c++/14/bits/new_allocator.h',
+                line: 191,
+                column: 4,
+            });
+        });
+
+        it('should keep the callee location of a function inlined from the source itself', async () => {
+            // clang 20 -O2 -g: `static int sq(int x) { return x * x; }` on line 2, inlined at line 4.
+            const ir = [
+                'define dso_local noundef i32 @_Z1fii(i32 noundef %0, i32 noundef %1) !dbg !227 {',
+                '  %3 = mul nsw i32 %0, %0, !dbg !240',
+                '}',
+                '!227 = distinct !DISubprogram(name: "f", linkageName: "_Z1fii", scope: !228, file: !228, line: 3, unit: !0)',
+                '!228 = !DIFile(filename: "example.cpp", directory: "/app")',
+                '!236 = distinct !DISubprogram(name: "sq", linkageName: "_ZL2sqi", scope: !228, file: !228, line: 2, unit: !0)',
+                '!239 = distinct !DILocation(line: 4, column: 21, scope: !227)',
+                '!240 = !DILocation(line: 2, column: 33, scope: !236, inlinedAt: !239)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({file: null, line: 2, column: 33});
+        });
+
+        it('should pass over an inlinedAt frame with no file information', async () => {
+            const ir = [
+                'define void @f() !dbg !4 {',
+                '  ret void, !dbg !2',
+                '}',
+                '!1 = !DIFile(filename: "/usr/include/header.h", directory: "")',
+                '!2 = !DILocation(line: 10, scope: !5, inlinedAt: !3)',
+                '!3 = !DILocation(line: 20, scope: !6, inlinedAt: !7)',
+                '!4 = distinct !DISubprogram(name: "f", scope: !8, file: !8, line: 1)',
+                '!5 = distinct !DISubprogram(name: "g", scope: !1, file: !1, line: 9)',
+                '!6 = distinct !DISubprogram(name: "h", line: 19)',
+                '!7 = !DILocation(line: 2, column: 5, scope: !4)',
+                '!8 = !DIFile(filename: "/app/example.cpp", directory: "/app")',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({file: null, line: 2, column: 5});
+        });
+
+        it('should stop on an inlinedAt cycle', async () => {
+            const ir = [
+                'define void @f() {',
+                '  ret void, !dbg !2',
+                '}',
+                '!1 = !DIFile(filename: "/usr/include/header.h", directory: "")',
+                '!2 = !DILocation(line: 10, scope: !4, inlinedAt: !3)',
+                '!3 = !DILocation(line: 20, scope: !4, inlinedAt: !2)',
+                '!4 = distinct !DISubprogram(name: "g", scope: !1, file: !1, line: 9)',
+            ].join('\n');
+            const result = await llvmIrParser.processIr(ir, noFilters);
+            expect(result.asm[1].source).toEqual({file: '/usr/include/header.h', line: 10, column: undefined});
+        });
+    });
 
     describe('filterDeclarations', () => {
         it('should keep declare lines when filter is off', async () => {

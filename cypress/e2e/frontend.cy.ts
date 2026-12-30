@@ -316,3 +316,72 @@ describe('Links without an editor language', () => {
         monacoEditorTextShouldContain(compilerOutput(), 'lang_marker');
     });
 });
+
+describe("A compiler's Output button", () => {
+    // The output pane sits behind a second editor's tab, where it is easy to miss.
+    beforeEach(() => {
+        const state = {
+            version: 4,
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {type: 'component', componentName: 'codeEditor', componentState: {id: 1, lang: 'c++'}},
+                        {type: 'component', componentName: 'compiler', componentState: {id: 1, source: 1, lang: 'c++'}},
+                        {
+                            type: 'stack',
+                            activeItemIndex: 1,
+                            content: [
+                                {type: 'component', componentName: 'output', componentState: {compiler: 1, editor: 1}},
+                                {type: 'component', componentName: 'codeEditor', componentState: {id: 2, lang: 'c++'}},
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+        cy.visit(`/#${serialiseState(state)}`, {
+            onBeforeLoad: win => {
+                stubConsoleOutput(win);
+            },
+        });
+    });
+
+    afterEach(() => {
+        return cy.window().then(_win => {
+            assertNoConsoleOutput();
+        });
+    });
+
+    function outputTab() {
+        return cy.get('.lm_tab').filter(':contains("Output of")');
+    }
+
+    function outputButton() {
+        return cy.get('.output-btn:visible');
+    }
+
+    // Moving more than ten pixels makes Golden Layout start the drag at once, rather than after its delay.
+    function dragOutputButton() {
+        outputButton().trigger('mousedown', {button: 0});
+        cy.document().trigger('mousemove', {pageX: 300, pageY: 300});
+    }
+
+    it('shows the open output pane instead of opening another', () => {
+        outputTab().should('not.have.class', 'lm_active');
+        outputButton().click();
+        outputTab().should('have.length', 1).and('have.class', 'lm_active');
+    });
+
+    it('only starts a drag while the output pane is closed', () => {
+        dragOutputButton();
+        cy.get('.lm_dragProxy').should('not.exist');
+        cy.document().trigger('mouseup');
+
+        outputTab().find('.lm_close_tab').click();
+        outputTab().should('not.exist');
+        dragOutputButton();
+        cy.get('.lm_dragProxy').should('exist');
+        cy.document().trigger('mouseup');
+    });
+});

@@ -21,5 +21,11 @@
                 .form-check
                   input.form-check-input(type="checkbox" id="share-checkbox-hideEditorToolbars" data-option="hideEditorToolbars")
                   label.form-check-label(for="share-checkbox-hideEditorToolbars") Hide Editor Toolbars
+                .d-flex.align-items-center.gap-2.mt-1
+                  label.form-label.mb-0(for="share-select-theme") Theme
+                  select.form-select.form-select-sm.w-auto#share-select-theme
+                    option(value="") Viewer's setting
+                    option(value="default") Light
+                    option(value="dark") Dark
               if sharingEnabled
                 .socialsharing.mt-2

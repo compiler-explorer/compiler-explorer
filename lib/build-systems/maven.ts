@@ -486,11 +486,10 @@ export class MavenBuildSystem extends BaseBuildSystem {
             // start reliably; a Java one is light enough to have got away with it.
             '-XX:MaxRAM=192m',
             // The rest are the concessions the Java compiler makes when it runs a class directly, except for the
-            // stack: it uses 136K, which is not enough to get through the nested class loading a Kotlin program
+            // stack: 136K is not enough to get through the nested class loading a Kotlin program
             // starts with -- reaching its standard library's collections overflows it before main. Still tiny.
             '-Xss512K',
             '-XX:CICompilerCount=2',
-            '-XX:-UseDynamicNumberOfCompilerThreads',
             '-XX:-UseDynamicNumberOfGCThreads',
             '-XX:+UseSerialGC',
             '-cp',

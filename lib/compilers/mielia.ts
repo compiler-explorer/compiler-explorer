@@ -22,61 +22,11 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import path from 'node:path';
+import {LapilaCompiler} from './lapila.js';
 
-import type {CacheKey, CompilationCacheKey} from '../../types/compilation/compilation.interfaces.js';
-import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
-import {CompilationEnvironment} from '../compilation-env.js';
-
-export class MieliaCompiler extends BaseCompiler {
-    static get key() {
+// Mielia, Revare and Lapila share one builder and its command line.
+export class MieliaCompiler extends LapilaCompiler {
+    static override get key() {
         return 'mielia';
-    }
-
-    constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
-        super(info, env);
-        this.outputFilebase = 'example';
-        this.compiler.supportsIrView = true;
-        this.compiler.irArg = [];
-        this.compiler.supportsIntel = false;
-    }
-
-    // Mielia's command line takes verbs and positional arguments only. All build
-    // settings live in config.toml, not in flags. The `codegen` verb runs the
-    // build up to LLVM IR and writes it to the path it is given, without running
-    // opt, clang or the linker.
-    override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string): string[] {
-        return [];
-    }
-
-    override orderArguments(
-        options: string[],
-        inputFilename: string,
-        libIncludes: string[],
-        libOptions: string[],
-        libPaths: string[],
-        libLinks: string[],
-        userOptions: string[],
-        staticLibLinks: string[],
-    ) {
-        // `codegen <file> <out.ll>` writes the LLVM IR to the named path, which is what
-        // getOutputFilename() below points CE at. User options are not passed: a stray one
-        // would be read as a file name.
-        return ['codegen', this.filename(inputFilename), `${this.outputFilebase}.ll`];
-    }
-
-    // The primary output is the emitted LLVM IR itself.
-    override getOutputFilename(dirPath: string, outputFilebase: string, key?: CacheKey | CompilationCacheKey): string {
-        return path.join(dirPath, `${outputFilebase}.ll`);
-    }
-
-    override getCompilerResultLanguageId(filters?: ParseFiltersAndOutputOptions): string | undefined {
-        return 'llvm-ir';
-    }
-
-    override getSharedLibraryPathsAsArguments(): string[] {
-        return [];
     }
 }

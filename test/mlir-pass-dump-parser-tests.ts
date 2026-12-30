@@ -22,23 +22,16 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {beforeAll, describe, expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 
 import {MlirPassDumpParser} from '../lib/parsers/mlir-pass-dump-parser.js';
-import * as properties from '../lib/properties.js';
 
 function deepCopy<T>(obj: T): T {
     return JSON.parse(JSON.stringify(obj));
 }
 
 describe('mlir-pass-dump-parser', () => {
-    let mlirPassDumpParser: MlirPassDumpParser;
-
-    beforeAll(() => {
-        const fakeProps = new properties.CompilerProps({mlir: {id: 'mlir'}}, properties.fakeProps({}));
-        const compilerProps = (fakeProps.get as any).bind(fakeProps, 'mlir');
-        mlirPassDumpParser = new MlirPassDumpParser(compilerProps);
-    });
+    const mlirPassDumpParser = new MlirPassDumpParser();
 
     const rawMlirDump = [
         {
@@ -197,7 +190,7 @@ describe('mlir-pass-dump-parser', () => {
             demangle: true,
             libraryFunctions: false,
         };
-        const result = mlirPassDumpParser.process(deepCopy(rawMlirDump), {}, optPipelineOptions);
+        const result = mlirPassDumpParser.process(deepCopy(rawMlirDump), optPipelineOptions);
 
         expect(Object.keys(result)).toContain('add_kernel');
         expect(result['add_kernel'].length).toBe(2);
@@ -209,5 +202,45 @@ describe('mlir-pass-dump-parser', () => {
         // Verify the IR changes are correctly detected
         expect(result['add_kernel'][0].irChanged).toBe(false);
         expect(result['add_kernel'][1].irChanged).toBe(true);
+    });
+
+    it('should put the passes of every function in one entry when showing the full module', () => {
+        const output = [
+            {text: "// -----// IR Dump Before CSE (cse) ('func.func' operation: @first) //----- //"},
+            {text: 'func.func @first() {'},
+            {text: "// -----// IR Dump After CSE (cse) ('func.func' operation: @first) //----- //"},
+            {text: 'func.func @first() {'},
+            {text: "// -----// IR Dump Before CSE (cse) ('func.func' operation: @second) //----- //"},
+            {text: 'func.func @second() {'},
+            {text: "// -----// IR Dump After CSE (cse) ('func.func' operation: @second) //----- //"},
+            {text: 'func.func private @second() {'},
+        ];
+        const result = mlirPassDumpParser.process(output, {
+            fullModule: true,
+            filterDebugInfo: false,
+            filterIRMetadata: false,
+            noDiscardValueNames: true,
+            demangle: true,
+            libraryFunctions: false,
+        });
+
+        expect(result).toEqual({
+            '<Full Module>': [
+                {
+                    name: "CSE (cse) ('func.func' operation: @first)",
+                    machine: false,
+                    before: [{text: 'func.func @first() {'}],
+                    after: [{text: 'func.func @first() {'}],
+                    irChanged: false,
+                },
+                {
+                    name: "CSE (cse) ('func.func' operation: @second)",
+                    machine: false,
+                    before: [{text: 'func.func @second() {'}],
+                    after: [{text: 'func.func private @second() {'}],
+                    irChanged: true,
+                },
+            ],
+        });
     });
 });

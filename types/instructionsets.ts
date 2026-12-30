@@ -25,6 +25,7 @@
 export const InstructionSetsList = [
     '6502',
     'aarch64',
+    'alpha',
     'amd64',
     'x86',
     'arm32',

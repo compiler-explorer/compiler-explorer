@@ -63,13 +63,29 @@ export type Edge = {
 export type AssemblyLine = {
     text: string;
     source?: ResultLineSource | undefined;
+    // Only disassembled binaries have addresses
+    address?: number;
 };
+
+type BinaryLine = AssemblyLine & {address: number};
 
 // GNU as numeric local labels never name a function. GCC puts one on MIPS PIC calls for their R_MIPS_JALR
 // relocation, e.g. `1:      jalr    $25`
 function isNumericLabel(text: string) {
     return /^\d+:/.test(text);
 }
+
+// objdump follows a direct branch's target address with the symbol it falls in, e.g. `jge 116d <f(int)+0x3d>`,
+// and on AArch64 sometimes a comment, e.g. `b.ne 14 <f(int)+0x14>  // b.any`. llvm-objdump writes the address
+// with 0x. The symbol can be any demangled name, so classifying an instruction has to ignore it: `call 1139
+// <f(int, b)>` isn't a branch for `b`
+const binarySymbolAnnotation = /\s*<.*>(?:\s*\/\/.*)?\s*$/;
+const binaryAnnotatedAddress = /[\s,](?:0x)?([\da-f]+)\s+<.*>(?:\s*\/\/.*)?\s*$/i;
+// Alignment the assembler pads with, at a function's end and before branch targets, e.g.
+// `data16 cs nop WORD PTR [rax+rax*1+0x0]`
+const binaryPadding = /^\s*(?:(?:data16|addr32|[c-gs]s|rex\.?\w*)\s+)*(?:c\.)?nop\w*\b|^\s*xchg\s+%?ax,\s*%?ax\s*$/i;
+// In an object file objdump lists each relocation after the instruction it patches, e.g. `R_X86_64_PLT32 g(int)-0x4`
+const binaryRelocation = /^\s*R_[\dA-Z_]+\b/;
 
 export class BaseCFGParser {
     static get key() {
@@ -250,53 +266,21 @@ export class BaseCFGParser {
         return '@';
     }
 
-    protected splitToCanonicalBasicBlock(basicBlock: BBRange): CanonicalBB[] {
-        const actionPos = basicBlock.actionPos;
-        let actPosSz = actionPos.length;
-        if (actionPos[actPosSz - 1] + 1 === basicBlock.end) {
-            --actPosSz;
-        }
+    // Names the block that starts at `start`, after a jump inside `basicBlock`
+    protected getSplitBlockName(asmArr: AssemblyLine[], basicBlock: BBRange, start: number): string {
+        return basicBlock.nameId + this.getLabelSeparator() + start;
+    }
 
-        if (actPosSz === 0)
-            return [
-                {
-                    nameId: basicBlock.nameId,
-                    start: basicBlock.start,
-                    end: basicBlock.end,
-                },
-            ];
-        if (actPosSz === 1)
-            return [
-                {nameId: basicBlock.nameId, start: basicBlock.start, end: actionPos[0] + 1},
-                {
-                    nameId: basicBlock.nameId + this.getLabelSeparator() + (actionPos[0] + 1),
-                    start: actionPos[0] + 1,
-                    end: basicBlock.end,
-                },
-            ];
-
-        let cur = 0;
-        const last = actPosSz;
-        const blockName = basicBlock.nameId;
-        let tmp: CanonicalBB = {nameId: blockName, start: basicBlock.start, end: actionPos[cur] + 1};
-        const result: CanonicalBB[] = [];
-        result.push(_.clone(tmp));
-        while (cur !== last - 1) {
-            tmp.nameId = blockName + this.getLabelSeparator() + (actionPos[cur] + 1);
-            tmp.start = actionPos[cur] + 1;
-            ++cur;
-            tmp.end = actionPos[cur] + 1;
-            result.push(_.clone(tmp));
-        }
-
-        tmp = {
-            nameId: blockName + this.getLabelSeparator() + (actionPos[cur] + 1),
-            start: actionPos[cur] + 1,
-            end: basicBlock.end,
-        };
-        result.push(_.clone(tmp));
-
-        return result;
+    protected splitToCanonicalBasicBlock(asmArr: AssemblyLine[], basicBlock: BBRange): CanonicalBB[] {
+        const starts = basicBlock.actionPos.map(pos => pos + 1);
+        // A jump that ends the block has nothing after it to split off
+        if (starts[starts.length - 1] === basicBlock.end) starts.pop();
+        starts.unshift(basicBlock.start);
+        return starts.map((start, i) => ({
+            nameId: i === 0 ? basicBlock.nameId : this.getSplitBlockName(asmArr, basicBlock, start),
+            start,
+            end: starts[i + 1] ?? basicBlock.end,
+        }));
     }
 
     protected concatInstructions(asmArr: AssemblyLine[], first: number, last: number) {
@@ -328,7 +312,7 @@ export class BaseCFGParser {
         */
 
         for (const [i, x] of arrOfCanonicalBasicBlock.entries()) {
-            const lastInst = this.getBlockTerminator(asmArr, x);
+            const lastInst = asmArr[this.getBlockTerminatorIndex(asmArr, x)].text;
             switch (this.instructionSetInfo.getInstructionType(lastInst)) {
                 case InstructionType.jmp: {
                     //we have to deal only with jmp destination, jmp instruction are always taken.
@@ -365,23 +349,105 @@ export class BaseCFGParser {
     }
 
     // The instruction that decides where control goes after the block, which a delay slot may follow
-    protected getBlockTerminator(asmArr: AssemblyLine[], bb: CanonicalBB) {
+    protected getBlockTerminatorIndex(asmArr: AssemblyLine[], bb: CanonicalBB) {
         const beforeLast = bb.end - 2;
         if (beforeLast >= bb.start && this.instructionSetInfo.hasDelaySlot(asmArr[beforeLast].text)) {
-            return asmArr[beforeLast].text;
+            return beforeLast;
         }
-        return asmArr[bb.end - 1].text;
+        return bb.end - 1;
+    }
+
+    // A disassembled binary has no compiler labels to split blocks on, only the function's own symbol, so blocks
+    // start wherever a branch's target address lands instead
+    protected generateBinaryFunctionCfg(code: AssemblyLine[], fn: Range) {
+        const lines = code.slice(fn.start + 1, fn.end).filter((line): line is BinaryLine => line.address !== undefined);
+        while (lines.length > 1 && binaryPadding.test(lines[lines.length - 1].text)) lines.pop();
+        // A relocation is shown in its instruction's block, but has no part in control flow; on AArch64 it even
+        // shares its instruction's address
+        const insts = lines.flatMap((line, lineIndex) =>
+            binaryRelocation.test(line.text) ? [] : [{...line, lineIndex}],
+        );
+        const lineIndexOf = (i: number) => insts[i]?.lineIndex ?? lines.length;
+        const ops = insts.map(line => ({text: line.text.replace(binarySymbolAnnotation, '')}));
+        const indexOfAddress = new Map(insts.map((line, i) => [line.address, i]));
+        const getTargetIndex = (i: number) => {
+            // A relocated branch's address is only a placeholder for the linker to fill in, e.g. a tail call to g()
+            // shows as `jmp 9 <f(int)+0x9>`
+            if (lineIndexOf(i + 1) - lineIndexOf(i) > 1) return undefined;
+            const match = insts[i].text.match(binaryAnnotatedAddress);
+            return match ? indexOfAddress.get(Number.parseInt(match[1], 16)) : undefined;
+        };
+        const isBranch = (type: InstructionType) =>
+            type === InstructionType.jmp || type === InstructionType.conditionalJmpInst;
+
+        const starts = new Set([0]);
+        for (const [i, op] of ops.entries()) {
+            const type = this.instructionSetInfo.getInstructionType(op.text);
+            if (type === InstructionType.notRetInst) continue;
+            starts.add(this.instructionSetInfo.hasDelaySlot(op.text) ? i + 2 : i + 1);
+            const target = isBranch(type) ? getTargetIndex(i) : undefined;
+            if (target !== undefined) starts.add(target);
+        }
+        const sortedStarts = [...starts].filter(i => i < insts.length).sort((a, b) => a - b);
+        const blocks: CanonicalBB[] = sortedStarts.map((start, i) => ({
+            // Named as the asm view's address column shows it
+            nameId: i === 0 ? code[fn.start].text : insts[start].address.toString(16),
+            start,
+            end: sortedStarts[i + 1] ?? insts.length,
+        }));
+        const blockNameAt = new Map(blocks.map(bb => [bb.start, bb.nameId]));
+
+        const edges: Edge[] = [];
+        const addEdge = (from: string, to: string | undefined, color: EdgeColor) => {
+            if (to !== undefined) edges.push({from, to, arrows: 'to', color});
+        };
+        for (const [i, bb] of blocks.entries()) {
+            const terminator = this.getBlockTerminatorIndex(ops, bb);
+            const targetIndex = getTargetIndex(terminator);
+            const target = targetIndex === undefined ? undefined : blockNameAt.get(targetIndex);
+            const next = blocks[i + 1]?.nameId;
+            switch (this.instructionSetInfo.getInstructionType(ops[terminator].text)) {
+                case InstructionType.jmp:
+                    addEdge(bb.nameId, target, 'blue');
+                    break;
+                case InstructionType.conditionalJmpInst:
+                    addEdge(bb.nameId, target, 'green');
+                    addEdge(bb.nameId, next, 'red');
+                    break;
+                case InstructionType.notRetInst:
+                    addEdge(bb.nameId, next, 'grey');
+                    break;
+            }
+        }
+
+        const reached = new Set(edges.map(edge => edge.to));
+        const unreachablePadding = new Set(
+            blocks
+                .filter(
+                    (bb, i) =>
+                        i > 0 &&
+                        !reached.has(bb.nameId) &&
+                        insts.slice(bb.start, bb.end).every(line => binaryPadding.test(line.text)),
+                )
+                .map(bb => bb.nameId),
+        );
+        const keptBlocks = blocks
+            .filter(bb => !unreachablePadding.has(bb.nameId))
+            .map(bb => ({...bb, start: lineIndexOf(bb.start), end: lineIndexOf(bb.end)}));
+        return {
+            nodes: this.makeNodes(lines, keptBlocks),
+            edges: edges.filter(edge => !unreachablePadding.has(edge.from)),
+        };
     }
 
     public generateFunctionCfg(code: AssemblyLine[], fn: Range) {
+        if (code.slice(fn.start + 1, fn.end).some(line => line.address !== undefined)) {
+            return this.generateBinaryFunctionCfg(code, fn);
+        }
         // Split fn to basic blocks by compiler-given labels
         const basicBlocks = this.splitToBasicBlocks(code, fn);
-        let arrOfCanonicalBasicBlock: CanonicalBB[] = [];
-        for (const bb of basicBlocks) {
-            // Split further, considering jump targets start new blocks
-            const tmp = this.splitToCanonicalBasicBlock(bb);
-            arrOfCanonicalBasicBlock = arrOfCanonicalBasicBlock.concat(tmp);
-        }
+        // Split further, as a jump also ends a block
+        const arrOfCanonicalBasicBlock = basicBlocks.flatMap(bb => this.splitToCanonicalBasicBlock(code, bb));
         return {
             nodes: this.makeNodes(code, arrOfCanonicalBasicBlock),
             edges: this.makeEdges(code, arrOfCanonicalBasicBlock),

@@ -1,0 +1,18 @@
+@use 'sass:color';
+
+// Bootstrap draws .form-check-input from these variables, and its defaults (a #dee2e6 border, a focus ring at 25%
+// opacity) barely show on any of our backgrounds. WCAG asks for 3:1 contrast between a control's boundary and what's
+// around it.
+@mixin colours($border, $focus, $background: null) {
+    .form-check-input {
+        @if $background {
+            --bs-form-check-bg: #{$background};
+        }
+        --bs-border-color: #{$border};
+
+        &:focus {
+            border-color: $focus;
+            box-shadow: 0 0 0 0.25rem color.change($focus, $alpha: 0.5);
+        }
+    }
+}

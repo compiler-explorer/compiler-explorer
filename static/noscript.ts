@@ -31,7 +31,7 @@ import 'bootstrap';
 import {Toggles} from './widgets/toggles.js';
 import './styles/noscript.scss';
 
-$(document).on('ready', () => {
+$(() => {
     $('.button-checkbox').each(function () {
         const container = $(this);
         const span = container.find('span');
