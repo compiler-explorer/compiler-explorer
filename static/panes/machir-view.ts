@@ -48,7 +48,7 @@ export class MachIr extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Mach
     private srcColours?: Record<number, number | undefined>;
     private colourScheme?: string;
     private linkedFadeTimeoutId: NodeJS.Timeout | null = null;
-    private decorations: Record<string, monaco.editor.IModelDeltaDecoration[]> = {};
+    private readonly decorations: Record<string, monaco.editor.IModelDeltaDecoration[]> = {};
     private previousDecorations: string[] = [];
 
     override initialize(state: MachIrState & MonacoPaneState): void {

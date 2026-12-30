@@ -73,6 +73,129 @@ describe('SourceLineHandler tests', () => {
         });
     });
 
+    describe('handleSourceTag on inlined code', () => {
+        const stlDir = '/opt/compiler-explorer/gcc-snapshot/include/c++/17.0.0/bits';
+        const inlinedContext: SourceHandlerContext = {
+            files: {
+                1: '/tmp/compiler-explorer-compiler2026abc/example.cpp',
+                2: `${stlDir}/stl_vector.h`,
+                3: `${stlDir}/new_allocator.h`,
+            },
+            dontMaskFilenames: false,
+        };
+        // clang trunk on a multi-file program: the user's header is in the .file table without a directory
+        const multiFileContext: SourceHandlerContext = {
+            files: {0: '/app/example.cpp', 1: 'example.cpp', 2: `${stlDir}/stl_vector.h`, 6: 'helper.h'},
+            dontMaskFilenames: true,
+        };
+
+        it('should attribute Julia code inlined from Base to the call site in the source', () => {
+            const juliaContext: SourceHandlerContext = {
+                files: {1: '/app/example.jl', 2: '/cefs/8a/8a63_julia-nightly/share/julia/base/int.jl'},
+                dontMaskFilenames: false,
+            };
+            const result = handler.handleSourceTag(
+                '\t.loc\t2 89 1 prologue_end # int.jl:89:1 @[ /app/example.jl:2 ]',
+                juliaContext,
+            );
+            expect(result).toEqual({file: null, line: 2});
+        });
+
+        it('should follow a nested chain of headers to the call site in the source', () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t3 252 4 # ${stlDir}/new_allocator.h:252:4 @[ ${stlDir}/alloc_traits.h:725:8 ` +
+                    `@[ ${stlDir}/stl_vector.h:1463:6 @[ example.cpp:2:43 ] ] ]`,
+                inlinedContext,
+            );
+            expect(result).toEqual({file: null, line: 2, column: 43});
+        });
+
+        it('should keep the location in the source of code inlined from the source', () => {
+            const result = handler.handleSourceTag(
+                '\t.loc\t1 3 33 prologue_end # example.cpp:3:33 @[ example.cpp:4:23 ]',
+                inlinedContext,
+            );
+            expect(result).toEqual({file: null, line: 3, column: 33});
+        });
+
+        it("should keep the location in the user's own header", () => {
+            const result = handler.handleSourceTag(
+                '\t.loc\t6 3 12 prologue_end # helper.h:3:12 @[ example.cpp:3:12 ]',
+                multiFileContext,
+            );
+            expect(result).toEqual({file: 'helper.h', line: 3, column: 12, mainsource: false});
+        });
+
+        it("should attribute library code inlined into the user's header to the header", () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t2 1460 20 prologue_end # ${stlDir}/stl_vector.h:1460:20 @[ helper.h:3:7 @[ example.cpp:3:5 ] ]`,
+                multiFileContext,
+            );
+            expect(result).toEqual({file: 'helper.h', line: 3, column: 7, mainsource: false});
+        });
+
+        it('should look up call sites in the .file table before taking them for the source', () => {
+            const baseDir = '/cefs/94/9455_julia-nightly/share/julia/base';
+            const juliaContext: SourceHandlerContext = {
+                files: {
+                    1: '/app/example.jl',
+                    2: `${baseDir}/float.jl`,
+                    3: `${baseDir}/promotion.jl`,
+                    4: `${baseDir}/number.jl`,
+                },
+                dontMaskFilenames: false,
+            };
+            const result = handler.handleSourceTag(
+                '\t.loc\t2 246 1 prologue_end # float.jl:246:1 @[ number.jl:7 @[ promotion.jl:410 ' +
+                    '@[ promotion.jl:435 @[ promotion.jl:464 @[ /app/example.jl:2 ] ] ] ] ]',
+                juliaContext,
+            );
+            expect(result).toEqual({file: null, line: 2});
+        });
+
+        it('should keep the location when no call site is in the source', () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t3 172 29 # ${stlDir}/new_allocator.h:172:29 @[ ${stlDir}/stl_vector.h:430:15 ]`,
+                inlinedContext,
+            );
+            expect(result).toEqual({file: `${stlDir}/new_allocator.h`, line: 172, column: 29});
+        });
+
+        it('should mark the call site as the main source when filenames are not masked', () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t2 1460 20 # ${stlDir}/stl_vector.h:1460:20 @[ example.cpp:2:43 ]`,
+                {
+                    ...inlinedContext,
+                    dontMaskFilenames: true,
+                },
+            );
+            expect(result).toEqual({file: 'example.cpp', line: 2, column: 43, mainsource: true});
+        });
+
+        it('should read the chain after an ARM comment character', () => {
+            const result = handler.handleSourceTag(
+                `\t.loc\t2 1460 20 @ ${stlDir}/stl_vector.h:1460:20 @[ example.cpp:2:43 ]`,
+                inlinedContext,
+            );
+            expect(result).toEqual({file: null, line: 2, column: 43});
+        });
+
+        it('should read a call site without a column, and one whose path has a drive letter', () => {
+            expect(
+                handler.handleSourceTag(
+                    `\t.loc\t2 2274 0 # ${stlDir}/stl_vector.h:2274 @[ example.cpp:7 ]`,
+                    inlinedContext,
+                ),
+            ).toEqual({file: null, line: 7});
+            expect(
+                handler.handleSourceTag(
+                    `\t.loc\t2 2274 0 # ${stlDir}/stl_vector.h:2274 @[ C:\\Users\\me\\Temp\\example.cpp:7:3 ]`,
+                    inlinedContext,
+                ),
+            ).toEqual({file: null, line: 7, column: 3});
+        });
+    });
+
     describe('handleD2Tag', () => {
         it('should parse .d2line directive', () => {
             const result = handler.handleD2Tag('\t.d2line 42');

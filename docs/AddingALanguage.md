@@ -2,7 +2,7 @@
 
 If you want to add a new language to the site, you should follow these steps:
 
-- Add the new language to the exported `languages` variable in `lib/languages.ts`:
+- Add the new language to the `definitions` object in `lib/languages.ts`:
 
   - The syntax is as follows:
 
@@ -12,8 +12,11 @@ If you want to add a new language to the site, you should follow these steps:
     monaco: MONACO_MODE_ID,
     extensions: ARRAY_OF_FILE_EXTENSIONS_OF_YOUR_LANGUAGE,
     alias: [], // Leave empty unless needed,
-    logoFilename: NAME_OF_LOGO_FILE, // Name of the logo file in public/logos/
-    logoFilenameDark: NAME_OF_DARK_LOGO_FILE, // Optional, if there is a dark version of the logo
+    logoFilename: NAME_OF_LOGO_FILE, // Name of the logo file in public/logos/, or null
+    logoFilenameDark: NAME_OF_DARK_LOGO_FILE, // The dark version of the logo, or null if there isn't one
+    formatter: FORMATTER_KEY, // Key of the code formatter to use, or null
+    previewFilter: null, // Regex of the source lines to leave out of a shared link's description, or null
+    monacoDisassembly: null, // Monaco mode for the compiler's output if it isn't assembly, or null
   }
   ```
 
@@ -21,13 +24,15 @@ If you want to add a new language to the site, you should follow these steps:
     [here](https://github.com/microsoft/monaco-editor/tree/main/src/languages/definitions)), you should add it to the list of
     languages inside the `MonacoEditorWebpackPlugin` config in `webpack.config.esm.ts`
   - If not, you should implement your own language mode; see `static/modes/asm-mode.ts` as an example. Don't forget to
-    _require_ your mode file in `static/modes/_all.ts`, in alphabetical order
+    `import` your mode file in `static/modes/_all.ts`, in alphabetical order
   - `language-key` is how your language will be referred internally by the code. In the rest of this document, replace
     `{language-key}` by the corresponding value in the real files
   - Add a logo file to the `public/logos/` folder and add its filename to the `logoFilename{Dark}` key(s) in the
     language object
 
 - Add `{language-key}` to type list in `types/languages.interfaces.ts`
+- Add the source code a new editor starts with as `examples/{language-key}/default{extension}`, where `{extension}` is the
+  first entry in `extensions`
 - Add a `lib/compilers/{language-key}.ts` file using the template below:
 
   ```js
@@ -43,15 +48,14 @@ If you want to add a new language to the site, you should follow these steps:
   - The value returned by `key` above corresponds to the `compilerType` value in
     `etc/config/{language-key}.defaults.properties` (Explained below). This is usually `{language-key}`, but you can use
     whatever fits best
-  - Override the `OptionsForFilter` method from the base class
-  - Comment out the line saying `fs.remove(buildResult.dirPath);` in `base-compiler.ts`, so the latest CE compile
-    attempt remains on disk for you to review
-    - Remember to undo this change before opening a PR!
+  - Override the `optionsForFilter` method from the base class
+  - Set `delayCleanupTemp=true` and `tempDirCleanupSecs=86400` (a day) in `etc/config/compiler-explorer.local.properties`,
+    so the latest CE compile attempts remain on disk for you to review
   - For reference, the basic behaviour of BaseCompiler is:
     - make a random temporary folder
     - save example.extension to the new folder, the full path to this is the `inputFilename`
     - the `outputFilename` is determined by the `getOutputFilename()` method
-    - execute the compiler.exe with the arguments from `OptionsForFilter()` and adding `inputFilename`
+    - execute the compiler.exe with the arguments from `optionsForFilter()` and adding `inputFilename`
     - be aware that the language class is only instanced once, so storing state is not possible
   - If the compiler has problems with the defaults, you will have to override the `runCompiler()` method too. When
     overriding it, here are some ideas:

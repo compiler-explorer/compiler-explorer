@@ -1,0 +1,716 @@
+{
+    "asm": [
+        {
+            "text": "class Test {"
+        },
+        {
+            "text": "  static int loop(int, int[]);"
+        },
+        {
+            "text": "    // descriptor: (I[I)I"
+        },
+        {
+            "text": "         0: iconst_0"
+        },
+        {
+            "text": "         1: istore_2"
+        },
+        {
+            "text": "         2: iconst_0"
+        },
+        {
+            "text": "         3: istore_3"
+        },
+        {
+            "text": "         4: iload_3"
+        },
+        {
+            "text": "         5: iload_0"
+        },
+        {
+            "text": "         6: if_icmpge     34"
+        },
+        {
+            "text": "         9: aload_1"
+        },
+        {
+            "text": "        10: iload_3"
+        },
+        {
+            "text": "        11: iaload"
+        },
+        {
+            "text": "        12: iconst_3"
+        },
+        {
+            "text": "        13: if_icmple     25"
+        },
+        {
+            "text": "        16: iload_2"
+        },
+        {
+            "text": "        17: aload_1"
+        },
+        {
+            "text": "        18: iload_3"
+        },
+        {
+            "text": "        19: iaload"
+        },
+        {
+            "text": "        20: iadd"
+        },
+        {
+            "text": "        21: istore_2"
+        },
+        {
+            "text": "        22: goto          28"
+        },
+        {
+            "text": "        25: iinc          2, -1"
+        },
+        {
+            "text": "        28: iinc          3, 1"
+        },
+        {
+            "text": "        31: goto          4"
+        },
+        {
+            "text": "        34: iload_2"
+        },
+        {
+            "text": "        35: ireturn"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  static int sw(int);"
+        },
+        {
+            "text": "    // descriptor: (I)I"
+        },
+        {
+            "text": "         0: iload_0"
+        },
+        {
+            "text": "         1: tableswitch   { // 1 to 3"
+        },
+        {
+            "text": "                       1: 28"
+        },
+        {
+            "text": "                       2: 31"
+        },
+        {
+            "text": "                       3: 34"
+        },
+        {
+            "text": "                 default: 37"
+        },
+        {
+            "text": "            }"
+        },
+        {
+            "text": "        28: bipush        10"
+        },
+        {
+            "text": "        30: ireturn"
+        },
+        {
+            "text": "        31: iinc          0, 1"
+        },
+        {
+            "text": "        34: bipush        30"
+        },
+        {
+            "text": "        36: ireturn"
+        },
+        {
+            "text": "        37: new           #1                  // class java/lang/RuntimeException"
+        },
+        {
+            "text": "        40: dup"
+        },
+        {
+            "text": "        41: ldc           #3                  // String x"
+        },
+        {
+            "text": "        43: invokespecial #5                  // Method java/lang/RuntimeException.\"<init>\":(Ljava/lang/String;)V"
+        },
+        {
+            "text": "        46: athrow"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  static java.lang.String ls(java.lang.String);"
+        },
+        {
+            "text": "    // descriptor: (Ljava/lang/String;)Ljava/lang/String;"
+        },
+        {
+            "text": "         0: aload_0"
+        },
+        {
+            "text": "         1: astore_1"
+        },
+        {
+            "text": "         2: iconst_m1"
+        },
+        {
+            "text": "         3: istore_2"
+        },
+        {
+            "text": "         4: aload_1"
+        },
+        {
+            "text": "         5: invokevirtual #9                  // Method java/lang/String.hashCode:()I"
+        },
+        {
+            "text": "         8: lookupswitch  { // 2"
+        },
+        {
+            "text": "                      97: 36"
+        },
+        {
+            "text": "                    3904: 50"
+        },
+        {
+            "text": "                 default: 61"
+        },
+        {
+            "text": "            }"
+        },
+        {
+            "text": "        36: aload_1"
+        },
+        {
+            "text": "        37: ldc           #15                 // String a"
+        },
+        {
+            "text": "        39: invokevirtual #17                 // Method java/lang/String.equals:(Ljava/lang/Object;)Z"
+        },
+        {
+            "text": "        42: ifeq          61"
+        },
+        {
+            "text": "        45: iconst_0"
+        },
+        {
+            "text": "        46: istore_2"
+        },
+        {
+            "text": "        47: goto          61"
+        },
+        {
+            "text": "        50: aload_1"
+        },
+        {
+            "text": "        51: ldc           #21                 // String zz"
+        },
+        {
+            "text": "        53: invokevirtual #17                 // Method java/lang/String.equals:(Ljava/lang/Object;)Z"
+        },
+        {
+            "text": "        56: ifeq          61"
+        },
+        {
+            "text": "        59: iconst_1"
+        },
+        {
+            "text": "        60: istore_2"
+        },
+        {
+            "text": "        61: iload_2"
+        },
+        {
+            "text": "        62: lookupswitch  { // 2"
+        },
+        {
+            "text": "                       0: 88"
+        },
+        {
+            "text": "                       1: 91"
+        },
+        {
+            "text": "                 default: 94"
+        },
+        {
+            "text": "            }"
+        },
+        {
+            "text": "        88: ldc           #23                 // String b"
+        },
+        {
+            "text": "        90: areturn"
+        },
+        {
+            "text": "        91: ldc           #25                 // String c"
+        },
+        {
+            "text": "        93: areturn"
+        },
+        {
+            "text": "        94: aconst_null"
+        },
+        {
+            "text": "        95: areturn"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  static int tr(int);"
+        },
+        {
+            "text": "    // descriptor: (I)I"
+        },
+        {
+            "text": "         0: iload_0"
+        },
+        {
+            "text": "         1: invokedynamic #27,  0             // InvokeDynamic #0:makeConcatWithConstants:(I)Ljava/lang/String;"
+        },
+        {
+            "text": "         6: invokestatic  #31                 // Method java/lang/Integer.parseInt:(Ljava/lang/String;)I"
+        },
+        {
+            "text": "         9: istore_1"
+        },
+        {
+            "text": "        10: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": "        13: ldc           #43                 // String f"
+        },
+        {
+            "text": "        15: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V"
+        },
+        {
+            "text": "        18: iload_1"
+        },
+        {
+            "text": "        19: ireturn"
+        },
+        {
+            "text": "        20: astore_1"
+        },
+        {
+            "text": "        21: iconst_m1"
+        },
+        {
+            "text": "        22: istore_2"
+        },
+        {
+            "text": "        23: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": "        26: ldc           #43                 // String f"
+        },
+        {
+            "text": "        28: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V"
+        },
+        {
+            "text": "        31: iload_2"
+        },
+        {
+            "text": "        32: ireturn"
+        },
+        {
+            "text": "        33: astore_3"
+        },
+        {
+            "text": "        34: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": "        37: ldc           #43                 // String f"
+        },
+        {
+            "text": "        39: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V"
+        },
+        {
+            "text": "        42: aload_3"
+        },
+        {
+            "text": "        43: athrow"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  Test();"
+        },
+        {
+            "text": "    // descriptor: ()V"
+        },
+        {
+            "text": "         0: aload_0"
+        },
+        {
+            "text": "         1: invokespecial #52                 // Method java/lang/Object.\"<init>\":()V"
+        },
+        {
+            "text": "         4: return"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  int one();"
+        },
+        {
+            "text": "    // descriptor: ()I"
+        },
+        {
+            "text": "         0: iconst_1"
+        },
+        {
+            "text": "         1: ireturn"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "  static {};"
+        },
+        {
+            "text": "    // descriptor: ()V"
+        },
+        {
+            "text": "         0: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": "         3: iconst_1"
+        },
+        {
+            "text": "         4: invokevirtual #57                 // Method java/io/PrintStream.println:(I)V"
+        },
+        {
+            "text": "         7: return"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "}"
+        }
+    ],
+    "cfg": {
+        "static int loop(int, int[])": {
+            "nodes": [
+                {
+                    "id": "static int loop(int, int[]):",
+                    "label": "static int loop(int, int[]):\n0: iconst_0\n1: istore_2\n2: iconst_0\n3: istore_3"
+                },
+                {
+                    "id": "4",
+                    "label": "4:\n4: iload_3\n5: iload_0\n6: if_icmpge     34"
+                },
+                {
+                    "id": "9",
+                    "label": "9:\n 9: aload_1\n10: iload_3\n11: iaload\n12: iconst_3\n13: if_icmple     25"
+                },
+                {
+                    "id": "16",
+                    "label": "16:\n16: iload_2\n17: aload_1\n18: iload_3\n19: iaload\n20: iadd\n21: istore_2\n22: goto          28"
+                },
+                {
+                    "id": "25",
+                    "label": "25:\n25: iinc          2, -1"
+                },
+                {
+                    "id": "28",
+                    "label": "28:\n28: iinc          3, 1\n31: goto          4"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n34: iload_2\n35: ireturn"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "static int loop(int, int[]):",
+                    "to": "4",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "4",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "4",
+                    "to": "9",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "9",
+                    "to": "25",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "9",
+                    "to": "16",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "16",
+                    "to": "28",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "25",
+                    "to": "28",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "28",
+                    "to": "4",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "static int sw(int)": {
+            "nodes": [
+                {
+                    "id": "static int sw(int):",
+                    "label": "static int sw(int):\n0: iload_0\n1: tableswitch   { // 1 to 3\n              1: 28\n              2: 31\n              3: 34\n        default: 37\n   }"
+                },
+                {
+                    "id": "28",
+                    "label": "28:\n28: bipush        10\n30: ireturn"
+                },
+                {
+                    "id": "31",
+                    "label": "31:\n31: iinc          0, 1"
+                },
+                {
+                    "id": "34",
+                    "label": "34:\n34: bipush        30\n36: ireturn"
+                },
+                {
+                    "id": "37",
+                    "label": "37:\n37: new           #1                  // class java/lang/RuntimeException\n40: dup\n41: ldc           #3                  // String x\n43: invokespecial #5                  // Method java/lang/RuntimeException.\"<init>\":(Ljava/lang/String;)V\n46: athrow"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "static int sw(int):",
+                    "to": "28",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "static int sw(int):",
+                    "to": "31",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "static int sw(int):",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "static int sw(int):",
+                    "to": "37",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "31",
+                    "to": "34",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "static java.lang.String ls(java.lang.String)": {
+            "nodes": [
+                {
+                    "id": "static java.lang.String ls(java.lang.String):",
+                    "label": "static java.lang.String ls(java.lang.String):\n0: aload_0\n1: astore_1\n2: iconst_m1\n3: istore_2\n4: aload_1\n5: invokevirtual #9                  // Method java/lang/String.hashCode:()I\n8: lookupswitch  { // 2\n             97: 36\n           3904: 50\n        default: 61\n   }"
+                },
+                {
+                    "id": "36",
+                    "label": "36:\n36: aload_1\n37: ldc           #15                 // String a\n39: invokevirtual #17                 // Method java/lang/String.equals:(Ljava/lang/Object;)Z\n42: ifeq          61"
+                },
+                {
+                    "id": "45",
+                    "label": "45:\n45: iconst_0\n46: istore_2\n47: goto          61"
+                },
+                {
+                    "id": "50",
+                    "label": "50:\n50: aload_1\n51: ldc           #21                 // String zz\n53: invokevirtual #17                 // Method java/lang/String.equals:(Ljava/lang/Object;)Z\n56: ifeq          61"
+                },
+                {
+                    "id": "59",
+                    "label": "59:\n59: iconst_1\n60: istore_2"
+                },
+                {
+                    "id": "61",
+                    "label": "61:\n61: iload_2\n62: lookupswitch  { // 2\n               0: 88\n               1: 91\n         default: 94\n    }"
+                },
+                {
+                    "id": "88",
+                    "label": "88:\n88: ldc           #23                 // String b\n90: areturn"
+                },
+                {
+                    "id": "91",
+                    "label": "91:\n91: ldc           #25                 // String c\n93: areturn"
+                },
+                {
+                    "id": "94",
+                    "label": "94:\n94: aconst_null\n95: areturn"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "static java.lang.String ls(java.lang.String):",
+                    "to": "36",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "static java.lang.String ls(java.lang.String):",
+                    "to": "50",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "static java.lang.String ls(java.lang.String):",
+                    "to": "61",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "36",
+                    "to": "61",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "36",
+                    "to": "45",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "45",
+                    "to": "61",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "50",
+                    "to": "61",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "50",
+                    "to": "59",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "59",
+                    "to": "61",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "61",
+                    "to": "88",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "61",
+                    "to": "91",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "61",
+                    "to": "94",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "static int tr(int)": {
+            "nodes": [
+                {
+                    "id": "static int tr(int):",
+                    "label": "static int tr(int):\n 0: iload_0\n 1: invokedynamic #27,  0             // InvokeDynamic #0:makeConcatWithConstants:(I)Ljava/lang/String;\n 6: invokestatic  #31                 // Method java/lang/Integer.parseInt:(Ljava/lang/String;)I\n 9: istore_1\n10: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;\n13: ldc           #43                 // String f\n15: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V\n18: iload_1\n19: ireturn"
+                },
+                {
+                    "id": "20",
+                    "label": "20:\n20: astore_1\n21: iconst_m1\n22: istore_2\n23: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;\n26: ldc           #43                 // String f\n28: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V\n31: iload_2\n32: ireturn"
+                },
+                {
+                    "id": "33",
+                    "label": "33:\n33: astore_3\n34: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;\n37: ldc           #43                 // String f\n39: invokevirtual #45                 // Method java/io/PrintStream.println:(Ljava/lang/String;)V\n42: aload_3\n43: athrow"
+                }
+            ],
+            "edges": []
+        },
+        "Test()": {
+            "nodes": [
+                {
+                    "id": "Test():",
+                    "label": "Test():\n0: aload_0\n1: invokespecial #52                 // Method java/lang/Object.\"<init>\":()V\n4: return"
+                }
+            ],
+            "edges": []
+        },
+        "int one()": {
+            "nodes": [
+                {
+                    "id": "int one():",
+                    "label": "int one():\n0: iconst_1\n1: ireturn"
+                }
+            ],
+            "edges": []
+        },
+        "static {}": {
+            "nodes": [
+                {
+                    "id": "static {}:",
+                    "label": "static {}:\n0: getstatic     #37                 // Field java/lang/System.out:Ljava/io/PrintStream;\n3: iconst_1\n4: invokevirtual #57                 // Method java/io/PrintStream.println:(I)V\n7: return"
+                }
+            ],
+            "edges": []
+        }
+    }
+}

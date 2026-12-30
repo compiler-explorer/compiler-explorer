@@ -39,7 +39,7 @@ import * as exec from '../lib/exec.js';
 import * as properties from '../lib/properties.js';
 import {SymbolStore} from '../lib/symbol-store.js';
 import * as utils from '../lib/utils.js';
-import {makeFakeCompilerInfo, processAsm, resolvePathFromTestRoot} from './utils.js';
+import {makeFakeCompilerInfo, processAsm, resolvePathFromTestRoot, skipExpensiveTests} from './utils.js';
 
 const cppfiltpath = 'c++filt';
 
@@ -200,7 +200,7 @@ describe('Basic demangling', () => {
         const result = {
             asm: [
                 {
-                    text: 'jmp     qword ptr [rip + _ZN4core3fmt3num3imp54_$LT$impl$u20$core..fmt..Display$u20$for$u20$usize$GT$3fmt17h7bbbd896a38dcccaE@GOTPCREL]',
+                    text: 'jmp     qword ptr [rip + _ZN3foo7bar.bazEv@GOTPCREL]',
                 },
             ],
         };
@@ -211,9 +211,7 @@ describe('Basic demangling', () => {
             demangler
                 .process(result)
                 .then(output => {
-                    expect(output.asm[0].text).toEqual(
-                        'jmp     qword ptr [rip + core::fmt::num::imp::<impl core::fmt::Display for usize>::fmt::h7bbbd896a38dccca@GOTPCREL]',
-                    );
+                    expect(output.asm[0].text).toEqual('jmp     qword ptr [rip + foo::bar.baz()@GOTPCREL]');
                 })
                 .catch(catchCppfiltNonexistence),
         ]);
@@ -223,7 +221,7 @@ describe('Basic demangling', () => {
         const result = {
             asm: [
                 {
-                    text: 'b       _ZN4core3fmt3num3imp52_$LT$impl$u20$core..fmt..Display$u20$for$u20$i32$GT$3fmt17h0feee90717706137E',
+                    text: 'b       _ZN3foo7bar.bazEv',
                 },
             ],
         };
@@ -234,9 +232,7 @@ describe('Basic demangling', () => {
             demangler
                 .process(result)
                 .then(output => {
-                    expect(output.asm[0].text).toEqual(
-                        'b       core::fmt::num::imp::<impl core::fmt::Display for i32>::fmt::h0feee90717706137',
-                    );
+                    expect(output.asm[0].text).toEqual('b       foo::bar.baz()');
                 })
                 .catch(catchCppfiltNonexistence),
         ]);
@@ -646,6 +642,78 @@ _Z3bari.exit8:                                    ; preds = %if.then.i7, %if.end
     });
 
     it('demangles quoted identifiers', () => {
+        const result = {
+            asm: [
+                {
+                    text: '  invoke void @"_ZN3foo7bar.bazEv"(ptr align 8 %_1) #17',
+                },
+            ],
+        };
+
+        const baseDemangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+        const demangler = new LLVMIRDemangler(baseDemangler);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual('  invoke void @"foo::bar.baz()"(ptr align 8 %_1) #17');
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+});
+
+// Legacy Rust `$LT$`/`..` escapes require GNU libiberty c++filt (Apple/LLVM c++filt leaves them raw);
+// skipped under SKIP_EXPENSIVE_TESTS (pre-commit / test-min) while still covered by full `npm test` in CI.
+describe.skipIf(skipExpensiveTests)('Legacy Rust demangling', () => {
+    it('rip-relative jump', () => {
+        const result = {
+            asm: [
+                {
+                    text: 'jmp     qword ptr [rip + _ZN4core3fmt3num3imp54_$LT$impl$u20$core..fmt..Display$u20$for$u20$usize$GT$3fmt17h7bbbd896a38dcccaE@GOTPCREL]',
+                },
+            ],
+        };
+
+        const demangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual(
+                        'jmp     qword ptr [rip + core::fmt::num::imp::<impl core::fmt::Display for usize>::fmt::h7bbbd896a38dccca@GOTPCREL]',
+                    );
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+
+    it('AArch64 branch with dotted symbol', () => {
+        const result = {
+            asm: [
+                {
+                    text: 'b       _ZN4core3fmt3num3imp52_$LT$impl$u20$core..fmt..Display$u20$for$u20$i32$GT$3fmt17h0feee90717706137E',
+                },
+            ],
+        };
+
+        const demangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual(
+                        'b       core::fmt::num::imp::<impl core::fmt::Display for i32>::fmt::h0feee90717706137',
+                    );
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+
+    it.skipIf(process.platform === 'win32')('LLVM IR quoted identifiers', () => {
         const result = {
             asm: [
                 {

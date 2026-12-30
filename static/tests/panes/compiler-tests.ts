@@ -677,3 +677,67 @@ describe('Compiler output views', () => {
         expect(compile).not.toHaveBeenCalled();
     });
 });
+
+describe('Compiler popular arguments', () => {
+    const popular = {'-O2': {description: 'Optimize more'}};
+
+    function makeCompiler() {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const requestPopularArguments = vi.fn(async () => ({result: popular}));
+        const handlePopularArgumentsResult = vi.fn();
+        Object.assign(compiler, {
+            id: 1,
+            compiler: {id: 'gcc'},
+            flagsViewOpen: false,
+            optionsField: $('<input>'),
+            initialOptionsFieldPlacehoder: '',
+            compilerService: {requestPopularArguments},
+            handlePopularArgumentsResult,
+            updateButtons: vi.fn(),
+            checkForHints: vi.fn(),
+            offerFilesIfPossible: vi.fn(),
+            updateState: vi.fn(),
+        });
+        const compiled = (options: string, result: Partial<CompilationResult>) =>
+            compiler.postCompilationResult({options: {userArguments: options}}, result);
+        return {compiler, requestPopularArguments, handlePopularArgumentsResult, compiled};
+    }
+
+    it('shows the ones a result comes with, without asking the server', () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        expect(handlePopularArgumentsResult).toHaveBeenCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it("reuses the last ones for a result that hasn't any, if the flags haven't changed", () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        compiled('-O1', {code: -1});
+        expect(handlePopularArgumentsResult).toHaveBeenLastCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it("asks the server for a result that hasn't any once the flags have changed", async () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        compiled('-O3', {code: -1});
+        expect(requestPopularArguments).toHaveBeenCalledWith('gcc', '-O3');
+        await vi.waitFor(() => expect(handlePopularArgumentsResult).toHaveBeenCalledTimes(2));
+    });
+
+    it('reuses the ones that came while the flags view was open when it closes', () => {
+        const {compiler, requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        (compiler as any).flagsViewOpen = true;
+        compiled('-O1 -g', {popularArguments: popular} as any);
+        compiler.onFlagsViewClosed(1, '-O1 -g');
+        expect(handlePopularArgumentsResult).toHaveBeenLastCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it('asks the server when the flags view closes with flags it has none for', () => {
+        const {compiler, requestPopularArguments} = makeCompiler();
+        compiler.onFlagsViewClosed(1, '-O1 -g');
+        expect(requestPopularArguments).toHaveBeenCalledWith('gcc', '-O1 -g');
+    });
+});

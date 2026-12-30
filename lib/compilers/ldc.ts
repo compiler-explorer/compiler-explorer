@@ -93,10 +93,6 @@ export class LDCCompiler extends BaseCompiler {
         return userOptions.filter(option => option !== '-run');
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override couldSupportASTDump(version: string) {
         const versionRegex = /\((\d\.\d+)\.\d+/;
         const versionMatch = versionRegex.exec(version);

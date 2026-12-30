@@ -61,6 +61,30 @@ describe('Dart asm parser', () => {
         return asm.map(({text, source}) => [text.trim(), source && [source.file, source.line, source.mainsource]]);
     }
 
+    it('says so when it cuts a function that passed the limit before its first line in the program', () => {
+        class ShortOutputParser extends DartAsmParser {
+            protected override maxAsmLines = 3;
+        }
+        const objdump = `
+0000000000001000 <f>:
+f():
+    1000:	55                                              	push   %rbp
+    1001:	48 89 e5                                        	mov    %rsp,%rbp
+    1004:	50                                              	push   %rax
+    1005:	51                                              	push   %rcx
+file:///app/example.dart:1
+    1006:	c3                                              	ret
+
+0000000000002000 <g>:
+g():
+file:///app/example.dart:2
+    2000:	c3                                              	ret
+`;
+        const {asm} = new ShortOutputParser().process(objdump, {binary: true, libraryCode: true});
+        const lines = asm.map(({text}) => text.trim());
+        expect(lines).toEqual(['f:', 'push   %rbp', 'mov    %rsp,%rbp', '[truncated; too many lines]']);
+    });
+
     it('names the source files when they are not masked', () => {
         expect(sources(true)).toEqual([
             ['total:', null],
@@ -71,6 +95,35 @@ describe('Dart asm parser', () => {
             ['int3', ['example.dart', 3, true]],
             ['cube:', null],
             ['push   %rbp', ['helper.dart', 4, false]],
+        ]);
+    });
+
+    it('tells functions with the same name apart', () => {
+        const objdump = `
+0000000000001000 <f>:
+f():
+file:///app/example.dart:1
+    1000:	c3                                              	ret
+
+0000000000002000 <f>:
+f():
+file:///app/example.dart:2
+    2000:	e8 fb ef ff ff                                  	call   1000 <f>
+    2005:	90                                              	nop
+    2006:	eb fd                                           	jmp    2005 <f+0x5>
+`;
+        const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+        const links = asm.map(({text, labels}) => [
+            text.trim(),
+            labels!.map(label => labelDefinitions![label.target!]),
+        ]);
+        expect(links).toEqual([
+            ['f:', []],
+            ['ret', []],
+            ['f:', []],
+            ['call   1000 <f>', [1]],
+            ['nop', []],
+            ['jmp    2005 <f+0x5>', [3]],
         ]);
     });
 
@@ -86,5 +139,21 @@ describe('Dart asm parser', () => {
             null,
             'helper.dart',
         ]);
+    });
+
+    it('links calls only to functions that are not hidden', () => {
+        const callToPrint = '   9407a:	e8 0d b4 ff ff                                  	call   8f48c <print>\n';
+        const objdump = DART_OBJDUMP.replace('dart:_internal', `${callToPrint}dart:_internal`);
+        const {asm, labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+
+        expect(labelDefinitions).toEqual({'93ff8': 1, '940d4': 8});
+        const calls = asm.filter(line => line.text.includes('call'));
+        expect(calls.map(line => line.labels?.map(label => label.name))).toEqual([['cube'], []]);
+    });
+
+    it('keeps the link to a function when a hidden one has the same name', () => {
+        const objdump = DART_OBJDUMP.replaceAll('print', 'cube');
+        const {labelDefinitions} = new DartAsmParser().process(objdump, {binary: true, libraryCode: true});
+        expect(labelDefinitions).toEqual({'93ff8': 1, '940d4': 7});
     });
 });

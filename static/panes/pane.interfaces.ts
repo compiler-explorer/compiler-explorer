@@ -38,6 +38,7 @@ export type PaneState = {
     // there is no editor or tree view associated with this pane.
     editorid?: number;
     treeid?: number;
+    paneName?: string;
 };
 
 // TODO(supergrecko): get the full type

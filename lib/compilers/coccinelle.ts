@@ -25,7 +25,12 @@
 import {open} from 'node:fs/promises';
 import path from 'node:path';
 
-import {CacheKey, CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CacheKey,
+    CompilationResult,
+    CompilerBackendOptions,
+    ExecutionOptionsWithEnv,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {BasicExecutionResult, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
@@ -115,7 +120,7 @@ export class CoccinelleCCompiler extends BaseCompiler {
         ]);
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string) {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string) {
         return super.optionsForBackend(backendOptions, outputFilename);
     }
 

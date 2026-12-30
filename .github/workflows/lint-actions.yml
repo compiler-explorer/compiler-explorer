@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check workflow files
         # Downloaded from the GitHub release rather than run as a Docker image, so a Docker Hub outage can't fail it.
         env:

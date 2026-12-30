@@ -160,8 +160,4 @@ export class SpiceCompiler extends BaseCompiler {
         const forbiddenOptions = /^(((--(output|target))|(-o)|install|uninstall|test).*)$/;
         return _.filter(userOptions, (option: string) => !forbiddenOptions.test(option));
     }
-
-    override isCfgCompiler(): boolean {
-        return true;
-    }
 }

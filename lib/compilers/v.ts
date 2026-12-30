@@ -28,6 +28,7 @@ import {
     CacheKey,
     CompilationCacheKey,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -68,7 +69,7 @@ export class VCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
         // The wasm and native backends write a binary, which can only be shown disassembled. It has no line

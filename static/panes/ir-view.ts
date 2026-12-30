@@ -55,7 +55,7 @@ export class Ir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, IrState>
     private isAsmKeywordCtxKey: monaco.editor.IContextKey<boolean>;
 
     // TODO: eliminate deprecated deltaDecorations monaco API
-    private decorations: any = {};
+    private readonly decorations: any = {};
     private previousDecorations: string[] = [];
 
     private options: Toggles;

@@ -102,7 +102,7 @@ function openMirPipeline() {
         groupSelector: new TomSelect(select, {
             valueField: 'value',
             labelField: 'title',
-            onChange: (name: string) => pipeline.selectGroup(name),
+            onChange: (value: string) => pipeline.onGroupPicked(value),
         }),
         passesFilter: $('<input>'),
         passesList: $('<div>'),
@@ -139,7 +139,7 @@ describe('MIR opt pipeline on a compiler without one', () => {
     it('shows the selected function again when going back', () => {
         const {pipeline, shown} = openMirPipeline();
         pipeline.onCompileResult(1, NIGHTLY, mirResult);
-        pipeline.groupSelector.setValue('square');
+        pipeline.groupSelector.setValue('group:square');
 
         pipeline.onCompiler(1, STABLE, '', 1, 0);
         pipeline.onCompileResult(1, STABLE, {} as CompilationResult);
@@ -148,5 +148,17 @@ describe('MIR opt pipeline on a compiler without one', () => {
         pipeline.onCompiler(1, NIGHTLY, '', 1, 0);
         pipeline.onCompileResult(1, NIGHTLY, mirResult);
         expect(shown()).toEqual({passes: 1, original: 'square before', modified: 'square after'});
+    });
+});
+
+describe('opt pipeline function picker', () => {
+    it('shows functions named like object members, and moves on when they are renamed', () => {
+        const {pipeline, shown} = openMirPipeline();
+        for (const name of ['constructor', 'foo', 'hasOwnProperty', '__proto__', 'bar']) {
+            // JSON.parse, unlike an object literal, makes `__proto__` an ordinary key as it does for a real response
+            pipeline.updateResults(JSON.parse(`{"${name}": ${JSON.stringify(makePasses(name))}}`));
+            expect(pipeline.groupSelector.items).toEqual([`group:${name}`]);
+            expect(shown()).toEqual({passes: 1, original: `${name} before`, modified: `${name} after`});
+        }
     });
 });
