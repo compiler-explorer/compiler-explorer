@@ -28,6 +28,7 @@ import Semver from 'semver';
 
 import type {
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -60,7 +61,7 @@ export class PonyCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         if (!this.supportsAsmPass()) {
             filters.binary = true;

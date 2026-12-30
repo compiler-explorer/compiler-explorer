@@ -1,0 +1,811 @@
+{
+    "asm": [
+        {
+            "text": "{module, example}.  %% version = 0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{exports, [{f,1},{g,1},{h,2},{module_info,0},{module_info,1},{r,0},{t,1}]}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{attributes, []}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{labels, 29}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, f, 1, 2}."
+        },
+        {
+            "text": "  {label,1}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,f},1}."
+        },
+        {
+            "text": "  {label,2}."
+        },
+        {
+            "text": "    {test,is_lt,{f,3},[{integer,0},{x,0}]}."
+        },
+        {
+            "text": "    {gc_bif,'-',"
+        },
+        {
+            "text": "            {f,0},"
+        },
+        {
+            "text": "            1,"
+        },
+        {
+            "text": "            [{tr,{x,0},"
+        },
+        {
+            "text": "                 {t_union,{t_atom,any},"
+        },
+        {
+            "text": "                          {t_list,any,any},"
+        },
+        {
+            "text": "                          {t_number,{0,'+inf'}},"
+        },
+        {
+            "text": "                          {t_tuple,0,false,#{}},"
+        },
+        {
+            "text": "                          other}},"
+        },
+        {
+            "text": "             {integer,1}],"
+        },
+        {
+            "text": "            {x,0}}."
+        },
+        {
+            "text": "    {call_only,1,{f,2}}. % f/1"
+        },
+        {
+            "text": "  {label,3}."
+        },
+        {
+            "text": "    {test,is_eq_exact,{f,4},[{tr,{x,0},{t_number,{'-inf',0}}},{integer,0}]}."
+        },
+        {
+            "text": "    {move,{atom,zero},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,4}."
+        },
+        {
+            "text": "    {move,{atom,neg},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, g, 1, 6}."
+        },
+        {
+            "text": "  {label,5}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,g},1}."
+        },
+        {
+            "text": "  {label,6}."
+        },
+        {
+            "text": "    {test,is_nonempty_list,{f,7},[{x,0}]}."
+        },
+        {
+            "text": "    {get_hd,{x,0},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,7}."
+        },
+        {
+            "text": "    {test,is_tuple,{f,8},[{x,0}]}."
+        },
+        {
+            "text": "    {test,is_tagged_tuple,"
+        },
+        {
+            "text": "          {f,11},"
+        },
+        {
+            "text": "          [{tr,{x,0},{t_tuple,0,false,#{}}},2,{atom,ok}]}."
+        },
+        {
+            "text": "    {get_tuple_element,{x,0},1,{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,8}."
+        },
+        {
+            "text": "    {select_val,{x,0},{f,11},{list,[{atom,a},{f,10},{atom,b},{f,9}]}}."
+        },
+        {
+            "text": "  {label,9}."
+        },
+        {
+            "text": "    {move,{integer,2},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,10}."
+        },
+        {
+            "text": "    {move,{integer,1},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,11}."
+        },
+        {
+            "text": "    {move,{atom,bad},{x,0}}."
+        },
+        {
+            "text": "    {call_ext_only,1,{extfunc,erlang,error,1}}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, h, 2, 13}."
+        },
+        {
+            "text": "  {label,12}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,h},2}."
+        },
+        {
+            "text": "  {label,13}."
+        },
+        {
+            "text": "    {test,is_nonempty_list,{f,14},[{x,0}]}."
+        },
+        {
+            "text": "    {get_list,{x,0},{x,2},{x,0}}."
+        },
+        {
+            "text": "    {gc_bif,'+',{f,0},3,[{x,2},{x,1}],{x,1}}."
+        },
+        {
+            "text": "    {call_only,2,{f,13}}. % h/2"
+        },
+        {
+            "text": "  {label,14}."
+        },
+        {
+            "text": "    {test,is_nil,{f,12},[{x,0}]}."
+        },
+        {
+            "text": "    {move,{x,1},{x,0}}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, t, 1, 16}."
+        },
+        {
+            "text": "  {label,15}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,t},1}."
+        },
+        {
+            "text": "  {label,16}."
+        },
+        {
+            "text": "    {allocate,1,1}."
+        },
+        {
+            "text": "    {'try',{y,0},{f,17}}."
+        },
+        {
+            "text": "    {call_ext,1,{extfunc,erlang,list_to_integer,1}}."
+        },
+        {
+            "text": "    {try_end,{y,0}}."
+        },
+        {
+            "text": "    {deallocate,1}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,17}."
+        },
+        {
+            "text": "    {try_case,{y,0}}."
+        },
+        {
+            "text": "    {test,is_eq_exact,"
+        },
+        {
+            "text": "          {f,18},"
+        },
+        {
+            "text": "          [{tr,{x,0},{t_atom,[error,exit,throw]}},{atom,error}]}."
+        },
+        {
+            "text": "    {move,{atom,bad},{x,0}}."
+        },
+        {
+            "text": "    {deallocate,1}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,18}."
+        },
+        {
+            "text": "    {bif,raise,{f,0},[{x,2},{x,1}],{x,0}}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, r, 0, 20}."
+        },
+        {
+            "text": "  {label,19}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,r},0}."
+        },
+        {
+            "text": "  {label,20}."
+        },
+        {
+            "text": "    {allocate,0,0}."
+        },
+        {
+            "text": "  {label,21}."
+        },
+        {
+            "text": "    {loop_rec,{f,24},{x,0}}."
+        },
+        {
+            "text": "    {test,is_tuple,{f,22},[{x,0}]}."
+        },
+        {
+            "text": "    {test,is_tagged_tuple,"
+        },
+        {
+            "text": "          {f,23},"
+        },
+        {
+            "text": "          [{tr,{x,0},{t_tuple,0,false,#{}}},2,{atom,msg}]}."
+        },
+        {
+            "text": "    {get_tuple_element,{x,0},1,{x,0}}."
+        },
+        {
+            "text": "    remove_message."
+        },
+        {
+            "text": "    {deallocate,0}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,22}."
+        },
+        {
+            "text": "    {test,is_eq_exact,{f,23},[{x,0},{atom,stop}]}."
+        },
+        {
+            "text": "    remove_message."
+        },
+        {
+            "text": "    {move,{atom,ok},{x,0}}."
+        },
+        {
+            "text": "    {deallocate,0}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": "  {label,23}."
+        },
+        {
+            "text": "    {loop_rec_end,{f,21}}."
+        },
+        {
+            "text": "  {label,24}."
+        },
+        {
+            "text": "    {wait_timeout,{f,21},{integer,1000}}."
+        },
+        {
+            "text": "    timeout."
+        },
+        {
+            "text": "    {move,{atom,timeout},{x,0}}."
+        },
+        {
+            "text": "    {deallocate,0}."
+        },
+        {
+            "text": "    return."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, module_info, 0, 26}."
+        },
+        {
+            "text": "  {label,25}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,module_info},0}."
+        },
+        {
+            "text": "  {label,26}."
+        },
+        {
+            "text": "    {move,{atom,example},{x,0}}."
+        },
+        {
+            "text": "    {call_ext_only,1,{extfunc,erlang,get_module_info,1}}."
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "{function, module_info, 1, 28}."
+        },
+        {
+            "text": "  {label,27}."
+        },
+        {
+            "text": "    {func_info,{atom,example},{atom,module_info},1}."
+        },
+        {
+            "text": "  {label,28}."
+        },
+        {
+            "text": "    {move,{x,0},{x,1}}."
+        },
+        {
+            "text": "    {move,{atom,example},{x,0}}."
+        },
+        {
+            "text": "    {call_ext_only,2,{extfunc,erlang,get_module_info,2}}."
+        }
+    ],
+    "cfg": {
+        "f/1": {
+            "nodes": [
+                {
+                    "id": "f/1:",
+                    "label": "f/1:\n{label,2}.\n{test,is_lt,{f,3},[{integer,0},{x,0}]}."
+                },
+                {
+                    "id": "f/1@1",
+                    "label": "f/1@1:\n{gc_bif,'-',\n        {f,0},\n        1,\n        [{tr,{x,0},\n             {t_union,{t_atom,any},\n                      {t_list,any,any},\n                      {t_number,{0,'+inf'}},\n                      {t_tuple,0,false,#{}},\n                      other}},\n         {integer,1}],\n        {x,0}}.\n{call_only,1,{f,2}}. % f/1"
+                },
+                {
+                    "id": "{label,3}",
+                    "label": "{label,3}.\n{test,is_eq_exact,{f,4},[{tr,{x,0},{t_number,{'-inf',0}}},{integer,0}]}."
+                },
+                {
+                    "id": "f/1@4",
+                    "label": "f/1@4:\n{move,{atom,zero},{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,4}",
+                    "label": "{label,4}.\n{move,{atom,neg},{x,0}}.\nreturn."
+                }
+            ],
+            "edges": [
+                {
+                    "from": "f/1:",
+                    "to": "{label,3}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "f/1:",
+                    "to": "f/1@1",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "f/1@1",
+                    "to": "f/1:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "{label,3}",
+                    "to": "{label,4}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,3}",
+                    "to": "f/1@4",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "g/1": {
+            "nodes": [
+                {
+                    "id": "g/1:",
+                    "label": "g/1:\n{label,6}.\n{test,is_nonempty_list,{f,7},[{x,0}]}."
+                },
+                {
+                    "id": "g/1@1",
+                    "label": "g/1@1:\n{get_hd,{x,0},{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,7}",
+                    "label": "{label,7}.\n{test,is_tuple,{f,8},[{x,0}]}."
+                },
+                {
+                    "id": "g/1@4",
+                    "label": "g/1@4:\n{test,is_tagged_tuple,\n      {f,11},\n      [{tr,{x,0},{t_tuple,0,false,#{}}},2,{atom,ok}]}."
+                },
+                {
+                    "id": "g/1@5",
+                    "label": "g/1@5:\n{get_tuple_element,{x,0},1,{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,8}",
+                    "label": "{label,8}.\n{select_val,{x,0},{f,11},{list,[{atom,a},{f,10},{atom,b},{f,9}]}}."
+                },
+                {
+                    "id": "{label,9}",
+                    "label": "{label,9}.\n{move,{integer,2},{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,10}",
+                    "label": "{label,10}.\n{move,{integer,1},{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,11}",
+                    "label": "{label,11}.\n{move,{atom,bad},{x,0}}.\n{call_ext_only,1,{extfunc,erlang,error,1}}."
+                }
+            ],
+            "edges": [
+                {
+                    "from": "g/1:",
+                    "to": "{label,7}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "g/1:",
+                    "to": "g/1@1",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "{label,7}",
+                    "to": "{label,8}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,7}",
+                    "to": "g/1@4",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "g/1@4",
+                    "to": "{label,11}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "g/1@4",
+                    "to": "g/1@5",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "{label,8}",
+                    "to": "{label,11}",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "{label,8}",
+                    "to": "{label,10}",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "{label,8}",
+                    "to": "{label,9}",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "h/2": {
+            "nodes": [
+                {
+                    "id": "h/2:",
+                    "label": "h/2:\n{label,13}.\n{test,is_nonempty_list,{f,14},[{x,0}]}."
+                },
+                {
+                    "id": "h/2@1",
+                    "label": "h/2@1:\n{get_list,{x,0},{x,2},{x,0}}.\n{gc_bif,'+',{f,0},3,[{x,2},{x,1}],{x,1}}.\n{call_only,2,{f,13}}. % h/2"
+                },
+                {
+                    "id": "{label,14}",
+                    "label": "{label,14}.\n{test,is_nil,{f,12},[{x,0}]}."
+                },
+                {
+                    "id": "h/2@5",
+                    "label": "h/2@5:\n{move,{x,1},{x,0}}.\nreturn."
+                },
+                {
+                    "id": "{label,12}",
+                    "label": "{label,12}.\n{func_info,{atom,example},{atom,h},2}."
+                }
+            ],
+            "edges": [
+                {
+                    "from": "h/2:",
+                    "to": "{label,14}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "h/2:",
+                    "to": "h/2@1",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "h/2@1",
+                    "to": "h/2:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "{label,14}",
+                    "to": "{label,12}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,14}",
+                    "to": "h/2@5",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "t/1": {
+            "nodes": [
+                {
+                    "id": "t/1:",
+                    "label": "t/1:\n{label,16}.\n{allocate,1,1}.\n{'try',{y,0},{f,17}}."
+                },
+                {
+                    "id": "t/1@2",
+                    "label": "t/1@2:\n{call_ext,1,{extfunc,erlang,list_to_integer,1}}.\n{try_end,{y,0}}.\n{deallocate,1}.\nreturn."
+                },
+                {
+                    "id": "{label,17}",
+                    "label": "{label,17}.\n{try_case,{y,0}}.\n{test,is_eq_exact,\n      {f,18},\n      [{tr,{x,0},{t_atom,[error,exit,throw]}},{atom,error}]}."
+                },
+                {
+                    "id": "t/1@8",
+                    "label": "t/1@8:\n{move,{atom,bad},{x,0}}.\n{deallocate,1}.\nreturn."
+                },
+                {
+                    "id": "{label,18}",
+                    "label": "{label,18}.\n{bif,raise,{f,0},[{x,2},{x,1}],{x,0}}."
+                }
+            ],
+            "edges": [
+                {
+                    "from": "t/1:",
+                    "to": "{label,17}",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "t/1:",
+                    "to": "t/1@2",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,17}",
+                    "to": "{label,18}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,17}",
+                    "to": "t/1@8",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "r/0": {
+            "nodes": [
+                {
+                    "id": "r/0:",
+                    "label": "r/0:\n{label,20}.\n{allocate,0,0}."
+                },
+                {
+                    "id": "{label,21}",
+                    "label": "{label,21}.\n{loop_rec,{f,24},{x,0}}."
+                },
+                {
+                    "id": "r/0@2",
+                    "label": "r/0@2:\n{test,is_tuple,{f,22},[{x,0}]}."
+                },
+                {
+                    "id": "r/0@3",
+                    "label": "r/0@3:\n{test,is_tagged_tuple,\n      {f,23},\n      [{tr,{x,0},{t_tuple,0,false,#{}}},2,{atom,msg}]}."
+                },
+                {
+                    "id": "r/0@4",
+                    "label": "r/0@4:\n{get_tuple_element,{x,0},1,{x,0}}.\nremove_message.\n{deallocate,0}.\nreturn."
+                },
+                {
+                    "id": "{label,22}",
+                    "label": "{label,22}.\n{test,is_eq_exact,{f,23},[{x,0},{atom,stop}]}."
+                },
+                {
+                    "id": "r/0@9",
+                    "label": "r/0@9:\nremove_message.\n{move,{atom,ok},{x,0}}.\n{deallocate,0}.\nreturn."
+                },
+                {
+                    "id": "{label,23}",
+                    "label": "{label,23}.\n{loop_rec_end,{f,21}}."
+                },
+                {
+                    "id": "{label,24}",
+                    "label": "{label,24}.\n{wait_timeout,{f,21},{integer,1000}}."
+                },
+                {
+                    "id": "r/0@15",
+                    "label": "r/0@15:\ntimeout.\n{move,{atom,timeout},{x,0}}.\n{deallocate,0}.\nreturn."
+                }
+            ],
+            "edges": [
+                {
+                    "from": "r/0:",
+                    "to": "{label,21}",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "{label,21}",
+                    "to": "{label,24}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,21}",
+                    "to": "r/0@2",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "r/0@2",
+                    "to": "{label,22}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "r/0@2",
+                    "to": "r/0@3",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "r/0@3",
+                    "to": "{label,23}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "r/0@3",
+                    "to": "r/0@4",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "{label,22}",
+                    "to": "{label,23}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,22}",
+                    "to": "r/0@9",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "{label,23}",
+                    "to": "{label,21}",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "{label,24}",
+                    "to": "{label,21}",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "{label,24}",
+                    "to": "r/0@15",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "module_info/0": {
+            "nodes": [
+                {
+                    "id": "module_info/0:",
+                    "label": "module_info/0:\n{label,26}.\n{move,{atom,example},{x,0}}.\n{call_ext_only,1,{extfunc,erlang,get_module_info,1}}."
+                }
+            ],
+            "edges": []
+        },
+        "module_info/1": {
+            "nodes": [
+                {
+                    "id": "module_info/1:",
+                    "label": "module_info/1:\n{label,28}.\n{move,{x,0},{x,1}}.\n{move,{atom,example},{x,0}}.\n{call_ext_only,2,{extfunc,erlang,get_module_info,2}}."
+                }
+            ],
+            "edges": []
+        }
+    }
+}

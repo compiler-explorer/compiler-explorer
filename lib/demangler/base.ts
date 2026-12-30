@@ -56,6 +56,11 @@ export class BaseDemangler extends AsmRegex {
     readonly quadUnderscoreDef = /\.quad\s*(_[\w$.@]*|"[\w$.@]*")/i;
     readonly ptrOffset = /\bptr\s*\[.+\b(_[\w$.@]*|"[\w$.@]*")\s*]/i;
 
+    // Itanium (`_Z...`) and Rust v0 (`_R...`) symbols used as operands of any instruction, e.g. the relocation operators
+    // of AArch64 (`:got:_ZN2ns3fooE`), RISC-V (`%got_pcrel_hi(_ZN2ns3fooE)`), PowerPC (`_ZN2ns3fooE@toc@ha`) or MIPS
+    readonly instructionLine = /^\s*[a-z]/i;
+    readonly mangledOperandDef = /(?<![\w$.@])(_Z[\w$.@]*|_R[A-Z][\w$.@]*)/g;
+
     // E.g., ".entry _Z6squarePii("
     // E.g., ".func  (.param .b32 func_retval0) bar("
     readonly ptxFuncDef = /\.(entry|func)\s+(?:\([^)]*\)\s*)?([$.A-Z_a-z][\w$.]*)\(/;
@@ -141,6 +146,12 @@ export class BaseDemangler extends AsmRegex {
                     this.othersymbols.add(matches[matches.length - 1]);
                     break;
                 }
+            }
+
+            // Most lines have no mangled name, and a plain search is much cheaper than the regexes.
+            const mayHaveMangledName = line.includes('_Z') || line.includes('_R');
+            if (!labelMatch && mayHaveMangledName && this.instructionLine.test(line)) {
+                for (const [, symbol] of line.matchAll(this.mangledOperandDef)) this.othersymbols.add(symbol);
             }
         }
 

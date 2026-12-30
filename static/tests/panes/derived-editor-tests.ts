@@ -102,14 +102,57 @@ describe('Derived editor', () => {
         expect(editor.getUpstreamError()).toBeUndefined();
         // What its panes send in place of the hand-off: the upstream's request, which the server compiles again.
         const {bypassCache, ...sent} = upstreamRequest;
-        const request = () => ({source: 'hand-off', compiler: 'g++', options: {compilerOptions: {}}}) as any;
-        const local = request();
-        editor.useUpstream(local, {} as CompilerInfo);
-        expect(local).toMatchObject({source: '', options: {compilerOptions: {upstream: sent}}});
-        // A remote server hasn't the upstream's compiler, so it's sent the hand-off.
-        const remote = request();
-        editor.useUpstream(remote, {remote: {}} as CompilerInfo);
-        expect(remote).toEqual(request());
+        const request = {source: 'hand-off', compiler: 'g++', options: {compilerOptions: {}}} as any;
+        editor.useUpstream(request);
+        expect(request).toMatchObject({source: '', options: {compilerOptions: {upstream: sent}}});
+    });
+
+    it("shows any upstream's displayed asm, and has its panes ask the server for it", () => {
+        const {editor} = makeEditor();
+        Object.assign(editor, {upstreamOutput: 'displayed'});
+        const gcc = {name: 'gcc'} as CompilerInfo;
+        editor.onCompileResult(
+            1,
+            gcc,
+            {code: 0, asm: [{text: 'square:'}, {text: '  ret'}]} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
+        expect((editor as any).setSource).toHaveBeenCalledWith('square:\n  ret');
+        const {bypassCache, ...sent} = upstreamRequest;
+        const request = {source: 'square:', compiler: 'llvm-mca', options: {compilerOptions: {}}} as any;
+        editor.useUpstream(request);
+        expect(request.options.compilerOptions.upstream).toEqual({...sent, output: 'displayed'});
+        editor.onCompiler(1, gcc, '', 1);
+        expect((editor as any).newPaneStart()).toBeUndefined();
+        // Our server can't compile another environment's compiler to get its asm.
+        editor.onCompileResult(
+            1,
+            {...gcc, remote: {}} as any,
+            {code: 0, asm: []} as any,
+            '',
+            undefined,
+            upstreamRequest,
+        );
+        expect(editor.getUpstreamError()).toContain('compiles on another server');
+    });
+
+    it("can't be detached while it shows demangled asm, which its analysers don't read", () => {
+        const {editor} = makeEditor();
+        const prop = vi.fn();
+        Object.assign(editor, {upstreamOutput: 'displayed', domRoot: {find: () => ({prop})}});
+        const gcc = {name: 'gcc', supportsDemangle: true} as CompilerInfo;
+        const result = {code: 0, asm: [{text: 'square(int):'}]} as any;
+        const withDemangle = (demangle: boolean) =>
+            ({...upstreamRequest, options: {...upstreamRequest.options, filters: {demangle}}}) as CompilationRequest;
+        editor.onCompileResult(1, gcc, result, '', undefined, withDemangle(true));
+        expect(prop).toHaveBeenLastCalledWith('disabled', true);
+        // One with no demangler leaves its asm mangled.
+        editor.onCompileResult(1, {...gcc, supportsDemangle: false}, result, '', undefined, withDemangle(true));
+        expect(prop).toHaveBeenLastCalledWith('disabled', false);
+        editor.onCompileResult(1, gcc, result, '', undefined, withDemangle(false));
+        expect(prop).toHaveBeenLastCalledWith('disabled', false);
     });
 
     it("starts new compilers on it with the libraries and options the upstream's output needs", () => {

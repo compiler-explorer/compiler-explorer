@@ -45,8 +45,8 @@ import {parseOutput} from '../utils.js';
 import {MojoParser} from './argument-parsers.js';
 
 export class MojoCompiler extends BaseCompiler {
-    private deviceParsers: Record<string, IAsmParser>;
-    private sassParser: SassAsmParser;
+    private readonly deviceParsers: Record<string, IAsmParser>;
+    private readonly sassParser: SassAsmParser;
 
     static get key() {
         return 'mojo';

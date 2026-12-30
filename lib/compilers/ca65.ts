@@ -83,8 +83,4 @@ export class Ca65Compiler extends BaseCompiler {
 
         return result;
     }
-
-    override isCfgCompiler(): boolean {
-        return true;
-    }
 }
