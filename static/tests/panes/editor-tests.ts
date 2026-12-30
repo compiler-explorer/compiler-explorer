@@ -75,11 +75,11 @@ const tree = {
     },
 };
 
-function pane(id: number, trees: any[] = []) {
+function pane(id: number, tree?: unknown) {
     const view = Object.create(Editor.prototype) as Editor;
     Object.assign(view, {
         id,
-        hub: {trees},
+        hub: {getTree: () => tree},
         editor: {getModel: () => null},
         getTokenSpan: () => ({colBegin: 0, colEnd: 0}),
         currentLanguage: {extensions: ['.rs']},
@@ -91,6 +91,40 @@ function marked(view: Editor, output = diagnostics) {
     return view.collectOutputWidgets(output).widgets.map(w => [w.startLineNumber, w.message]);
 }
 
+describe('initial editor selection', () => {
+    it('restores the saved position after loading the source moves the cursor', () => {
+        vi.useFakeTimers();
+        try {
+            const savedSelection = new monaco.Selection(1, 1, 1, 1);
+            const setSelection = vi.fn();
+            const revealLinesInCenter = vi.fn();
+            const view = Object.create(Editor.prototype) as Editor;
+
+            Object.assign(view, {
+                selection: savedSelection,
+                awaitingInitialResults: false,
+                editor: {
+                    getModel: () => ({getFullModelRange: () => new monaco.Range(1, 1, 1, 1)}),
+                    setSelection,
+                    revealLinesInCenter,
+                },
+                applyEdit: vi.fn(),
+                updateState: vi.fn(),
+            });
+
+            view.updateSource('int main() {}');
+            view.updateSource('int main() {\n}\n');
+            view.onDidChangeCursorSelection({selection: new monaco.Selection(3, 1, 3, 1)} as any);
+            vi.advanceTimersByTime(500);
+
+            expect(setSelection).toHaveBeenCalledWith(savedSelection);
+            expect(revealLinesInCenter).toHaveBeenCalledWith(1, 1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
 describe('Editor diagnostics', () => {
     it('marks nothing from outside the compiled sources when there is no tree', () => {
         // a single-file compile: the standard library's note would otherwise mark line 1003 of the user's file
@@ -99,13 +133,13 @@ describe('Editor diagnostics', () => {
     });
 
     it('marks the editor holding the file a diagnostic names, subdirectories included', () => {
-        expect(marked(pane(1, [tree]))).toEqual([[9, 'error[E0308]: mismatched types']]);
-        expect(marked(pane(2, [tree]))).toEqual([[1, 'note: function defined here']]);
+        expect(marked(pane(1, tree))).toEqual([[9, 'error[E0308]: mismatched types']]);
+        expect(marked(pane(2, tree))).toEqual([[1, 'note: function defined here']]);
     });
 
     it('marks no editor of a tree for a file the crate does not hold', () => {
         // b/mod.rs shares a basename with a/mod.rs and with the standard library's vec/mod.rs
-        expect(marked(pane(3, [tree]))).toEqual([]);
+        expect(marked(pane(3, tree))).toEqual([]);
     });
 
     it('still marks a single editor for a file named other than the compiled one', () => {
@@ -231,7 +265,7 @@ function registeredView(delayAfterChange = 0) {
     };
     let changeContent = () => {};
     const editorInstance = {
-        render: vi.fn(),
+        resetLineWidthCaches: vi.fn(),
         getModel: () => ({
             onDidChangeContent: (cb: () => void) => {
                 changeContent = cb;
@@ -264,7 +298,7 @@ function registeredView(delayAfterChange = 0) {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('Editor shown lifecycle', () => {
-    it('forces editor render when container is shown', async () => {
+    it('drops the line widths Monaco measured while hidden when the container is shown', () => {
         const {view, callbacks, container, editorInstance} = registeredView();
 
         expect(container.on).toHaveBeenCalledWith('shown', expect.any(Function));
@@ -272,8 +306,7 @@ describe('Editor shown lifecycle', () => {
         callbacks.shown();
 
         expect(view.resize).toHaveBeenCalled();
-        await sleep(10);
-        expect(editorInstance.render).toHaveBeenCalledWith(true);
+        expect(editorInstance.resetLineWidthCaches).toHaveBeenCalled();
     });
 });
 

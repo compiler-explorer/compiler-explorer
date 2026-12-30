@@ -49,8 +49,8 @@ import {Packager} from '../packager.js';
 import {propsFor} from '../properties.js';
 import {addGoogleBenchmarkResults, googleBenchmarkArgs} from '../runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from '../runtime-tools/heaptrack-wrapper.js';
-import {addPerfAnnotation, getPerfSettings, recordWithPerf} from '../runtime-tools/perf.js';
-import {addPerfCounters, FlushWatcher} from '../runtime-tools/perf-counters.js';
+import {addPerfAnnotation, getPerfSettings, perfSettingsForRun, recordWithPerf} from '../runtime-tools/perf.js';
+import {addPerfCounters} from '../runtime-tools/perf-counters.js';
 import * as temp from '../temp.js';
 import * as utils from '../utils.js';
 import {ExecutablePackageCacheMiss, IExecutionEnvironment} from './execution-env.interfaces.js';
@@ -265,7 +265,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                 };
             }
 
-            return this.execBinaryMaybeWrapped(
+            return await this.execBinaryMaybeWrapped(
                 executable,
                 executeParameters.args as string[],
                 execOptions,
@@ -294,7 +294,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
     ): Promise<BasicExecutionResult> {
         let runWithHeaptrack: ConfiguredRuntimeTool | undefined;
         let runWithLibSegFault: ConfiguredRuntimeTool | undefined;
-        let runWithGoogleBenchmark = false;
+        let runWithGoogleBenchmark: ConfiguredRuntimeTool | undefined;
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
@@ -309,7 +309,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                 } else if (runtime.name === RuntimeToolType.libsegfault) {
                     runWithLibSegFault = runtime;
                 } else if (runtime.name === RuntimeToolType.googlebenchmark) {
-                    runWithGoogleBenchmark = true;
+                    runWithGoogleBenchmark = runtime;
                 }
             }
         }
@@ -370,22 +370,27 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             return processed;
         }
         // Benchmarks are profiled wherever perf is set up, which is only on the hosts that run them for the site.
-        const perf = runWithGoogleBenchmark ? getPerfSettings(this.environment.ceProps) : undefined;
-        const annotateTimeoutMs = perf ? recordWithPerf(execOptions, perf, homeDir) : 0;
-        // The counts are told apart by benchmark with the times at which the program flushes its results file.
-        const watcher = perf?.counters.length ? new FlushWatcher(homeDir) : undefined;
-        let execResult: UnprocessedExecResult;
-        try {
-            execResult = await exec.sandbox(executable, runArgs, execOptions);
-        } finally {
-            watcher?.close();
+        const hostPerf = runWithGoogleBenchmark ? getPerfSettings(this.environment.ceProps) : undefined;
+        const perf = hostPerf && perfSettingsForRun(hostPerf, runWithGoogleBenchmark?.options);
+        if (hostPerf && !perf) {
+            // Sampling another event instead would be cached as the answer to a request for this one.
+            return {
+                ...utils.getEmptyExecutionResult(),
+                stderr: [
+                    {
+                        text: `This benchmark host doesn't support the requested perf event. Available events: ${hostPerf.sampledEvents.join(', ')}.`,
+                    },
+                ],
+            };
         }
+        const annotateTimeoutMs = perf ? recordWithPerf(execOptions, perf, homeDir) : 0;
+        const execResult = await exec.sandbox(executable, runArgs, execOptions);
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
         if (perf) {
             await Promise.all([
                 addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                watcher ? addPerfCounters(processed, homeDir, perf, annotateTimeoutMs, watcher, args) : undefined,
+                addPerfCounters(processed, homeDir, perf, annotateTimeoutMs),
             ]);
         }
         return processed;

@@ -1,0 +1,146 @@
+// Copyright (c) 2026, Compiler Explorer Authors
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+//     * Redistributions of source code must retain the above copyright notice,
+//       this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above copyright
+//       notice, this list of conditions and the following disclaimer in the
+//       documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+import {
+    assertNoConsoleOutput,
+    findPane,
+    setMonacoEditorContent,
+    setupAndWaitForCompilation,
+    visitPage,
+} from '../support/utils';
+
+beforeEach(visitPage);
+
+afterEach(() => {
+    return cy.window().then(_win => {
+        assertNoConsoleOutput();
+    });
+});
+
+function openOutputPane() {
+    cy.get('[data-cy="new-output-pane-btn"]:visible').first().click();
+    return findPane('Output');
+}
+
+function openSettingsModal() {
+    let shown = false;
+    cy.get('#settings').then($modal => {
+        $modal[0].addEventListener(
+            'shown.bs.modal',
+            () => {
+                shown = true;
+            },
+            {once: true},
+        );
+    });
+    cy.get('#moreDropdown').click();
+    cy.get('#setting').click();
+    cy.wrap(null, {timeout: 10_000}).should(() => {
+        expect(shown, '#settings modal finished opening').to.be.true;
+    });
+}
+
+describe('Output pane', () => {
+    it('shows clean compilation exit code and updates on subsequent diagnostics', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', 'Compiler returned: 0');
+
+        setMonacoEditorContent('int main() {\n    return undeclared_output_test_var;\n}\n');
+        findPane('Output')
+            .find('.content', {timeout: 10_000})
+            .should('contain.text', 'undeclared_output_test_var')
+            .and('not.contain.text', 'Compiler returned: 0');
+    });
+
+    it('jumps to the editor line when clicking a linked diagnostic line and handles hover', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+
+        setMonacoEditorContent('int ok() { return 1; }\nint bad() {\n    return missing_symbol_for_jump;\n}\n');
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', 'missing_symbol_for_jump');
+
+        findPane('Output').find('.linked-compiler-output-line', {timeout: 10_000}).first().trigger('mouseover');
+        findPane('Output').find('.linked-compiler-output-line').first().click();
+
+        cy.window().should((win: Cypress.AUTWindow) => {
+            const editors = win.monaco.editor.getEditors();
+            const sourceEd = editors.find(e => e.getModel()?.getValue().includes('missing_symbol_for_jump'));
+            expect(Boolean(sourceEd), 'source Monaco editor found').to.be.true;
+            expect(sourceEd!.getPosition()?.lineNumber, 'cursor jumped to diagnostic line').to.equal(3);
+        });
+    });
+
+    it('renders raw HTML in compiler diagnostics strictly as literal text without XSS', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+
+        const payload = '<img src=x onerror="window.__ceXssFired=1">';
+        setMonacoEditorContent(`static_assert(false, ${JSON.stringify(payload)});\n`);
+
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', '<img src=x');
+        findPane('Output').find('.content img').should('not.exist');
+        cy.window().should(win => {
+            expect((win as unknown as {__ceXssFired?: number}).__ceXssFired).to.be.undefined;
+        });
+    });
+
+    it('toggles Wrap lines and supports Select all', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', 'Compiler returned: 0');
+
+        findPane('Output').find('.wrap-lines').click();
+        findPane('Output').find('.content').should('have.class', 'wrap');
+        findPane('Output').find('.wrap-lines').click();
+        findPane('Output').find('.content').should('not.have.class', 'wrap');
+
+        findPane('Output').find('.select-all').click();
+        cy.window().should(win => {
+            const selected = win.getSelection()?.toString() ?? '';
+            expect(selected).to.contain('Compiler returned: 0');
+        });
+    });
+
+    it('scales output font size and preserves rendered output across live theme switches', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', 'Compiler returned: 0');
+
+        findPane('Output').find('button.fs-button').click();
+        findPane('Output').find('.font-size-list .dropdown-item').contains(/^20$/).click();
+        findPane('Output').find('.content').should('have.css', 'font-size', '20px');
+
+        openSettingsModal();
+        cy.get('#settings select.theme').select('dark');
+        cy.get('body').should('have.css', 'background-color', 'rgb(51, 51, 51)');
+        cy.get('#settings select.theme').select('default');
+        cy.get('body').should('have.css', 'background-color', 'rgb(255, 255, 255)');
+        cy.get('#settings .modal-footer button[data-bs-dismiss="modal"]').click();
+        cy.get('#settings.show').should('not.exist');
+
+        findPane('Output').find('.content').should('contain.text', 'Compiler returned: 0');
+    });
+});

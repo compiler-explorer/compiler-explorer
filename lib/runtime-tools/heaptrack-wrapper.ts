@@ -94,15 +94,15 @@ export class ByteLimitTransform extends Transform {
 }
 
 export class HeaptrackWrapper extends BaseRuntimeTool {
-    private rawOutput: string;
-    private pipe: string;
-    private interpretedPath: string;
-    private heaptrackPath: string;
-    private mkfifoPath: string;
-    private preload: string;
-    private interpreter: string;
-    private printer: string;
-    private maxRawOutput: number;
+    private readonly rawOutput: string;
+    private readonly pipe: string;
+    private readonly interpretedPath: string;
+    private readonly heaptrackPath: string;
+    private readonly mkfifoPath: string;
+    private readonly preload: string;
+    private readonly interpreter: string;
+    private readonly printer: string;
+    private readonly maxRawOutput: number;
 
     public static FlamegraphFilename = 'heaptrack.flamegraph.txt';
 

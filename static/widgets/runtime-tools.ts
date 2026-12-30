@@ -51,10 +51,10 @@ type FavRuntimeTool = {
 type FavRuntimeTools = FavRuntimeTool[];
 
 export class RuntimeToolsWidget {
-    private popupDomRoot: JQuery<HTMLElement>;
-    private envVarsInput: JQuery<HTMLElement>;
-    private dropdownButton: JQuery;
-    private onChangeCallback: RuntimeToolsChangeCallback;
+    private readonly popupDomRoot: JQuery<HTMLElement>;
+    private readonly envVarsInput: JQuery<HTMLElement>;
+    private readonly dropdownButton: JQuery;
+    private readonly onChangeCallback: RuntimeToolsChangeCallback;
     private configured: ConfiguredRuntimeTools = [];
     private compiler: CompilerInfo | undefined;
     private possibleTools: PossibleRuntimeTools;

@@ -42,6 +42,7 @@ vi.mock('../../widgets/compiler-picker-popup.js', () => ({
 vi.mock('tom-select', () => ({
     default: class {
         dropdown_content = document.createElement('div');
+        focus_node = document.createElement('input');
         isOpen = false;
         handlers: Record<string, () => void> = {};
 

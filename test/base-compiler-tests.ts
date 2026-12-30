@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import PromClient from 'prom-client';
+import PromClient from '@prometheus-io/client';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseCompiler, completedExecution, extractFlattenedClangir} from '../lib/base-compiler.js';
@@ -42,7 +42,12 @@ import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult, WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
+import {
+    BypassCache,
+    CompilationResult,
+    CompilerBackendOptions,
+    WEBSOCKET_SIZE_THRESHOLD,
+} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
@@ -355,6 +360,17 @@ describe('Compiler execution', () => {
             '-march=magic 8bit',
             'example.cpp',
         ]);
+    });
+
+    it('compiles extra units after the source, only when linking', () => {
+        const args = ['-o', 'out', '/tmp/dir/example.c', '-lfoo'];
+        const withUnits = (filters: Record<string, boolean>, extraUnits = ['other.c']) =>
+            (compiler as any).withExtraUnits(args, '/tmp/dir/example.c', {extraUnits}, filters);
+        const unit = path.join('/tmp/dir', 'other.c');
+        expect(withUnits({binary: true})).toEqual(['-o', 'out', '/tmp/dir/example.c', unit, '-lfoo']);
+        expect(withUnits({})).toEqual(args);
+        expect(withUnits({binary: true, binaryObject: true})).toEqual(args);
+        expect(() => withUnits({binary: true}, ['../escape.c'])).toThrow();
     });
 
     it('win32 compiler should handle spaces in options correctly', () => {
@@ -823,6 +839,22 @@ describe('getDefaultExecOptions', () => {
 
         const paths = options.env.PATH.split(path.delimiter);
         expect(paths).toEqual(['/usr/local/ninja', '/tmp/p1', '/tmp/p2']);
+    });
+
+    it('sets the compiler envVars, still putting the extra paths ahead of its PATH', () => {
+        const compiler = new BaseCompiler(
+            {
+                ...noExecuteSupportCompilerInfo,
+                envVars: [
+                    ['GOARCH', 'arm64'],
+                    ['PATH', '/opt/bin'],
+                ],
+            },
+            ce,
+        );
+        const env = compiler.getDefaultExecOptions().env;
+        expect(env.GOARCH).toEqual('arm64');
+        expect(env.PATH.split(path.delimiter)).toEqual(['/usr/local/ninja', '/tmp/p1', '/tmp/p2', '/opt/bin']);
     });
 });
 
@@ -1407,7 +1439,7 @@ describe('Execution results', () => {
 });
 
 describe('Dark background colours given to the compiler', () => {
-    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: CompilerBackendOptions) {
         const compiler = new BaseCompiler(
             makeFakeCompilerInfo({exe: '/dev/null', lang: 'c++', options: '', supportsDarkBackgroundColours}),
             makeCompilationEnvironment({languages}),
@@ -1674,7 +1706,9 @@ describe('Counting benchmark runs', () => {
     });
 
     async function runs(): Promise<number> {
-        const counter = PromClient.register.getSingleMetric('ce_benchmark_runs_total') as PromClient.Counter;
+        const counter = PromClient.register.getSingleMetric(
+            'ce_benchmark_runs_total',
+        ) as PromClient.Counter<'language'>;
         const metric = await counter.get();
         return metric.values.find(v => v.labels.language === 'c++')?.value ?? 0;
     }
@@ -1740,6 +1774,43 @@ describe('Counting benchmark runs', () => {
         const result: any = {result: {code: 0}};
         expect(await runsAfter(() => (compiler as any).executeProjectArtifact(projectBuild(), result))).toEqual(0);
         expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('does not send a project build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const result: any = {result: {code: 0}, packageStoreFailed: true};
+        expect(await (compiler as any).executeProjectArtifact(projectBuild(), result)).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.execResult.stderr[0].text).toContain('Could not prepare the program to run');
+    });
+
+    it('does not send a build elsewhere to run when its package could not be stored', async () => {
+        const elsewhere = getExecutionTriplesForCurrentHost()[0];
+        elsewhere.specialty = 'nonexistent-specialty' as any;
+        vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(elsewhere);
+        vi.spyOn(RemoteExecutionQuery, 'isPossible').mockResolvedValue(true);
+        const run = vi.spyOn(compiler as any, 'runExecutableRemotely');
+        const buildResult = {
+            code: 0,
+            executableFilename: __filename,
+            preparedLdPaths: [],
+            packageStoreFailed: true,
+        };
+        const started = await (compiler as any).executeBuildResult(
+            {libraries: []},
+            {...benchmark, env: {}},
+            'hash',
+            buildResult,
+        );
+        const result = await started.finish();
+        expect(run).not.toHaveBeenCalled();
+        expect(result.didExecute).toBe(false);
+        expect(result.stderr[0].text).toContain('Could not prepare the program to run');
     });
 
     it('does not count a project build that failed', async () => {

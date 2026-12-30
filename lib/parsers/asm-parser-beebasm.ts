@@ -76,7 +76,7 @@ export class AsmParserBeebAsm extends AsmParser {
             asm: asmLines,
             labelDefinitions: labelDefinitions,
             parsingTime: utils.deltaTimeNanoToMili(startTime, endTime),
-            filteredCount: startingLineCount - asm.length,
+            filteredCount: startingLineCount - asmLines.length,
         };
     }
 }

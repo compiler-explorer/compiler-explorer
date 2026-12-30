@@ -25,13 +25,13 @@
 import * as monaco from 'monaco-editor';
 
 import {ClangirBackendOptions} from '../types/compilation/clangir.interfaces.js';
-import {CompilationResult} from '../types/compilation/compilation.interfaces.js';
+import {CompilationRequest, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {LLVMIrBackendOptions} from '../types/compilation/ir.interfaces.js';
 import {OptPipelineBackendOptions} from '../types/compilation/opt-pipeline-output.interfaces.js';
 import {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {Language, LanguageKey} from '../types/languages.interfaces.js';
-import {MessageWithLocation} from '../types/resultline/resultline.interfaces.js';
+import {MessageWithLocation, ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {NewToolSettings, ToolState} from './components.interfaces.js';
 import {Motd} from './motd.interfaces.js';
 import {GccDumpFiltersState, GccDumpViewSelectedPass} from './panes/gccdump-view.interfaces.js';
@@ -52,6 +52,7 @@ export type EventMap = {
     colours: (editorId: number, colours: Record<number, number>, scheme: string) => void;
     coloursForCompiler: (compilerId: number, colours: Record<number, number>, scheme: string) => void;
     coloursForEditor: (editorId: number, colours: Record<number, number>, scheme: string) => void;
+    diagnosticsForEditor: (editorId: number, owner: string, output: (ResultLine & {sourcePane: string})[]) => void;
     compiler: (
         compilerId: number,
         compiler: CompilerInfo | null,
@@ -59,6 +60,7 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     compilerClose: (compilerId: number, treeId: boolean | number) => void;
     compileResult: (
@@ -67,6 +69,8 @@ export type EventMap = {
         result: CompilationResult,
         source: string,
         language: Language | undefined,
+        // The request that gave the result, where the compiler pane has one.
+        request?: CompilationRequest,
     ) => void;
     compilerFavoriteChange: (compilerId: number) => void;
     compilerFlagsChange: (compilerId: number, options: string) => void;
@@ -90,6 +94,8 @@ export type EventMap = {
     editorLinkLine: (editorId: number, lineNumber: number, colBegin: number, colEnd: number, reveal: boolean) => void;
     editorApplyQuickfix: (editorId: number, range: monaco.IRange, text: string | null) => void;
     editorOpen: (editorId: number) => void;
+    /** The panes of the first editor now belong to the second, which takes its place: the first closes next. */
+    editorReplace: (editorId: number, newEditorId: number) => void;
     executeResult: (executorId: number, compiler: any, result: any, language: Language) => void;
     executor: (
         executorId: number,
@@ -98,6 +104,7 @@ export type EventMap = {
         editorId: number,
         treeId: number,
         sourceName?: string,
+        paneName?: string,
     ) => void;
     executorClose: (executorId: number) => void;
     executorOpen: (executorId: number, editorId: boolean | number) => void;
@@ -148,6 +155,7 @@ export type EventMap = {
     stackUsageViewOpened: (compilerId: number) => void;
     outputClosed: (compilerId: number) => void;
     outputOpened: (compilerId: number) => void;
+    revealOutput: (compilerId: number) => void;
     panesLinkLine: (
         compilerId: number,
         lineNumber: number,
@@ -162,6 +170,7 @@ export type EventMap = {
     ppViewOptionsUpdated: (compilerId: number, options: PPOptions, recompile: boolean) => void;
     renamePane: () => void;
     requestCompilation: (editorId: number | boolean, treeId: boolean | number) => void;
+    derivedEditorOpen: (compilerId: number) => void;
     requestMotd: () => void;
     requestSettings: () => void;
     requestTheme: () => void;

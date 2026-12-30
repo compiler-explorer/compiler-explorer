@@ -83,6 +83,9 @@ export class Flags extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Flags
             this.maybeEmitChange(false);
         });
         this.eventHub.on('initialised', () => this.maybeEmitChange(false), this);
+        if (this.container.layoutManager.isInitialised) {
+            this.maybeEmitChange(false);
+        }
 
         this.editor.getModel()?.onDidChangeContent(() => {
             this.debouncedEmitChange(false);

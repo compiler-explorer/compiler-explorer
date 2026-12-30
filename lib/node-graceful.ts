@@ -11,7 +11,7 @@ export type GracefulListener = (
 export type GracefulSubscription = () => void;
 
 export class Graceful {
-    private static DEADLY_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGBREAK', 'SIGHUP'];
+    private static readonly DEADLY_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGBREAK', 'SIGHUP'];
 
     public static exitOnDouble = true;
     /** A repeat of the exit signal within this long is the same stop request delivered twice, so it doesn't count. */
@@ -20,20 +20,20 @@ export class Graceful {
 
     private static _captureExceptions = false;
     private static _captureRejections = false;
-    private static listeners: GracefulListener[] = [];
+    private static readonly listeners: GracefulListener[] = [];
     private static isRegistered = false;
     private static isExiting = false;
     private static exitSignal: string | undefined;
     private static exitStartedAtMs = 0;
-    private static exceptionListener = (event: any) => {
+    private static readonly exceptionListener = (event: any) => {
         process.exitCode = 1;
         Graceful.onDeadlyEvent('uncaughtException', event);
     };
-    private static rejectionListener = (event: any) => {
+    private static readonly rejectionListener = (event: any) => {
         process.exitCode = 1;
         Graceful.onDeadlyEvent('unhandledRejection', event);
     };
-    private static signalsListeners: {[signal: string]: (event: any) => void} = {};
+    private static readonly signalsListeners: {[signal: string]: (event: any) => void} = {};
 
     public static get captureExceptions() {
         return Graceful._captureExceptions;

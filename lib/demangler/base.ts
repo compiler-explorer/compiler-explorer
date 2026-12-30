@@ -56,6 +56,11 @@ export class BaseDemangler extends AsmRegex {
     readonly quadUnderscoreDef = /\.quad\s*(_[\w$.@]*|"[\w$.@]*")/i;
     readonly ptrOffset = /\bptr\s*\[.+\b(_[\w$.@]*|"[\w$.@]*")\s*]/i;
 
+    // Itanium (`_Z...`) and Rust v0 (`_R...`) symbols used as operands of any instruction, e.g. the relocation operators
+    // of AArch64 (`:got:_ZN2ns3fooE`), RISC-V (`%got_pcrel_hi(_ZN2ns3fooE)`), PowerPC (`_ZN2ns3fooE@toc@ha`) or MIPS
+    readonly instructionLine = /^\s*[a-z]/i;
+    readonly mangledOperandDef = /(?<![\w$.@])(_Z[\w$.@]*|_R[A-Z][\w$.@]*)/g;
+
     // E.g., ".entry _Z6squarePii("
     // E.g., ".func  (.param .b32 func_retval0) bar("
     readonly ptxFuncDef = /\.(entry|func)\s+(?:\([^)]*\)\s*)?([$.A-Z_a-z][\w$.]*)\(/;
@@ -63,6 +68,9 @@ export class BaseDemangler extends AsmRegex {
     // E.g., ".global .texref mytex"
     readonly ptxVarDef =
         /^\.(global|const)\s+(?:\.(tex|sampler|surf)ref\s+)?(?:\.attribute\([^)]*\)\s+)?(?:\.align\s+\d+\s+)?(?:\.v\d+\s+)?(?:\.[a-z]\d+\s+)?([$.A-Z_a-z][\w$.]*)/;
+
+    // E.g., the "@PLT" of "_Z3fooi@PLT". It isn't part of the name, and llvm-cxxfilt before LLVM 9 rejects names with one.
+    readonly relocationSuffix = /(?<=^_+Z[^@]*)@.*/;
 
     constructor(demanglerExe: string, compiler: BaseCompiler, demanglerArguments: string[] = []) {
         super();
@@ -139,6 +147,12 @@ export class BaseDemangler extends AsmRegex {
                     break;
                 }
             }
+
+            // Most lines have no mangled name, and a plain search is much cheaper than the regexes.
+            const mayHaveMangledName = line.includes('_Z') || line.includes('_R');
+            if (!labelMatch && mayHaveMangledName && this.instructionLine.test(line)) {
+                for (const [, symbol] of line.matchAll(this.mangledOperandDef)) this.othersymbols.add(symbol);
+            }
         }
 
         this.othersymbols.exclude(unwrap(this.symbolstore));
@@ -149,7 +163,7 @@ export class BaseDemangler extends AsmRegex {
         this.input = this.input.concat(unwrap(this.symbolstore).listSymbols());
         this.input = this.input.concat(this.othersymbols.listSymbols());
 
-        return this.input.join('\n');
+        return this.input.map(symbol => symbol.replace(this.relocationSuffix, '')).join('\n');
     }
 
     protected getMetadata(symbol: string): {ident: RegExp; description: string}[] {
@@ -181,7 +195,10 @@ export class BaseDemangler extends AsmRegex {
             logger.error(`Demangler output issue ${lines.length} > ${this.input.length}`, this.input, output);
             throw new Error('Internal issue in demangler');
         }
-        for (let i = 0; i < lines.length; ++i) this.addTranslation(this.input[i], lines[i]);
+        for (let i = 0; i < lines.length; ++i) {
+            const suffix = this.input[i].match(this.relocationSuffix)?.[0] ?? '';
+            this.addTranslation(this.input[i], lines[i] + suffix);
+        }
     }
 
     protected applyTranslations(identifierChar?: RegExp) {

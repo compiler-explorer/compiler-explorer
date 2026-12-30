@@ -33,6 +33,8 @@ import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {ClangCompiler} from '../lib/compilers/clang.js';
 import {NvccCompiler} from '../lib/compilers/nvcc.js';
 import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
+import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
+import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as temp from '../lib/temp.js';
 import * as utils from '../lib/utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
@@ -285,8 +287,11 @@ describe('Per-request temp directory cleanup', () => {
                 executableFilename: `${dirPath}/output.s`,
                 compilationOptions: [],
             }));
-            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue();
+            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue(true);
             vi.spyOn(utils, 'fileExists').mockResolvedValue(true);
+            vi.spyOn(RemoteExecutionQuery, 'guessExecutionTripleForBuildresult').mockResolvedValue(
+                getExecutionTriplesForCurrentHost()[0],
+            );
             vi.spyOn(compiler, 'runExecutable').mockRejectedValue(new Error('sandbox missing'));
 
             await expect(compiler.doExecution(key(), executeParameters(), BypassCache.Compilation)).rejects.toThrow(
@@ -309,7 +314,7 @@ describe('Per-request temp directory cleanup', () => {
                 executableFilename: '',
                 compilationOptions: [],
             });
-            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue();
+            vi.spyOn(compiler, 'storePackageWithExecutable').mockResolvedValue(true);
 
             await expect(
                 (compiler as any).withBuiltExecutable(key(), BypassCache.Compilation, 'hash', async () => {

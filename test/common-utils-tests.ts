@@ -24,7 +24,13 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {addDigitSeparator, capitaliseFirst, escapeHTML, splitArguments} from '../shared/common-utils.js';
+import {
+    addDigitSeparator,
+    capitaliseFirst,
+    escapeHTML,
+    parseLibraryVersions,
+    splitArguments,
+} from '../shared/common-utils.js';
 
 describe('HTML Escape Test Cases', () => {
     it('should prevent basic injection', () => {
@@ -191,5 +197,15 @@ describe('capitalise first', () => {
     it('should handle non-alphabetic first characters', () => {
         expect(capitaliseFirst('123abc')).toEqual('123abc');
         expect(capitaliseFirst('!hello')).toEqual('!hello');
+    });
+});
+
+describe('library version lists', () => {
+    it('parses ids and skips malformed entries', () => {
+        expect(parseLibraryVersions('fmt.trunk:boost.1840:bad:x.y.z:')).toEqual([
+            {id: 'fmt', version: 'trunk'},
+            {id: 'boost', version: '1840'},
+        ]);
+        expect(parseLibraryVersions(undefined)).toEqual([]);
     });
 });

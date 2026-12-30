@@ -127,10 +127,6 @@ export class DosboxCompiler extends BaseCompiler {
     }
 
     public override async exec(filepath: string, args: string[], execOptions: any) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         execOptions.env = this.getDosboxEnv();
 
         if (execOptions.customCwd) return await this.runDosbox(execOptions.customCwd, args, execOptions);

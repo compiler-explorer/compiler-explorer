@@ -111,7 +111,7 @@ export class z88dkCompiler extends BaseCompiler {
     override getDefaultExecOptions(): ExecutionOptionsWithEnv {
         const opts = super.getDefaultExecOptions();
         opts.env.ZCCCFG = path.join(path.dirname(this.compiler.exe), '../share/z88dk/lib/config');
-        opts.env.PATH = process.env.PATH + path.delimiter + path.dirname(this.compiler.exe);
+        opts.env.PATH = [opts.env.PATH, path.dirname(this.compiler.exe)].filter(Boolean).join(path.delimiter);
 
         return opts;
     }
@@ -159,7 +159,12 @@ export class z88dkCompiler extends BaseCompiler {
         const args = [...this.compiler.objdumperArgs, outputFilename];
 
         if (this.externalparser) {
-            const objResult = await this.externalparser.objdumpAndParseAssembly(result.dirPath, args, filters);
+            const objResult = await this.externalparser.objdumpAndParseAssembly(
+                result.dirPath,
+                this.compiler.objdumper,
+                args,
+                filters,
+            );
             if (objResult.parsingTime !== undefined) {
                 objResult.objdumpTime = Number.parseInt(result.execTime, 10) - Number.parseInt(result.parsingTime, 10);
                 delete objResult.execTime;

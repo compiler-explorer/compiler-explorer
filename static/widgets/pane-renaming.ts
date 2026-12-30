@@ -22,21 +22,29 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {Tab} from 'golden-layout';
+import {Container, Tab} from 'golden-layout';
 import $ from 'jquery';
 
 import {Hub} from '../hub.js';
 import {Alert} from './alert.js';
 
-export class PaneRenaming {
-    private pane: any;
-    private alertSystem: any;
-    private state: any;
-    private hub: Hub;
+export interface RenamablePane {
+    paneName?: string;
+    readonly container: Container;
+    getPaneName(): string;
+    updateTitle(): void;
+}
 
-    constructor(pane: any, state: any, hub: Hub) {
+type RenamablePaneState = {paneName?: string};
+
+export class PaneRenaming {
+    private readonly pane: RenamablePane;
+    private readonly alertSystem = new Alert();
+    private readonly state: RenamablePaneState;
+    private readonly hub: Hub;
+
+    constructor(pane: RenamablePane, state: RenamablePaneState, hub: Hub) {
         this.pane = pane;
-        this.alertSystem = this.pane.alertSystem ?? new Alert();
         this.state = state;
         this.hub = hub;
 
@@ -44,8 +52,8 @@ export class PaneRenaming {
         this.registerCallbacks();
     }
 
-    public addState(state: any) {
-        state.paneName = this.pane.paneName;
+    public addState(state: object) {
+        Object.assign(state, {paneName: this.pane.paneName});
     }
 
     private loadSavedPaneName() {
@@ -55,21 +63,28 @@ export class PaneRenaming {
 
     private registerCallbacks(): void {
         this.pane.container.on('tab', this.addRenameButton.bind(this));
+        if (this.pane.container.tab) {
+            this.addRenameButton(this.pane.container.tab);
+        }
     }
 
     private addRenameButton(parent: Tab): void {
+        parent.element.children('.lm_modify_tab_title').remove();
         // Add little pencil icon next to close tab
         const btn = $(`<div class="lm_modify_tab_title"></div>`);
         parent.element.prepend(btn);
         parent.titleElement.css('margin-right', '15px');
 
+        // GoldenLayout starts dragging the tab on touchstart and prevents its default, so a tap would never become a click
+        btn.on('touchstart', e => e.stopPropagation());
+
         // Open modal for entering new pane name
         btn.on('click', () => {
             const modalTextPlaceholder = this.pane.paneName || this.pane.getPaneName();
             this.alertSystem.enterSomething('Rename pane', 'Please enter new pane name', modalTextPlaceholder, {
-                yes: (value: string) => {
+                yes: value => {
                     // Update title and emit event to save it into the state
-                    this.pane.paneName = value;
+                    this.pane.paneName = value?.toString();
                     this.pane.updateTitle();
                     this.hub.layout.eventHub.emit('renamePane');
                 },

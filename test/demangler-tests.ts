@@ -39,7 +39,7 @@ import * as exec from '../lib/exec.js';
 import * as properties from '../lib/properties.js';
 import {SymbolStore} from '../lib/symbol-store.js';
 import * as utils from '../lib/utils.js';
-import {makeFakeCompilerInfo, processAsm, resolvePathFromTestRoot} from './utils.js';
+import {makeFakeCompilerInfo, processAsm, resolvePathFromTestRoot, skipExpensiveTests} from './utils.js';
 
 const cppfiltpath = 'c++filt';
 
@@ -123,6 +123,30 @@ describe('Basic demangling', () => {
         ]);
     });
 
+    it('Demangles names with a relocation suffix when the demangler only knows bare names', async () => {
+        // As llvm-cxxfilt does up to LLVM 8
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'exec').mockImplementation(async (_command, _args, options) => {
+            const stdout = options.input.replaceAll(/^_Z3hhhi$/gm, 'hhh(int)').replaceAll(/^_ZN1AD1Ev$/gm, 'A::~A()');
+            return {code: 0, stdout, stderr: ''} as any;
+        });
+        const result = {
+            asm: [
+                {text: '        jmp     _Z3hhhi@PLT             # TAILCALL'},
+                {text: '        mov     rax, qword ptr [rip + _Z3hhhi@GOTPCREL]'},
+                {text: '        call    _ZN1AD1Ev@PLT'},
+            ],
+        };
+
+        const output = await new DummyCppDemangler('llvm-cxxfilt', compiler).process(result);
+
+        expect(output.asm.map(line => line.text)).toEqual([
+            '        jmp     hhh(int)@PLT             # TAILCALL',
+            '        mov     rax, qword ptr [rip + hhh(int)@GOTPCREL]',
+            '        call    A::~A()@PLT',
+        ]);
+    });
+
     it('One label and use of a label', () => {
         const result = {asm: [{text: '_Z6squarei:'}, {text: '  mov eax, $_Z6squarei'}]};
 
@@ -176,7 +200,7 @@ describe('Basic demangling', () => {
         const result = {
             asm: [
                 {
-                    text: 'jmp     qword ptr [rip + _ZN4core3fmt3num3imp54_$LT$impl$u20$core..fmt..Display$u20$for$u20$usize$GT$3fmt17h7bbbd896a38dcccaE@GOTPCREL]',
+                    text: 'jmp     qword ptr [rip + _ZN3foo7bar.bazEv@GOTPCREL]',
                 },
             ],
         };
@@ -187,9 +211,7 @@ describe('Basic demangling', () => {
             demangler
                 .process(result)
                 .then(output => {
-                    expect(output.asm[0].text).toEqual(
-                        'jmp     qword ptr [rip + core::fmt::num::imp::<impl core::fmt::Display for usize>::fmt::h7bbbd896a38dccca@GOTPCREL]',
-                    );
+                    expect(output.asm[0].text).toEqual('jmp     qword ptr [rip + foo::bar.baz()@GOTPCREL]');
                 })
                 .catch(catchCppfiltNonexistence),
         ]);
@@ -199,7 +221,7 @@ describe('Basic demangling', () => {
         const result = {
             asm: [
                 {
-                    text: 'b       _ZN4core3fmt3num3imp52_$LT$impl$u20$core..fmt..Display$u20$for$u20$i32$GT$3fmt17h0feee90717706137E',
+                    text: 'b       _ZN3foo7bar.bazEv',
                 },
             ],
         };
@@ -210,9 +232,7 @@ describe('Basic demangling', () => {
             demangler
                 .process(result)
                 .then(output => {
-                    expect(output.asm[0].text).toEqual(
-                        'b       core::fmt::num::imp::<impl core::fmt::Display for i32>::fmt::h0feee90717706137',
-                    );
+                    expect(output.asm[0].text).toEqual('b       foo::bar.baz()');
                 })
                 .catch(catchCppfiltNonexistence),
         ]);
@@ -625,6 +645,78 @@ _Z3bari.exit8:                                    ; preds = %if.then.i7, %if.end
         const result = {
             asm: [
                 {
+                    text: '  invoke void @"_ZN3foo7bar.bazEv"(ptr align 8 %_1) #17',
+                },
+            ],
+        };
+
+        const baseDemangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+        const demangler = new LLVMIRDemangler(baseDemangler);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual('  invoke void @"foo::bar.baz()"(ptr align 8 %_1) #17');
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+});
+
+// Legacy Rust `$LT$`/`..` escapes require GNU libiberty c++filt (Apple/LLVM c++filt leaves them raw);
+// skipped under SKIP_EXPENSIVE_TESTS (pre-commit / test-min) while still covered by full `npm test` in CI.
+describe.skipIf(skipExpensiveTests)('Legacy Rust demangling', () => {
+    it('rip-relative jump', () => {
+        const result = {
+            asm: [
+                {
+                    text: 'jmp     qword ptr [rip + _ZN4core3fmt3num3imp54_$LT$impl$u20$core..fmt..Display$u20$for$u20$usize$GT$3fmt17h7bbbd896a38dcccaE@GOTPCREL]',
+                },
+            ],
+        };
+
+        const demangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual(
+                        'jmp     qword ptr [rip + core::fmt::num::imp::<impl core::fmt::Display for usize>::fmt::h7bbbd896a38dccca@GOTPCREL]',
+                    );
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+
+    it('AArch64 branch with dotted symbol', () => {
+        const result = {
+            asm: [
+                {
+                    text: 'b       _ZN4core3fmt3num3imp52_$LT$impl$u20$core..fmt..Display$u20$for$u20$i32$GT$3fmt17h0feee90717706137E',
+                },
+            ],
+        };
+
+        const demangler = new DummyCppDemangler(cppfiltpath, new DummyCompiler(), ['-n']);
+
+        return Promise.all([
+            demangler
+                .process(result)
+                .then(output => {
+                    expect(output.asm[0].text).toEqual(
+                        'b       core::fmt::num::imp::<impl core::fmt::Display for i32>::fmt::h0feee90717706137',
+                    );
+                })
+                .catch(catchCppfiltNonexistence),
+        ]);
+    });
+
+    it.skipIf(process.platform === 'win32')('LLVM IR quoted identifiers', () => {
+        const result = {
+            asm: [
+                {
                     text: '  invoke void @"_ZN4core3ptr53drop_in_place$LT$alloc..raw_vec..RawVec$LT$u8$GT$$GT$17h2e3e5a8e7287bb5aE"(ptr align 8 %_1) #17',
                 },
             ],
@@ -754,6 +846,89 @@ describe('LLVM IR demangler with Windows demanglers', () => {
             '  %2 = call noundef ptr @"S::S(void)"(ptr noundef nonnull align 8 dereferenceable(8) %1) #2',
             'define linkonce_odr dso_local noundef ptr @"S::S(void)"(ptr noundef nonnull returned align 8 dereferenceable(8) %0) unnamed_addr comdat align 2 {',
             '  store ptr @"const S::`vftable\'", ptr %3, align 8',
+        ]);
+    });
+});
+
+describe('Win32 demangler process limit', () => {
+    class CountingUndnameCompiler extends DummyCompiler {
+        running = 0;
+        maxRunning = 0;
+        calls = 0;
+
+        override getDefaultExecOptions() {
+            return {env: {}} as any;
+        }
+
+        override async exec(command, args, options) {
+            this.calls++;
+            this.running++;
+            this.maxRunning = Math.max(this.maxRunning, this.running);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            this.running--;
+            const names: string[] = args.slice(1);
+            return {
+                code: 0,
+                stdout: names.map(name => `Undecoration of :- "${name}"\nis :- "demangled ${name}"\n`).join(''),
+                stderr: '',
+            } as any;
+        }
+    }
+
+    it('runs a bounded number of undname processes at once', async () => {
+        const compiler = new CountingUndnameCompiler();
+        const demangler = new Win32Demangler('undname.exe', compiler);
+        // Long enough names that the ~8,000 character command line limit splits them into many sets.
+        const symbols = Array.from({length: 3000}, (_, i) => `?function_number_${i}@@YAHXZ`);
+        const result = {asm: symbols.map(symbol => ({text: `  call ${symbol}`}))};
+
+        await demangler.process(result);
+
+        expect(compiler.calls).toBeGreaterThan(Win32Demangler.maxConcurrentUndname);
+        expect(compiler.maxRunning).toBeLessThanOrEqual(Win32Demangler.maxConcurrentUndname);
+        expect(demangler.getTranslations()).toHaveLength(symbols.length);
+        expect(result.asm[0].text).toEqual('  call demangled ?function_number_0@@YAHXZ');
+        expect(result.asm[2999].text).toEqual('  call demangled ?function_number_2999@@YAHXZ');
+    });
+});
+
+describe('Win32 demangler quoted symbols', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('demangles every quoted symbol on a line', async () => {
+        const demangled: Record<string, string> = {
+            '?add@@YAHHH@Z': 'int add(int,int)',
+            '?sub@@YAHHH@Z': 'int sub(int,int)',
+        };
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'getDefaultExecOptions').mockReturnValue({env: {}} as any);
+        vi.spyOn(compiler, 'exec').mockImplementation(
+            async (_command, args) =>
+                ({
+                    code: 0,
+                    stdout: args
+                        .slice(1)
+                        .map((name: string) => `Undecoration of :- "${name}"\nis :- "${demangled[name]}"\n`)
+                        .join(''),
+                    stderr: '',
+                }) as any,
+        );
+
+        const demangler = new Win32Demangler('undname.exe', compiler);
+        const result = {
+            asm: [
+                {text: '"?add@@YAHHH@Z":                        # @"?add@@YAHHH@Z"'},
+                {text: '  mov "?add@@YAHHH@Z", "?sub@@YAHHH@Z"'},
+            ],
+        };
+
+        await demangler.process(result);
+
+        expect(result.asm).toEqual([
+            {text: 'int add(int,int):                        # @int add(int,int)'},
+            {text: '  mov int add(int,int), int sub(int,int)'},
         ]);
     });
 });

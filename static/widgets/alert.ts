@@ -29,22 +29,41 @@ import * as BootstrapUtils from '../bootstrap-utils.js';
 import {AlertAskOptions, AlertEnterTextOptions, AlertNotifyOptions} from './alert.interfaces.js';
 
 export class Alert {
+    /**
+     * The Alert whose question the yes/no dialog is showing. Every Alert asks with that one dialog, so its buttons answer
+     * only the last to ask: a question dismissed unanswered mustn't be answered by the buttons of a later one.
+     */
+    private static asker: Alert | null = null;
+
     yesHandler: ((answer?: string | string[] | number) => void) | null = null;
     noHandler: (() => void) | null = null;
     prefixMessage = '';
 
     constructor() {
         const yesNoModal = $('#yes-no');
-        yesNoModal.find('button.yes').on('click', () => {
-            this.yesHandler?.();
-        });
-        yesNoModal.find('button.no').on('click', () => {
-            this.noHandler?.();
-        });
+        yesNoModal
+            .find('button.yes')
+            .off('click.alert')
+            .on('click.alert', () => Alert.takeAsker()?.yesHandler?.());
+        yesNoModal
+            .find('button.no')
+            .off('click.alert')
+            .on('click.alert', () => Alert.takeAsker()?.noHandler?.());
     }
 
+    /** The asker is forgotten before it is answered, so that a question its answer asks in turn stays open. */
+    private static takeAsker(): Alert | null {
+        const asker = Alert.asker;
+        Alert.asker = null;
+        return asker;
+    }
+
+    /**
+     * Every Alert prompts with the one enter-something dialog, and a prompt dismissed unanswered leaves its listener on
+     * the dialog's button. Replacing it means only the last prompt is answered.
+     */
     private toggleEventListener(element: JQuery, eventName: string, callback: (event: JQuery.Event) => void): void {
-        element.on(eventName, (event: JQuery.Event) => {
+        element.off(eventName).on(eventName, (event: JQuery.Event) => {
             callback(event);
             element.off(eventName);
             this.yesHandler = null;
@@ -72,6 +91,7 @@ export class Alert {
      */
     ask(title: string, question: string, askOptions: AlertAskOptions) {
         const modal = $('#yes-no');
+        Alert.asker = this;
         this.yesHandler = askOptions.yes ?? (() => undefined);
         this.noHandler = askOptions.no ?? (() => undefined);
         modal.find('.modal-title').html(title);

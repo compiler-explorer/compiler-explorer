@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import type {CompilationResult} from '../types/compilation/compilation.interfaces.js';
-import type {ResultLine} from '../types/resultline/resultline.interfaces.js';
+import type {AstResultLine} from '../types/resultline/resultline.interfaces.js';
 import type {PropertyGetter} from './properties.interfaces.js';
 
 export class PythonAstParser {
@@ -36,8 +36,7 @@ export class PythonAstParser {
         }
     }
 
-    processAst(result: CompilationResult): ResultLine[] {
-        const sliceEnd = Math.min(this.maxAstLines, result.stdout.length);
-        return result.stdout.slice(0, sliceEnd);
+    processAst(result: CompilationResult): AstResultLine[] {
+        return result.stdout.slice(0, this.maxAstLines).map(({text}) => ({text}));
     }
 }

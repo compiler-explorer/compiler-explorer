@@ -114,8 +114,11 @@ export class VcAsmParser extends AsmParser {
     }
 
     override processAsm(asm: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
+        const startTime = process.hrtime.bigint();
         if (filters.binary || filters.binaryObject) {
-            return this.processBinaryAsm(asm, filters);
+            const result = this.processBinaryAsm(asm, filters);
+            result.parsingTime = utils.deltaTimeNanoToMili(startTime, process.hrtime.bigint());
+            return result;
         }
 
         const getFilenameFromComment = (line: string): string | null => {
@@ -150,7 +153,7 @@ export class VcAsmParser extends AsmParser {
 
         let seenEnd = false;
 
-        const datadefLabelsUsed: string[] = [];
+        const datadefLabelsUsed = new Set<string>();
 
         const createSourceFor = (
             hasopc: boolean,
@@ -170,8 +173,7 @@ export class VcAsmParser extends AsmParser {
         const checkUsedDatadefLabels = (line: string) => {
             const labels = line.match(this.labelFind);
             if (!labels) return;
-            labels.splice(0, 1);
-            datadefLabelsUsed.push(...labels);
+            for (const label of labels.slice(1)) datadefLabelsUsed.add(label);
         };
 
         const checkBeginFunction = (line: string) => {
@@ -286,13 +288,15 @@ export class VcAsmParser extends AsmParser {
             checkUsedDatadefLabels(line);
         }
 
-        return this.resultObjectIntoArray(resultObject, filters, datadefLabelsUsed);
+        const result = this.resultObjectIntoArray(resultObject, filters, datadefLabelsUsed);
+        result.parsingTime = utils.deltaTimeNanoToMili(startTime, process.hrtime.bigint());
+        return result;
     }
 
     resultObjectIntoArray(
         obj: ResultObject,
         filters: ParseFiltersAndOutputOptions,
-        ddefLabelsUsed: string[],
+        ddefLabelsUsed: Set<string>,
     ): ParsedAsmResult {
         const collator = new Intl.Collator();
 
@@ -352,7 +356,7 @@ export class VcAsmParser extends AsmParser {
                 if (matches) {
                     if (matches[1]) {
                         currentDdef = matches[1];
-                        isUsed = !!ddefLabelsUsed.find(label => currentDdef === label);
+                        isUsed = ddefLabelsUsed.has(currentDdef);
                     }
 
                     if (isUsed) {

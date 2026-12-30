@@ -72,10 +72,6 @@ export class AvrGcc6502Compiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         execOptions.env = {
             PATH: path.join(this.avrgccpath, 'bin') + path.delimiter + this.xapath,
         };

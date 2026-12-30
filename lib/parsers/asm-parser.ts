@@ -35,9 +35,8 @@ import {PropertyGetter} from '../properties.interfaces.js';
 import * as utils from '../utils.js';
 import {IAsmParser} from './asm-parser.interfaces.js';
 import {AsmRegex} from './asmregex.js';
-import {LabelContext, LabelProcessor} from './label-processor.js';
-import {ParsingState} from './parsing-state.js';
-import {SourceHandlerContext, SourceLineHandler} from './source-line-handler.js';
+import {FindLabelsState, ParsingState} from './parsing-state.js';
+import {SourceLineHandler} from './source-line-handler.js';
 
 function maybeAddBlank(asm: ParsedAsmResultLine[]) {
     const lastBlank = asm.length === 0 || asm[asm.length - 1].text === '';
@@ -48,18 +47,8 @@ export function truncatedLine(): ParsedAsmResultLine {
     return {text: '[truncated; too many lines]', source: null, labels: []};
 }
 
-export type ParsingContext = {
-    files: Record<number, string>;
-    source: AsmResultSource | undefined | null;
-    dontMaskFilenames: boolean;
-    prevLabel: string;
-    prevLabelIsUserFunction: boolean;
-};
-
 export class AsmParser extends AsmRegex implements IAsmParser {
     protected sourceLineHandler: SourceLineHandler;
-    protected labelProcessor: LabelProcessor;
-    protected parsingState: ParsingState;
 
     protected maxAsmLines: number;
     // Filtered text asm output stops at this many lines; the whole input is still read, so label usage and the file
@@ -103,55 +92,51 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected instOpcodeRe: RegExp;
     protected commentOnly: RegExp;
     protected commentOnlyNvcc: RegExp;
-    protected sourceTag: RegExp;
-    protected sourceD2Tag: RegExp;
-    protected sourceCVTag: RegExp;
-    protected source6502Dbg: RegExp;
-    protected source6502DbgEnd: RegExp;
-    protected sourceStab: RegExp;
     protected stdInLooking: RegExp;
     protected startBlock: RegExp;
     protected endBlock: RegExp;
     protected blockComments: RegExp;
 
-    private updateParsingState(line: string, context: ParsingContext) {
-        if (this.startAppBlock.test(line.trim()) || this.startAsmNesting.test(line.trim())) {
-            this.parsingState.enterCustomAssembly();
-        } else if (this.endAppBlock.test(line.trim()) || this.endAsmNesting.test(line.trim())) {
-            this.parsingState.exitCustomAssembly();
-        } else if (this.parsingState.isInCustomAssembly() && this.endOfUnit.test(line.trim())) {
-            this.parsingState.closeCustomAssembly();
+    /** How a line changes the nesting of inline asm blocks: 1 if it starts one, -1 if it ends one, otherwise 0. */
+    private customAssemblyDepthChange(trimmedLine: string): number {
+        if (this.startAppBlock.test(trimmedLine) || this.startAsmNesting.test(trimmedLine)) return 1;
+        if (this.endAppBlock.test(trimmedLine) || this.endAsmNesting.test(trimmedLine)) return -1;
+        return 0;
+    }
+
+    private updateParsingState(line: string, state: ParsingState) {
+        const trimmedLine = line.trim();
+        const depthChange = this.customAssemblyDepthChange(trimmedLine);
+        if (depthChange !== 0) {
+            state.customAssemblyDepth += depthChange;
+        } else if (state.inCustomAssembly && this.endOfUnit.test(trimmedLine)) {
+            state.customAssemblyDepth = 0;
         } else {
-            this.parsingState.setVLIWPacket(this.checkVLIWpacket(line, this.parsingState.inVLIWpacket));
+            state.inVLIWpacket = this.checkVLIWpacket(line, state.inVLIWpacket);
         }
 
-        this.handleSource(context, line);
-        this.handleStabs(context, line);
-        this.handle6502(context, line);
+        const {source, resetPrevLabel} = this.sourceLineHandler.processSourceLine(line, state);
+        if (source !== undefined) state.source = source;
+        if (resetPrevLabel) state.prevLabel = '';
+        if (state.source?.file === null || state.source?.mainsource) state.seenOwnSource = true;
 
-        this.parsingState.updateSource(context.source);
-
-        if (this.endBlock.test(line) || (this.parsingState.inNvccCode && /}/.test(line))) {
-            context.source = null;
-            context.prevLabel = '';
-            this.parsingState.resetToBlockEnd();
-        }
+        if (this.endBlock.test(line) || (state.inNvccCode && /}/.test(line))) state.endBlock();
     }
 
     private shouldSkipDirective(
         line: string,
         filters: ParseFiltersAndOutputOptions,
-        context: ParsingContext,
+        state: ParsingState,
         match: RegExpMatchArray | null,
     ): boolean {
-        if (this.parsingState.inNvccDef) {
-            if (this.cudaEndDef.test(line)) this.parsingState.exitNvccDef();
+        if (state.inNvccDef) {
+            if (this.cudaEndDef.test(line)) state.inNvccDef = false;
             return false;
         }
 
         if (!match && filters.directives) {
             // Check for directives only if it wasn't a label; the regexp would otherwise misinterpret labels as directives.
-            if (this.dataDefn.test(line) && context.prevLabel) {
+            if (this.dataDefn.test(line) && state.prevLabel) {
                 // We're defining data that's being used somewhere.
                 return false;
             }
@@ -159,7 +144,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             // dropping them changes what the block assembles to: `.rept 5` / `.endr` around
             // a `nop` collapses to a single `nop`. Only the source-location markers the
             // compiler interleaves in there are ours to drop.
-            if (this.parsingState.isInCustomAssembly() && !this.sourceLineHandler.isSourceLocationDirective(line)) {
+            if (state.inCustomAssembly && !this.sourceLineHandler.isSourceLocationDirective(line)) {
                 return false;
             }
             // .inst generates an opcode, so does not count as a directive, nor does an alias definition that's used.
@@ -178,12 +163,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
     private processLabelDefinition(
         line: string,
+        lineIndex: number,
         filters: ParseFiltersAndOutputOptions,
-        context: ParsingContext,
-        asmLines: string[],
-        labelsUsed: Set<string>,
-        labelDefinitions: Record<string, number>,
-        asmLength: number,
+        state: ParsingState,
     ): {match: RegExpMatchArray | null; skipLine: boolean} {
         let match = line.match(this.labelDef);
         let isSetDef = false;
@@ -195,7 +177,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         if (!match) {
             match = line.match(this.cudaBeginDef);
             if (match) {
-                this.parsingState.enterNvccDef();
+                state.inNvccDef = true;
+                state.inNvccCode = true;
             }
         }
 
@@ -206,77 +189,63 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         // It's a label definition. g-as shows local labels as eg: "1:  call  mcount". We characterize such a label
         // as "the label-matching part doesn't equal the whole line" and treat it as used. As a special case,
         // consider assignments of the form "symbol = ." to be labels.
-        if (!labelsUsed.has(match[1]) && match[0] === line && (match[2] === undefined || match[2].trim() === '.')) {
+        if (
+            !state.labelsUsed.has(match[1]) &&
+            match[0] === line &&
+            (match[2] === undefined || match[2].trim() === '.')
+        ) {
             // It's an unused label.
             if (filters.labels) {
-                context.prevLabel = '';
+                state.prevLabel = '';
                 return {match, skipLine: true};
             }
         } else {
             // A used label.
-            labelDefinitions[match[1]] = asmLength + 1;
+            state.labelDefinitions[match[1]] = state.asm.length + 1;
 
             if (isSetDef) {
                 // `.set` does not start a new function
                 return {match: null, skipLine: false};
             }
 
-            context.prevLabel = match[1];
+            state.prevLabel = match[1];
 
-            if (!this.parsingState.inNvccDef && !this.parsingState.inNvccCode && filters.libraryCode) {
-                context.prevLabelIsUserFunction = this.isUserFunctionByLookingAhead(
-                    context,
-                    asmLines,
-                    this.parsingState.getCurrentLineIndex(),
-                );
+            if (!state.inNvccCode && filters.libraryCode) {
+                state.prevLabelIsUserFunction = this.isUserFunctionByLookingAhead(state, lineIndex + 1);
             }
         }
 
         return {match, skipLine: false};
     }
 
-    private processAllLines(
-        filters: ParseFiltersAndOutputOptions,
-        context: ParsingContext,
-        asmLines: string[],
-        labelsUsed: Set<string>,
-    ): {asm: ParsedAsmResultLine[]; labelDefinitions: Record<string, number>} {
-        const asm: ParsedAsmResultLine[] = [];
-        const labelDefinitions: Record<string, number> = {};
-        for (let line of this.parsingState) {
+    private processAllLines(filters: ParseFiltersAndOutputOptions, state: ParsingState) {
+        const {asm} = state;
+        for (const [lineIndex, originalLine] of state.asmLines.entries()) {
+            let line = originalLine;
             if (line.trim() === '') {
                 maybeAddBlank(asm);
                 continue;
             }
 
-            this.updateParsingState(line, context);
+            this.updateParsingState(line, state);
 
-            if (this.shouldSkipLibraryCode(filters, context, asm, labelDefinitions)) {
+            if (this.shouldSkipLibraryCode(filters, state)) {
                 continue;
             }
 
-            if (this.shouldSkipCommentOnlyLine(filters, line)) {
+            if (this.shouldSkipCommentOnlyLine(filters, line, state)) {
                 continue;
             }
 
-            if (this.parsingState.isInCustomAssembly()) line = this.fixLabelIndentation(line);
+            if (state.inCustomAssembly) line = this.fixLabelIndentation(line);
             else line = this.fixLocalLabelIndentation(line);
 
-            const labelResult = this.processLabelDefinition(
-                line,
-                filters,
-                context,
-                asmLines,
-                labelsUsed,
-                labelDefinitions,
-                asm.length,
-            );
-            const match = labelResult.match;
-            if (labelResult.skipLine) {
+            const {match, skipLine} = this.processLabelDefinition(line, lineIndex, filters, state);
+            if (skipLine) {
                 continue;
             }
 
-            if (this.shouldSkipDirective(line, filters, context, match)) {
+            if (this.shouldSkipDirective(line, filters, state, match)) {
                 continue;
             }
 
@@ -291,78 +260,55 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
             asm.push({
                 text: text,
-                source: this.hasOpcode(line, this.parsingState.inNvccCode, this.parsingState.inVLIWpacket)
-                    ? context.source || null
-                    : null,
+                source: this.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) ? state.source : null,
                 labels: labelsInLine,
             });
         }
-
-        return {asm, labelDefinitions};
     }
 
-    private shouldSkipCommentOnlyLine(filters: ParseFiltersAndOutputOptions, line: string): boolean {
-        if (this.labelDef.test(line)) {
-            return false;
-        }
-        return Boolean(
-            filters.commentOnly &&
-                ((this.commentOnly.test(line) && !this.parsingState.inNvccCode) ||
-                    (this.commentOnlyNvcc.test(line) && this.parsingState.inNvccCode)),
-        );
-    }
-
-    private shouldSkipLibraryCode(
+    private shouldSkipCommentOnlyLine(
         filters: ParseFiltersAndOutputOptions,
-        context: ParsingContext,
-        asm: ParsedAsmResultLine[],
-        labelDefinitions: Record<string, number>,
+        line: string,
+        state: ParsingState,
     ): boolean {
-        // Only filter library code if user enabled it AND we're not currently in a user function
-        const doLibraryFilterCheck = filters.libraryCode && !context.prevLabelIsUserFunction;
+        if (!filters.commentOnly || this.labelDef.test(line)) return false;
+        return state.inNvccCode ? this.commentOnlyNvcc.test(line) : this.commentOnly.test(line);
+    }
 
-        // Don't skip if any of these conditions indicate this is user code or filtering is disabled
-        if (
-            !doLibraryFilterCheck || // Library filtering disabled or we're in user function
-            this.parsingState.lastOwnSource || // We recently processed user source code
-            !context.source || // No source information available
-            context.source.file === null || // Main source file (user code)
-            context.source.mainsource // Explicitly marked as main source
-        ) {
+    private shouldSkipLibraryCode(filters: ParseFiltersAndOutputOptions, state: ParsingState): boolean {
+        if (!filters.libraryCode || state.prevLabelIsUserFunction || state.seenOwnSource || !state.source) {
             // We're in user code, so future labels might need removal if we transition to library code
-            this.parsingState.setMayRemovePreviousLabel(true);
+            state.mayRemovePreviousLabel = true;
             return false;
         }
 
         // We're in library code that should be filtered. Handle "orphaned labels" that precede filtered code.
         // When we start filtering library code, we might have just output a label that will now be orphaned.
-        if (this.parsingState.shouldRemovePreviousLabel() && asm.length > 0) {
-            const lastLine = asm[asm.length - 1];
+        if (state.mayRemovePreviousLabel && state.asm.length > 0) {
+            const lastLine = state.asm[state.asm.length - 1];
             const labelDef = lastLine.text ? lastLine.text.match(this.labelDef) : null;
 
             if (labelDef) {
                 // Last line was a label - it's now orphaned, so remove it retroactively
-                asm.pop();
-                this.parsingState.setKeepInlineCode(false);
-                delete labelDefinitions[labelDef[1]];
+                state.asm.pop();
+                state.keepInlineCode = false;
+                delete state.labelDefinitions[labelDef[1]];
             } else {
                 // Last line wasn't a label - there's user code mixed in, so keep showing library code
-                this.parsingState.setKeepInlineCode(true);
+                state.keepInlineCode = true;
             }
             // Don't try to remove labels again until we transition back to user code
-            this.parsingState.setMayRemovePreviousLabel(false);
+            state.mayRemovePreviousLabel = false;
         }
 
         // Skip this line unless we determined there's user code mixed in (keepInlineCode=true)
-        return !this.parsingState.shouldKeepInlineCode();
+        return !state.keepInlineCode;
     }
 
     constructor(compilerProps?: PropertyGetter) {
         super();
 
         this.sourceLineHandler = new SourceLineHandler();
-        this.labelProcessor = new LabelProcessor();
-        this.parsingState = new ParsingState({}, null, '', false, false, []);
 
         this.labelFindNonMips = /[.A-Z_a-z][\w$.]*|"[.A-Z_a-z][\w$.]*"/g;
         // MIPS labels can start with a $ sign, but other assemblers use $ to mean literal.
@@ -434,7 +380,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
         // labelRe is made very greedy as it's also used with demangled objdump output (eg. it can have c++ template with <>).
         this.labelRe = /^([\da-f]+)\s+<(.+)>:$/;
-        this.destRe = /\s([\da-f]+)\s+<([^+>]+)(\+0x[\da-f]+)?>$/;
+        this.destRe = /\s(?:0x)?([\da-f]+)\s+<(.+?)(\+0x[\da-f]+)?>$/;
         this.commentRe = /[#;]/;
         this.instOpcodeRe = /(\.inst\.?\w?)\s*(.*)/;
 
@@ -443,12 +389,6 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         // - starts with ';;' and the first non-whitespace before end of line is not #
         this.commentOnly = /^\s*(((#|@|\/\/).*)|(\/\*.*\*\/)|(;\s*)|(;[^;].*)|(;;\s*[^\s#].*))$/;
         this.commentOnlyNvcc = /^\s*(((#|;|\/\/).*)|(\/\*.*\*\/))$/;
-        this.sourceTag = /^\s*\.loc\s+(\d+)\s+(\d+)\s+(.*)/;
-        this.sourceD2Tag = /^\s*\.d2line\s+(\d+),?\s*(\d*).*/;
-        this.sourceCVTag = /^\s*\.cv_loc\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+).*/;
-        this.source6502Dbg = /^\s*\.dbg\s+line,\s*"([^"]+)",\s*(\d+)/;
-        this.source6502DbgEnd = /^\s*\.dbg\s+line[^,]/;
-        this.sourceStab = /^\s*\.stabn\s+(\d+),0,(\d+),.*/;
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
         this.startBlock = /\.cfi_startproc\b/;
         this.endBlock = /\.(cfi_endproc|data|text|section)\b/;
@@ -493,37 +433,116 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return false;
     }
 
-    private createLabelContext(): LabelContext {
-        return {
-            hasOpcode: this.hasOpcode.bind(this),
-            checkVLIWpacket: this.checkVLIWpacket.bind(this),
-            labelDef: this.labelDef,
-            dataDefn: this.dataDefn,
-            commentRe: this.commentRe,
-            instructionRe: this.instructionRe,
-            identifierFindRe: this.identifierFindRe,
-            definesGlobal: this.definesGlobal,
-            definesWeak: this.definesWeak,
-            definesAlias: this.definesAlias,
-            definesFunction: this.definesFunction,
-            cudaBeginDef: this.cudaBeginDef,
-            startAppBlock: this.startAppBlock,
-            endAppBlock: this.endAppBlock,
-            startAsmNesting: this.startAsmNesting,
-            endAsmNesting: this.endAsmNesting,
-            mipsLabelDefinition: this.mipsLabelDefinition,
-            labelFindNonMips: this.labelFindNonMips,
-            labelFindMips: this.labelFindMips,
-            numericLocalLabelRef: this.numericLocalLabelRef,
-            startBlock: this.startBlock,
-            endBlock: this.endBlock,
-            fixLabelIndentation: this.fixLabelIndentation.bind(this),
-            fixLocalLabelIndentation: this.fixLocalLabelIndentation.bind(this),
-        };
+    private getLabelFind(asmLines: string[]): RegExp {
+        const isMips = asmLines.some(line => this.mipsLabelDefinition.test(line));
+        return isMips ? this.labelFindMips : this.labelFindNonMips;
     }
 
-    findUsedLabels(asmLines: string[], filterDirectives?: boolean): Set<string> {
-        return this.labelProcessor.findUsedLabels(asmLines, filterDirectives || false, this.createLabelContext());
+    private updateAssemblyContext(line: string, state: FindLabelsState): void {
+        const depthChange = this.customAssemblyDepthChange(line.trim());
+        if (depthChange !== 0) {
+            state.customAssemblyDepth += depthChange;
+        } else if (this.startBlock.test(line)) {
+            state.inFunction = true;
+        } else if (this.endBlock.test(line)) {
+            state.inFunction = false;
+            state.currentLabelSet = [];
+        } else if (this.cudaBeginDef.test(line)) {
+            state.inNvccCode = true;
+        } else {
+            state.inVLIWpacket = this.checkVLIWpacket(line, state.inVLIWpacket);
+        }
+    }
+
+    private preprocessLine(originalLine: string, state: FindLabelsState): string {
+        return state.customAssemblyDepth > 0
+            ? this.fixLabelIndentation(originalLine)
+            : this.fixLocalLabelIndentation(originalLine);
+    }
+
+    private updateLabelGroup(line: string, state: FindLabelsState): void {
+        const match = line.match(this.labelDef);
+        if (match) {
+            state.enterLabelGroup(match[1]);
+        } else if (state.inLabelGroup) state.exitLabelGroup();
+    }
+
+    private processGlobalWeakDefinitions(line: string, state: FindLabelsState): void {
+        const match = line.match(this.definesGlobal) ?? line.match(this.definesWeak) ?? line.match(this.cudaBeginDef);
+        if (match) state.labelsUsed.add(match[1]);
+
+        const definesAlias = line.match(this.definesAlias);
+        if (definesAlias) state.definingAlias = definesAlias[1];
+    }
+
+    private processLabelUsages(
+        line: string,
+        state: FindLabelsState,
+        filterDirectives: boolean,
+        labelFind: RegExp,
+    ): void {
+        const definesFunction = line.match(this.definesFunction);
+        if (!definesFunction && (!line || line[0] === '.')) return;
+
+        const match = this.findLabelsInLine(line, labelFind);
+        if (match.length === 0) return;
+
+        const isDataDefinition = this.dataDefn.test(line);
+        if (
+            !filterDirectives ||
+            definesFunction ||
+            this.hasOpcode(line, state.inNvccCode, state.inVLIWpacket) ||
+            (isDataDefinition && state.inFunction)
+        ) {
+            for (const label of match) state.labelsUsed.add(label);
+        } else if (isDataDefinition) {
+            for (const currentLabel of state.currentLabelSet) {
+                for (const label of match) state.markWeak(currentLabel, label);
+            }
+        }
+    }
+
+    /**
+     * Names of the labels this line refers to. A GNU as numeric local label is defined as `1:` and
+     * referred to as `1f` or `1b`, which the label finders do not match because they only accept
+     * names starting with a letter, a dot or an underscore. Those references name the label `1`.
+     */
+    private findLabelsInLine(line: string, labelFind: RegExp): string[] {
+        const labels = line.match(labelFind) ?? [];
+        const localRefs = line.match(this.numericLocalLabelRef);
+        if (!localRefs) return labels;
+        return [...labels, ...localRefs.map(ref => ref.slice(0, -1))];
+    }
+
+    private resolveWeakUsages(state: FindLabelsState): void {
+        const recurseMarkUsed = (label: string) => {
+            state.labelsUsed.add(label);
+            const usages = state.weakUsages.get(label);
+            if (!usages) return;
+            for (const nowUsed of usages) {
+                if (!state.labelsUsed.has(nowUsed)) recurseMarkUsed(nowUsed);
+            }
+        };
+
+        // Create a snapshot of labelsUsed to avoid processing labels added during recursion
+        for (const label of new Set(state.labelsUsed)) recurseMarkUsed(label);
+    }
+
+    findUsedLabels(asmLines: string[], filterDirectives = false): Set<string> {
+        const state = new FindLabelsState();
+        const labelFind = this.getLabelFind(asmLines);
+
+        for (const originalLine of asmLines) {
+            this.updateAssemblyContext(originalLine, state);
+            const line = this.preprocessLine(originalLine, state);
+
+            this.updateLabelGroup(line, state);
+            this.processGlobalWeakDefinitions(line, state);
+            this.processLabelUsages(line, state, filterDirectives, labelFind);
+        }
+
+        this.resolveWeakUsages(state);
+        return state.labelsUsed;
     }
 
     parseFiles(asmLines: string[]) {
@@ -548,69 +567,55 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     }
 
     removeLabelsWithoutDefinition(asm: ParsedAsmResultLine[], labelDefinitions: Record<string, number>) {
-        this.labelProcessor.removeLabelsWithoutDefinition(asm, labelDefinitions);
+        for (const obj of asm) {
+            if (obj.labels) {
+                obj.labels = obj.labels.filter(label => labelDefinitions[label.target || label.name]);
+            }
+        }
     }
 
     getUsedLabelsInLine(line: string): AsmResultLabel[] {
-        return this.labelProcessor.getUsedLabelsInLine(line, this.createLabelContext());
+        const labelsInLine: AsmResultLabel[] = [];
+
+        // Strip any comments
+        const instruction = line.split(this.commentRe, 1)[0];
+
+        // Remove the instruction
+        const params = instruction.replace(this.instructionRe, '');
+
+        const removedCol = instruction.length - params.length + 1;
+        params.replace(this.identifierFindRe, (symbol, target, index) => {
+            const startCol = removedCol + index;
+            const label: AsmResultLabel = {
+                name: symbol,
+                range: {
+                    startCol: startCol,
+                    endCol: startCol + symbol.length,
+                },
+            };
+            if (target !== symbol) label.target = target;
+            labelsInLine.push(label);
+            return symbol;
+        });
+
+        return labelsInLine;
     }
 
-    protected isUserFunctionByLookingAhead(context: ParsingContext, asmLines: string[], idxFrom: number): boolean {
-        const funcContext: ParsingContext = {
-            files: context.files,
-            source: undefined,
-            dontMaskFilenames: true,
-            prevLabelIsUserFunction: false,
-            prevLabel: '',
-        };
-
-        for (let idx = idxFrom; idx < asmLines.length; idx++) {
+    protected isUserFunctionByLookingAhead({asmLines, files}: ParsingState, startIndex: number): boolean {
+        for (let idx = startIndex; idx < asmLines.length; idx++) {
             const line = asmLines[idx];
+            if (this.endBlock.test(line)) return false;
 
-            const endprocMatch = line.match(this.endBlock);
-            if (endprocMatch) return false;
-
-            this.handleSource(funcContext, line);
-            this.handleStabs(funcContext, line);
-            this.handle6502(funcContext, line);
-
-            if (funcContext.source?.mainsource) return true;
+            const {source} = this.sourceLineHandler.processSourceLine(line, {files, dontMaskFilenames: true});
+            if (this.marksUserFunction(source)) return true;
         }
 
         return false;
     }
 
-    protected handleSource(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
-        if (result.source !== undefined) context.source = result.source;
-        if (result.resetPrevLabel) context.prevLabel = '';
-    }
-
-    protected handleStabs(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
-        if (result.source !== undefined) context.source = result.source;
-        if (result.resetPrevLabel) context.prevLabel = '';
-    }
-
-    protected handle6502(context: ParsingContext, line: string) {
-        const sourceContext: SourceHandlerContext = {
-            files: context.files,
-            dontMaskFilenames: context.dontMaskFilenames,
-        };
-
-        const result = this.sourceLineHandler.processSourceLine(line, sourceContext);
-        if (result.source !== undefined) context.source = result.source;
-        if (result.resetPrevLabel) context.prevLabel = '';
+    // Whether a line from this source, seen when looking ahead, makes the whole function the user's
+    protected marksUserFunction(source: AsmResultSource | undefined | null): boolean {
+        return !!source?.mainsource;
     }
 
     processAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
@@ -630,18 +635,10 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         const labelsUsed = this.findUsedLabels(asmLines, filters.directives);
 
         const files = this.parseFiles(asmLines);
-        this.parsingState = new ParsingState(files, null, '', false, filters.dontMaskFilenames || false, asmLines);
+        const state = new ParsingState(asmLines, labelsUsed, files, filters.dontMaskFilenames || false);
+        this.processAllLines(filters, state);
 
-        const context: ParsingContext = {
-            files: files,
-            source: null,
-            prevLabel: '',
-            prevLabelIsUserFunction: false,
-            dontMaskFilenames: filters.dontMaskFilenames || false,
-        };
-
-        const {asm, labelDefinitions} = this.processAllLines(filters, context, asmLines, labelsUsed);
-
+        const {asm, labelDefinitions} = state;
         this.removeLabelsWithoutDefinition(asm, labelDefinitions);
 
         const endTime = process.hrtime.bigint();
@@ -668,11 +665,32 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         return !this.binaryHideFuncRe.test(func);
     }
 
-    // The temp dir matcher only knows forward slashes, but a Windows build records e.g. C:\Temp\<tempdir>\src\helper.cpp
-    private isProgramFile(file: string) {
-        const normalised = file.replaceAll('\\', '/');
-        return utils.maskRootdir(normalised) !== normalised;
+    /** The result line for a disassembled instruction, linked to the label in its operand if there is one. */
+    protected parseOpcodeLine(
+        line: string,
+        groups: Record<string, string>,
+        source: AsmResultSource | undefined | null,
+        filters: ParseFiltersAndOutputOptions,
+    ): ParsedAsmResultLine {
+        const text = ' ' + AsmRegex.filterAsmLine(groups.disasm, filters);
+        const labels: AsmResultLabel[] = [];
+        const destMatch = line.match(this.destRe);
+        if (destMatch) {
+            const name = destMatch[2];
+            const startCol = text.indexOf(name) + 1;
+            labels.push({name, range: {startCol, endCol: startCol + name.length}});
+        }
+        return {
+            opcodes: (groups.opcodes || '').split(' ').filter(Boolean),
+            address: Number.parseInt(groups.address, 16),
+            text,
+            source,
+            labels,
+        };
     }
+
+    // Called when a function ends because the next one starts at `nextFunction`, for subclasses to override
+    protected removePadding(_asm: ParsedAsmResultLine[], _nextFunction: number) {}
 
     processBinaryAsm(asmResult: string, filters: ParseFiltersAndOutputOptions): ParsedAsmResult {
         const startTime = process.hrtime.bigint();
@@ -691,7 +709,8 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         let functionLabels: string[] = [];
         let functionHasUserCode = false;
         let truncated = false;
-        const mayRemoveFunction = () => filters.libraryCode && !functionHasUserCode;
+        let filterLibraryCode = false;
+        const mayRemoveFunction = () => filterLibraryCode && !functionHasUserCode;
         const removeFunctionIfLibrary = () => {
             if (!mayRemoveFunction()) return;
             asm.splice(functionStart);
@@ -722,10 +741,11 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         }
 
         if (filters.preProcessBinaryAsmLines) asmLines = filters.preProcessBinaryAsmLines(asmLines);
+        // Library code is told apart by its line records, so a binary built without debug info (e.g. a CMake build with
+        // no build type) has nothing to tell it by: filtering would remove all of it.
+        filterLibraryCode = !!filters.libraryCode && asmLines.some(line => this.lineRe.test(line));
 
         for (const line of asmLines) {
-            const labelsInLine: AsmResultLabel[] = [];
-
             // A function that may still be removed doesn't use up the limit, otherwise a large statically linked
             // runtime would hide the user's functions behind it
             if (asm.length >= this.maxAsmLines && !mayRemoveFunction()) {
@@ -744,7 +764,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     line: Number.parseInt(match.groups.line, 10),
                     mainsource,
                 };
-                if (!functionHasUserCode && (mainsource || this.isProgramFile(file))) keepFunction();
+                if (!functionHasUserCode && (mainsource || utils.isProgramFile(file))) keepFunction();
                 continue;
             }
 
@@ -756,6 +776,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                 // labels inside a function (RISC-V keeps `.Lpcrel_hi*` in the symbol table), not new functions.
                 if (!func.startsWith('.L')) {
                     source = null;
+                    this.removePadding(asm, Number.parseInt(match[1], 16));
                     removeFunctionIfLibrary();
                     functionStart = asm.length;
                     functionLabels = [];
@@ -765,7 +786,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
                     asm.push({
                         text: func + ':',
                         source: null,
-                        labels: labelsInLine,
+                        labels: [],
                     });
                     labelDefinitions[func] = asm.length;
                     functionLabels.push(func);
@@ -779,33 +800,12 @@ export class AsmParser extends AsmRegex implements IAsmParser {
 
             // Within the user's functions, library code is code without line information: code inlined from another
             // file is still the user's, even though it doesn't belong to the main source
-            if (filters.libraryCode && !source) continue;
+            if (filterLibraryCode && !source) continue;
 
             match = line.match(this.asmOpcodeRe);
             if (match) {
                 assert(match.groups);
-                const address = Number.parseInt(match.groups.address, 16);
-                const opcodes = (match.groups.opcodes || '').split(' ').filter(x => !!x);
-                const disassembly = ' ' + AsmRegex.filterAsmLine(match.groups.disasm, filters);
-                const destMatch = line.match(this.destRe);
-                if (destMatch) {
-                    const labelName = destMatch[2];
-                    const startCol = disassembly.indexOf(labelName) + 1;
-                    labelsInLine.push({
-                        name: labelName,
-                        range: {
-                            startCol: startCol,
-                            endCol: startCol + labelName.length,
-                        },
-                    });
-                }
-                asm.push({
-                    opcodes: opcodes,
-                    address: address,
-                    text: disassembly,
-                    source: source,
-                    labels: labelsInLine,
-                });
+                asm.push(this.parseOpcodeLine(line, match.groups, source, filters));
             }
 
             match = line.match(this.relocationRe);

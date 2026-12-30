@@ -87,7 +87,7 @@ export class CompilationEnvironment {
     baseEnv: Record<string, string>;
     possibleToolchains?: CompilerOverrideOptions;
     statsNoter: IStatsNoter;
-    private logCompilerCacheAccesses: boolean;
+    private readonly logCompilerCacheAccesses: boolean;
     readonly logCompilationCacheAccesses: boolean;
     private readonly loggedCompilerInfoHashes = new Set<string>();
     private readonly compilerExecsInFlight = new Map<string, Promise<UnprocessedExecResult>>();
@@ -197,7 +197,7 @@ export class CompilationEnvironment {
         if (this.logCompilationCacheAccesses) {
             logger.info(`Compilation cache put ${key} ${this.describeCacheKey(object)}`);
         }
-        return this.cache.put(key, JSON.stringify(result), creator);
+        await this.cache.put(key, JSON.stringify(result), creator);
     }
 
     async compilerCacheGet(object: CacheableValue) {
@@ -216,7 +216,7 @@ export class CompilationEnvironment {
         if (this.logCompilerCacheAccesses) {
             logger.info(`Cache put ${JSON.stringify(object)} hash ${key}`);
         }
-        return this.compilerCache.put(key, JSON.stringify(result), creator);
+        await this.compilerCache.put(key, JSON.stringify(result), creator);
     }
 
     async cachePutWithTTL(object: CacheableValue, result: object, ttlDays: number, creator: string | undefined) {
@@ -228,12 +228,17 @@ export class CompilationEnvironment {
             return this.cache.putWithTTL(key, Buffer.from(jsonData), ttlDays, creator);
         } else {
             // Fallback to regular put for non-S3 caches
-            return this.cache.put(key, jsonData, creator);
+            await this.cache.put(key, jsonData, creator);
         }
     }
 
     hasSharedCache(): boolean {
         return this.cache.isShared;
+    }
+
+    // Where in its bucket the shared cache keeps what tempCachePutWithTTL returns a key for, such as "cache/".
+    sharedCachePrefix(): string | undefined {
+        return this.cache.sharedPrefix;
     }
 
     // Stores a value for another process to fetch and returns the key it went under, relative to
@@ -265,8 +270,8 @@ export class CompilationEnvironment {
         return filepath;
     }
 
-    async executablePut(key: string, filepath: string): Promise<void> {
-        await this.executableCache.put(key, await fs.readFile(filepath));
+    async executablePut(key: string, filepath: string): Promise<boolean> {
+        return await this.executableCache.put(key, await fs.readFile(filepath));
     }
 
     execCompilerOnce(hash: string, run: () => Promise<UnprocessedExecResult>): Promise<UnprocessedExecResult> {

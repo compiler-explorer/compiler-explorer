@@ -25,7 +25,7 @@
 import path from 'node:path';
 
 import {CompilationResult, ExecutionOptions} from '../../types/compilation/compilation.interfaces.js';
-import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+import {PerfEventOptionName, UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
 import {ArtifactType} from '../../types/tool.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
@@ -47,16 +47,18 @@ export type PerfSettings = {
     counters: PerfCounter[];
     countersPeriodNs: number;
     countersTimeoutMs: number;
-    // Where the counting perf finds the tracepoint files it reads, instead of tracefs; empty for tracefs itself.
-    tracefsPath: string;
     // The event the samples are taken on, as perf names it: `cycles`, or a timer such as `cpu-clock`.
     sampledEvent: string;
+    // The events a request may ask for in its place. sampledEvent is always one of them.
+    sampledEvents: string[];
 };
 
 /** How to record benchmarks with perf on this host, or nothing if it doesn't. */
 export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefined {
     const recordPath = ceProps<string>('perfPath', '');
     if (!recordPath) return undefined;
+    const sampledEvent = ceProps('perfSampledEvent', 'cycles');
+    const offered = ceProps<string>('perfSampledEvents', '').split(':');
     return {
         recordPath,
         annotatePath: ceProps<string>('perfAnnotatePath', '/usr/bin/perf'),
@@ -64,9 +66,22 @@ export function getPerfSettings(ceProps: PropertyGetter): PerfSettings | undefin
         counters: getPerfCounters(ceProps),
         countersPeriodNs: ceProps<number>('perfCountersPeriodNs', 1000000),
         countersTimeoutMs: ceProps<number>('perfCountersTimeoutMs', 2000),
-        tracefsPath: ceProps<string>('perfTracefsPath', ''),
-        sampledEvent: ceProps('perfSampledEvent', 'cycles'),
+        sampledEvent,
+        sampledEvents: [...new Set([sampledEvent, ...offered.filter(event => event !== '')])],
     };
+}
+
+/**
+ * The settings for one run, whose request may name the event to sample on in the benchmark tool's options. A request
+ * that names none gets the host's own event. The event used is always one from the host's list, so nothing from the
+ * request reaches perf's command line. Returns nothing if the request names an event this host doesn't offer, or
+ * names more than one.
+ */
+export function perfSettingsForRun(perf: PerfSettings, toolOptions: unknown): PerfSettings | undefined {
+    const asked = Array.isArray(toolOptions) ? toolOptions.filter(option => option?.name === PerfEventOptionName) : [];
+    if (asked.length === 0) return perf;
+    const sampledEvent = asked.length === 1 ? perf.sampledEvents.find(event => event === asked[0].value) : undefined;
+    return sampledEvent === undefined ? undefined : {...perf, sampledEvent};
 }
 
 /**
@@ -93,11 +108,6 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         path.join(homeDir, PerfDataFilename),
         '--',
     ];
-    if (perf.tracefsPath && perf.counters.length > 0) {
-        // Only the counting perf, which runs first, opens a tracepoint, and it finds tracefs through TRACEFS_PATH.
-        execOptions.wrapperArgs = [`TRACEFS_PATH=${perf.tracefsPath}`, perf.recordPath, ...execOptions.wrapperArgs];
-        execOptions.wrapper = '/usr/bin/env';
-    }
     const totalMs = execOptions.timeoutMs;
     if (!totalMs) return perf.annotateTimeoutMs;
     const annotateMs = Math.max(1, Math.floor(Math.min(perf.annotateTimeoutMs, totalMs / 2)));

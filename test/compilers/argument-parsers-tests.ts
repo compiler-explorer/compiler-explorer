@@ -29,6 +29,8 @@ import {
     BaseParser,
     ClangParser,
     GCCParser,
+    GHCParser,
+    GlslangParser,
     GnuCobolParser,
     ICCParser,
     PascalParser,
@@ -101,6 +103,14 @@ describe('option parser', () => {
         const parser = new BaseParser(compiler);
         await expect(parser.getOptions('')).resolves.toEqual({});
     });
+    it('reads help from a compiler that prints it and then fails', async () => {
+        const parser = new GlslangParser(makeCompiler('--foo\n', '--bar\n', 1));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['--foo', '--bar']);
+    });
+    it('ignores stderr for a compiler whose help is only on stdout', async () => {
+        const parser = new GHCParser(makeCompiler('    -foo\n', '    -bar\n'));
+        expect(Object.keys(await parser.getOptions(''))).toEqual(['-foo']);
+    });
 });
 
 describe('gcc parser', () => {
@@ -125,6 +135,23 @@ describe('gcc parser', () => {
         const parser = new GCCParser(compiler);
         const result = await parser.parse();
         expect(result.compiler.options).toEqual('-fdiagnostics-color=always');
+    });
+    it('should prefer general help descriptions regardless of completion order', async () => {
+        const compiler = makeCompiler();
+        compiler.execCompilerCached = async (_exe: string, args: string[]) => {
+            const helpArg = args[args.length - 1];
+            await new Promise(resolve => setTimeout(resolve, helpArg === '--help' ? 0 : 10));
+            return {
+                code: 0,
+                stdout: `  -v  Description from ${helpArg}`,
+                stderr: '',
+            };
+        };
+
+        const parser = new GCCParser(compiler);
+        await parser.parse();
+
+        expect(compiler.possibleArguments.possibleArguments['-v'].description).toBe('Description from --help');
     });
 });
 
@@ -202,6 +229,32 @@ describe('popular compiler arguments', () => {
 });
 
 describe('VC argument parser', () => {
+    it('should suggest optimization options in the order the help lists them', async () => {
+        const compiler = makeCompiler(
+            [
+                '                              -OPTIMIZATION-',
+                '',
+                '/O1 maximum optimizations (favor space) /O2 maximum optimizations (favor speed)',
+                '/Ob<n> inline expansion (default n=0)   /Od disable optimizations (default)',
+                '/Og enable global optimization          /Oi[-] enable intrinsic functions',
+                '/Os favor code space                    /Ot favor code speed',
+                '/Ox optimizations (favor speed)         /Oy[-] enable frame pointer omission',
+                '/favor:<blend|ATOM> select processor to optimize for, one of:',
+                '    blend - a combination of optimizations for several different x86 processors',
+                '/std:<c++14|c++17|c++20|c++latest> C++ standard version',
+                '/GL[-] enable whole program optimization',
+            ].join('\n'),
+        );
+        const result = await new VCParser(compiler).parse();
+        expect(Object.keys(result.possibleArguments.getPopularArguments())).toEqual([
+            '/O1',
+            '/O2',
+            '/Od',
+            '/Og',
+            '/Ox',
+        ]);
+    });
+
     it('Should extract stdversions', () => {
         const lines = [
             '   /helloWorld',

@@ -25,22 +25,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
-import {ToolInfo} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class ClangTidyTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'clang-tidy-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     override getToolExe(compilationInfo: CompilationInfo): string {
@@ -64,10 +57,7 @@ export class ClangTidyTool extends BaseTool {
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
         const sourcefile = inputFilepath;
-        const options = compilationInfo.options;
         const dir = path.dirname(sourcefile);
-        const includeflags = super.getIncludeArguments(compilationInfo.libraries, supportedLibraries || {}, dir);
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, supportedLibraries || {});
 
         let source = '';
         args = args || [];
@@ -82,18 +72,13 @@ export class ClangTidyTool extends BaseTool {
         // wins, and the compiler's configuration (e.g. a cross clang's own toolchain) and the user's options must
         // override them.
         const compileFlags = this.replacePathsIfNeededForSandbox(
-            [
-                ...this.tool.options,
-                ...splitArguments(compilationInfo.compiler.options),
-                ...includeflags,
-                ...libOptions,
-                ...options.filter(option => option !== sourcefile),
-            ],
+            [...this.tool.options, ...this.getCompileFlags(compilationInfo, sourcefile, supportedLibraries)],
             dir,
         );
 
         // TODO: do we want compile_flags.txt rather than prefixing everything with -extra-arg=
         await fs.writeFile(path.join(dir, 'compile_flags.txt'), compileFlags.join('\n'));
+        await this.writeDefaultConfig(dir);
         const result = await super.runTool(compilationInfo, sourcefile, args);
         result.sourcechanged = false;
 
@@ -107,5 +92,16 @@ export class ClangTidyTool extends BaseTool {
         }
 
         return result;
+    }
+
+    // From LLVM 22, clang-tidy enables no checks by default and fails when none are given. This file brings back the
+    // checks it used to enable: a user's -checks adds to them and a --config replaces them, as it always did. A
+    // .clang-tidy that came with the user's files is theirs, and is kept.
+    private async writeDefaultConfig(dir: string) {
+        try {
+            await fs.writeFile(path.join(dir, '.clang-tidy'), "Checks: 'clang-analyzer-*'\n", {flag: 'wx'});
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        }
     }
 }

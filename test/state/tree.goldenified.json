@@ -197,7 +197,7 @@
                   "type": "component",
                   "componentName": "output",
                   "componentState": {
-                    "compiler": 2,
+                    "compiler": 1,
                     "wrap": false,
                     "fontScale": 14
                   },

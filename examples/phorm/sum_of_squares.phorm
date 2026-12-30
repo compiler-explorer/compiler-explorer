@@ -1,0 +1,7 @@
+export function sum_of_squares(int* values, int count) -> int {
+    int sum = 0;
+    for 0..count : i {
+        sum += values[i] * values[i];
+    }
+    return sum;
+}

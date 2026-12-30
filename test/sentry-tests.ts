@@ -25,7 +25,13 @@
 import {defaultStackParser, type ErrorEvent, type StackFrame} from '@sentry/browser';
 import {describe, expect, it} from 'vitest';
 
-import {isFetchNetworkError, isWorkerErrorNoise, restoreRethrownFrames} from '../static/sentry-filters.js';
+import {
+    isFetchNetworkError,
+    isUnactionableFetchError,
+    isWorkerErrorNoise,
+    restoreRethrownFrames,
+} from '../static/sentry-filters.js';
+import {FetchStatusError} from '../static/services/fetch-json.js';
 
 function makeEvent(value: string | undefined, mechanismType: string | undefined): ErrorEvent {
     return {
@@ -81,6 +87,25 @@ describe('isFetchNetworkError', () => {
         expect(isFetchNetworkError(new Error('Failed to fetch'))).toBe(false);
         expect(isFetchNetworkError('Failed to fetch')).toBe(false);
         expect(isFetchNetworkError(undefined)).toBe(false);
+    });
+});
+
+describe('isUnactionableFetchError', () => {
+    it('matches fetch network errors and rate-limited responses', () => {
+        expect(isUnactionableFetchError(new TypeError('Failed to fetch (godbolt.org)'))).toBe(true);
+        expect(isUnactionableFetchError(new FetchStatusError('Failed to fetch /api/languages', 429))).toBe(true);
+    });
+
+    it('keeps other HTTP errors, which are ours to look at', () => {
+        for (const status of [404, 500, 503]) {
+            expect(isUnactionableFetchError(new FetchStatusError('Failed to fetch /api/languages', status))).toBe(
+                false,
+            );
+        }
+    });
+
+    it('keeps an error that merely mentions a 429', () => {
+        expect(isUnactionableFetchError(new Error('Failed to fetch /api/languages (status 429)'))).toBe(false);
     });
 });
 

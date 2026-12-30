@@ -22,11 +22,14 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import JSZip from 'jszip';
 import path from 'path-browserify';
 import _ from 'underscore';
 
 import {unwrap} from '../shared/assert.js';
+import {defineLazyLoader} from './lazy.js';
+
+const jsZipLoader = defineLazyLoader(() => import('jszip').then(m => m.default));
+
 import {
     type BuildSystemDescriptor,
     getBuildSystemByManifestFilename,
@@ -68,10 +71,10 @@ export class MultifileService {
     private files: Array<MultifileFile>;
     private compilerLanguageId: LanguageKey;
     private buildSystem: TreeBuildSystem;
-    private hub: Hub;
+    private readonly hub: Hub;
     private newFileId: number;
-    private alertSystem: any;
-    private validExtraFilenameExtensions: string[];
+    private readonly alertSystem: any;
+    private readonly validExtraFilenameExtensions: string[];
     private readonly defaultLangIdUnknownExt: LanguageKey;
     private readonly cmakeLangId: LanguageKey;
     private readonly cmakeMainSourceFilename: string;
@@ -92,7 +95,7 @@ export class MultifileService {
         this.files = state.files || [];
         this.newFileId = state.newFileId || 1;
 
-        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in'];
+        this.validExtraFilenameExtensions = ['.txt', '.md', '.rst', '.sh', '.cmake', '.in', '.pch'];
         this.defaultLangIdUnknownExt = 'c++';
         this.cmakeLangId = 'cmake';
         this.cmakeMainSourceFilename = 'CMakeLists.txt';
@@ -161,6 +164,7 @@ export class MultifileService {
         const zipFilename = path.basename(f.name, '.zip');
         // A loaded project is most often a CMake one, so keep looking for CMakeLists.txt when no build system is set.
         const mainSourcefilename = this.getBuildSystemDescriptor()?.manifestFilename ?? this.cmakeMainSourceFilename;
+        const JSZip = await jsZipLoader.load();
         const zip = await JSZip.loadAsync(f);
 
         zip.forEach(async (relativePath, zipEntry) => {
@@ -201,6 +205,7 @@ export class MultifileService {
     }
 
     public async saveProjectToZipfile(callback: (any) => void) {
+        const JSZip = await jsZipLoader.load();
         const zip = new JSZip();
 
         this.forEachFile((file: MultifileFile) => {
@@ -414,6 +419,22 @@ export class MultifileService {
         this.addFile(file);
     }
 
+    /** An included file keeps what its editor held when it closed; a file that was only open in it goes. */
+    public closeEditor(editorId: number) {
+        const file = this.getFileByEditorId(editorId);
+        if (!file) return;
+
+        if (!file.isIncluded) {
+            this.removeFileByFileId(file.fileId);
+            return;
+        }
+        const editor = this.hub.getEditorById(editorId);
+        file.isOpen = false;
+        file.langId = editor?.currentLanguage?.id ?? 'c++';
+        file.content = editor?.getSource() ?? '';
+        file.editorId = -1;
+    }
+
     public removeFileByFileId(fileId: number): MultifileFile | undefined {
         const file = this.getFileByFileId(fileId);
         if (file) {
@@ -468,6 +489,19 @@ export class MultifileService {
             if (file.isOpen && file.editorId > 0) {
                 callback(file);
             }
+        }
+    }
+
+    /** Whether closing these editors leaves a file without one: an included file outlives its editor, others go. */
+    public wouldLeaveFilesUnopened(closingEditorIds: number[]): boolean {
+        return this.files.some(file => !file.isOpen || (file.isIncluded && closingEditorIds.includes(file.editorId)));
+    }
+
+    /** A file open in an editor is named as its pane is, which renaming the pane changes. */
+    public takeNamesFromEditors() {
+        for (const file of this.files) {
+            const editor = this.hub.getEditorById(file.editorId);
+            if (editor) file.filename = editor.getPaneName();
         }
     }
 

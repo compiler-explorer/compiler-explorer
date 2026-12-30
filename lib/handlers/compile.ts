@@ -27,10 +27,10 @@ import type {IncomingMessage} from 'node:http';
 import path from 'node:path';
 import process from 'node:process';
 
+import {Counter, Gauge} from '@prometheus-io/client';
 import * as Sentry from '@sentry/node';
 import express from 'express';
 import Server from 'http-proxy';
-import {Counter, Gauge} from 'prom-client';
 import _ from 'underscore';
 import which from 'which';
 import {z} from 'zod';
@@ -41,20 +41,23 @@ import {
     BypassCache,
     CompilationRequestOptions,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
     UnparsedExecutionParams,
+    UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import type {ICompilerArguments, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {libraryBuildTypes, SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {AppArguments} from '../app.interfaces.js';
 import {unwrapString} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, extraUnitsCacheKey, OnWaiting, UpstreamCompile} from '../base-compiler.js';
 import type {BuildSystemDriver} from '../build-systems/index.js';
 import {cmakeBuildSystem, getBuildSystem} from '../build-systems/index.js';
 import {
@@ -65,7 +68,7 @@ import {
 } from '../compilation/compilation-request-parser.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {getCompilerTypeByKey} from '../compilers/index.js';
-import {logger} from '../logger.js';
+import {logger, quoteRequestId} from '../logger.js';
 import {ClientOptionsType} from '../options-handler.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 import {SentryCapture} from '../sentry.js';
@@ -148,7 +151,7 @@ type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: st
 export type ParsedRequest = {
     source: string;
     options: string[];
-    backendOptions: Record<string, any>;
+    backendOptions: CompilerBackendOptions;
     filters: ParseFiltersAndOutputOptions;
     bypassCache: BypassCache;
     tools: ActiveTool[];
@@ -208,6 +211,18 @@ const compilerOptionsSchema = z.object({
     produceLeanC: optionObject.nullish(),
     produceClojureMacroExp: z.boolean().nullish(),
     produceYul: optionObject.nullish(),
+    produceHandoff: z.boolean().nullish(),
+    extraUnits: z.array(z.string()).nullish(),
+    upstream: z
+        .object({
+            compiler: z.string(),
+            source: z.string(),
+            options: optionObject,
+            lang: z.string().nullish(),
+            files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
+            output: z.enum(['handoff', 'displayed']).nullish(),
+        })
+        .nullish(),
     cmakeArgs: z.string().nullish(),
     buildSystemArgs: z.string().nullish(),
     customOutputFilename: z.string().nullish(),
@@ -215,7 +230,7 @@ const compilerOptionsSchema = z.object({
     darkBackgroundColours: z.boolean().nullish(),
 } satisfies CompilerOptionsShape);
 
-export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+export function parseCompilerOptions(compilerOptions: unknown): CompilerBackendOptions {
     const input = compilerOptions ?? {};
     const result = compilerOptionsSchema.safeParse(input);
     if (!result.success) {
@@ -229,6 +244,29 @@ export function parseCompilerOptions(compilerOptions: unknown): Record<string, a
     // so reordering it would turn every cached result into a miss.
     const known = compilerOptionsSchema.shape;
     return Object.fromEntries(Object.entries(input).filter(([key]) => Object.hasOwn(known, key)));
+}
+
+const MAX_UPSTREAMS = 8;
+
+function failedResult(text: string): CompilationResult {
+    return {code: -1, timedOut: false, stdout: [], stderr: [{text}]};
+}
+
+/**
+ * A chained compile's asm, compiled with unmasked filenames, given the numbering the derived editor's panes expect: lines
+ * from the upstream's source keep their line with the name masked, as an ordinary compile's would; lines from the hand-off
+ * itself (code the upstream wrote with no source line) stay named, so no pane takes them for the upstream's lines.
+ */
+export function inUpstreamNumbering(asm: CompilationResult['asm'], upstreamFile: string): CompilationResult['asm'] {
+    if (!Array.isArray(asm)) return asm;
+    return asm.map(line => {
+        const source = line.source;
+        if (!source?.file) return line;
+        // Not every asm parser marks the main source, so go by the name.
+        if (path.basename(source.file) === upstreamFile)
+            return {...line, source: {...source, file: null, mainsource: undefined}};
+        return source.mainsource ? {...line, source: {...source, mainsource: false}} : line;
+    });
 }
 
 export class CompileHandler implements ICompileHandler {
@@ -573,7 +611,7 @@ export class CompileHandler implements ICompileHandler {
     ): ParsedRequest {
         let source: string;
         let options: string;
-        let backendOptions: Record<string, any> = {};
+        let backendOptions: CompilerBackendOptions = {};
         let filters: ParseFiltersAndOutputOptions;
         let bypassCache = BypassCache.None;
         let inputTools: LegacyCompatibleActiveTool[] = [];
@@ -597,6 +635,12 @@ export class CompileHandler implements ICompileHandler {
                 buildSystem?.getBuildPath('.'),
             );
             if (filenameError) throw new Error(filenameError);
+            const strayUnit = backendOptions.extraUnits?.find(
+                (unit: string) => !body.files?.some((file: FiledataPair) => file.filename === unit),
+            );
+            if (strayUnit !== undefined) throw new Error(`Extra unit ${strayUnit} is not one of the request's files`);
+            if (buildSystem && (backendOptions.upstream || backendOptions.extraUnits))
+                throw new Error("A project build can't take an upstream or extra units");
             filters = {...requestOptions.filters};
             inputTools = requestOptions.tools || [];
             libraries = requestOptions.libraries || [];
@@ -662,16 +706,234 @@ export class CompileHandler implements ICompileHandler {
         };
     }
 
+    /**
+     * Compiles a parsed request, first resolving the `upstream` it names, if any: the main file of that compile's
+     * hand-off is the source, and its other files follow the request's own. Or, for `output: 'displayed'`, the
+     * upstream's asm as its request shows it. The upstream is compiled as its own request
+     * asked, so it is usually a cache hit. The cache key holds the resolved text, not the upstream's request, so a newer
+     * upstream compiler can't leave the result stale, and upstreams that hand on the same text share it.
+     */
+    static async compileParsed(
+        env: CompilationEnvironment,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+        bypassCache = request.bypassCache,
+        depth = 0,
+        asUpstream?: UpstreamCompile,
+    ): Promise<CompilationResult> {
+        const {upstream, ...backendOptions} = request.backendOptions;
+        let source = request.source;
+        let filters = request.filters;
+        let upstreamFile: string | undefined;
+        if (upstream) {
+            const resolved = await CompileHandler.resolveUpstream(env, compiler, upstream, bypassCache, depth);
+            if ('code' in resolved) return resolved;
+            source = resolved.main;
+            files = [...files, ...resolved.others];
+            if (resolved.extraUnits)
+                backendOptions.extraUnits = [...(backendOptions.extraUnits ?? []), ...resolved.extraUnits];
+            upstreamFile = resolved.upstreamFile;
+            // Both the hand-off and the upstream's source look like the main source, so keep their names apart.
+            if (upstreamFile) filters = {...filters, dontMaskFilenames: true};
+        }
+        const remote = compiler.getRemote();
+        const result = remote
+            ? await CompileHandler.compileOnRemote(
+                  env,
+                  remote,
+                  compiler,
+                  {...request, source, backendOptions, filters, bypassCache},
+                  files,
+                  onWaiting,
+              )
+            : await compiler.compile(
+                  source,
+                  request.options,
+                  backendOptions,
+                  filters,
+                  bypassCache,
+                  request.tools,
+                  request.executeParameters,
+                  request.libraries,
+                  files,
+                  onWaiting,
+                  asUpstream,
+              );
+        if (!upstreamFile) return result;
+        const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
+        const renumbered = renumber(result);
+        if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
+        return renumbered;
+    }
+
+    /**
+     * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
+     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
+     */
+    private static async compileOnRemote(
+        env: CompilationEnvironment,
+        remote: Remote,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+    ): Promise<CompilationResult> {
+        const body = {
+            source: request.source,
+            lang: compiler.lang.id,
+            bypassCache: request.bypassCache,
+            files,
+            options: {
+                userArguments: request.options,
+                compilerOptions: request.backendOptions,
+                filters: request.filters,
+                tools: request.tools,
+                executeParameters: request.executeParameters,
+                libraries: request.libraries,
+            },
+        };
+        // From here this request needs no worker thread.
+        onWaiting?.();
+        const response = await fetch(`${remote.target}${remote.path}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+        });
+        if (!response.ok)
+            throw new Error(
+                `${compiler.getInfo().name}'s server answered ${response.status}: ${await response.text()}`,
+            );
+        return (await response.json()) as CompilationResult;
+    }
+
+    /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
+    compileHere(compiler: BaseCompiler, request: ParsedRequest, onWaiting?: OnWaiting) {
+        return CompileHandler.compileParsed(this.compilerEnv, compiler, request, [], onWaiting);
+    }
+
+    private static async resolveUpstream(
+        env: CompilationEnvironment,
+        downstream: BaseCompiler,
+        upstream: UpstreamRequest,
+        bypassCache: BypassCache,
+        depth: number,
+    ): Promise<
+        {main: string; others: FiledataPair[]; extraUnits?: string[]; upstreamFile?: string} | CompilationResult
+    > {
+        // Each link is a compile: one request mustn't be able to ask for any number of them.
+        if (depth >= MAX_UPSTREAMS)
+            return failedResult(`<A chain can have at most ${MAX_UPSTREAMS} compilers above the last>`);
+        const compiler = env.findCompiler(upstream.lang as LanguageKey, upstream.compiler);
+        if (!compiler || compiler.getRemote())
+            return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
+        const name = compiler.getInfo().name;
+        const displayed = upstream.output === 'displayed';
+        if (!displayed && !canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
+        let parsed: ParsedRequest;
+        try {
+            parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
+        } catch (error) {
+            return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
+        }
+        // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
+        // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
+        if (displayed) {
+            parsed.filters = {...parsed.filters, demangle: false};
+            // A hand-off editor on the same pane may have asked for one, which this has no use for.
+            delete parsed.backendOptions.produceHandoff;
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypassCache,
+                depth + 1,
+                // As an upstream, which isn't run.
+                {},
+            );
+            if (result.code !== 0) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            const asm = result.asm ?? [];
+            return {main: typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'), others: []};
+        }
+        parsed.backendOptions.produceHandoff = true;
+        const handOn = async (bypass: BypassCache) => {
+            const made: UpstreamCompile = {};
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypass,
+                depth + 1,
+                made,
+            );
+            const handoff = result.handoff;
+            // A compiler that can hand on gives one whenever it gets as far as compiling, so having none means
+            // this link or one above it failed first: pass its errors on.
+            if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
+            if (handoff.lang !== downstream.lang.id)
+                return failedResult(`<${name} hands on ${handoff.lang}, not ${downstream.lang.id}>`);
+            if (!handoff.extraUnitsDigest) return {handoff, units: []};
+            // Only a compile that made its hand-off has them: one found in the cache has them cached beside it.
+            const units: FiledataPair[] | null =
+                made.extraUnits ?? (await env.cacheGet(extraUnitsCacheKey(handoff.extraUnitsDigest)));
+            return {handoff, units};
+        };
+        let handedOn = await handOn(bypassCache);
+        // The units are cached apart from the result, so they can go first: compiling again makes them again.
+        if ('units' in handedOn && !handedOn.units) handedOn = await handOn(BypassCache.Compilation);
+        if (!('units' in handedOn)) return handedOn;
+        const {handoff, units} = handedOn;
+        if (!units) return failedResult(`<${name}'s extra units weren't kept>`);
+        const main = handoff.files.find(file => file.filename === handoff.mainFile);
+        const others = [...handoff.files.filter(file => file !== main), ...units];
+        return {
+            main: main?.contents ?? '',
+            others,
+            extraUnits: handoff.extraUnits,
+            upstreamFile: handoff.lineSources?.file,
+        };
+    }
+
     private logCompileRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver) {
         if (!this.compilerEnv.logCompilationCacheAccesses) return;
-        const {source, files, ...rest} = typeof req.body === 'object' ? req.body : {};
+        const body = typeof req.body === 'object' ? req.body : {};
+        const {source, files} = body;
         const fileSummary = Array.isArray(files) ? files.map((f: FiledataPair) => f.filename) : [];
         logger.info(
             `Compile request ${compiler.getInfo().id} build=${buildSystem?.id ?? 'none'} type=${req.get('content-type')}` +
                 ` query=${JSON.stringify(req.query)}` +
                 ` sourceLength=${(source ?? (typeof req.body === 'string' ? req.body : '')).length}` +
-                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(rest)}`,
+                ` files=${JSON.stringify(fileSummary)} body=${JSON.stringify(CompileHandler.loggableBody(body, compiler))}`,
         );
+    }
+
+    // An allowlist: any field not named here may carry what the user wrote.
+    private static loggableBody(body: any, compiler: BaseCompiler) {
+        const {options} = body;
+        if (typeof options !== 'object' || options === null) {
+            // A form request names its arguments and each filter at the top level.
+            return _.pick(body, 'compiler', 'userArguments', ...Object.keys(compiler.getDefaultFilters()));
+        }
+        const upstream = options.compilerOptions?.upstream;
+        return {
+            compiler: body.compiler,
+            options: {
+                userArguments: options.userArguments,
+                filters: options.filters,
+                libraries: options.libraries,
+                tools: Array.isArray(options.tools)
+                    ? options.tools.map((tool: LegacyCompatibleActiveTool) => _.pick(tool, 'id', 'args'))
+                    : undefined,
+                compilerOptions: upstream && {upstream: _.pick(upstream, 'compiler', 'lang')},
+            },
+        };
     }
 
     parseRequest(req: express.Request, compiler: BaseCompiler, buildSystem?: BuildSystemDriver): ParsedRequest {
@@ -682,34 +944,50 @@ export class CompileHandler implements ICompileHandler {
         return CompileHandler.parseRequestReusable(isJson, query, body, compiler, buildSystem);
     }
 
-    handlePopularArguments(req: express.Request, res: express.Response) {
+    handlePopularArguments(req: express.Request, res: express.Response, next: express.NextFunction) {
+        this.sendPossibleArguments(req, res, next, (args, usedOptions) => args.getPopularArguments(usedOptions));
+    }
+
+    handleOptimizationArguments(req: express.Request, res: express.Response, next: express.NextFunction) {
+        this.sendPossibleArguments(req, res, next, (args, usedOptions) => args.getOptimizationArguments(usedOptions));
+    }
+
+    private sendPossibleArguments(
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction,
+        getArguments: (args: ICompilerArguments, usedOptions: string[]) => PossibleArguments,
+    ) {
         const compiler = this.compilerFor(req);
         if (!compiler) {
             res.sendStatus(404);
             return;
         }
-        res.send(compiler.possibleArguments.getPopularArguments(this.getUsedOptions(req)));
-    }
-
-    handleOptimizationArguments(req: express.Request, res: express.Response) {
-        const compiler = this.compilerFor(req);
-        if (!compiler) {
-            res.sendStatus(404);
+        let usedOptions: string[];
+        try {
+            usedOptions = this.getUsedOptions(req);
+        } catch (error) {
+            this.handleApiError(error, res, next);
             return;
         }
-        res.send(compiler.possibleArguments.getOptimizationArguments(this.getUsedOptions(req)));
+        res.send(getArguments(compiler.possibleArguments, usedOptions));
     }
 
-    getUsedOptions(req: express.Request) {
-        if (req.body) {
-            const data = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-
-            if (data.presplit) {
-                return data.usedOptions;
+    getUsedOptions(req: express.Request): string[] {
+        if (!req.body) return [];
+        const data = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        if (data.presplit) {
+            const usedOptions = data.usedOptions ?? [];
+            if (!Array.isArray(usedOptions) || !usedOptions.every(option => typeof option === 'string')) {
+                throw new Error('usedOptions must be an array of strings when presplit is set');
             }
-            return splitArguments(data.usedOptions);
+            return usedOptions;
         }
-        return false;
+        const usedOptions = data.usedOptions ?? '';
+        if (typeof usedOptions !== 'string') {
+            throw new Error('usedOptions must be a string');
+        }
+        return splitArguments(usedOptions);
     }
 
     handleApiError(error: any, res: express.Response, next: express.NextFunction) {
@@ -826,7 +1104,7 @@ export class CompileHandler implements ICompileHandler {
         this.logCompileRequest(req, compiler, buildSystem);
 
         try {
-            if (req.body.files === undefined) throw new Error('Missing files property');
+            if (req.body?.files === undefined) throw new Error('Missing files property');
 
             if (buildSystem.id === 'cmake') this.cmakeCounter.inc({language: compiler.lang.id});
             this.projectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
@@ -868,7 +1146,8 @@ export class CompileHandler implements ICompileHandler {
         }
 
         const remote = compiler.getRemote();
-        if (remote) {
+        // We resolve an upstream for the remote, which can't, then send it the result.
+        if (remote && !(req.is('json') && req.body?.options?.compilerOptions?.upstream)) {
             this.proxyToRemote(req, res, next, remote.target, remote.path);
             return;
         }
@@ -883,28 +1162,29 @@ export class CompileHandler implements ICompileHandler {
             return;
         }
 
-        const {source, options, backendOptions, filters, bypassCache, tools, executeParameters, libraries} =
-            parsedRequest;
+        const {source, backendOptions} = parsedRequest;
 
         let files: FiledataPair[] = [];
-        if (req.body.files) files = req.body.files;
+        if (req.body?.files) files = req.body.files;
 
-        if (source === undefined || Object.keys(req.body).length === 0) {
+        if (source === undefined || Object.keys(req.body ?? {}).length === 0) {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        this.compileCounter.inc({language: compiler.lang.id});
-        this.compilerEnv.statsNoter.noteCompilation(
-            compiler.getInfo().id,
-            withDefaultFilters(parsedRequest, compiler),
-            files as FiledataPair[],
-            KnownBuildMethod.Compile,
-        );
+        // A remote compiler's server counts its own compiles.
+        if (!remote) {
+            this.compileCounter.inc({language: compiler.lang.id});
+            this.compilerEnv.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files as FiledataPair[],
+                KnownBuildMethod.Compile,
+            );
+        }
 
-        const work = compiler
-            .compile(source, options, backendOptions, filters, bypassCache, tools, executeParameters, libraries, files)
+        const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
-                if (result.didExecute || result.execResult?.didExecute)
+                if (!remote && (result.didExecute || result.execResult?.didExecute))
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user
@@ -930,7 +1210,7 @@ export class CompileHandler implements ICompileHandler {
                         logger.error('Error during compilation 4: ', error);
                     }
 
-                    error = `Internal Compiler Explorer error: ${error.stack || error}`;
+                    error = `${quoteRequestId('Internal Compiler Explorer error')}: ${error.stack || error}`;
                 }
                 return {
                     status: 200,

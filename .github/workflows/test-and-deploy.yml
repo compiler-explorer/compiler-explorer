@@ -2,6 +2,9 @@ name: Compiler Explorer
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     # A branch in this repository is already tested by its push run; only fork PRs need the pull_request run.
@@ -13,10 +16,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+          persist-credentials: false
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Install prerequisites
@@ -47,6 +51,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Use Node.js (minimum supported, from .minimum-node-version)
         uses: actions/setup-node@v7
         with:
@@ -74,10 +79,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+          persist-credentials: false
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Build distribution
@@ -100,10 +106,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Use Node.js 22.x
+          persist-credentials: false
+      - name: Use Node.js 26.x
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
           check-latest: true
           cache: npm
       - name: Download the built distribution
@@ -127,15 +134,12 @@ jobs:
           retry npm run sentry -- releases set-commits --auto "${{ needs.build_dist.outputs.release_name }}"
           retry npm run sentry -- sourcemaps upload --release "${{ needs.build_dist.outputs.release_name }}" out/dist/static
       - name: Deploy
-        uses: jakejarvis/s3-sync-action@master
-        with:
-          args: --acl public-read --follow-symlinks
+        run: aws s3 sync out/dist-bin "s3://compiler-explorer/dist/gh/${BRANCH}" --acl public-read --follow-symlinks --no-progress
         env:
-          AWS_S3_BUCKET: compiler-explorer
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          SOURCE_DIR: out/dist-bin
-          DEST_DIR: dist/gh/${{ needs.build_dist.outputs.branch }}
+          AWS_DEFAULT_REGION: us-east-1
+          BRANCH: ${{ needs.build_dist.outputs.branch }}
       - name: Tag the commit
         # May 403 on branch builds whose commit changes workflow files (GITHUB_TOKEN can't hold workflows=write): https://github.com/orgs/community/discussions/26164
         uses: actions/github-script@v9

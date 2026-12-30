@@ -36,7 +36,7 @@ export class JaktCompiler extends BaseCompiler {
         return 'jakt';
     }
 
-    generatedCodeParser = new AsmParserCpp();
+    generatedCodeParser = new AsmParserCpp(this.compileFilename);
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);

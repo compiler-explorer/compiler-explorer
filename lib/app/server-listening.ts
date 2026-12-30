@@ -25,8 +25,8 @@
 import type {Server} from 'node:http';
 import process from 'node:process';
 
+import PromClient from '@prometheus-io/client';
 import express from 'express';
-import PromClient from 'prom-client';
 import systemdSocket from 'systemd-socket';
 
 import type {AppArguments} from '../app.interfaces.js';

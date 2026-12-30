@@ -164,10 +164,9 @@ async function writeToFifo(fifo: string, bytes: number) {
     try {
         let left = bytes;
         while (left > 0) {
-            const n = Math.min(left, buffer.length);
             try {
-                fs.writeSync(fd, buffer, 0, n);
-                left -= n;
+                // macOS accepts part of a non-blocking write to a full fifo.
+                left -= fs.writeSync(fd, buffer, 0, Math.min(left, buffer.length));
             } catch (e: any) {
                 if (e.code === 'EPIPE') {
                     gotEpipe = true;

@@ -27,6 +27,7 @@ import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {parseProperties} from '../lib/properties.js';
 
 function stubRegexFrom(file: string, key: string): RegExp {
@@ -67,4 +68,19 @@ describe('Stub main detection for languages with Google Benchmark', () => {
             });
         });
     }
+});
+
+describe('Stub main', () => {
+    const compiler = Object.create(BaseCompiler.prototype) as BaseCompiler;
+    Object.assign(compiler, {stubRe: /\bmain\b/, stubText: 'int main(){}'});
+
+    it('is not added when main is split across lines with a backslash', () => {
+        for (const source of ['int ma\\\nin() {}', 'int ma\\\r\nin() {}']) {
+            expect(compiler.preProcess(source, {binary: true})).toBe(source);
+        }
+    });
+
+    it('is added when there is no main', () => {
+        expect(compiler.preProcess('int square(int x) { return x * x; }', {binary: true})).toContain('int main(){}');
+    });
 });

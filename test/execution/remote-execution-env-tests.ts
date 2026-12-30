@@ -22,7 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import * as PromClient from 'prom-client';
+import * as PromClient from '@prometheus-io/client';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {BaseExecutionTriple, ExecutionSpecialty} from '../../lib/execution/base-execution-triple.js';
@@ -32,6 +32,7 @@ import {
     remoteExecutionBusyMessage,
     remoteExecutionTimeoutMessage,
 } from '../../lib/execution/remote-execution-env.js';
+import {withRequestId} from '../../lib/logger.js';
 import {fakeProps} from '../../lib/properties.js';
 
 function tripleFor(specialty: ExecutionSpecialty): BaseExecutionTriple {
@@ -63,6 +64,15 @@ describe('Remote execution limits', () => {
     });
 });
 
+describe('Remote execution request ids', () => {
+    it('go with the message, so that the execution host logs under the same one', async () => {
+        const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
+        env.execQueue = {push: vi.fn()};
+        await withRequestId('an-id', () => env.queueRemoteExecution({}));
+        expect(env.execQueue.push.mock.calls[0][1].requestId).toEqual('an-id');
+    });
+});
+
 describe('Remote execution failure reporting', () => {
     function makeEnv(specialty: ExecutionSpecialty) {
         const env = Object.create(RemoteExecutionEnvironment.prototype) as any;
@@ -87,6 +97,14 @@ describe('Remote execution failure reporting', () => {
 
         expect(result.stderr[0].text).toEqual(remoteExecutionTimeoutMessage);
         expect(result.okToCache).toBe(false);
+    });
+
+    it('quotes the request id, if there is one', async () => {
+        failWaiterWith(new RemoteExecutionTimeoutError());
+
+        const result = await withRequestId('an-id', () => makeEnv(ExecutionSpecialty.profile).execute({} as any));
+
+        expect(result.stderr[0].text).toEqual(`${remoteExecutionTimeoutMessage} (request id an-id)`);
     });
 
     it('turns a benchmark away, queueing nothing, while the queue is full', async () => {

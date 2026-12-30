@@ -23,12 +23,12 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 
 import {capitaliseFirst} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {initPopover} from '../bootstrap-utils.js';
+import {SizedLruCache} from '../lru-cache.js';
 import {options} from '../options.js';
 import {SentryCapture} from '../sentry.js';
 import * as utils from '../utils.js';
@@ -105,7 +105,7 @@ export class ExplainView extends Pane<ExplainViewState> {
     private static optionsFetchPromise: Promise<AvailableOptions> | null = null;
 
     // Static explanation cache shared across all instances (200KB limit)
-    private static cache: LRUCache<string, ClaudeExplainResponse> | null = null;
+    private static cache: SizedLruCache<string, ClaudeExplainResponse> | null = null;
 
     // Instance variables for selected options
     private selectedAudience: string;
@@ -115,6 +115,8 @@ export class ExplainView extends Pane<ExplainViewState> {
     // Store compilation results that arrive before initialization completes
     private pendingCompilationResult: CompilationResult | null = null;
     private pendingCompilationSource = '';
+    // Counts what the pane has been asked to show, so a request that finishes after a newer one leaves it alone.
+    private explanationGeneration = 0;
 
     override initialize(state: ExplainViewState): void {
         super.initialize(state);
@@ -123,7 +125,7 @@ export class ExplainView extends Pane<ExplainViewState> {
 
         // Initialize static cache if not already done
         if (!ExplainView.cache) {
-            ExplainView.cache = new LRUCache({
+            ExplainView.cache = new SizedLruCache({
                 maxSize: 200 * 1024,
                 sizeCalculation: n => JSON.stringify(n).length,
             });
@@ -360,6 +362,9 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        // Whatever happens next replaces any explanation still being fetched.
+        this.explanationGeneration++;
+        this.hideLoading();
         if (result.code !== 0) {
             this.contentElement.text('Cannot explain: Compilation failed');
             return;
@@ -519,6 +524,7 @@ export class ExplainView extends Pane<ExplainViewState> {
             return;
         }
 
+        const generation = ++this.explanationGeneration;
         this.contentElement.empty();
         this.showLoading();
 
@@ -536,8 +542,10 @@ export class ExplainView extends Pane<ExplainViewState> {
             }
 
             const data = await this.fetchFromAPI(payload);
+            if (generation !== this.explanationGeneration) return;
             this.processExplanationResponse(data, cacheKey);
         } catch (error) {
+            if (generation !== this.explanationGeneration) return;
             this.handleFetchError(error);
         }
     }

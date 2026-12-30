@@ -36,7 +36,7 @@ interface ColouredSourcelineInfo {
 
 export class LineColouring {
     private colouredSourceLinesByEditor: ColouredSourcelineInfo[][];
-    private multifileService: MultifileService;
+    private readonly multifileService: MultifileService;
     private linesAndColourByCompiler: Record<number, Record<number, number>>;
     private linesAndColourByEditor: Record<number, Record<number, number>>;
 

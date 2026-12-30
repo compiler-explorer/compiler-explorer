@@ -24,7 +24,6 @@
 
 import {describe, expect, it} from 'vitest';
 
-import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import {
     describeArchive,
     describeRatio,
@@ -38,15 +37,18 @@ import {
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
+    offeredPerfEvent,
     parseArchivedQuickBench,
     parseBenchmarkJson,
+    perfEventLabel,
     resultsNotice,
     sameSource,
     sourceFingerprint,
     splitFamily,
     suitsLineChart,
     useLogArgAxis,
-} from '../../panes/benchmark-results.js';
+} from '../../../shared/benchmark-results.js';
+import type {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 
 const entry = (name: string, cpu: number, extra: Record<string, unknown> = {}) => ({
     name,
@@ -262,6 +264,27 @@ describe('Benchmark normalisation', () => {
         expect(looksOptimisedAway(close[0], findNoop(close))).toBe(true);
     });
 
+    it('asks perf for the chosen event only while the site offers it', () => {
+        const offered = ['cycles', 'cpu-clock'];
+        expect(offeredPerfEvent('cpu-clock', offered)).toBe('cpu-clock');
+        // The first is the host's own event, so the request names none: it is the request a pane with no picker sends.
+        expect(offeredPerfEvent('cycles', offered)).toBeUndefined();
+        expect(offeredPerfEvent('', offered)).toBeUndefined();
+        expect(offeredPerfEvent(undefined, offered)).toBeUndefined();
+        // A link saved where the event was offered, opened where it isn't.
+        expect(offeredPerfEvent('cpu-clock', [])).toBeUndefined();
+        expect(offeredPerfEvent('instructions', offered)).toBeUndefined();
+        expect(offeredPerfEvent(['cycles'], offered)).toBeUndefined();
+    });
+
+    it('names the default event and the cheaper ones in the picker', () => {
+        expect(perfEventLabel('cycles', true)).toBe('perf: cycles (default)');
+        expect(perfEventLabel('cpu-clock', false)).toBe('perf: cpu-clock (lower overhead)');
+        expect(perfEventLabel('cpu-clock', true)).toBe('perf: cpu-clock (default)');
+        expect(perfEventLabel('cycles', false)).toBe('perf: cycles');
+        expect(perfEventLabel('constructor', false)).toBe('perf: constructor');
+    });
+
     it('divides by the chosen baseline, else the first non-Noop benchmark', () => {
         expect(divisorFor(rows, 'baseline', 'B')).toMatchObject({divisor: 20, against: 'B'});
         expect(divisorFor(rows, 'baseline', 'Missing')).toMatchObject({divisor: 10, against: 'A'});
@@ -449,7 +472,7 @@ const FIXTURES: Record<string, object> = {
         ['BM_Chase/134217728', 69.5, [44201439, 7366906, 21364029, 9576978, 3683]],
     ]),
 };
-for (const reason of ['not-counted', 'unmatched', 'interleaved', 'failed']) {
+for (const reason of ['not-counted', 'no-timings', 'failed']) {
     FIXTURES[`run-${reason}`] = benchmarkJson([['BM_Sort', 18400]], {unavailable: reason});
 }
 
@@ -543,8 +566,10 @@ describe('Hardware counters in benchmark results', () => {
 
     it.each([
         ['not-counted', "No hardware counters for this run: the CPU's counters were not available."],
-        ['unmatched', "Hardware counters could not be matched to this run's benchmarks."],
-        ['interleaved', "Hardware counters can't be split between benchmarks when random interleaving is on."],
+        [
+            'no-timings',
+            'No hardware counters for this run: either it stopped early, or this Google Benchmark version does not support them.',
+        ],
         ['failed', 'Hardware counters could not be read for this run.'],
     ])('says in one note, with no cells, that a run is %s', (reason, note) => {
         const parsed = parseBenchmarkJson(fixture(`run-${reason}`))!;

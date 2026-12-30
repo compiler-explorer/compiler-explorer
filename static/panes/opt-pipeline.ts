@@ -36,7 +36,7 @@ import {OptPipelineBackendOptions, OptPipelineResults} from '../../types/compila
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {disposeDiffEditor, extendConfig} from '../monaco-config.js';
 import {SentryCapture} from '../sentry.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {CompilationOptions} from '../widgets/compilation-options.js';
 import {Toggles} from '../widgets/toggles.js';
@@ -47,6 +47,9 @@ import {MonacoPane} from './pane.js';
 const MIN_SIDEBAR_WIDTH = 100;
 
 const PANE_NAME_PREFIXES: Record<OptPipelineKind, string> = {optPipeline: '', rustMirOptPipeline: 'MIR '};
+
+// tom-select keeps its options in a plain object keyed by value, which breaks if one is called e.g. `hasOwnProperty`.
+const groupValuePrefix = 'group:';
 
 export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor, OptPipelineViewState> {
     results: OptPipelineResults = {};
@@ -118,11 +121,12 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
             plugins: ['input_autogrow'],
             sortField: 'title',
             maxOptions: 1000,
-            onChange: (e: string) => this.selectGroup(e),
+            onChange: this.onGroupPicked.bind(this),
         });
+        highlightBestMatchOnSearch(this.groupSelector);
         this.groupSelector.on('dropdown_close', () => {
             // scroll back to the selection on the next open
-            const selection = unwrap(this.groupSelector).getOption(this.state.selectedGroup);
+            const selection = unwrap(this.groupSelector).getOption(groupValuePrefix + this.state.selectedGroup);
             this.groupSelector.setActiveOption(selection);
         });
         this.clickCallback = this.onClickCallback.bind(this);
@@ -312,7 +316,9 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
         if (this.compilerInfo.compilerId !== compilerId) return;
         const output = result[`${this.kind}Output`];
-        if (output) {
+        if (!compiler[this.kind]) {
+            this.showNotSupported();
+        } else if (output) {
             if (output.error) {
                 this.editor
                     .getModel()
@@ -322,7 +328,7 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
                 this.editor.getModel()?.modified.setValue('');
             }
             this.updateResults(output.results);
-        } else if (compiler[this.kind]) {
+        } else {
             this.updateResults({});
             this.editor.getModel()?.original.setValue('<Error>');
             this.editor.getModel()?.modified.setValue('');
@@ -346,8 +352,18 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         this.updateButtons();
         this.updateEditor();
         if (compiler && !compiler[this.kind]) {
-            //this.editor.setValue('<Opt pipeline output is not supported for this compiler>');
+            this.showNotSupported();
         }
+    }
+
+    private showNotSupported(): void {
+        this.updateResults({});
+        this.editor
+            .getModel()
+            ?.original.setValue(
+                `<${PANE_NAME_PREFIXES[this.kind]}Opt pipeline output is not supported for this compiler>`,
+            );
+        this.editor.getModel()?.modified.setValue('');
     }
 
     updateGroupName() {
@@ -366,14 +382,14 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
             this.groupSelector,
             keys.length === 0
                 ? [{title: '<No groups available>', value: '<No groups available>'}]
-                : keys.map(fn => ({title: fn, value: fn})),
+                : keys.map(fn => ({title: fn, value: groupValuePrefix + fn})),
         );
         this.passesList.empty();
         if (keys.length > 0) {
-            if (selectedGroup === '' || !(selectedGroup in results)) {
+            if (selectedGroup === '' || !Object.hasOwn(results, selectedGroup)) {
                 selectedGroup = keys[0];
             }
-            this.groupSelector.setValue(selectedGroup);
+            this.groupSelector.setValue(groupValuePrefix + selectedGroup);
         } else {
             // restore this.selectedGroup, next time the compilation results aren't errors the selected group will
             // still be the same
@@ -381,9 +397,13 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
         }
     }
 
+    onGroupPicked(value: string) {
+        this.selectGroup(value.slice(groupValuePrefix.length));
+    }
+
     selectGroup(name: string) {
         this.state.selectedGroup = name;
-        if (!(name in this.results)) {
+        if (!Object.hasOwn(this.results, name)) {
             return;
         }
         const filterInconsequentialPasses = this.filters.get()['filter-inconsequential-passes'];
@@ -455,7 +475,10 @@ export class OptPipeline extends MonacoPane<monaco.editor.IStandaloneDiffEditor,
     }
 
     displayPass(i: number) {
-        if (this.state.selectedGroup in this.results && i < this.results[this.state.selectedGroup].length) {
+        if (
+            Object.hasOwn(this.results, this.state.selectedGroup) &&
+            i < this.results[this.state.selectedGroup].length
+        ) {
             this.state.selectedIndex = i;
             const pass = this.results[this.state.selectedGroup][i];
             const before = pass.before.map(x => x.text).join('\n');

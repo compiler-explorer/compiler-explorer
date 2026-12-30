@@ -39,7 +39,7 @@ export class CppFrontCompiler extends BaseCompiler {
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
 
-        this.asm = new AsmParserCpp();
+        this.asm = new AsmParserCpp(this.compileFilename);
         this.outputFilebase = 'example';
     }
 
@@ -57,6 +57,12 @@ export class CppFrontCompiler extends BaseCompiler {
 
     override getSharedLibraryLinks(libraries: SelectedLibraryVersion[]): string[] {
         return [];
+    }
+
+    // cppfront writes a #line directive, naming its input file, before each piece of the user's code. With
+    // -clean-cpp1 there are none, so nothing to map.
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromDirectives(text);
     }
 
     override getOutputFilename(dirPath: string, outputFilebase: string, key?: any): string {
