@@ -53,6 +53,7 @@ import {unrisonify} from '../shared/url-serialization.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 import {LanguageKey} from '../types/languages.interfaces.js';
 import * as BootstrapUtils from './bootstrap-utils.js';
+import {addBoxDrawingStyles} from './box-drawing.js';
 import {ComponentConfig, ComponentStateMap, GoldenLayoutConfig} from './components.interfaces.js';
 import * as Components from './components.js';
 import {createDragSource, createLayoutItem, toGoldenLayoutConfig} from './components.js';
@@ -90,6 +91,7 @@ import 'tom-select/dist/css/tom-select.bootstrap5.css';
 import './styles/fontawesome-subset.css';
 import './styles/colours.css';
 import './styles/explorer.css';
+import './styles/box-drawing.css';
 
 // Check to see if the current unload is a UI reset.
 // Forgive me the global usage here
@@ -682,6 +684,7 @@ async function start() {
     }
 
     trackDevicePixel(() => hub?.layout.eventHub.emit('resize'));
+    addBoxDrawingStyles();
 
     const root = $('#root');
 

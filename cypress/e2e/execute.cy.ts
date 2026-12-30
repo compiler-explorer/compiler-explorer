@@ -77,6 +77,31 @@ int main() { printf("hello from cypress"); return 0; }`);
         executorPane().find('.execution-stdout > div', {timeout: 15000}).should(assertWholeCells(1));
     });
 
+    it('should draw box drawing characters in program output', function () {
+        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
+        waitForEditors();
+        setMonacoEditorContent(`\
+#include <cstdio>
+int main() { printf("\\x1b[4;9m┌─┐\\x1b[0m"); return 0; }`);
+        monacoEditorTextShouldContain(compilerOutput(), 'main');
+        openExecutor();
+        executorPane()
+            .find('.execution-stdout .box-drawing', {timeout: 15000})
+            .should($cells => {
+                expect($cells).to.have.length(3);
+                const win = $cells[0].ownerDocument.defaultView!;
+                const rowHeight = $cells[0].closest('div')!.getBoundingClientRect().height;
+                for (const cell of $cells) {
+                    const drawing = win.getComputedStyle(cell, '::after');
+                    expect(drawing.content).to.equal('""');
+                    expect(drawing.backgroundImage).to.contain('linear-gradient');
+                    expect(cell.getBoundingClientRect().height, 'cell height').to.equal(rowHeight);
+                    // An inline block doesn't get the lines of the text around it.
+                    expect(win.getComputedStyle(cell).textDecorationLine).to.equal('underline line-through');
+                }
+            });
+    });
+
     it('should show non-zero exit code', function () {
         requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
         waitForEditors();

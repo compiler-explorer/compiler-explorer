@@ -171,6 +171,105 @@ describe('Output pane', () => {
             });
     });
 
+    it('draws box drawing characters over their text', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+        setMonacoEditorContent('static_assert(false, "┌─┐╭");\n');
+
+        findPane('Output')
+            .find('.content .box-drawing:not(.box-256d)', {timeout: 10_000})
+            .should($cells => {
+                const win = $cells[0].ownerDocument.defaultView!;
+                const row = $cells[0].closest('div')!;
+                const letter = win.document.createRange();
+                letter.setStart(win.document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode()!, 0);
+                letter.setEnd(letter.startContainer, 1);
+                const {width} = letter.getBoundingClientRect();
+                for (const cell of $cells) {
+                    const area = cell.getBoundingClientRect();
+                    expect(area.width, 'cell width').to.be.closeTo(width, 0.02);
+                    expect(area.height, 'cell height').to.equal(row.getBoundingClientRect().height);
+                    // Or an italic one can make its row taller in Chromium.
+                    expect(win.getComputedStyle(cell).verticalAlign).to.equal('top');
+                    const drawing = win.getComputedStyle(cell, '::after');
+                    expect(drawing.content).to.equal('""');
+                    expect(drawing.pointerEvents).to.equal('none');
+                    expect(drawing.backgroundImage).to.contain('linear-gradient');
+                    expect(Number.parseFloat(drawing.width), 'drawing width').to.be.closeTo(area.width, 0.02);
+                    expect(Number.parseFloat(drawing.height), 'drawing height').to.be.closeTo(area.height, 0.02);
+
+                    const colours = ['::first-line', '::first-letter'].map(
+                        part => win.getComputedStyle(cell, part).color,
+                    );
+                    expect(colours, 'text colours').to.include('rgba(0, 0, 0, 0)');
+                    const selected = win.getComputedStyle(cell, '::selection');
+                    expect(selected.color, 'colour of selected text').to.equal('rgba(0, 0, 0, 0)');
+                    expect(selected.backgroundColor, 'background of a selection').not.to.equal('rgba(0, 0, 0, 0)');
+                    // Selecting goes by the place of the text, which can't be seen.
+                    const text = win.document.createRange();
+                    text.selectNodeContents(cell);
+                    const {top, bottom, right} = text.getBoundingClientRect();
+                    expect((top + bottom) / 2, 'middle of the text').to.be.closeTo((area.top + area.bottom) / 2, 3);
+                    expect(right, 'right of the text').to.be.closeTo(area.right, 0.02);
+
+                    // Wider than two cells, as from a font for Chinese, in a pane that wraps lines. The drawing starts
+                    // a cell before the end of the text, on the same line.
+                    cell.style.cssText = 'letter-spacing: 10px; white-space: pre-wrap';
+                    const wideText = text.getBoundingClientRect();
+                    cell.style.cssText = '';
+                    expect(wideText.width, 'width of wide text').to.be.above(2 * area.width);
+                    expect(wideText.right, 'right of wide text').to.be.closeTo(area.right, 0.02);
+                }
+
+                const corner = win.getComputedStyle(row.querySelector('.box-256d')!, '::after');
+                expect(Number.parseFloat(corner.borderTopWidth), 'top of the rounded corner').to.be.above(0);
+                expect(Number.parseFloat(corner.borderLeftWidth), 'left of the rounded corner').to.be.above(0);
+
+                // At most this, or bold text can make its row taller, and not 0, or rows overlap when pasted.
+                const lineHeight = Number.parseFloat(win.getComputedStyle(row.firstElementChild!).lineHeight);
+                const rowHeight = row.getBoundingClientRect().height;
+                expect(lineHeight, 'line height of text').to.be.closeTo(rowHeight - 2 / win.devicePixelRatio, 0.02);
+
+                // From the start of a row to its end, as a triple click selects.
+                const selection = win.getSelection()!;
+                selection.collapse(row, 0);
+                selection.modify('extend', 'forward', 'line');
+                expect(selection.toString().trim()).to.equal(row.textContent);
+            });
+
+        findPane('Output').find('.select-all').click();
+        cy.window().should(win => {
+            expect(win.getSelection()?.toString()).to.contain('┌─┐');
+        });
+    });
+
+    // Only Chromium has a way for a test to force colours.
+    it('leaves box drawing characters to the font with forced colours', {browser: '!firefox'}, () => {
+        const forceColours = (value: string) =>
+            cy.then(() =>
+                Cypress.automation('remote:debugger:protocol', {
+                    command: 'Emulation.setEmulatedMedia',
+                    params: {features: [{name: 'forced-colors', value}]},
+                }),
+            );
+        setupAndWaitForCompilation();
+        openOutputPane();
+        setMonacoEditorContent('static_assert(false, "┌─┐╭");\n');
+        findPane('Output').find('.content .box-256d', {timeout: 10_000});
+
+        forceColours('active');
+        findPane('Output')
+            .find('.content .box-256d')
+            .then($cell => {
+                const win = $cell[0].ownerDocument.defaultView!;
+                return [win.getComputedStyle($cell[0]).display, win.getComputedStyle($cell[0], '::after').content];
+            })
+            .as('forced');
+        // Before the check, as a failure would leave it on for the next test.
+        forceColours('');
+        cy.get('@forced').should('deep.equal', ['inline', 'none']);
+    });
+
     it('scales output font size and preserves rendered output across live theme switches', () => {
         setupAndWaitForCompilation();
         openOutputPane();

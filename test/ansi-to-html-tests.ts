@@ -110,6 +110,15 @@ describe('ansi-to-html', () => {
         );
     });
 
+    it('marks up box drawing characters in text and hyperlinks', () => {
+        const filter = new Filter(filterOpts);
+        expect(filter.toHtml('\x1B[38;5;99m│<\x1B]8;;https://example.org/─\x07─\x1B]8;;\x07')).toEqual(
+            '<span style="color:#875fff"><span class="box-drawing box-2502">│</span>&lt;' +
+                '<a class="diagnostic-url" target="_blank" rel="noreferrer" href=https://example.org/%E2%94%80>' +
+                '<span class="box-drawing box-2500">─</span></a></span>',
+        );
+    });
+
     it('should properly escape hyperlinks', () => {
         const filter = new Filter(filterOpts);
         expect(

@@ -1,0 +1,116 @@
+/* The layout for box-drawing.ts, which has the drawing for each character. The names there are positions in a cell */
+/* of output, all on whole device pixels: `x` across and `y` down, `start` before `end`. A double line is two light */
+/* strokes either side of where a light line would be. */
+
+/* Firefox 120 has `round()` and `lh`, but gets differences of rounded lengths wrong. It has no `:has()`. */
+@supports (width: round(1lh, 1px)) and selector(:has(*)) {
+    pre.output-content,
+    .execution-stdoutstderr {
+        --stroke: max(round(0.07em, var(--device-pixel)), var(--device-pixel));
+        /* Added before rounding, as a whole or half number of device pixels can come out as slightly less. */
+        --tolerance: calc(var(--device-pixel) / 16);
+
+        --x-start: 0px;
+        --x-end: round(1ch, var(--device-pixel));
+        --x-light-start: round(down, (var(--x-end) - var(--stroke)) / 2 + var(--tolerance), var(--device-pixel));
+        --x-light-end: calc(var(--x-light-start) + var(--stroke));
+        --x-heavy-start: round(down, (var(--x-end) - 2 * var(--stroke)) / 2 + var(--tolerance), var(--device-pixel));
+        --x-heavy-end: calc(var(--x-heavy-start) + 2 * var(--stroke));
+        --x-double-start: calc(var(--x-light-start) - var(--stroke));
+        --x-double-end: calc(var(--x-light-end) + var(--stroke));
+        --x-eighth-1: round(1 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-2: round(2 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-3: round(3 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-4: round(4 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-5: round(5 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-6: round(6 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+        --x-eighth-7: round(7 * var(--x-end) / 8 + var(--tolerance), var(--device-pixel));
+
+        --y-start: 0px;
+        /* The line height of a drawn character is that of its row. That is a fraction of a device pixel off when */
+        /* Firefox zooms only text, and characters a little taller than their row join up. */
+        --y-end: round(up, 1lh - var(--tolerance), var(--device-pixel));
+        --y-light-start: round(down, (var(--y-end) - var(--stroke)) / 2 + var(--tolerance), var(--device-pixel));
+        --y-light-end: calc(var(--y-light-start) + var(--stroke));
+        --y-heavy-start: round(down, (var(--y-end) - 2 * var(--stroke)) / 2 + var(--tolerance), var(--device-pixel));
+        --y-heavy-end: calc(var(--y-heavy-start) + 2 * var(--stroke));
+        --y-double-start: calc(var(--y-light-start) - var(--stroke));
+        --y-double-end: calc(var(--y-light-end) + var(--stroke));
+        --y-eighth-1: round(1 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-2: round(2 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-3: round(3 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-4: round(4 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-5: round(5 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-6: round(6 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+        --y-eighth-7: round(7 * var(--y-end) / 8 + var(--tolerance), var(--device-pixel));
+    }
+
+    /* Once Chromium has drawn a character, bold or italic text can make its row a device pixel taller than the */
+    /* others, so text inside a row has a slightly smaller line height. Chromium copies that along with the text, and */
+    /* with 0, rows would overlap when pasted into a page without a doctype. */
+    :where(pre.output-content, .execution-stdoutstderr) > div > :not(.box-drawing) {
+        line-height: calc(1lh - 2 * var(--device-pixel));
+
+        .box-drawing {
+            line-height: calc(1lh + 2 * var(--device-pixel));
+        }
+    }
+
+    /* Forced colours leave only parts of a drawing, so they show the text as if there were none. */
+    @media (forced-colors: none) {
+        :where(pre.output-content, .execution-stdoutstderr) .box-drawing {
+            display: inline-block;
+            width: var(--x-end);
+            height: var(--y-end);
+            vertical-align: top;
+            /* The drawing follows the text, which puts it over a selection. Both end at the right of the cell, and */
+            /* there is room on their line for text three cells wide, as a character from another font can be wider */
+            /* than the cell. Nothing is positioned, as Chromium is slow to scroll thousands of positioned elements. */
+            text-align: right;
+            text-indent: calc(-2 * var(--x-end));
+            /* Lines under and through the text around an inline block stop at it. */
+            text-decoration: var(--underline,) var(--strike,);
+
+            /* Hides the text on the page only. Chromium copies the style of an element along with its text, but not */
+            /* that of its first line or letter. Selecting a whole row there leaves out hidden first letters at its */
+            /* ends, and in Firefox clicks miss text that is hidden as a first line. */
+            @supports (-moz-appearance: none) {
+                &::first-letter {
+                    color: transparent;
+                }
+            }
+
+            @supports not (-moz-appearance: none) {
+                &::first-line {
+                    color: transparent;
+                }
+            }
+
+            &::selection {
+                color: transparent;
+                background-color: Highlight;
+            }
+
+            &::after {
+                content: "";
+                display: inline-block;
+                vertical-align: top;
+                /* The rules for rounded corners and diagonals, which have the same specificity and come later, */
+                /* override these. */
+                width: var(--x-end);
+                height: var(--y-end);
+                margin-left: calc(-1 * var(--x-end));
+                /* Clicks go to the text underneath. */
+                pointer-events: none;
+            }
+        }
+    }
+
+    :where(pre.output-content, .execution-stdoutstderr) :is(u, a) {
+        --underline: underline;
+    }
+
+    :where(pre.output-content, .execution-stdoutstderr) strike {
+        --strike: line-through;
+    }
+}
