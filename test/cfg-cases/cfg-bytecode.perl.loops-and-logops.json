@@ -1,0 +1,841 @@
+{
+    "asm": [
+        {
+            "text": "main program:"
+        },
+        {
+            "text": "b  <@> leave[1 ref] vKP/REFC ->(end)"
+        },
+        {
+            "text": "1     <0> enter v ->2"
+        },
+        {
+            "text": "2     <;> nextstate(main 110 example.pl:17) v:{ ->3"
+        },
+        {
+            "text": "a     <@> print vK ->b"
+        },
+        {
+            "text": "3        <0> pushmark s ->4"
+        },
+        {
+            "text": "9        <1> entersub lKS ->a"
+        },
+        {
+            "text": "-           <1> ex-list lK ->9"
+        },
+        {
+            "text": "4              <0> pushmark s ->5"
+        },
+        {
+            "text": "5              <$> const[IV 1] sM ->6"
+        },
+        {
+            "text": "6              <$> const[IV 2] sM ->7"
+        },
+        {
+            "text": "7              <$> const[IV 3] sM ->8"
+        },
+        {
+            "text": "-              <1> ex-rv2cv sK/1 ->-"
+        },
+        {
+            "text": "8                 <#> gv[IV \\&main::outer] s ->9"
+        },
+        {
+            "text": "outer:"
+        },
+        {
+            "text": "2m <1> leavesub[1 ref] K/REFC,1 ->(end)"
+        },
+        {
+            "text": "-     <@> lineseq KP ->2m"
+        },
+        {
+            "text": "c        <;> nextstate(main 88 example.pl:2) v ->d"
+        },
+        {
+            "text": "e        <2> aassign[t5] vKS/COM_AGG ->f"
+        },
+        {
+            "text": "-           <1> ex-list lK ->-"
+        },
+        {
+            "text": "d              <0> padrange[$s:88,109; @l:88,109] */LVINTRO,range=2 ->e"
+        },
+        {
+            "text": "-              <1> rv2av[t4] lK/1 ->-"
+        },
+        {
+            "text": "-                 <#> gv[*_] s ->-"
+        },
+        {
+            "text": "-           <1> ex-list lKPRM* ->e"
+        },
+        {
+            "text": "-              <0> pushmark sRM*/LVINTRO ->-"
+        },
+        {
+            "text": "-              <0> padsv[$s:88,109] sRM*/LVINTRO ->-"
+        },
+        {
+            "text": "-              <0> padav[@l:88,109] lRM*/LVINTRO ->-"
+        },
+        {
+            "text": "f        <;> nextstate(main 89 example.pl:3) v ->g"
+        },
+        {
+            "text": "-        <1> null vK/1 ->l"
+        },
+        {
+            "text": "h           <|> or(other->i) vK/STMT,1 ->l"
+        },
+        {
+            "text": "g              <0> padav[@l:88,109] s/BOOL ->h"
+        },
+        {
+            "text": "k              <@> return K ->l"
+        },
+        {
+            "text": "i                 <0> pushmark s ->j"
+        },
+        {
+            "text": "j                 <$> const[IV 0] s ->k"
+        },
+        {
+            "text": "l        <;> nextstate(OUTER: main 89 example.pl:4) v:{ ->m"
+        },
+        {
+            "text": "1k       <2> leaveloop vKP/2 ->1l"
+        },
+        {
+            "text": "o           <{> enteriter(next->1h last->1k redo->p)[$i:90,98] vKS/LVINTRO ->1i"
+        },
+        {
+            "text": "-              <0> ex-pushmark s ->m"
+        },
+        {
+            "text": "-              <1> ex-list lKM ->o"
+        },
+        {
+            "text": "m                 <0> pushmark sM ->n"
+        },
+        {
+            "text": "n                 <0> padav[@l:88,109] sRM ->o"
+        },
+        {
+            "text": "-           <1> null vK/1 ->1k"
+        },
+        {
+            "text": "1j             <|> and(other->p) vK/1 ->1k"
+        },
+        {
+            "text": "1i                <0> iter s ->1j"
+        },
+        {
+            "text": "-                 <@> lineseq vKP ->-"
+        },
+        {
+            "text": "p                    <;> nextstate(main 92 example.pl:5) v:{ ->q"
+        },
+        {
+            "text": "19                   <2> leaveloop vKP/2 ->1a"
+        },
+        {
+            "text": "t                       <{> enteriter(next->16 last->19 redo->u)[$j:93,96] vKS/LVINTRO ->17"
+        },
+        {
+            "text": "-                          <0> ex-pushmark s ->q"
+        },
+        {
+            "text": "-                          <1> ex-list lK ->t"
+        },
+        {
+            "text": "q                             <0> pushmark s ->r"
+        },
+        {
+            "text": "r                             <$> const[IV 1] s ->s"
+        },
+        {
+            "text": "s                             <$> const[IV 3] s ->t"
+        },
+        {
+            "text": "-                       <1> null vK/1 ->19"
+        },
+        {
+            "text": "18                         <|> and(other->u) vK/1 ->19"
+        },
+        {
+            "text": "17                            <0> iter s ->18"
+        },
+        {
+            "text": "-                             <@> lineseq vKP ->-"
+        },
+        {
+            "text": "u                                <;> nextstate(main 95 example.pl:6) v:{ ->v"
+        },
+        {
+            "text": "-                                <1> null vK/1 ->10"
+        },
+        {
+            "text": "y                                   <|> and(other->z) vK/STMT,1 ->10"
+        },
+        {
+            "text": "x                                      <2> eq sK/2 ->y"
+        },
+        {
+            "text": "v                                         <0> padsv[$i:90,98] s ->w"
+        },
+        {
+            "text": "w                                         <0> padsv[$j:93,96] s ->x"
+        },
+        {
+            "text": "z                                      <\"> next(\"OUTER\") v ->10"
+        },
+        {
+            "text": "10                               <;> nextstate(main 95 example.pl:7) v:{ ->11"
+        },
+        {
+            "text": "-                                <1> null vK/1 ->16"
+        },
+        {
+            "text": "14                                  <|> and(other->15) vK/STMT,1 ->16"
+        },
+        {
+            "text": "13                                     <2> eq sK/2 ->14"
+        },
+        {
+            "text": "11                                        <0> padsv[$j:93,96] s ->12"
+        },
+        {
+            "text": "12                                        <$> const[IV 2] s ->13"
+        },
+        {
+            "text": "15                                     <0> last v* ->16"
+        },
+        {
+            "text": "16                               <0> unstack v ->17"
+        },
+        {
+            "text": "1a                   <;> nextstate(main 97 example.pl:9) v:{ ->1b"
+        },
+        {
+            "text": "-                    <1> null vK/1 ->1h"
+        },
+        {
+            "text": "1f                      <|> and(other->1g) vK/STMT,1 ->1h"
+        },
+        {
+            "text": "1e                         <2> lt sK/2 ->1f"
+        },
+        {
+            "text": "1c                            <1> postinc[t10] sK/1 ->1d"
+        },
+        {
+            "text": "1b                               <0> padsv[$s:88,109] sRM ->1c"
+        },
+        {
+            "text": "1d                            <$> const[IV 3] s ->1e"
+        },
+        {
+            "text": "1g                         <0> redo v* ->1h"
+        },
+        {
+            "text": "1h                   <0> unstack v ->1i"
+        },
+        {
+            "text": "1l       <;> nextstate(main 99 example.pl:11) v:{ ->1m"
+        },
+        {
+            "text": "1q       <1> padsv_store[$r:101,109] vKS/LVINTRO ->1r"
+        },
+        {
+            "text": "-           <1> null sK/1 ->1q"
+        },
+        {
+            "text": "1o             <|> or(other->1p) sK/1 ->1q"
+        },
+        {
+            "text": "1n                <@> leavetry sKP ->1o"
+        },
+        {
+            "text": "1m                   <|> entertry(other->1n) s ->2n"
+        },
+        {
+            "text": "2n                   <;> nextstate(main 100 example.pl:11) v:{ ->2o"
+        },
+        {
+            "text": "-                    <1> null vK/1 ->2t"
+        },
+        {
+            "text": "2p                      <|> and(other->2q) vK/STMT,1 ->2t"
+        },
+        {
+            "text": "2o                         <0> padsv[$s:88,109] s ->2p"
+        },
+        {
+            "text": "2s                         <@> die[t12] vK/1 ->2t"
+        },
+        {
+            "text": "2q                            <0> pushmark s ->2r"
+        },
+        {
+            "text": "2r                            <$> const[PV \"x\"] s ->2s"
+        },
+        {
+            "text": "2t                   <;> nextstate(main 100 example.pl:11) v:{ ->2u"
+        },
+        {
+            "text": "2u                   <$> const[IV 1] s ->1n"
+        },
+        {
+            "text": "1p                <$> const[IV 7] s ->1q"
+        },
+        {
+            "text": "-           <0> ex-padsv sRM*/LVINTRO ->1q"
+        },
+        {
+            "text": "1r       <;> nextstate(main 102 example.pl:12) v:{ ->1s"
+        },
+        {
+            "text": "1s       </> subst(/\"(\\\\d)\"/ replstart->1t)[$s:88,109] v ->1x"
+        },
+        {
+            "text": "1w          <|> substcont(other->1s) sK/1 ->(end)"
+        },
+        {
+            "text": "-              <1> null sK*/1 ->1w"
+        },
+        {
+            "text": "-                 <@> scope sK ->-"
+        },
+        {
+            "text": "-                    <;> ex-nextstate(main 103 example.pl:12) v ->1t"
+        },
+        {
+            "text": "1v                   <2> add[t14] sK/2 ->1w"
+        },
+        {
+            "text": "-                       <1> ex-rv2sv sK/1 ->1u"
+        },
+        {
+            "text": "1t                         <#> gvsv[*1] s ->1u"
+        },
+        {
+            "text": "1u                      <$> const[IV 1] s ->1v"
+        },
+        {
+            "text": "1x       <;> nextstate(main 106 example.pl:13) v:{ ->1y"
+        },
+        {
+            "text": "2e       <2> aassign[t21] vKS/COM_AGG ->2f"
+        },
+        {
+            "text": "-           <1> ex-list lK ->2c"
+        },
+        {
+            "text": "1y             <0> pushmark s ->1z"
+        },
+        {
+            "text": "28             <|> mapwhile(other->29)[t20] lK ->2c"
+        },
+        {
+            "text": "27                <@> mapstart lK ->28"
+        },
+        {
+            "text": "1z                   <0> pushmark s ->20"
+        },
+        {
+            "text": "-                    <1> null lK/1 ->20"
+        },
+        {
+            "text": "-                       <1> null lK/1 ->28"
+        },
+        {
+            "text": "-                          <@> scope lK ->-"
+        },
+        {
+            "text": "-                             <;> ex-nextstate(main 105 example.pl:13) v ->29"
+        },
+        {
+            "text": "2b                            <2> add[t17] sK/2 ->28"
+        },
+        {
+            "text": "-                                <1> ex-rv2sv sK/1 ->2a"
+        },
+        {
+            "text": "29                                  <#> gvsv[*_] s ->2a"
+        },
+        {
+            "text": "2a                               <$> const[IV 1] s ->2b"
+        },
+        {
+            "text": "23                   <|> grepwhile(other->24)[t19] lKM ->27"
+        },
+        {
+            "text": "22                      <@> grepstart lK ->23"
+        },
+        {
+            "text": "20                         <0> pushmark s ->21"
+        },
+        {
+            "text": "-                          <1> null lK/1 ->21"
+        },
+        {
+            "text": "-                             <1> null sK/1 ->23"
+        },
+        {
+            "text": "-                                <@> scope sK ->-"
+        },
+        {
+            "text": "-                                   <;> ex-nextstate(main 107 example.pl:13) v ->24"
+        },
+        {
+            "text": "26                                  <2> gt sK/2 ->23"
+        },
+        {
+            "text": "-                                      <1> ex-rv2sv sK/1 ->25"
+        },
+        {
+            "text": "24                                        <#> gvsv[*_] s ->25"
+        },
+        {
+            "text": "25                                     <$> const[IV 2] s ->26"
+        },
+        {
+            "text": "21                         <0> padav[@l:88,109] lM ->22"
+        },
+        {
+            "text": "-           <1> ex-list lK ->2e"
+        },
+        {
+            "text": "2c             <0> pushmark s ->2d"
+        },
+        {
+            "text": "2d             <0> padav[@m:108,109] lRM*/LVINTRO ->2e"
+        },
+        {
+            "text": "2f       <;> nextstate(main 109 example.pl:14) v:{ ->2g"
+        },
+        {
+            "text": "-        <1> null vK/1 ->2k"
+        },
+        {
+            "text": "2h          <|> dorassign(other->2i) vK/1 ->2k"
+        },
+        {
+            "text": "2g             <0> padsv[$s:88,109] sRM ->2h"
+        },
+        {
+            "text": "2j             <1> sassign sK/BKWARD,2 ->2k"
+        },
+        {
+            "text": "2i                <$> const[IV 4] s ->2j"
+        },
+        {
+            "text": "2k       <;> nextstate(main 109 example.pl:15) v:{ ->2l"
+        },
+        {
+            "text": "-        <@> return K ->-"
+        },
+        {
+            "text": "-           <0> pushmark s ->2l"
+        },
+        {
+            "text": "2l          <0> padsv[$s:88,109] s ->2m"
+        }
+    ],
+    "cfg": {
+        "main program": {
+            "nodes": [
+                {
+                    "id": "main program:",
+                    "label": "main program:\n1   <0> enter v ->2\n2   <;> nextstate(main 110 example.pl:17) v:{ ->3\n3   <0> pushmark s ->4\n4   <0> pushmark s ->5\n5   <$> const[IV 1] sM ->6\n6   <$> const[IV 2] sM ->7\n7   <$> const[IV 3] sM ->8\n8   <#> gv[IV \\&main::outer] s ->9\n9   <1> entersub lKS ->a\na   <@> print vK ->b\nb   <@> leave[1 ref] vKP/REFC ->(end)"
+                }
+            ],
+            "edges": []
+        },
+        "outer": {
+            "nodes": [
+                {
+                    "id": "outer:",
+                    "label": "outer:\nc   <;> nextstate(main 88 example.pl:2) v ->d\nd   <0> padrange[$s:88,109; @l:88,109] */LVINTRO,range=2 ->e\ne   <2> aassign[t5] vKS/COM_AGG ->f\nf   <;> nextstate(main 89 example.pl:3) v ->g\ng   <0> padav[@l:88,109] s/BOOL ->h\nh   <|> or(other->i) vK/STMT,1 ->l"
+                },
+                {
+                    "id": "i",
+                    "label": "i:\ni   <0> pushmark s ->j\nj   <$> const[IV 0] s ->k\nk   <@> return K ->l"
+                },
+                {
+                    "id": "l",
+                    "label": "l:\nl   <;> nextstate(OUTER: main 89 example.pl:4) v:{ ->m\nm   <0> pushmark sM ->n\nn   <0> padav[@l:88,109] sRM ->o\no   <{> enteriter(next->1h last->1k redo->p)[$i:90,98] vKS/LVINTRO ->1i"
+                },
+                {
+                    "id": "p",
+                    "label": "p:\np   <;> nextstate(main 92 example.pl:5) v:{ ->q\nq   <0> pushmark s ->r\nr   <$> const[IV 1] s ->s\ns   <$> const[IV 3] s ->t\nt   <{> enteriter(next->16 last->19 redo->u)[$j:93,96] vKS/LVINTRO ->17"
+                },
+                {
+                    "id": "u",
+                    "label": "u:\nu   <;> nextstate(main 95 example.pl:6) v:{ ->v\nv   <0> padsv[$i:90,98] s ->w\nw   <0> padsv[$j:93,96] s ->x\nx   <2> eq sK/2 ->y\ny   <|> and(other->z) vK/STMT,1 ->10"
+                },
+                {
+                    "id": "z",
+                    "label": "z:\nz   <\"> next(\"OUTER\") v ->10"
+                },
+                {
+                    "id": "10",
+                    "label": "10:\n10  <;> nextstate(main 95 example.pl:7) v:{ ->11\n11  <0> padsv[$j:93,96] s ->12\n12  <$> const[IV 2] s ->13\n13  <2> eq sK/2 ->14\n14  <|> and(other->15) vK/STMT,1 ->16"
+                },
+                {
+                    "id": "15",
+                    "label": "15:\n15  <0> last v* ->16"
+                },
+                {
+                    "id": "16",
+                    "label": "16:\n16  <0> unstack v ->17"
+                },
+                {
+                    "id": "17",
+                    "label": "17:\n17  <0> iter s ->18\n18  <|> and(other->u) vK/1 ->19"
+                },
+                {
+                    "id": "19",
+                    "label": "19:\n19  <2> leaveloop vKP/2 ->1a\n1a  <;> nextstate(main 97 example.pl:9) v:{ ->1b\n1b  <0> padsv[$s:88,109] sRM ->1c\n1c  <1> postinc[t10] sK/1 ->1d\n1d  <$> const[IV 3] s ->1e\n1e  <2> lt sK/2 ->1f\n1f  <|> and(other->1g) vK/STMT,1 ->1h"
+                },
+                {
+                    "id": "1g",
+                    "label": "1g:\n1g  <0> redo v* ->1h"
+                },
+                {
+                    "id": "1h",
+                    "label": "1h:\n1h  <0> unstack v ->1i"
+                },
+                {
+                    "id": "1i",
+                    "label": "1i:\n1i  <0> iter s ->1j\n1j  <|> and(other->p) vK/1 ->1k"
+                },
+                {
+                    "id": "1k",
+                    "label": "1k:\n1k  <2> leaveloop vKP/2 ->1l\n1l  <;> nextstate(main 99 example.pl:11) v:{ ->1m\n1m  <|> entertry(other->1n) s ->2n"
+                },
+                {
+                    "id": "1n",
+                    "label": "1n:\n1n  <@> leavetry sKP ->1o\n1o  <|> or(other->1p) sK/1 ->1q"
+                },
+                {
+                    "id": "1p",
+                    "label": "1p:\n1p  <$> const[IV 7] s ->1q"
+                },
+                {
+                    "id": "1q",
+                    "label": "1q:\n1q  <1> padsv_store[$r:101,109] vKS/LVINTRO ->1r\n1r  <;> nextstate(main 102 example.pl:12) v:{ ->1s\n1s  </> subst(/\"(\\\\d)\"/ replstart->1t)[$s:88,109] v ->1x"
+                },
+                {
+                    "id": "1t",
+                    "label": "1t:\n1t  <#> gvsv[*1] s ->1u\n1u  <$> const[IV 1] s ->1v\n1v  <2> add[t14] sK/2 ->1w\n1w  <|> substcont(other->1s) sK/1 ->(end)"
+                },
+                {
+                    "id": "1x",
+                    "label": "1x:\n1x  <;> nextstate(main 106 example.pl:13) v:{ ->1y\n1y  <0> pushmark s ->1z\n1z  <0> pushmark s ->20\n20  <0> pushmark s ->21\n21  <0> padav[@l:88,109] lM ->22\n22  <@> grepstart lK ->23"
+                },
+                {
+                    "id": "23",
+                    "label": "23:\n23  <|> grepwhile(other->24)[t19] lKM ->27"
+                },
+                {
+                    "id": "24",
+                    "label": "24:\n24  <#> gvsv[*_] s ->25\n25  <$> const[IV 2] s ->26\n26  <2> gt sK/2 ->23"
+                },
+                {
+                    "id": "27",
+                    "label": "27:\n27  <@> mapstart lK ->28"
+                },
+                {
+                    "id": "28",
+                    "label": "28:\n28  <|> mapwhile(other->29)[t20] lK ->2c"
+                },
+                {
+                    "id": "29",
+                    "label": "29:\n29  <#> gvsv[*_] s ->2a\n2a  <$> const[IV 1] s ->2b\n2b  <2> add[t17] sK/2 ->28"
+                },
+                {
+                    "id": "2c",
+                    "label": "2c:\n2c  <0> pushmark s ->2d\n2d  <0> padav[@m:108,109] lRM*/LVINTRO ->2e\n2e  <2> aassign[t21] vKS/COM_AGG ->2f\n2f  <;> nextstate(main 109 example.pl:14) v:{ ->2g\n2g  <0> padsv[$s:88,109] sRM ->2h\n2h  <|> dorassign(other->2i) vK/1 ->2k"
+                },
+                {
+                    "id": "2i",
+                    "label": "2i:\n2i  <$> const[IV 4] s ->2j\n2j  <1> sassign sK/BKWARD,2 ->2k"
+                },
+                {
+                    "id": "2k",
+                    "label": "2k:\n2k  <;> nextstate(main 109 example.pl:15) v:{ ->2l\n2l  <0> padsv[$s:88,109] s ->2m\n2m  <1> leavesub[1 ref] K/REFC,1 ->(end)"
+                },
+                {
+                    "id": "2n",
+                    "label": "2n:\n2n  <;> nextstate(main 100 example.pl:11) v:{ ->2o\n2o  <0> padsv[$s:88,109] s ->2p\n2p  <|> and(other->2q) vK/STMT,1 ->2t"
+                },
+                {
+                    "id": "2q",
+                    "label": "2q:\n2q  <0> pushmark s ->2r\n2r  <$> const[PV \"x\"] s ->2s\n2s  <@> die[t12] vK/1 ->2t"
+                },
+                {
+                    "id": "2t",
+                    "label": "2t:\n2t  <;> nextstate(main 100 example.pl:11) v:{ ->2u\n2u  <$> const[IV 1] s ->1n"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "outer:",
+                    "to": "i",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "outer:",
+                    "to": "l",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "l",
+                    "to": "1i",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "p",
+                    "to": "17",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "u",
+                    "to": "z",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "u",
+                    "to": "10",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "z",
+                    "to": "1h",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "10",
+                    "to": "15",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "10",
+                    "to": "16",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "15",
+                    "to": "19",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "16",
+                    "to": "17",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "17",
+                    "to": "u",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "17",
+                    "to": "19",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "19",
+                    "to": "1g",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "19",
+                    "to": "1h",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "1g",
+                    "to": "p",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "1h",
+                    "to": "1i",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "1i",
+                    "to": "p",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "1i",
+                    "to": "1k",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "1k",
+                    "to": "1n",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "1k",
+                    "to": "2n",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "1n",
+                    "to": "1p",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "1n",
+                    "to": "1q",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "1p",
+                    "to": "1q",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "1q",
+                    "to": "1t",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "1q",
+                    "to": "1x",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "1t",
+                    "to": "1t",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "1t",
+                    "to": "1x",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "1x",
+                    "to": "23",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "23",
+                    "to": "24",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "23",
+                    "to": "27",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "24",
+                    "to": "23",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "27",
+                    "to": "28",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "28",
+                    "to": "29",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "28",
+                    "to": "2c",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "29",
+                    "to": "28",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "2c",
+                    "to": "2i",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "2c",
+                    "to": "2k",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "2i",
+                    "to": "2k",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "2n",
+                    "to": "2q",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "2n",
+                    "to": "2t",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "2t",
+                    "to": "1n",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        }
+    }
+}

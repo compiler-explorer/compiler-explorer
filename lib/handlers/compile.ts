@@ -41,6 +41,7 @@ import {
     BypassCache,
     CompilationRequestOptions,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionParams,
     FiledataPair,
     LegacyCompatibleActiveTool,
@@ -48,7 +49,7 @@ import {
     UpstreamRequest,
 } from '../../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideOptions} from '../../types/compilation/compiler-overrides.interfaces.js';
-import {CompilerInfo, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
+import {CompilerInfo, canHandOn, PreliminaryCompilerInfo, Remote} from '../../types/compiler.interfaces.js';
 import type {ICompilerArguments, PossibleArguments} from '../../types/compiler-arguments.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
@@ -150,7 +151,7 @@ type ProxiedRequest = express.Request & {ceJobBase?: string; ceRemoteTarget?: st
 export type ParsedRequest = {
     source: string;
     options: string[];
-    backendOptions: Record<string, any>;
+    backendOptions: CompilerBackendOptions;
     filters: ParseFiltersAndOutputOptions;
     bypassCache: BypassCache;
     tools: ActiveTool[];
@@ -219,6 +220,7 @@ const compilerOptionsSchema = z.object({
             options: optionObject,
             lang: z.string().nullish(),
             files: z.array(z.object({filename: z.string(), contents: z.string()})).nullish(),
+            output: z.enum(['handoff', 'displayed']).nullish(),
         })
         .nullish(),
     cmakeArgs: z.string().nullish(),
@@ -228,7 +230,7 @@ const compilerOptionsSchema = z.object({
     darkBackgroundColours: z.boolean().nullish(),
 } satisfies CompilerOptionsShape);
 
-export function parseCompilerOptions(compilerOptions: unknown): Record<string, any> {
+export function parseCompilerOptions(compilerOptions: unknown): CompilerBackendOptions {
     const input = compilerOptions ?? {};
     const result = compilerOptionsSchema.safeParse(input);
     if (!result.success) {
@@ -609,7 +611,7 @@ export class CompileHandler implements ICompileHandler {
     ): ParsedRequest {
         let source: string;
         let options: string;
-        let backendOptions: Record<string, any> = {};
+        let backendOptions: CompilerBackendOptions = {};
         let filters: ParseFiltersAndOutputOptions;
         let bypassCache = BypassCache.None;
         let inputTools: LegacyCompatibleActiveTool[] = [];
@@ -706,7 +708,8 @@ export class CompileHandler implements ICompileHandler {
 
     /**
      * Compiles a parsed request, first resolving the `upstream` it names, if any: the main file of that compile's
-     * hand-off is the source, and its other files follow the request's own. The upstream is compiled as its own request
+     * hand-off is the source, and its other files follow the request's own. Or, for `output: 'displayed'`, the
+     * upstream's asm as its request shows it. The upstream is compiled as its own request
      * asked, so it is usually a cache hit. The cache key holds the resolved text, not the upstream's request, so a newer
      * upstream compiler can't leave the result stale, and upstreams that hand on the same text share it.
      */
@@ -735,24 +738,75 @@ export class CompileHandler implements ICompileHandler {
             // Both the hand-off and the upstream's source look like the main source, so keep their names apart.
             if (upstreamFile) filters = {...filters, dontMaskFilenames: true};
         }
-        const result = await compiler.compile(
-            source,
-            request.options,
-            backendOptions,
-            filters,
-            bypassCache,
-            request.tools,
-            request.executeParameters,
-            request.libraries,
-            files,
-            onWaiting,
-            asUpstream,
-        );
+        const remote = compiler.getRemote();
+        const result = remote
+            ? await CompileHandler.compileOnRemote(
+                  env,
+                  remote,
+                  compiler,
+                  {...request, source, backendOptions, filters, bypassCache},
+                  files,
+                  onWaiting,
+              )
+            : await compiler.compile(
+                  source,
+                  request.options,
+                  backendOptions,
+                  filters,
+                  bypassCache,
+                  request.tools,
+                  request.executeParameters,
+                  request.libraries,
+                  files,
+                  onWaiting,
+                  asUpstream,
+              );
         if (!upstreamFile) return result;
         const renumber = (part: CompilationResult) => ({...part, asm: inUpstreamNumbering(part.asm, upstreamFile)});
         const renumbered = renumber(result);
         if (result.devices) renumbered.devices = _.mapObject(result.devices, renumber);
         return renumbered;
+    }
+
+    /**
+     * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
+     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
+     */
+    private static async compileOnRemote(
+        env: CompilationEnvironment,
+        remote: Remote,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+    ): Promise<CompilationResult> {
+        const body = {
+            source: request.source,
+            lang: compiler.lang.id,
+            bypassCache: request.bypassCache,
+            files,
+            options: {
+                userArguments: request.options,
+                compilerOptions: request.backendOptions,
+                filters: request.filters,
+                tools: request.tools,
+                executeParameters: request.executeParameters,
+                libraries: request.libraries,
+            },
+        };
+        // From here this request needs no worker thread.
+        onWaiting?.();
+        const response = await fetch(`${remote.target}${remote.path}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(env.ceProps('remoteCompileTimeoutMs', 120_000)),
+        });
+        if (!response.ok)
+            throw new Error(
+                `${compiler.getInfo().name}'s server answered ${response.status}: ${await response.text()}`,
+            );
+        return (await response.json()) as CompilationResult;
     }
 
     /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
@@ -776,12 +830,34 @@ export class CompileHandler implements ICompileHandler {
         if (!compiler || compiler.getRemote())
             return failedResult(`<No compiler ${upstream.compiler} here to hand on>`);
         const name = compiler.getInfo().name;
-        if (!compiler.getInfo().handoffLanguage) return failedResult(`<${name} can't hand on its output>`);
+        const displayed = upstream.output === 'displayed';
+        if (!displayed && !canHandOn(compiler.getInfo())) return failedResult(`<${name} can't hand on its output>`);
         let parsed: ParsedRequest;
         try {
             parsed = CompileHandler.parseRequestReusable(true, {}, upstream, compiler);
         } catch (error) {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
+        }
+        // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
+        // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
+        if (displayed) {
+            parsed.filters = {...parsed.filters, demangle: false};
+            // A hand-off editor on the same pane may have asked for one, which this has no use for.
+            delete parsed.backendOptions.produceHandoff;
+            const result = await CompileHandler.compileParsed(
+                env,
+                compiler,
+                parsed,
+                upstream.files ?? [],
+                undefined,
+                bypassCache,
+                depth + 1,
+                // As an upstream, which isn't run.
+                {},
+            );
+            if (result.code !== 0) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
+            const asm = result.asm ?? [];
+            return {main: typeof asm === 'string' ? asm : asm.map(line => line.text).join('\n'), others: []};
         }
         parsed.backendOptions.produceHandoff = true;
         const handOn = async (bypass: BypassCache) => {
@@ -797,7 +873,7 @@ export class CompileHandler implements ICompileHandler {
                 made,
             );
             const handoff = result.handoff;
-            // A compiler with a handoffLanguage gives one whenever it gets as far as compiling, so having none means
+            // A compiler that can hand on gives one whenever it gets as far as compiling, so having none means
             // this link or one above it failed first: pass its errors on.
             if (!handoff) return {code: -1, timedOut: false, stdout: [], stderr: result.stderr ?? []};
             if ('error' in handoff) return failedResult(`<${name}: ${handoff.error}>`);
@@ -1028,7 +1104,7 @@ export class CompileHandler implements ICompileHandler {
         this.logCompileRequest(req, compiler, buildSystem);
 
         try {
-            if (req.body.files === undefined) throw new Error('Missing files property');
+            if (req.body?.files === undefined) throw new Error('Missing files property');
 
             if (buildSystem.id === 'cmake') this.cmakeCounter.inc({language: compiler.lang.id});
             this.projectBuildCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
@@ -1070,7 +1146,8 @@ export class CompileHandler implements ICompileHandler {
         }
 
         const remote = compiler.getRemote();
-        if (remote) {
+        // We resolve an upstream for the remote, which can't, then send it the result.
+        if (remote && !(req.is('json') && req.body?.options?.compilerOptions?.upstream)) {
             this.proxyToRemote(req, res, next, remote.target, remote.path);
             return;
         }
@@ -1088,23 +1165,26 @@ export class CompileHandler implements ICompileHandler {
         const {source, backendOptions} = parsedRequest;
 
         let files: FiledataPair[] = [];
-        if (req.body.files) files = req.body.files;
+        if (req.body?.files) files = req.body.files;
 
-        if (source === undefined || Object.keys(req.body).length === 0) {
+        if (source === undefined || Object.keys(req.body ?? {}).length === 0) {
             return this.handleApiError(new Error('No source found in request'), res, next);
         }
 
-        this.compileCounter.inc({language: compiler.lang.id});
-        this.compilerEnv.statsNoter.noteCompilation(
-            compiler.getInfo().id,
-            withDefaultFilters(parsedRequest, compiler),
-            files as FiledataPair[],
-            KnownBuildMethod.Compile,
-        );
+        // A remote compiler's server counts its own compiles.
+        if (!remote) {
+            this.compileCounter.inc({language: compiler.lang.id});
+            this.compilerEnv.statsNoter.noteCompilation(
+                compiler.getInfo().id,
+                withDefaultFilters(parsedRequest, compiler),
+                files as FiledataPair[],
+                KnownBuildMethod.Compile,
+            );
+        }
 
         const work = CompileHandler.compileParsed(this.compilerEnv, compiler, parsedRequest, files)
             .then((result): RenderedResponse => {
-                if (result.didExecute || result.execResult?.didExecute)
+                if (!remote && (result.didExecute || result.execResult?.didExecute))
                     this.executeCounter.inc({language: compiler.lang.id});
                 if (req.accepts(['text', 'json']) === 'json') {
                     delete result.s3Key; // Remove s3Key before sending to user

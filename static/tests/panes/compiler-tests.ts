@@ -35,6 +35,7 @@ import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import type {CompilerState} from '../../panes/compiler.interfaces.js';
 import {Compiler} from '../../panes/compiler.js';
+import {outputViewNames, outputViews} from '../../panes/output-views.js';
 import {compilersService} from '../../services/compilers.service.js';
 import * as fetchJson from '../../services/fetch-json.js';
 import {type LanguageMap, LanguagesService, languagesService} from '../../services/languages.service.js';
@@ -266,6 +267,7 @@ describe('Compiler language change', () => {
             getEffectiveFilters: vi.fn(() => ({})),
             getActiveTools: vi.fn(() => []),
             compileFromEditorSource: vi.fn(),
+            openOutputViews: {},
             optPipelineViewOpenCount: vi.fn(),
             hub: {derivedEditorId: () => undefined, getEditorById: () => editor},
             compilerShared: {getOverrides: vi.fn(() => []), setOverrides: vi.fn()},
@@ -601,5 +603,141 @@ describe('Compiler answering without the server', () => {
         respond({result: {code: 0}});
         await Promise.resolve();
         expect(onCompileResponse.mock.calls.map(call => call[0])).toEqual([upstreamError]);
+    });
+});
+
+describe('Compiler output views', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function compilerWithViewButtons() {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const buttons = Object.fromEntries(outputViewNames.map(view => [view, $('<button>')]));
+        const callbacks: Record<string, (id: number) => void> = {};
+        const compile = vi.fn();
+        Object.assign(compiler, {
+            id: 5,
+            source: 'int main() {}',
+            compiler: {name: 'gcc'},
+            lastResult: {
+                optOutput: ['a remark'],
+                stackUsageOutput: ['a stack usage'],
+                irOutput: 'some IR',
+                clangirOutput: 'some ClangIR',
+            },
+            sourceEditorId: 1,
+            sourceTreeId: null,
+            container: {on: vi.fn(), layoutManager: {on: vi.fn(), off: vi.fn(), isInitialised: false}},
+            eventHub: {
+                on: (event: string, callback: (id: number) => void) => {
+                    callbacks[event] = callback;
+                },
+            },
+            outputViewButtons: buttons,
+            openOutputViews: {},
+            compile,
+            updateDebugCallsFilter: vi.fn(),
+            updateState: vi.fn(),
+        });
+        return {compiler, buttons, callbacks, compile};
+    }
+
+    it.each([
+        ['stackUsage', 'suOutput', ['a stack usage']],
+        ['clangir', 'clangirOutput', 'some ClangIR'],
+        ['opt', 'optOutput', ['a remark']],
+    ] as const)('opens the %s view with its own output', (view, stateKey, output) => {
+        const {compiler} = compilerWithViewButtons();
+        const config = Reflect.get(compiler, 'createOutputView').call(compiler, view);
+        expect(config.componentName).toBe(outputViews[view].component);
+        expect(config.componentState).toEqual({
+            id: 5,
+            source: 'int main() {}',
+            [stateKey]: output,
+            compilerName: 'gcc',
+            editorid: 1,
+            treeid: 0,
+        });
+    });
+
+    it.each(outputViewNames)('disables the button of the %s view while it is open', view => {
+        const {compiler, buttons, callbacks, compile} = compilerWithViewButtons();
+        compiler.registerCallbacks();
+
+        callbacks[`${view}ViewOpened`](6);
+        expect(buttons[view].prop('disabled')).toBe(false);
+        callbacks[`${view}ViewOpened`](5);
+        expect(buttons[view].prop('disabled')).toBe(true);
+        expect(compile).toHaveBeenCalledTimes(outputViews[view].opensWithoutCompile ? 0 : 1);
+
+        compile.mockClear();
+        callbacks[`${view}ViewClosed`](5);
+        expect(buttons[view].prop('disabled')).toBe(false);
+        expect(compile).not.toHaveBeenCalled();
+    });
+});
+
+describe('Compiler popular arguments', () => {
+    const popular = {'-O2': {description: 'Optimize more'}};
+
+    function makeCompiler() {
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        const requestPopularArguments = vi.fn(async () => ({result: popular}));
+        const handlePopularArgumentsResult = vi.fn();
+        Object.assign(compiler, {
+            id: 1,
+            compiler: {id: 'gcc'},
+            flagsViewOpen: false,
+            optionsField: $('<input>'),
+            initialOptionsFieldPlacehoder: '',
+            compilerService: {requestPopularArguments},
+            handlePopularArgumentsResult,
+            updateButtons: vi.fn(),
+            checkForHints: vi.fn(),
+            offerFilesIfPossible: vi.fn(),
+            updateState: vi.fn(),
+        });
+        const compiled = (options: string, result: Partial<CompilationResult>) =>
+            compiler.postCompilationResult({options: {userArguments: options}}, result);
+        return {compiler, requestPopularArguments, handlePopularArgumentsResult, compiled};
+    }
+
+    it('shows the ones a result comes with, without asking the server', () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        expect(handlePopularArgumentsResult).toHaveBeenCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it("reuses the last ones for a result that hasn't any, if the flags haven't changed", () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        compiled('-O1', {code: -1});
+        expect(handlePopularArgumentsResult).toHaveBeenLastCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it("asks the server for a result that hasn't any once the flags have changed", async () => {
+        const {requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        compiled('-O1', {popularArguments: popular} as any);
+        compiled('-O3', {code: -1});
+        expect(requestPopularArguments).toHaveBeenCalledWith('gcc', '-O3');
+        await vi.waitFor(() => expect(handlePopularArgumentsResult).toHaveBeenCalledTimes(2));
+    });
+
+    it('reuses the ones that came while the flags view was open when it closes', () => {
+        const {compiler, requestPopularArguments, handlePopularArgumentsResult, compiled} = makeCompiler();
+        (compiler as any).flagsViewOpen = true;
+        compiled('-O1 -g', {popularArguments: popular} as any);
+        compiler.onFlagsViewClosed(1, '-O1 -g');
+        expect(handlePopularArgumentsResult).toHaveBeenLastCalledWith(popular);
+        expect(requestPopularArguments).not.toHaveBeenCalled();
+    });
+
+    it('asks the server when the flags view closes with flags it has none for', () => {
+        const {compiler, requestPopularArguments} = makeCompiler();
+        compiler.onFlagsViewClosed(1, '-O1 -g');
+        expect(requestPopularArguments).toHaveBeenCalledWith('gcc', '-O1 -g');
     });
 });

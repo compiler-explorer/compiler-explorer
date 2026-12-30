@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
     monacoEditorTextShouldContain,
@@ -43,6 +44,10 @@ function openPassPicker() {
     cy.get('.gccdump-pass-picker + .ts-wrapper', {timeout: 10000}).should('not.have.class', 'disabled');
     cy.get('.gccdump-pass-picker + .ts-wrapper .ts-control', {timeout: 10000}).should('be.visible').click();
 }
+
+before(function () {
+    requireCapability(this, 'supportsGccDump', 'default compiler does not support GCC Tree/RTL dumps');
+});
 
 beforeEach(visitPage);
 

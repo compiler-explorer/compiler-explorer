@@ -40,6 +40,17 @@
           - 'static/modes/asm-mode.ts'
           - 'static/modes/asm6502-mode.ts'
 
+'lang-blood':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/blood.ts'
+          - 'lib/demangler/blood.ts'
+          - 'etc/config/blood.*.properties'
+          - 'examples/blood/**'
+          - 'static/modes/blood-mode.ts'
+          - 'static/tests/modes/blood-mode-tests.ts'
+          - 'test/blood-tests.ts'
+
 'lang-c':
   - changed-files:
       - any-glob-to-any-file:
@@ -440,6 +451,13 @@
       - any-glob-to-any-file:
           - 'lib/compilers/revare.ts'
           - 'etc/config/revare.*.properties'
+
+'lang-roc':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/roc.ts'
+          - 'lib/formatters/rocfmt.ts'
+          - 'etc/config/roc.*.properties'
 
 'lang-ruby':
   - changed-files:

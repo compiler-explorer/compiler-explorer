@@ -27,24 +27,18 @@ import path from 'node:path';
 import type {ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
 import {AsmParserCpp} from '../parsers/asm-parser-cpp.js';
-import {SPIRVAsmParser} from '../parsers/asm-parser-spirv.js';
 import * as utils from '../utils.js';
+import {BaseSPIRVCompiler} from './spirv-base.js';
 
-// If you want to output SPIR-V, most likely you want SPIRVAsmParser
-//
 // SPIR-V is an IR that targets heterogeneous (like a GPU) and has a "compute" and "graphics" mode.
 // When used for graphics, it inself is not enough info to "compile" down to the GPU's assembly because normally there
 // is other graphics // pipeline information that is required (ex. is the depth test enable/disabled)
 //
 // SPIR-V has a lot of tooling around it to optimize, validate, fuzz, etc. This compiler is only used for tooling.
-export class SPIRVToolsCompiler extends BaseCompiler {
+export class SPIRVToolsCompiler extends BaseSPIRVCompiler {
     protected assemblerPath: string;
-    protected disassemblerPath: string;
-    protected spirvAsm: SPIRVAsmParser;
     generatedCodeParser = new AsmParserCpp();
 
     static get key() {
@@ -54,26 +48,12 @@ export class SPIRVToolsCompiler extends BaseCompiler {
     constructor(compilerInfo: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(compilerInfo, env);
 
-        this.spirvAsm = new SPIRVAsmParser(this.compilerProps);
-
         // spirv-as
         this.assemblerPath = this.compilerProps<string>('assemblerPath');
-        // spirv-dis
-        this.disassemblerPath = this.compilerProps<string>('disassemblerPath');
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
-        const sourceDir = path.dirname(outputFilename);
-        const spvBinFilename = this.getPrimaryOutputFilename(sourceDir, this.outputFilebase);
-        return ['-o', spvBinFilename];
-    }
-
-    getPrimaryOutputFilename(dirPath: string, outputFilebase: string) {
-        return path.join(dirPath, `${outputFilebase}.spv`);
-    }
-
-    override getOutputFilename(dirPath: string, outputFilebase: string) {
-        return path.join(dirPath, `${outputFilebase}.spvasm`);
+        return ['-o', this.getSpirvFilename(path.dirname(outputFilename))];
     }
 
     // Some tools (ex. spirv-opt) needs this as a single argument, so merge with "="
@@ -124,23 +104,20 @@ export class SPIRVToolsCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
     ) {
         const sourceDir = path.dirname(inputFilename);
-        const spvBinFilename = this.getPrimaryOutputFilename(sourceDir, this.outputFilebase);
+        const spvBinFilename = this.getSpirvFilename(sourceDir);
 
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         execOptions.customCwd = sourceDir;
 
         let assemblerFlags = [inputFilename, '-o', spvBinFilename];
         assemblerFlags = assemblerFlags.concat(this.getSpirvTargetEnv(options));
         // Will fail if input SPIR-V is so bad assembler can't understand, so should let user know
-        let spvasmOutput = await this.exec(this.assemblerPath, assemblerFlags, execOptions);
+        const spvasmOutput = await this.exec(this.assemblerPath, assemblerFlags, execOptions);
         let result = this.transformToCompilationResult(spvasmOutput, inputFilename);
         if (spvasmOutput.code !== 0 || !(await utils.fileExists(spvBinFilename))) {
             return result;
         }
 
-        const spvasmFilename = path.join(sourceDir, this.outputFilebase + '.spvasm');
+        const spvasmFilename = this.getOutputFilename(sourceDir, this.outputFilebase);
         // needs to update options depending on the tool
         const isValidator = compiler.endsWith('spirv-val');
         const isNonSprivOutput = compiler.endsWith('spirv-cross') || compiler.endsWith('spirv-reflect');
@@ -176,16 +153,7 @@ export class SPIRVToolsCompiler extends BaseCompiler {
             return result;
         }
 
-        const disassemblerFlags = [spvBinFilename, '-o', spvasmFilename, '--comment'];
-
-        // Will likely never fail
-        spvasmOutput = await this.exec(this.disassemblerPath, disassemblerFlags, execOptions);
-        if (spvasmOutput.code !== 0) {
-            logger.error('spirv-dis failed to disassemble binary', spvasmOutput);
-        }
-
-        result = this.transformToCompilationResult(spvasmOutput, spvBinFilename);
-        return result;
+        return this.transformToCompilationResult(await this.runDisassembler(sourceDir, execOptions), spvBinFilename);
     }
 
     override async processAsm(result, filters: ParseFiltersAndOutputOptions, options: string[]) {

@@ -99,3 +99,44 @@ describe('MadsAsmParser', () => {
         expect(result.asm[1].source).toEqual({file: 'output.pas', line: 14, mainsource: true});
     });
 });
+
+// Lines in the format of a MADS listing: line number, address, opcodes, label and instruction
+const MADS_LISTING = [
+    '     1 \t\t\t\t\topt l+',
+    '     2 \t; ---------------',
+    '     3 = 0192\t\t\tD_PI_2\t= $0192',
+    '     4 215B\t\t\t.var N\t= $215B',
+    '     5 20C5\t\t\t\tSTART',
+    '     6 20C5 BA\t\t\ttsx',
+    '     7 20E9 4C 08 21\t\t\tjmp l_0004',
+    '     8 20F3 8D 5B 21\tSQ\t\tsta N',
+].join('\n');
+
+function parse(filters: {commentOnly?: boolean; directives?: boolean}) {
+    return new MadsAsmParser(fakeProps({})).process(MADS_LISTING, {binary: true, ...filters});
+}
+
+describe('Mad Pascal asm parser', () => {
+    it('reads instructions, labels and assignments', () => {
+        const {asm, labelDefinitions} = parse({commentOnly: true, directives: true});
+        expect(asm).toEqual([
+            {text: 'D_PI_2 = $0192'},
+            {address: 0x215b, text: '.var N = $215B'},
+            {address: 0x20c5, text: 'START:'},
+            {address: 0x20c5, opcodes: ['BA'], text: '   tsx', source: null, labels: []},
+            {address: 0x20e9, opcodes: ['4C', '08', '21'], text: '   jmp l_0004', source: null, labels: []},
+            {address: 0x20f3, opcodes: ['8D', '5B', '21'], text: 'SQ:  sta N', source: null, labels: []},
+        ]);
+        expect(labelDefinitions).toEqual({D_PI_2: 0, N: 1, START: 2, SQ: 5});
+    });
+
+    it('shows comments and directives unless they are filtered', () => {
+        const first = (filters: Parameters<typeof parse>[0]) =>
+            parse(filters)
+                .asm.slice(0, 2)
+                .map(({text}) => text.trim());
+        expect(first({})).toEqual(['opt l+', '; ---------------']);
+        expect(first({commentOnly: true})[0]).toEqual('opt l+');
+        expect(first({directives: true})[0]).toEqual('; ---------------');
+    });
+});

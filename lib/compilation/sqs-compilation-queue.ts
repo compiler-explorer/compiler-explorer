@@ -30,6 +30,7 @@ import {Counter, Histogram} from '@prometheus-io/client';
 
 import {
     CompilationResult,
+    CompilerBackendOptions,
     FiledataPair,
     WEBSOCKET_SIZE_THRESHOLD,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -55,7 +56,7 @@ export type RemoteCompilationRequest = {
     compilerId: string;
     source: string;
     options: any;
-    backendOptions: any;
+    backendOptions: CompilerBackendOptions;
     filters: any;
     bypassCache: any;
     tools: any;
@@ -635,13 +636,16 @@ async function compileRequest(
                 sqsProjectBuildExecuteCounter.inc({language: compiler.lang.id, build_system: buildSystem.id});
             }
         } else {
+            // A remote compiler's server counts its own compiles, but this worker still took the job.
             sqsCompileCounter.inc({language: compiler.lang.id});
-            compilationEnvironment.statsNoter.noteCompilation(
-                compiler.getInfo().id,
-                withDefaultFilters(parsedRequest, compiler),
-                files,
-                KnownBuildMethod.Compile,
-            );
+            const remote = compiler.getRemote();
+            if (!remote)
+                compilationEnvironment.statsNoter.noteCompilation(
+                    compiler.getInfo().id,
+                    withDefaultFilters(parsedRequest, compiler),
+                    files,
+                    KnownBuildMethod.Compile,
+                );
 
             result = await CompileHandler.compileParsed(
                 compilationEnvironment,
@@ -651,7 +655,7 @@ async function compileRequest(
                 onRemoteWait,
             );
 
-            if (result.didExecute || result.execResult?.didExecute) {
+            if (!remote && (result.didExecute || result.execResult?.didExecute)) {
                 sqsExecuteCounter.inc({language: compiler.lang.id});
             }
         }

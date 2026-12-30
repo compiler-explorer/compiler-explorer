@@ -22,26 +22,17 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import path from 'node:path';
-
-import {splitArguments} from '../../shared/common-utils.js';
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {ToolInfo} from '../../types/tool.interfaces.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
 import {LineParseOption, parseOutput} from '../utils.js';
-import {ToolEnv} from './base-tool.interface.js';
 import {BaseTool} from './base-tool.js';
 
 export class BrontoRefactorTool extends BaseTool {
+    protected override addOptionsToToolArgs = false;
+
     static get key() {
         return 'bronto-refactor-tool';
-    }
-
-    constructor(toolInfo: ToolInfo, env: ToolEnv) {
-        super(toolInfo, env);
-
-        this.addOptionsToToolArgs = false;
     }
 
     // bronto-refactor's stdout is the refactored source code, not diagnostics. The default
@@ -60,26 +51,18 @@ export class BrontoRefactorTool extends BaseTool {
     override async runTool(
         compilationInfo: CompilationInfo,
         inputFilepath: string,
-        args: string[],
+        args?: string[],
         _stdin?: string,
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
-        const sourcefile = inputFilepath;
-        const options = compilationInfo.options;
-        const pathDir = inputFilepath ? path.dirname(inputFilepath) : undefined;
-
-        const includeflags = super.getIncludeArguments(compilationInfo.libraries, supportedLibraries || {}, pathDir);
-        const libOptions = super.getLibraryOptions(compilationInfo.libraries, supportedLibraries || {});
-
-        let compileFlags = ['compiler-explorer']
-            .concat(args)
-            .concat([sourcefile, '--clang-path', compilationInfo.compiler.exe, '--'])
-            .concat(splitArguments(compilationInfo.compiler.options));
-        compileFlags = compileFlags.concat(includeflags);
-        compileFlags = compileFlags.concat(libOptions);
-
-        const manualCompileFlags = options.filter(option => option !== sourcefile);
-        compileFlags = compileFlags.concat(manualCompileFlags);
-        return super.runTool(compilationInfo, sourcefile, compileFlags);
+        return super.runTool(compilationInfo, inputFilepath, [
+            'compiler-explorer',
+            ...(args ?? []),
+            inputFilepath,
+            '--clang-path',
+            compilationInfo.compiler.exe,
+            '--',
+            ...this.getCompileFlags(compilationInfo, inputFilepath, supportedLibraries),
+        ]);
     }
 }

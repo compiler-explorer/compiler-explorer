@@ -397,6 +397,25 @@ describe('Pascal', () => {
                 '  .loc 1 7 0',
             ]);
         });
+
+        it('Should restore the original file id when returning to a file', () => {
+            const asmLines = ['# [output.pas]', '# [13]', '# [other.pas]', '# [4]', '# [output.pas]', '# [14]'];
+            compiler.preProcessLines(asmLines);
+            expect(asmLines).toEqual([
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [13]',
+                '  .loc 1 13 0',
+                '# [other.pas]',
+                '  .file 2 "other.pas"',
+                '# [4]',
+                '  .loc 2 4 0',
+                '# [output.pas]',
+                '  .file 1 "output.pas"',
+                '# [14]',
+                '  .loc 1 14 0',
+            ]);
+        });
     });
 
     // describe('Pascal objdump filtering', function () {

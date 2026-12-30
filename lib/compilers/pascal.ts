@@ -253,10 +253,6 @@ export class FPCCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const alreadyHasDPR = path.extname(inputFilename).toLowerCase() === '.dpr';
         const dirPath = path.dirname(inputFilename);
 
@@ -328,6 +324,8 @@ export class FPCCompiler extends BaseCompiler {
                 if (!files[ref]) {
                     currentFileId = Math.max(0, ...Object.values(files)) + 1;
                     files[ref] = currentFileId;
+                } else {
+                    currentFileId = files[ref];
                 }
                 extraHint = `  .file ${currentFileId} "${ref}"`;
             } else {

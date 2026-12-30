@@ -22,20 +22,20 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import $ from 'jquery';
-import * as monaco from 'monaco-editor';
-import _ from 'underscore';
-
 import {ClangirBackendOptions} from '../../types/compilation/clangir.interfaces.js';
-import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
-import {CompilerInfo} from '../../types/compiler.interfaces.js';
-import {extendConfig} from '../monaco-config.js';
 import {Toggles} from '../widgets/toggles.js';
 import {ClangirState} from './clangir-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
+import {TextView, TextViewDescription} from './text-view.js';
 
-export class Clangir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, ClangirState> {
+export class Clangir extends TextView<ClangirState> {
+    protected override readonly description: TextViewDescription = {
+        name: 'clangir',
+        title: 'ClangIR',
+        templateId: 'clangir',
+        language: 'mlir',
+        supportedBy: 'supportsClangirView',
+    };
     private options: Toggles;
     private lastOptions: ClangirBackendOptions = {
         flatCFG: false,
@@ -43,50 +43,13 @@ export class Clangir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Cla
 
     override initialize(state: ClangirState & MonacoPaneState): void {
         super.initialize(state);
-        if (state.clangirOutput) {
-            this.showClangirResults(state.clangirOutput);
-        }
         this.onOptionsChange(true);
-    }
-
-    override getInitialHTML(): string {
-        return $('#clangir').html();
-    }
-
-    override createEditor(editorRoot: HTMLElement): void {
-        this.editor = monaco.editor.create(
-            editorRoot,
-            extendConfig({
-                language: 'mlir',
-                readOnly: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-            }),
-        );
-    }
-
-    override getPrintName() {
-        return 'ClangIR Output';
-    }
-
-    override getDefaultPaneName(): string {
-        return 'ClangIR Viewer';
     }
 
     override registerButtons(state: ClangirState): void {
         super.registerButtons(state);
         this.options = new Toggles(this.domRoot.find('.options'), state as unknown as Record<string, boolean>);
         this.options.on('change', () => this.onOptionsChange());
-    }
-
-    override registerCallbacks(): void {
-        const throttleFunction = _.throttle(
-            (event: monaco.editor.ICursorSelectionChangedEvent) => this.onDidChangeCursorSelection(event),
-            500,
-        );
-        this.editor.onDidChangeCursorSelection(event => throttleFunction(event));
-        this.eventHub.emit('clangirViewOpened', this.compilerInfo.compilerId);
-        this.eventHub.emit('requestSettings');
     }
 
     override getCurrentState(): MonacoPaneState {
@@ -112,44 +75,5 @@ export class Clangir extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Cla
         if (changed || force) {
             this.eventHub.emit('clangirViewOptionsUpdated', this.compilerInfo.compilerId, newOptions, true);
         }
-    }
-
-    override onCompileResult(compilerId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.compilerInfo.compilerId !== compilerId) return;
-        if (result.clangirOutput) {
-            this.showClangirResults(result.clangirOutput);
-        } else if (compiler.supportsRustMirView) {
-            this.showClangirResults([{text: '<No output>'}]);
-        }
-    }
-
-    override onCompiler(
-        compilerId: number,
-        compiler: CompilerInfo | null,
-        options: string,
-        editorId?: number,
-        treeId?: number,
-    ): void {
-        if (this.compilerInfo.compilerId === compilerId) {
-            this.compilerInfo.compilerName = compiler ? compiler.name : '';
-            this.compilerInfo.editorId = editorId;
-            this.compilerInfo.treeId = treeId;
-            this.updateTitle();
-            if (compiler && !compiler.supportsClangirView) {
-                this.showClangirResults([{text: '<ClangIR output is not supported for this compiler>'}]);
-            }
-        }
-    }
-
-    showClangirResults(result: any[]): void {
-        this.editor.getModel()?.setValue(result.length ? _.pluck(result, 'text').join('\n') : '<No ClangIR generated>');
-
-        this.restoreSelectionOnFirstResults();
-    }
-
-    override close(): void {
-        this.eventHub.unsubscribe();
-        this.eventHub.emit('clangirViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
     }
 }
