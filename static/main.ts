@@ -56,6 +56,7 @@ import * as BootstrapUtils from './bootstrap-utils.js';
 import {ComponentConfig, ComponentStateMap, GoldenLayoutConfig} from './components.interfaces.js';
 import * as Components from './components.js';
 import {createDragSource, createLayoutItem, toGoldenLayoutConfig} from './components.js';
+import {trackDevicePixel} from './device-pixel.js';
 import cookiesDocument from './generated/cookies.pug';
 import privacyDocument from './generated/privacy.pug';
 import {generatedDocs} from './generated-docs.js';
@@ -679,6 +680,8 @@ async function start() {
         if (e instanceof EmbedDecodeError) return;
         throw e;
     }
+
+    trackDevicePixel(() => hub?.layout.eventHub.emit('resize'));
 
     const root = $('#root');
 
