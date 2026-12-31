@@ -1122,6 +1122,10 @@ export class SwiftParser extends ClangParser {
     }
 }
 
+export class BadcParser extends BaseParser {
+    override readonly helpArgs = ['--help'];
+}
+
 export class FtlcParser extends BaseParser {
     override readonly helpArgs = ['help all'];
 }
