@@ -200,6 +200,25 @@ export class CompilerService {
         return this.findCompilerInList(compilers, compilerId);
     }
 
+    /**
+     * The same compiler for another language, e.g. gcc for C given g++ of the same version. They have different ids, but
+     * the names are the same up to case: "ARM64 gcc 14.3.0" is "ARM64 GCC 14.3.0" for C.
+     */
+    async findCompilerByName(
+        langId: string,
+        name: string,
+        isUsable: (compiler: CompilerInfo) => boolean = () => true,
+    ): Promise<CompilerInfo | null> {
+        const wanted = name.toLowerCase();
+        try {
+            const compilers = Object.values((await this.getCompilersForLang(langId)) ?? {});
+            return compilers.find(c => !c.hidden && c.name.toLowerCase() === wanted && isUsable(c)) ?? null;
+        } catch (e) {
+            SentryCapture(e, 'findCompilerByName');
+            return null;
+        }
+    }
+
     private static handleRequestError(
         request: any,
         reject: (reason?: any) => void,

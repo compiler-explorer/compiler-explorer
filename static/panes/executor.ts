@@ -1379,11 +1379,17 @@ export class Executor extends Pane<ExecutorState> {
         // needs), on top of its own, and their options for a language it hasn't had.
         const remembered = this.infoByLang[this.currentLangId];
         const start = editor?.newPaneStart();
+        const sameCompiler =
+            !remembered && this.compiler
+                ? await this.hub.compilerService.findCompilerByName(newLangId, this.compiler.name, c =>
+                      this.compilerIsVisible(c),
+                  )
+                : null;
         await this.initLangAndCompiler({
             compilerName: '',
             id: 0,
             lang: newLangId,
-            compiler: remembered?.compiler ?? '',
+            compiler: remembered?.compiler ?? sameCompiler?.id ?? '',
         });
         if (start?.libs) this.libsWidget?.addLibs(start.libs);
         this.updateCompilersSelector(remembered ?? {options: start?.options});

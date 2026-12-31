@@ -82,6 +82,30 @@ describe('Executor language change', () => {
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
     });
 
+    it('keeps its compiler if the new language has it too and it can run there', async () => {
+        const {executor, compiled, editor} = executorForEditor();
+        const compilers = [
+            {id: 'cclang2310', supportsBinary: false},
+            {id: 'cclang2310-run', supportsBinary: true},
+        ];
+        Object.assign(executor, {
+            compiler: {id: 'clang2310', name: 'x86-64 clang 23.1.0'},
+            hub: {
+                getEditorById: () => editor,
+                compilerService: {
+                    findCompilerByName: async (_lang: string, _name: string, isUsable: (c: any) => boolean) =>
+                        compilers.find(isUsable),
+                },
+            },
+        });
+        executor.onLanguageChange(1, 'c');
+        executor.onEditorChange(1, 'int main() {}', 'c');
+        await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+        expect(executor.initLangAndCompiler).toHaveBeenCalledWith(
+            expect.objectContaining({lang: 'c', compiler: 'cclang2310-run'}),
+        );
+    });
+
     it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
         const {executor, compiled, editor} = executorForEditor();
         const libs = [{name: 'nimbase', ver: '242'}];

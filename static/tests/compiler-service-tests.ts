@@ -25,8 +25,10 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {CompilerService, describeRequestStatus, executionStatusWording} from '../compiler-service.js';
 import {options} from '../options.js';
+import {compilersService} from '../services/compilers.service.js';
 
 describe('Describing how a request is getting on', () => {
     const benchmark = {host: 'a benchmark host', run: 'benchmark'};
@@ -60,6 +62,48 @@ describe('Describing how a request is getting on', () => {
 
     it('says nothing of a state it does not know', () => {
         expect(describeRequestStatus({state: 'something-new'} as any, benchmark)).toBeUndefined();
+    });
+});
+
+describe('Finding the same compiler for another language', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    function serviceWith(...compilers: Partial<CompilerInfo>[]) {
+        vi.spyOn(compilersService, 'getCompilersForLang').mockResolvedValue(
+            Object.fromEntries(compilers.map(compiler => [compiler.id, compiler as CompilerInfo])),
+        );
+        return new CompilerService({on: () => {}} as any);
+    }
+
+    it('goes by the name, whatever its case', async () => {
+        const service = serviceWith(
+            {id: 'cg162', name: 'x86-64 gcc 16.2'},
+            {id: 'carm64g1430', name: 'ARM64 GCC 14.3.0'},
+            {id: 'cg143', name: 'x86-64 gcc 14.3'},
+        );
+        expect((await service.findCompilerByName('c', 'x86-64 gcc 14.3'))?.id).toEqual('cg143');
+        expect((await service.findCompilerByName('c', 'ARM64 gcc 14.3.0'))?.id).toEqual('carm64g1430');
+    });
+
+    it('does not settle for another version', async () => {
+        const service = serviceWith({id: 'cg143', name: 'x86-64 gcc 14.3'});
+        expect(await service.findCompilerByName('c', 'x86-64 gcc 14')).toBeNull();
+    });
+
+    it('finds none, rather than failing, when the compilers cannot be loaded', async () => {
+        const service = serviceWith();
+        vi.mocked(compilersService.getCompilersForLang).mockRejectedValue(new Error('offline'));
+        expect(await service.findCompilerByName('c', 'gcc')).toBeNull();
+    });
+
+    it('passes over hidden compilers, and those the pane has no use for', async () => {
+        const service = serviceWith(
+            {id: 'hidden', name: 'gcc', hidden: true, supportsExecute: true},
+            {id: 'asm-only', name: 'gcc'},
+            {id: 'runs', name: 'gcc', supportsExecute: true},
+        );
+        expect((await service.findCompilerByName('c', 'gcc'))?.id).toEqual('asm-only');
+        expect((await service.findCompilerByName('c', 'gcc', c => !!c.supportsExecute))?.id).toEqual('runs');
     });
 });
 

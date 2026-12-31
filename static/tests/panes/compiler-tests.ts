@@ -332,6 +332,26 @@ describe('Compiler language change', () => {
         expect(compiler.updateCompilersSelector).toHaveBeenCalledWith({options: '-w'});
     });
 
+    it('keeps its compiler if the new language has it too, until another is remembered for the language', async () => {
+        const compiler = compilerForEditor(false);
+        const findCompilerByName = vi.fn(async () => ({id: 'cclang2310'}));
+        Object.assign(compiler, {
+            compiler: {id: 'clang2310', name: 'x86-64 clang 23.1.0'},
+            compilerService: {findCompilerByName},
+        });
+
+        changeEditorLanguage(compiler, 'c');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(1));
+        expect(findCompilerByName).toHaveBeenCalledWith('c', 'x86-64 clang 23.1.0');
+        expect(compiler.initLangAndCompiler).toHaveBeenLastCalledWith({lang: 'c', compiler: 'cclang2310'});
+
+        Object.assign(compiler, {compiler: {id: 'cg162', name: 'x86-64 gcc 16.2'}});
+        changeEditorLanguage(compiler, 'c++');
+        await vi.waitFor(() => expect(compiler.sendCompiler).toHaveBeenCalledTimes(2));
+        expect(compiler.initLangAndCompiler).toHaveBeenLastCalledWith({lang: 'c++', compiler: 'clang2310'});
+        expect(findCompilerByName).toHaveBeenCalledTimes(1);
+    });
+
     it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {
         const compiler = compilerForEditor(false);
         const libs = [{name: 'nimbase', ver: '242'}];

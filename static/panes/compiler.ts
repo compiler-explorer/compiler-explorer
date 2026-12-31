@@ -3197,7 +3197,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const remembered = this.infoByLang[this.currentLangId];
         const start = editor?.newPaneStart();
         const info = remembered ?? {options: start?.options};
-        await this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler});
+        const sameCompiler =
+            !remembered && this.compiler
+                ? await this.compilerService.findCompilerByName(newLangId, this.compiler.name)
+                : null;
+        await this.initLangAndCompiler({lang: newLangId, compiler: remembered?.compiler ?? sameCompiler?.id});
         if (start?.libs) this.libsWidget?.addLibs(start.libs);
         this.updateCompilersSelector(info);
         this.updateState();
