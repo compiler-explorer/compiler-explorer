@@ -195,8 +195,8 @@ describe('Editor diagnostics from the executors of a tree', () => {
     const rustc = {name: 'rustc'} as CompilerInfo;
 
     /**
-     * An editor beside the given executor pane and one of another source, in a layout whose tree #1 includes the files of
-     * editors 1 and 2.
+     * An editor beside the given executor pane, one of another source and one not built yet, in a layout whose tree #1
+     * includes the files of editors 1 and 2.
      */
     function editorBeside(id: number, executor: {id: number; treeId: number | null}, componentName = 'executor') {
         const view = pane(id);
@@ -209,7 +209,10 @@ describe('Editor diagnostics from the executors of a tree', () => {
             ourExecutors: {},
             container: {
                 layoutManager: {
-                    root: {getComponentsByName: (name: string) => (name === componentName ? [other, executor] : [])},
+                    root: {
+                        getComponentsByName: (name: string) =>
+                            name === componentName ? [undefined, other, executor] : [],
+                    },
                 },
             },
             setDecorationTags: vi.fn(),

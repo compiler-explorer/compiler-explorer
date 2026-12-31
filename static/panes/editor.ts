@@ -1473,7 +1473,16 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         if (editorId === this.id) {
             // Before the lookup, so an executorClose that arrives while it is pending is not undone.
             this.ourExecutors[executorId] = true;
-            if (this.waitingForLanguage) await this.takeLanguageFromPane(this.findExecutor(executorId));
+            if (this.waitingForLanguage) {
+                const glExecutor: Executor | undefined = _.find(
+                    [
+                        ...this.container.layoutManager.root.getComponentsByName('executor'),
+                        ...this.container.layoutManager.root.getComponentsByName('benchmark'),
+                    ],
+                    e => e.id === executorId,
+                );
+                await this.takeLanguageFromPane(glExecutor);
+            }
             this.maybeEmitChange(true);
         }
     }
@@ -1481,7 +1490,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     private findExecutor(executorId: number): Executor | undefined {
         const root = this.container.layoutManager.root;
         return [...root.getComponentsByName('executor'), ...root.getComponentsByName('benchmark')].find(
-            e => e.id === executorId,
+            e => e?.id === executorId,
         );
     }
 
