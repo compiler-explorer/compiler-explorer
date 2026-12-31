@@ -38,9 +38,9 @@ gh workflow run win-compiler-discovery.yml -R compiler-explorer/infra \
     -f environment=winstaging -f branch=main -f buildnumber=<gh-NNNNN>
 ```
 
-Use `winstaging` unless I ask for `winprod`. Watch the run in the background with
-`gh run watch <id> -R compiler-explorer/infra --exit-status`, and tell me when it finishes, whether it passed or
-failed. If it failed, include the failing step's log tail.
+Use `winstaging` even for a build that is going to winprod, whose deploy copies this discovery. Watch the run in the
+background with `gh run watch <id> -R compiler-explorer/infra --exit-status`, and tell me when it finishes, whether it
+passed or failed. If it failed, include the failing step's log tail.
 
 ## 4. Report and offer the follow-ups
 
@@ -51,7 +51,7 @@ The usual next step is deploying this build to Windows staging, a test environme
 
 ```bash
 ce admin exec -- ce --env winstaging blue-green status
-ce admin exec -- ce --env winstaging blue-green deploy --capacity 1 --skip-confirmation <gh-NNNNN>
+ce admin exec -- ce --env winstaging blue-green deploy --skip-confirmation <gh-NNNNN>
 ```
 
 Run `ce` as `bin/ce` from the infra checkout, and the blue-green commands through `ce admin exec` so the compiler
@@ -59,15 +59,14 @@ registration check runs from the admin node. Before deploying:
 
 - If the inactive colour still has instances from an earlier deploy, the deploy refuses. Scale it down first with
   `ce admin exec -- ce --env winstaging blue-green cleanup --skip-confirmation`.
-- If the active colour has no instances, `deploy` would match that and start none, hence `--capacity 1`.
+- The deploy starts as many instances as the active colour has, or one if it has none. `--capacity` overrides that.
 
 Keep the deploy's full output in a file: the error that matters is above the Python traceback.
 
 Deploying to `winprod` comes after testing on winstaging, and only when I ask for it:
 
-- Run discovery again with `-f environment=winprod`. Each run uploads to one environment only.
+- Don't run discovery again: `--promote-discovery` copies the winstaging one for the same build.
 - Claude Code's permission check refuses production deploys, so give me the command to run myself with `!`:
-  `cd /opt/compiler-explorer/infra && bin/ce admin exec -- ce --env winprod blue-green deploy --skip-confirmation <gh-NNNNN>`.
-  winprod has instances, so it needs no `--capacity`.
+  `cd /opt/compiler-explorer/infra && bin/ce admin exec -- ce --env winprod blue-green deploy --skip-confirmation --promote-discovery <gh-NNNNN>`.
 - Afterwards the old colour keeps running for a rollback (`blue-green rollback`) until it is scaled down with
   `blue-green cleanup`. Clean it up, and shut winstaging down with `blue-green shutdown`, only when I ask.
