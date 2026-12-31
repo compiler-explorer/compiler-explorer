@@ -21,10 +21,15 @@ If you want to add a new language to the site, you should follow these steps:
   ```
 
   - If the language is supported by Monaco Editor (You can find the list
-    [here](https://github.com/microsoft/monaco-editor/tree/main/src/languages/definitions)), you should add it to the list of
-    languages inside the `MonacoEditorWebpackPlugin` config in `webpack.config.esm.ts`
-  - If not, you should implement your own language mode; see `static/modes/asm-mode.ts` as an example. Don't forget to
-    `import` your mode file in `static/modes/_all.ts`, in alphabetical order
+    [here](https://github.com/microsoft/monaco-editor/tree/main/src/languages/definitions)), import its
+    `monaco-editor/languages/definitions/{folder}/register` module in `static/monaco-setup.ts`, in alphabetical order.
+    Set `monaco` to the `id` that the module registers, which can differ from the folder name: `solidity` registers `sol`
+  - If not, you should implement your own language mode in `static/modes/{mode-id}-mode.ts`, where `{mode-id}` is the
+    value of `monaco` above. In it, call `defineMonarchMode({id: '{mode-id}', tokens, configuration})` from
+    `static/modes/mode-trait.ts`, with the id written out in the call, because a test looks for it there. See
+    `static/modes/zig-mode.ts` for example tokens and configuration; the older modes like it register themselves
+    directly instead. The file is found by its name and loaded when an editor first uses the language, so there's
+    nothing to import
   - `language-key` is how your language will be referred internally by the code. In the rest of this document, replace
     `{language-key}` by the corresponding value in the real files
   - Add a logo file to the `public/logos/` folder and add its filename to the `logoFilename{Dark}` key(s) in the
