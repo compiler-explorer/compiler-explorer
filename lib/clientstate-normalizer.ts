@@ -82,8 +82,16 @@ type PaneStates = {
     opt: SpecialOutputPaneState;
     stackusage: SpecialOutputPaneState;
     cfg: SpecialOutputPaneState & {selectedFunction: string | null; narrowtreelayout: boolean};
-    gccdump: {_compilerid: number; _editorid?: number | null};
-    output: {compiler: number; editor?: number | null; wrap?: boolean; fontScale?: number};
+    // Unlike the other special outputs, the Output and GCC dump panes have changed the keys they save.
+    // Links saved now have id and editorid, like the others.
+    // Older links have compiler/editor (Output) or _compilerid/_editorid (GCC dump), so the normaliser reads both.
+    gccdump: Partial<SpecialOutputPaneState> & {_compilerid?: number; _editorid?: number | null};
+    output: Partial<SpecialOutputPaneState> & {
+        compiler?: number;
+        editor?: number | null;
+        wrap?: boolean;
+        fontScale?: number;
+    };
     conformance: {editorid: number | null; langId: string; compilers: ClientStateCompilerJson[]; libs: StateLib[]};
     tool: {editor?: number | null; tree?: number; id: number; toolId: string; args?: string; stdin?: string};
 };
@@ -194,7 +202,8 @@ export class ClientStateNormalizer {
         return holder.findOrCreateCompiler(compilerId);
     }
 
-    addSpecialOutputToCompiler(compilerId: number, name: string, editorId: number | null | undefined) {
+    addSpecialOutputToCompiler(compilerId: number | undefined, name: string, editorId: number | null | undefined) {
+        if (compilerId === undefined) return;
         const compiler =
             this.findCompilerById(compilerId) ??
             this.findOrCreatePaneHolder({source: editorId})?.findOrCreateCompiler(compilerId);
@@ -299,13 +308,13 @@ export class ClientStateNormalizer {
                     break;
                 }
                 case 'gccdump': {
-                    const {_compilerid, _editorid} = component.componentState;
-                    this.addSpecialOutputToCompiler(_compilerid, 'gccdump', _editorid);
+                    const {id, editorid, _compilerid, _editorid} = component.componentState;
+                    this.addSpecialOutputToCompiler(id ?? _compilerid, 'gccdump', editorid ?? _editorid);
                     break;
                 }
                 case 'output': {
-                    const {compiler, editor} = component.componentState;
-                    this.addSpecialOutputToCompiler(compiler, 'compilerOutput', editor);
+                    const {id, editorid, compiler, editor} = component.componentState;
+                    this.addSpecialOutputToCompiler(id ?? compiler, 'compilerOutput', editorid ?? editor);
                     break;
                 }
                 case 'conformance': {
