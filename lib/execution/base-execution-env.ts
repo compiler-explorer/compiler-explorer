@@ -295,6 +295,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         let runWithHeaptrack: ConfiguredRuntimeTool | undefined;
         let runWithLibSegFault: ConfiguredRuntimeTool | undefined;
         let runWithGoogleBenchmark: ConfiguredRuntimeTool | undefined;
+        let runWithPerf: ConfiguredRuntimeTool | undefined;
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
         if (!execOptions.env) execOptions.env = {};
@@ -310,8 +311,17 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
                     runWithLibSegFault = runtime;
                 } else if (runtime.name === RuntimeToolType.googlebenchmark) {
                     runWithGoogleBenchmark = runtime;
+                } else if (runtime.name === RuntimeToolType.perf) {
+                    runWithPerf = runtime;
                 }
             }
+        }
+
+        if (runWithHeaptrack && runWithPerf) {
+            return {
+                ...utils.getEmptyExecutionResult(),
+                stderr: [{text: 'Heaptrack and Perf profiling cannot be enabled at the same time.'}],
+            };
         }
 
         // Last, so that they win over anything the user passed.
@@ -369,16 +379,23 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
 
             return processed;
         }
-        // Benchmarks are profiled wherever perf is set up, which is only on the hosts that run them for the site.
-        const hostPerf = runWithGoogleBenchmark ? getPerfSettings(this.environment.ceProps) : undefined;
-        const perf = hostPerf && perfSettingsForRun(hostPerf, runWithGoogleBenchmark?.options);
+        // Benchmarks and opted-in execution runs are profiled wherever perf is set up on the host.
+        const hostPerf = runWithGoogleBenchmark || runWithPerf ? getPerfSettings(this.environment.ceProps) : undefined;
+        if (runWithPerf && !hostPerf) {
+            return {
+                ...utils.getEmptyExecutionResult(),
+                stderr: [{text: 'Perf profiling is not available on this execution host.'}],
+            };
+        }
+        const perfOptions = runWithPerf?.options ?? runWithGoogleBenchmark?.options;
+        const perf = hostPerf && perfSettingsForRun(hostPerf, perfOptions);
         if (hostPerf && !perf) {
             // Sampling another event instead would be cached as the answer to a request for this one.
             return {
                 ...utils.getEmptyExecutionResult(),
                 stderr: [
                     {
-                        text: `This benchmark host doesn't support the requested perf event. Available events: ${hostPerf.sampledEvents.join(', ')}.`,
+                        text: `This execution host doesn't support the requested perf event. Available events: ${hostPerf.sampledEvents.join(', ')}.`,
                     },
                 ],
             };
@@ -388,10 +405,11 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
         if (perf) {
-            await Promise.all([
-                addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
-                addPerfCounters(processed, homeDir, perf, annotateTimeoutMs),
-            ]);
+            const tasks = [addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs)];
+            if (runWithGoogleBenchmark) {
+                tasks.push(addPerfCounters(processed, homeDir, perf, annotateTimeoutMs));
+            }
+            await Promise.all(tasks);
         }
         return processed;
     }

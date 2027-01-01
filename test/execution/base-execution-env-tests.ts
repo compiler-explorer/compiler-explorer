@@ -125,6 +125,34 @@ describe('LocalExecutionEnvironment', () => {
             expect(result.code).toBe(0);
         });
 
+        it('refuses Heaptrack and Perf together', async () => {
+            const environment = {
+                ceProps: (key: string, defaultValue: any) =>
+                    ({heaptrackPath: '/usr/bin/heaptrack', perfPath: '/var/lib/ce-perf/perf'})[key] ?? defaultValue,
+            } as CompilationEnvironment;
+            const execEnv = new LocalExecutionEnvironment(environment);
+            const sandbox = vi.spyOn(exec, 'sandbox');
+
+            const result = await execEnv.execBinary(
+                'python3',
+                {
+                    args: [],
+                    ldPath: [],
+                    env: {},
+                    runtimeTools: [
+                        {name: 'heaptrack', options: []},
+                        {name: 'perf', options: []},
+                    ],
+                } as any,
+                newTempDir(),
+            );
+
+            expect(sandbox).not.toHaveBeenCalled();
+            expect(result.code).toBe(-1);
+            expect(result.okToCache).toBe(false);
+            expect(result.stderr[0].text).toContain('Heaptrack and Perf profiling cannot be enabled at the same time');
+        });
+
         describe('a benchmark that names the event perf samples on', () => {
             const ran = {...utils.getEmptyExecutionResult(), code: 0, stdout: '', stderr: ''};
 
