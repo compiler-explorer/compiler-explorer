@@ -205,6 +205,14 @@ class Numeric extends BaseSetting {
     }
 }
 
+export const ctrlSActions = [
+    {label: 'true', desc: 'Save To Local File'},
+    {label: 'false', desc: 'Create Short Link'},
+    {label: '2', desc: 'Reformat code'},
+    {label: '3', desc: 'Do nothing'},
+    {label: '4', desc: 'Compile'},
+];
+
 export class Settings {
     private readonly settingsObjs: BaseSetting[];
     private readonly eventHub: EventHub;
@@ -393,14 +401,8 @@ export class Settings {
         });
         addSelector('.formatBase', 'formatBase', formatsData, formats[0]);
 
-        const enableCtrlSData = [
-            {label: 'true', desc: 'Save To Local File'},
-            {label: 'false', desc: 'Create Short Link'},
-            {label: '2', desc: 'Reformat code'},
-            {label: '3', desc: 'Do nothing'},
-            {label: '4', desc: 'Compile'},
-        ];
-        addSelector('.enableCtrlS', 'enableCtrlS', enableCtrlSData, 'true');
+        const enableCtrlSData = [{label: 'ask', desc: 'Ask me'}, ...ctrlSActions];
+        addSelector('.enableCtrlS', 'enableCtrlS', enableCtrlSData, 'ask');
 
         const keymapData: {label: Keymap; desc: string}[] = [
             {label: 'vscode', desc: 'VS Code'},

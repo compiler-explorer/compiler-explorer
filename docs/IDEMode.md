@@ -22,10 +22,12 @@ When a Tree View is active, pressing **Ctrl+S** (or **Cmd+S** on macOS) in any e
 
 If the setting is disabled, or if there is no active Tree View, Ctrl+S falls back to the behaviour configured in the general **"Ctrl+S"** setting:
 
-- **Save To Local File** (default) — downloads the editor content as a file.
+- **Ask me** (default) — asks which of the actions below to use the first time, and remembers the answer.
+- **Save To Local File** — downloads the editor content as a file.
 - **Create Short Link** — generates and copies a short link.
 - **Reformat code** — runs the code formatter.
 - **Do nothing** — ignores the keypress.
+- **Compile** — compiles the code.
 
 ## Tab Behaviour
 
