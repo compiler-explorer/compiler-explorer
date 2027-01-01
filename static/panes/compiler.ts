@@ -42,6 +42,7 @@ import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.in
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
 import {CompilerInfo, canHandOn} from '../../types/compiler.interfaces.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
+import {Artifact, ArtifactType} from '../../types/tool.interfaces.js';
 import {getAssemblyDocumentation} from '../api/api.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import * as codeLensHandler from '../codelens-handler.js';
@@ -86,6 +87,7 @@ import {OutputViewName, outputViewNames, outputViews} from './output-views.js';
 import {MonacoPaneState} from './pane.interfaces.js';
 import {MonacoPane} from './pane.js';
 import {PPOptions} from './pp-view.interfaces.js';
+import {formatPercent, heatLevel, parsePerfAnnotation} from './quick-bench-perf.js';
 
 import IEditorMouseEvent = editor.IEditorMouseEvent;
 
@@ -325,6 +327,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.decorations = {
             labelUsages: [],
+            perf: [],
         };
         this.prevDecorations = [];
         this.labelDefinitions = {};
@@ -1277,6 +1280,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             }
             this.asmKeywordTypes = result.asmKeywordTypes || ['keyword.asm', 'keyword.llvm-ir', 'operators.llvm-ir'];
         }
+
+        this.decorations.perf = this.getPerfDecorations(result);
         let msg = '<No assembly generated>';
         if (asm.length) {
             msg = _.pluck(asm, 'text').join('\n');
@@ -1380,6 +1385,61 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             // Make sure the codelens is disabled
             codeLensHandler.unregister(this.id);
         }
+    }
+
+    private static decodePerfArtifact(artifact: Artifact): string {
+        const binary = atob(artifact.content);
+        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+        return new TextDecoder().decode(bytes);
+    }
+
+    private getPerfDecorations(result: Partial<CompilationResult>): monaco.editor.IModelDeltaDecoration[] {
+        const execution = result.execResult ?? (result.didExecute ? result : undefined);
+        const artifact = execution?.artifacts?.find(item => item.type === ArtifactType.perfannotation);
+        if (!artifact) return [];
+
+        const percentages = new Map<number, number>();
+        for (const fn of parsePerfAnnotation(Compiler.decodePerfArtifact(artifact))) {
+            for (const line of fn.lines) {
+                if (line.address === undefined || line.percent === undefined) continue;
+                const address = Number.parseInt(line.address, 16);
+                if (!Number.isNaN(address)) {
+                    percentages.set(address, Math.max(percentages.get(address) ?? 0, line.percent));
+                }
+            }
+        }
+        if (percentages.size === 0) return [];
+
+        return this.assembly.flatMap((line, index): monaco.editor.IModelDeltaDecoration[] => {
+            if (line.address === undefined) return [];
+            const percent = percentages.get(line.address);
+            if (percent === undefined) return [];
+            const range = new monaco.Range(index + 1, 1, index + 1, 2);
+            const decorations: monaco.editor.IModelDeltaDecoration[] = [
+                {
+                    range,
+                    options: {
+                        before: {content: `${formatPercent(percent)}  `, inlineClassName: 'benchmark-perf-percent'},
+                    },
+                },
+            ];
+            const heat = heatLevel(percent);
+            if (heat > 0) {
+                decorations.push({
+                    range,
+                    options: {
+                        isWholeLine: true,
+                        className: `benchmark-perf-heat-${heat}`,
+                        linesDecorationsClassName: 'benchmark-perf-sampled',
+                        overviewRuler:
+                            heat >= 3
+                                ? {color: 'rgba(230, 120, 30, 0.8)', position: monaco.editor.OverviewRulerLane.Center}
+                                : undefined,
+                    },
+                });
+            }
+            return decorations;
+        });
     }
 
     private errorResult(text: string): CompilationResult {

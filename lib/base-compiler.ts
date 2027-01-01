@@ -143,6 +143,7 @@ import type {PropertyGetter} from './properties.interfaces.js';
 import {noteBenchmarkRun} from './runtime-tools/google-benchmark.js';
 import {HeaptrackWrapper} from './runtime-tools/heaptrack-wrapper.js';
 import {LibSegFaultHelper} from './runtime-tools/libsegfault-helper.js';
+import {getPerfSettings} from './runtime-tools/perf.js';
 import * as StackUsage from './stack-usage-transformer.js';
 import * as temp from './temp.js';
 import {
@@ -5203,6 +5204,24 @@ but nothing was dumped. Possible causes are:
 
     async populatePossibleRuntimeTools() {
         this.compiler.possibleRuntimeTools = [];
+
+        const perf = getPerfSettings(this.env.ceProps);
+        if (perf) {
+            this.compiler.possibleRuntimeTools.push({
+                name: RuntimeToolType.perf,
+                description: 'Record perf samples and annotate the executable instructions.',
+                possibleOptions: [
+                    {
+                        name: 'enable',
+                        possibleValues: ['yes'],
+                    },
+                    {
+                        name: 'perfEvent',
+                        possibleValues: perf.sampledEvents,
+                    },
+                ],
+            });
+        }
 
         if (HeaptrackWrapper.isSupported(this.env)) {
             this.compiler.possibleRuntimeTools.push({

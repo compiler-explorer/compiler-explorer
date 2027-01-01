@@ -63,6 +63,7 @@ export enum RuntimeToolType {
     heaptrack = 'heaptrack',
     libsegfault = 'libsegfault',
     googlebenchmark = 'googlebenchmark',
+    perf = 'perf',
 }
 
 // The googlebenchmark tool's option that names the event perf samples on, where the host offers a choice.

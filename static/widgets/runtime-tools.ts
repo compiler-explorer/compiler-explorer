@@ -106,7 +106,20 @@ export class RuntimeToolsWidget {
             }
         }
 
+        const hasPerf = tools.some(tool => tool.name === RuntimeToolType.perf);
+        if (hasPerf) {
+            const heaptrackIndex = tools.findIndex(tool => tool.name === RuntimeToolType.heaptrack);
+            if (heaptrackIndex !== -1) tools.splice(heaptrackIndex, 1);
+        }
+
         return tools;
+    }
+
+    private clearRuntimeToolSelections(name: RuntimeToolType) {
+        for (const select of this.popupDomRoot.find('select')) {
+            const jqSelect = $(select);
+            if (jqSelect.data('tool-name') === name) jqSelect.val('');
+        }
     }
 
     private optionsToString(options: RuntimeToolOptions): string {
@@ -288,6 +301,16 @@ export class RuntimeToolsWidget {
                     assert(name !== RuntimeToolType.env);
                     const configured = this.loadStateFromUI();
                     const configuredTool = configured.find(tool => tool.name === name);
+
+                    const perfSelected = Array.from(this.popupDomRoot.find('select')).some(select => {
+                        const jqSelect = $(select);
+                        return jqSelect.data('tool-name') === RuntimeToolType.perf && !!jqSelect.val();
+                    });
+                    if (name === RuntimeToolType.heaptrack && perfSelected) {
+                        this.clearRuntimeToolSelections(RuntimeToolType.heaptrack);
+                    } else if (name === RuntimeToolType.perf && configuredTool) {
+                        this.clearRuntimeToolSelections(RuntimeToolType.heaptrack);
+                    }
 
                     if (configuredTool) {
                         if (this.isAFavorite(configuredTool)) {
