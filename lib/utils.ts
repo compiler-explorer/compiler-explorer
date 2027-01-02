@@ -170,7 +170,7 @@ export function parseSeverity(message: string): DiagnosticSeverity {
 }
 
 const SOURCE_RE = /^\s*<source>[(:](\d+)(:?,?(\d+):?)?[):]*\s*(.*)/;
-const SOURCE_WITH_FILENAME = /^\s*([\w.]*\.[\w.]+)[(:](\d+)(:?,?(\d+):?)?[):]*\s*(.*)/;
+const SOURCE_WITH_FILENAME = /^\s*([\w.-]*\.[\w.-]+)[(:](\d+)(:?,?(\d+):?)?[):]*\s*(.*)/;
 const ATFILELINE_RE = /\s*at ([\w-/.]+):(\d+)/;
 
 export enum LineParseOption {
@@ -249,16 +249,19 @@ export function parseOutput(
     options: LineParseOptions = DefaultLineParseOptions,
 ): ResultLine[] {
     const result: ResultLine[] = [];
+    const maskRoot = !inputFilename && options.includes(LineParseOption.RootMasking);
     eachLine(lines, line => {
         if (options.includes(LineParseOption.SourceMasking)) {
             line = _parseOutputLine(line, inputFilename, pathPrefix);
         }
-        if (!inputFilename && options.includes(LineParseOption.RootMasking)) {
+        if (maskRoot) {
             line = maskRootdir(line);
         }
         if (line !== null) {
             const lineObj: ResultLine = {text: line};
-            const filteredLine = filterEscapeSequences(line);
+            let filteredLine = filterEscapeSequences(line);
+            // Coloured diagnostics start with an escape sequence, which hides a leading /app/ from the masking above.
+            if (maskRoot) filteredLine = maskRootdir(filteredLine);
 
             if (options.includes(LineParseOption.SourceWithLineMessage))
                 applyParse_SourceWithLine(lineObj, filteredLine, inputFilename);

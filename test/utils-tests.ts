@@ -170,6 +170,42 @@ describe('Parses compiler output', () => {
         ]);
     });
 
+    it.each([
+        [
+            'gcc',
+            '\x1B[01m\x1B[K/app/foobar.cpp:5:7:\x1B[m\x1B[K \x1B[01;31m\x1B[Kerror: \x1B[m\x1B[Kexpected initializer',
+        ],
+        ['clang', '\x1B[1m/app/foobar.cpp:5:7: \x1B[0m\x1B[0;1;31merror: \x1B[0m\x1B[1mexpected initializer\x1B[0m'],
+    ])('tags coloured %s diagnostics from a build step', (_compiler, line) => {
+        expect(utils.parseOutput(line)).toEqual([
+            {
+                tag: {
+                    file: 'foobar.cpp',
+                    column: 7,
+                    line: 5,
+                    text: 'error: expected initializer',
+                    severity: 3,
+                },
+                text: line,
+            },
+        ]);
+    });
+
+    it('handles hyphens in filenames', () => {
+        expect(utils.parseOutput('/app/foo-bar.cpp:5:7: error: expected initializer')).toEqual([
+            {
+                tag: {
+                    file: 'foo-bar.cpp',
+                    column: 7,
+                    line: 5,
+                    text: 'error: expected initializer',
+                    severity: 3,
+                },
+                text: 'foo-bar.cpp:5:7: error: expected initializer',
+            },
+        ]);
+    });
+
     it('removes hyperlink escape sequences', () => {
         expect(
             utils.parseOutput(
