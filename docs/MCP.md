@@ -84,7 +84,8 @@ runs in CE's ephemeral sandbox; runtime output appears at the top level and the
 compile diagnostics move to `buildResult`. Output is line-capped (defaults: 500 asm,
 100 stdout, 100 stderr) — raise the `maxAsmLines` / `maxStdoutLines` / `maxStderrLines`
 caps to retrieve more. Read-only from the connector's point of view; sandbox effects
-do not escape the call.
+do not escape the call. `files` (`{filename, contents}`) puts other files, such as headers,
+beside the source.
 
 With `benchmark: true` the program runs under Google Benchmark on the dedicated benchmark
 hosts, as the Benchmark pane does: Google Benchmark is linked as a Release build, the pane's
@@ -109,6 +110,20 @@ A compile can take longer than a minute, a benchmark for instance. The response 
 event stream that the server keeps alive while it works, and a client that sends a
 `progressToken` gets a progress notification every ten seconds saying what the request
 is waiting for, so that a client which resets its timeout on progress waits it out.
+
+### `build_project`
+
+Build a multi-file project with a build system: `cmake`, `cargo`, `maven` or `make`, as the REST API's
+[`build` endpoint](API.md) does. `files` holds the whole project as `{filename, contents}`, including the
+build system's manifest (`CMakeLists.txt`, `Cargo.toml`, `pom.xml` or `Makefile`) at the top level.
+`options` are the compiler's flags and `buildSystemArgs` the build system's own. Each language's build
+systems are in the tool's description.
+
+The result has each step's exit code and output in `steps`, and the disassembly of what was built in
+`asm`. With `execute: true` the program is run instead of disassembled, with `stdin` and `executeArgs`,
+and its output is in `execResult`. CMake and make projects must either build `output.s`, or
+give the CMake target (without Windows' `.exe`) or the file make builds as `outputFilename`. The output is capped as `compile`'s is, for each step
+separately, and long builds report progress in the same way. Builds have no network access. Read-only.
 
 ### `lookup_asm_instruction`
 

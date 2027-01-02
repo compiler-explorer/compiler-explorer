@@ -58,7 +58,7 @@ import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
 import {formatDisassemblyLine, truncateLines} from '../utils.js';
 
-const DEFAULT_MAX_ASM_LINES = 500;
+export const DEFAULT_MAX_ASM_LINES = 500;
 const DEFAULT_MAX_STDOUT_LINES = 100;
 const DEFAULT_MAX_STDERR_LINES = 100;
 
@@ -219,7 +219,7 @@ export function summariseBenchmark(
     return {benchmark: {cpuModel, numCpus, libraryBuildType, results}, warnings};
 }
 
-const librariesSchema = z.array(
+export const librariesSchema = z.array(
     z.object({
         id: z.string().describe('Library ID from list_libraries (e.g. "boost").'),
         version: z.string().describe('Version id ("188") OR human form ("1.88.0") — both accepted.'),
@@ -232,12 +232,51 @@ const librariesSchema = z.array(
     }),
 );
 
-function toolError(text: string) {
+/** The output filters every kind of build takes. */
+export const asmFilters = {
+    intel: z.boolean().optional().describe('Use Intel assembly syntax (default: true)'),
+    demangle: z.boolean().optional().describe('Demangle symbol names (default: true)'),
+    directives: z.boolean().optional().describe('Filter assembler directives (default: true)'),
+    commentOnly: z.boolean().optional().describe('Filter comment-only lines (default: true)'),
+    labels: z.boolean().optional().describe('Filter unused labels (default: true)'),
+    libraryCode: z.boolean().optional().describe('Filter library code (default: false)'),
+    trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
+};
+
+export const outputCaps = {
+    maxAsmLines: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(`Cap asm output (default ${DEFAULT_MAX_ASM_LINES} lines).`),
+    maxStdoutLines: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(`Cap each stdout stream — compile and execute separately (default ${DEFAULT_MAX_STDOUT_LINES}).`),
+    maxStderrLines: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(`Cap each stderr stream — compile and execute separately (default ${DEFAULT_MAX_STDERR_LINES}).`),
+};
+
+export const filesSchema = z.array(
+    z.object({
+        filename: z.string().describe('File name, or a path relative to the project directory (e.g. "src/util.h")'),
+        contents: z.string(),
+    }),
+);
+
+export function toolError(text: string) {
     return {content: [{type: 'text' as const, text}], isError: true};
 }
 
 /** The libraries, with their versions as ids, or an error saying which one isn't known. */
-function libraryRequests(apiHandler: ApiHandler, language: string, libraries: LibraryRequest[] | undefined) {
+export function libraryRequests(apiHandler: ApiHandler, language: string, libraries: LibraryRequest[] | undefined) {
     if (!libraries || libraries.length === 0) return {ok: true as const, libraries: []};
     let knownLibraries: ReturnType<ApiHandler['getLibrariesAsArray']>;
     try {
@@ -246,6 +285,54 @@ function libraryRequests(apiHandler: ApiHandler, language: string, libraries: Li
         knownLibraries = [];
     }
     return normaliseRequestLibraries(knownLibraries, language, libraries);
+}
+
+type OutputCaps = {maxAsmLines?: number; maxStdoutLines?: number; maxStderrLines?: number};
+
+/** The exit code and capped output of one part of a result, such as its execution or a build step. */
+export function cappedStreams(
+    part: Pick<CompilationResult, 'code' | 'stdout' | 'stderr'>,
+    {maxStdoutLines = DEFAULT_MAX_STDOUT_LINES, maxStderrLines = DEFAULT_MAX_STDERR_LINES}: OutputCaps,
+) {
+    const stdout = truncateLines(part.stdout, maxStdoutLines);
+    const stderr = truncateLines(part.stderr, maxStderrLines);
+    return {
+        truncated: stdout.truncated || stderr.truncated,
+        output: {
+            code: part.code,
+            stdout: stdout.text,
+            stderr: stderr.text,
+            ...(stdout.truncated && {stdoutTruncated: true, stdoutTotalLines: stdout.totalLines}),
+            ...(stderr.truncated && {stderrTruncated: true, stderrTotalLines: stderr.totalLines}),
+        },
+    };
+}
+
+export const CAPPED_HINT =
+    'Some output was capped. Raise maxAsmLines / maxStdoutLines / maxStderrLines to retrieve more.';
+
+/** The compiler asked for, or the language's default, or an error saying why there isn't one. */
+export function resolveCompiler(
+    compileHandler: CompileHandler,
+    apiHandler: ApiHandler,
+    language: string,
+    compilerId: string | undefined,
+): {ok: true; id: string; compiler: BaseCompiler} | {ok: false; errorText: string} {
+    const id = compilerId ?? apiHandler.getDefaultCompilerFor(language as LanguageKey);
+    if (!id) {
+        return {
+            ok: false,
+            errorText: `No compiler specified and no default compiler available for language "${language}". Call list_languages to see available languages, or list_compilers to find a valid compiler id.`,
+        };
+    }
+    const compiler = compileHandler.findCompiler(language as LanguageKey, id);
+    if (!compiler) {
+        return {
+            ok: false,
+            errorText: `Compiler "${id}" not found for language "${language}". Call list_compilers with this language to find a valid id.`,
+        };
+    }
+    return {ok: true, id, compiler};
 }
 
 /** Like the benchmark pane, link Google Benchmark optimised (#9673), keeping a version the caller chose. */
@@ -266,6 +353,12 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
         {
             source: z.string().describe('Source code to compile'),
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust", "python")'),
+            files: filesSchema
+                .optional()
+                .describe(
+                    'Other files to put beside the source, such as headers it includes. To build several source ' +
+                        'files together, use build_project.',
+                ),
             compiler: z
                 .string()
                 .optional()
@@ -302,13 +395,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 ),
             filters: z
                 .object({
-                    intel: z.boolean().optional().describe('Use Intel assembly syntax (default: true)'),
-                    demangle: z.boolean().optional().describe('Demangle symbol names (default: true)'),
-                    directives: z.boolean().optional().describe('Filter assembler directives (default: true)'),
-                    commentOnly: z.boolean().optional().describe('Filter comment-only lines (default: true)'),
-                    labels: z.boolean().optional().describe('Filter unused labels (default: true)'),
-                    libraryCode: z.boolean().optional().describe('Filter library code (default: false)'),
-                    trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
+                    ...asmFilters,
                     binary: z
                         .boolean()
                         .optional()
@@ -349,28 +436,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         'executeArgs, filters and the caps then apply to the second compile, and its result is ' +
                         'returned; if the first compile fails, its errors are returned instead.',
                 ),
-            maxAsmLines: z
-                .number()
-                .int()
-                .positive()
-                .optional()
-                .describe(`Cap asm output (default ${DEFAULT_MAX_ASM_LINES} lines).`),
-            maxStdoutLines: z
-                .number()
-                .int()
-                .positive()
-                .optional()
-                .describe(
-                    `Cap each stdout stream — compile and execute separately (default ${DEFAULT_MAX_STDOUT_LINES}).`,
-                ),
-            maxStderrLines: z
-                .number()
-                .int()
-                .positive()
-                .optional()
-                .describe(
-                    `Cap each stderr stream — compile and execute separately (default ${DEFAULT_MAX_STDERR_LINES}).`,
-                ),
+            ...outputCaps,
         },
         {
             // The CE compile service is stateless from the connector's point of view: no
@@ -385,6 +451,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             {
                 source,
                 language,
+                files = [],
                 compiler: compilerId,
                 options,
                 execute,
@@ -421,31 +488,9 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             const normalisedLibraries = libraryRequests(apiHandler, language, libraries);
             if (!normalisedLibraries.ok) return toolError(normalisedLibraries.errorText);
 
-            // Resolve language default if no compiler specified.
-            const resolvedCompilerId = compilerId ?? apiHandler.getDefaultCompilerFor(language as LanguageKey);
-            if (!resolvedCompilerId) {
-                return {
-                    content: [
-                        {
-                            type: 'text',
-                            text: `No compiler specified and no default compiler available for language "${language}". Call list_languages to see available languages, or list_compilers to find a valid compiler id.`,
-                        },
-                    ],
-                    isError: true,
-                };
-            }
-            const baseCompiler = compileHandler.findCompiler(language as LanguageKey, resolvedCompilerId);
-            if (!baseCompiler) {
-                return {
-                    content: [
-                        {
-                            type: 'text',
-                            text: `Compiler "${resolvedCompilerId}" not found for language "${language}". Call list_compilers with this language to find a valid id.`,
-                        },
-                    ],
-                    isError: true,
-                };
-            }
+            const resolved = resolveCompiler(compileHandler, apiHandler, language, compilerId);
+            if (!resolved.ok) return toolError(resolved.errorText);
+            const {id: resolvedCompilerId, compiler: baseCompiler} = resolved;
 
             // What gets compiled: the source with the first compiler, or with a downstream, its hand-off with the second.
             let target: {
@@ -502,6 +547,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         compiler: resolvedCompilerId,
                         lang: language,
                         source,
+                        files,
                         options: {
                             userArguments: options || '',
                             compilerOptions: {},
@@ -571,72 +617,48 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     extra,
                     async onWaiting => {
                         const parsed = CompileHandler.parseRequestReusable(true, {}, body, target.compiler);
-                        return compileHandler.compileHere(target.compiler, parsed, onWaiting);
+                        // With a downstream, the files belong to the first compile.
+                        return compileHandler.compileHere(
+                            target.compiler,
+                            parsed,
+                            target.upstream ? [] : files,
+                            onWaiting,
+                        );
                     },
                 );
 
-                const asmCap = maxAsmLines ?? DEFAULT_MAX_ASM_LINES;
-                const stdoutCap = maxStdoutLines ?? DEFAULT_MAX_STDOUT_LINES;
-                const stderrCap = maxStderrLines ?? DEFAULT_MAX_STDERR_LINES;
-
+                const caps = {maxStdoutLines, maxStderrLines};
                 const disassembled = binaryFilters.applied.binary || binaryFilters.applied.binaryObject;
-                const asm = truncateLines(result.asm, asmCap, disassembled ? formatDisassemblyLine : undefined);
-                const stdout = truncateLines(result.stdout, stdoutCap);
-                const stderr = truncateLines(result.stderr, stderrCap);
+                const asm = truncateLines(
+                    result.asm,
+                    maxAsmLines ?? DEFAULT_MAX_ASM_LINES,
+                    disassembled ? formatDisassemblyLine : undefined,
+                );
+                const streams = cappedStreams(result, caps);
+                let truncated = asm.truncated || streams.truncated;
 
+                const {code, ...topLevel} = streams.output;
                 const output: Record<string, unknown> = {
-                    code: result.code,
+                    code,
                     asm: asm.text,
-                    stdout: stdout.text,
-                    stderr: stderr.text,
+                    ...topLevel,
                     ...(asm.truncated && {asmTruncated: true, asmTotalLines: asm.totalLines}),
-                    ...(stdout.truncated && {stdoutTruncated: true, stdoutTotalLines: stdout.totalLines}),
-                    ...(stderr.truncated && {stderrTruncated: true, stderrTotalLines: stderr.totalLines}),
                 };
 
                 // In execute mode, the top-level stdout/stderr is the program's runtime output (or a
                 // generic "Build failed" wrapper). The actual compile diagnostics live on buildResult.
                 // Surface them whenever present so an agent can debug execute-mode build failures —
                 // the silent "Build failed" with empty stderr was the worst friction point reported.
-                let buildTruncated = false;
                 if (result.buildResult) {
-                    const buildStdout = truncateLines(result.buildResult.stdout, stdoutCap);
-                    const buildStderr = truncateLines(result.buildResult.stderr, stderrCap);
-                    buildTruncated = buildStdout.truncated || buildStderr.truncated;
-                    output.buildResult = {
-                        code: result.buildResult.code,
-                        stdout: buildStdout.text,
-                        stderr: buildStderr.text,
-                        ...(buildStdout.truncated && {
-                            stdoutTruncated: true,
-                            stdoutTotalLines: buildStdout.totalLines,
-                        }),
-                        ...(buildStderr.truncated && {
-                            stderrTruncated: true,
-                            stderrTotalLines: buildStderr.totalLines,
-                        }),
-                    };
+                    const build = cappedStreams(result.buildResult, caps);
+                    truncated ||= build.truncated;
+                    output.buildResult = build.output;
                 }
 
-                let execTruncated = false;
                 if (result.execResult) {
-                    const execStdout = truncateLines(result.execResult.stdout, stdoutCap);
-                    const execStderr = truncateLines(result.execResult.stderr, stderrCap);
-                    execTruncated = execStdout.truncated || execStderr.truncated;
-                    output.execResult = {
-                        code: result.execResult.code,
-                        stdout: execStdout.text,
-                        stderr: execStderr.text,
-                        didExecute: result.execResult.didExecute,
-                        ...(execStdout.truncated && {
-                            stdoutTruncated: true,
-                            stdoutTotalLines: execStdout.totalLines,
-                        }),
-                        ...(execStderr.truncated && {
-                            stderrTruncated: true,
-                            stderrTotalLines: execStderr.totalLines,
-                        }),
-                    };
+                    const exec = cappedStreams(result.execResult, caps);
+                    truncated ||= exec.truncated;
+                    output.execResult = {...exec.output, didExecute: result.execResult.didExecute};
                 }
 
                 if (benchmark) {
@@ -645,10 +667,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     if (summary.warnings.length > 0) output.warnings = summary.warnings;
                 }
 
-                if (asm.truncated || stdout.truncated || stderr.truncated || execTruncated || buildTruncated) {
-                    output.hint =
-                        'Some output was capped. Raise maxAsmLines / maxStdoutLines / maxStderrLines to retrieve more.';
-                }
+                if (truncated) output.hint = CAPPED_HINT;
 
                 return {content: [{type: 'text', text: JSON.stringify(output, null, 2)}]};
             } catch (e) {

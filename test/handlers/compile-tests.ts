@@ -35,6 +35,7 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest
 
 import {unwrap} from '../../lib/assert.js';
 import {type BaseCompiler, extraUnitsCacheKey} from '../../lib/base-compiler.js';
+import {getBuildSystem} from '../../lib/build-systems/index.js';
 import {FakeCompiler} from '../../lib/compilers/fake-for-test.js';
 import {CompileHandler, SetTestMode} from '../../lib/handlers/compile.js';
 import {logger} from '../../lib/logger.js';
@@ -867,6 +868,28 @@ describe('Compiler tests', () => {
             });
             expect(remoteRequest.options.compilerOptions).toEqual({extraUnits: ['out.c']});
             expect(body.asm).toEqual([{text: 'x'}]);
+        });
+
+        it("builds a remote compiler's project on its own server", async () => {
+            const remote = {target: 'http://remote.invalid', path: '/r/compile', cmakePath: '/r/cmake'};
+            const compiler = {getRemote: () => remote, lang: languages.b} as unknown as BaseCompiler;
+            const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({code: 0}));
+            const parsed = {source: 'project(p)', filters: {execute: true}};
+            const files = [{filename: 'a.c', contents: 'a'}];
+
+            await compileHandler.buildHere(getBuildSystem('cmake'), compiler, parsed, files);
+            const [url, init] = sent.mock.calls[0];
+            expect(url).toEqual('http://remote.invalid/r/cmake');
+            expect(JSON.parse(String(init?.body))).toMatchObject({
+                source: 'project(p)',
+                lang: 'b',
+                files,
+                options: {filters: {execute: true}},
+            });
+
+            await expect(compileHandler.buildHere(getBuildSystem('make'), compiler, parsed, files)).rejects.toThrow(
+                "Build system 'make' is not available",
+            );
         });
 
         it("tells the asm lines of the hand-off itself from those of the upstream's source", async () => {

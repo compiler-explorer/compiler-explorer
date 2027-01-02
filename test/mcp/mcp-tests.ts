@@ -30,6 +30,7 @@ import type {ApiHandler} from '../../lib/handlers/api.js';
 import type {CompileHandler} from '../../lib/handlers/compile.js';
 import {setupMcpEndpoint} from '../../lib/mcp/index.js';
 import {registerAsmDocsTool} from '../../lib/mcp/tools/asm-docs.js';
+import {registerBuildProjectTool} from '../../lib/mcp/tools/build-project.js';
 import {registerCompileTool} from '../../lib/mcp/tools/compile.js';
 import {registerCompilersTool} from '../../lib/mcp/tools/compilers.js';
 import {registerLanguagesTool} from '../../lib/mcp/tools/languages.js';
@@ -137,6 +138,7 @@ describe('MCP endpoint', () => {
         const body = parseMcpResponse(res);
         const toolNames = body.result.tools.map((t: {name: string}) => t.name).sort();
         expect(toolNames).toEqual([
+            'build_project',
             'compile',
             'generate_short_url',
             'get_shortlink_info',
@@ -940,7 +942,7 @@ describe('MCP compile tool', () => {
         };
         return {
             findCompiler: () => fakeBaseCompiler,
-            compileHere: (compiler: typeof fakeBaseCompiler, r: any, onWaiting?: unknown) =>
+            compileHere: (compiler: typeof fakeBaseCompiler, r: any, files: unknown, onWaiting?: unknown) =>
                 compiler.compile(
                     r.source,
                     r.options,
@@ -950,7 +952,7 @@ describe('MCP compile tool', () => {
                     r.tools,
                     r.executeParameters,
                     r.libraries,
-                    [],
+                    files,
                     onWaiting,
                 ),
         } as unknown as CompileHandler;
@@ -1181,17 +1183,31 @@ describe('MCP compile tool', () => {
             source: 'main: () = {}',
             language: 'cpp2_cppfront',
             compiler: 'cppfront_trunk',
+            files: [{filename: 'a.h', contents: 'a'}],
             downstream: {compiler: 'g161'},
         });
         expect(result.isError).toBeUndefined();
         expect(findCompilerSpy).toHaveBeenLastCalledWith('c++', 'g161');
         const [source, options, backendOptions, , , , , libraries] = compileSpy.mock.calls[0];
         expect([source, options, libraries]).toEqual(['', ['-std=c++20'], [{id: 'cpp2util', version: 'trunk'}]]);
+        expect(compileSpy.mock.calls[0][8]).toEqual([]);
         expect(backendOptions.upstream).toMatchObject({
             compiler: 'cppfront_trunk',
             lang: 'cpp2_cppfront',
             source: 'main: () = {}',
+            files: [{filename: 'a.h', contents: 'a'}],
         });
+    });
+
+    it('puts the other files beside the source', async () => {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const compileHandler = makeCompileHandler(['ret']);
+        const compileSpy = vi.spyOn(compileHandler.findCompiler('c++' as any, 'g161')!, 'compile');
+        registerCompileTool(fakeServer, compileHandler, fakeApiForCompile);
+
+        const files = [{filename: 'a.h', contents: 'a'}];
+        await toolHandlers.compile({source: 'x', language: 'c++', compiler: 'g161', files});
+        expect(compileSpy.mock.calls[0][8]).toEqual(files);
     });
 
     it("refuses a downstream for a compiler that doesn't hand on its output", async () => {
@@ -1576,6 +1592,107 @@ describe('MCP compile tool', () => {
         expect(result.isError).toBe(true);
         expect(result.content[0].text).toMatch(/Version "banana" not found/);
         expect(result.content[0].text).toMatch(/188 \(1\.88\.0\)/);
+    });
+});
+
+describe('MCP build_project tool', () => {
+    const line = (text: string) => ({text});
+    const api = {getDefaultCompilerFor: () => 'g161', getLibrariesAsArray: () => []} as unknown as ApiHandler;
+    const project = {
+        buildSystem: 'cmake',
+        language: 'c++',
+        files: [
+            {filename: 'main.cpp', contents: 'int main() {}'},
+            {filename: 'CMakeLists.txt', contents: 'project(p)'},
+        ],
+    };
+
+    async function build(args: object, result: object = {code: 0, stdout: [], stderr: []}) {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const buildHere = vi.fn().mockResolvedValue(result);
+        const compileHandler = {findCompiler: () => ({}), buildHere} as unknown as CompileHandler;
+        registerBuildProjectTool(fakeServer, compileHandler, api);
+        const response = await toolHandlers.build_project({...project, ...args});
+        return {buildHere, response, output: response.isError ? undefined : JSON.parse(response.content[0].text)};
+    }
+
+    it('builds the manifest with the other files, and returns each step and the disassembly', async () => {
+        const {buildHere, output} = await build(
+            {options: '-O2', buildSystemArgs: '-DA=1', outputFilename: 'prog', maxStdoutLines: 1},
+            {
+                code: 0,
+                stdout: [],
+                stderr: [],
+                buildsteps: [
+                    {step: 'cmake', code: 0, stdout: [line('one'), line('two')], stderr: []},
+                    {step: 'build', code: 0, stdout: [], stderr: [line('warning')]},
+                ],
+                result: {code: 0, asm: [{text: '        ret', address: 16, opcodes: ['c3']}]},
+            },
+        );
+        const [buildSystem, , request, files] = buildHere.mock.calls[0];
+        expect(buildSystem.id).toBe('cmake');
+        expect(request).toMatchObject({
+            source: 'project(p)',
+            options: ['-O2'],
+            backendOptions: {buildSystemArgs: '-DA=1', customOutputFilename: 'prog', skipAsm: false},
+            filters: {execute: false},
+        });
+        expect(files).toEqual([project.files[0]]);
+        expect(output).toMatchObject({
+            code: 0,
+            steps: [
+                {step: 'cmake', code: 0, stdout: 'one', stdoutTruncated: true, stdoutTotalLines: 2},
+                {step: 'build', code: 0, stderr: 'warning'},
+            ],
+            asm: '10: c3  ret',
+            hint: expect.stringContaining('maxStdoutLines'),
+        });
+    });
+
+    it('returns the exit code of a failed step', async () => {
+        const {output} = await build(
+            {},
+            {
+                code: 0,
+                stdout: [],
+                stderr: [],
+                buildsteps: [{step: 'cmake', code: 1, stdout: [], stderr: [line('bad')]}],
+                result: {code: 1, asm: '<CMake configure step failed>'},
+            },
+        );
+        expect(output).toMatchObject({code: 1, asm: '<CMake configure step failed>', steps: [{stderr: 'bad'}]});
+    });
+
+    it('runs what was built when asked', async () => {
+        const {buildHere, output} = await build(
+            {execute: true, stdin: 'in', executeArgs: 'a b'},
+            {
+                code: 0,
+                stdout: [],
+                stderr: [],
+                didExecute: true,
+                execResult: {code: 3, stdout: [line('out')], stderr: []},
+            },
+        );
+        expect(buildHere.mock.calls[0][2]).toMatchObject({
+            backendOptions: {skipAsm: true},
+            filters: {execute: true},
+            executeParameters: {args: ['a', 'b'], stdin: 'in'},
+        });
+        expect(output.execResult).toEqual({code: 3, stdout: 'out', stderr: '', didExecute: true});
+    });
+
+    it.each([
+        ['no manifest', {files: [project.files[0]]}, 'CMakeLists.txt'],
+        ['a language the build system has no use for', {buildSystem: 'cargo'}, 'It builds rust'],
+        ['arguments for a program that is not run', {executeArgs: 'x'}, 'executeArgs needs execute'],
+        ['an output file outside the project', {outputFilename: '../../x'}, 'Invalid filename'],
+    ])('refuses %s', async (_what, args, message) => {
+        const {buildHere, response} = await build(args);
+        expect(response.isError).toBe(true);
+        expect(response.content[0].text).toContain(message);
+        expect(buildHere).not.toHaveBeenCalled();
     });
 });
 
