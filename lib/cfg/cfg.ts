@@ -28,7 +28,8 @@ import {BeamCFGParser} from './cfg-parsers/beam.js';
 import {DexCFGParser} from './cfg-parsers/dex.js';
 import {GolangCFGParser} from './cfg-parsers/golang.js';
 import {HookCFGParser} from './cfg-parsers/hook.js';
-import {AssemblyLine, BaseCFGParser, Edge, getParserByKey, Node} from './cfg-parsers/index.js';
+import {IccCFGParser} from './cfg-parsers/icc.js';
+import {AssemblyLine, BaseCFGParser, ClangCFGParser, Edge, getParserByKey, Node} from './cfg-parsers/index.js';
 import {JavaCFGParser} from './cfg-parsers/java.js';
 import {MicroPythonCFGParser} from './cfg-parsers/mpy.js';
 import {OatCFGParser} from './cfg-parsers/oat.js';
@@ -47,8 +48,11 @@ import {getInstructionSetByKey} from './instruction-sets/index.js';
 // A good comparison https://godbolt.org/z/8EvqoWhYo
 // MSVC especially is a little weird, LLVM is also a much different structure than normal asm
 
-function isLLVMBased({compilerType, version}: CompilerInfo) {
+// Many compilers built on LLVM don't say so in their version, e.g. flang, Intel's ifx and icx, nvc++ and zig cc, but
+// they all label blocks the way LLVM does
+function isLLVMBased({compilerType, version}: CompilerInfo, asm: AssemblyLine[]) {
     return (
+        ClangCFGParser.hasBlockLabels(asm) ||
         version.includes('clang') ||
         version.includes('LLVM') ||
         version.includes('rustc') ||
@@ -90,7 +94,7 @@ export type CFG = {
 export async function generateStructure(compilerInfo: CompilerInfo, asmArr: AssemblyLine[], isLlvmIr: boolean) {
     // figure out what we're working with
     const isa = isLlvmIr ? 'llvm' : compilerInfo.instructionSet;
-    const compilerGroup = isLlvmIr ? 'llvm' : isLLVMBased(compilerInfo) ? 'clang' : compilerInfo.group;
+    const compilerGroup = isLlvmIr ? 'llvm' : isLLVMBased(compilerInfo, asmArr) ? 'clang' : compilerInfo.group;
     const instructionSet = new (getInstructionSetByKey(isa ?? 'base'))();
 
     // dex2oat is a special case because it can output different instruction
@@ -102,6 +106,7 @@ export async function generateStructure(compilerInfo: CompilerInfo, asmArr: Asse
     else if (compilerGroup?.startsWith('vc')) parser = new (getParserByKey('vc'))(instructionSet);
     else if (compilerInfo.compilerType === 'golang' && GolangCFGParser.isGcAssembly(asmArr))
         parser = new GolangCFGParser(new GolangInstructionSetInfo(isa));
+    else if (IccCFGParser.hasBlockLabels(asmArr)) parser = new IccCFGParser(instructionSet);
     else parser = new (getParserByKey(compilerGroup))(instructionSet);
 
     const code = parser.filterData(asmArr);
