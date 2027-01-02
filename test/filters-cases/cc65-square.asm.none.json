@@ -18,17 +18,17 @@
     {
       "labels": [],
       "source": null,
-      "text": "        .fopt         compiler,\"cc65 v 2.19 - Git 71d64a3\""
+      "text": "        .fopt           compiler,\"cc65 v 2.19 - Git 71d64a3\""
     },
     {
       "labels": [],
       "source": null,
-      "text": "        .setcpu   \"6502\""
+      "text": "        .setcpu         \"6502\""
     },
     {
       "labels": [],
       "source": null,
-      "text": "        .smart      on"
+      "text": "        .smart          on"
     },
     {
       "labels": [],
@@ -38,7 +38,7 @@
     {
       "labels": [],
       "source": null,
-      "text": "        .case         on"
+      "text": "        .case           on"
     },
     {
       "labels": [],
@@ -70,13 +70,13 @@
         {
           "name": "_square",
           "range": {
-            "endCol": 26,
-            "startCol": 19
+            "endCol": 32,
+            "startCol": 25
           }
         }
       ],
       "source": null,
-      "text": "        .export   _square"
+      "text": "        .export         _square"
     },
     {
       "labels": [],

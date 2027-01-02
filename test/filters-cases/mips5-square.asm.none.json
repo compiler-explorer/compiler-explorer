@@ -122,7 +122,7 @@
     {
       "labels": [],
       "source": null,
-      "text": "        .frame  $fp,8,$31         # vars= 0, regs= 1/0, args= 0, gp= 0"
+      "text": "        .frame  $fp,8,$31               # vars= 0, regs= 1/0, args= 0, gp= 0"
     },
     {
       "labels": [],

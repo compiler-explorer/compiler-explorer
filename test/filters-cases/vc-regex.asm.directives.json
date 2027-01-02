@@ -42,23 +42,23 @@
     },
     {
       "source": null,
-      "text": "_self_regex$ = -60                                  ; size = 20"
+      "text": "_self_regex$ = -60                                      ; size = 20"
     },
     {
       "source": null,
-      "text": "_s$ = -40                                         ; size = 24"
+      "text": "_s$ = -40                                               ; size = 24"
     },
     {
       "source": null,
-      "text": "__$ArrayPad$ = -16                                  ; size = 4"
+      "text": "__$ArrayPad$ = -16                                      ; size = 4"
     },
     {
       "source": null,
-      "text": "__$EHRec$ = -12                               ; size = 12"
+      "text": "__$EHRec$ = -12                                         ; size = 12"
     },
     {
       "source": null,
-      "text": "?regexTest@@YAXXZ PROC                              ; regexTest"
+      "text": "?regexTest@@YAXXZ PROC                                  ; regexTest"
     },
     {
       "source": null,
@@ -115,7 +115,7 @@
         "file": null,
         "line": 7
       },
-      "text": "        sub     esp, 48                             ; 00000030H"
+      "text": "        sub     esp, 48                                 ; 00000030H"
     },
     {
       "source": {
@@ -200,7 +200,7 @@
         "file": null,
         "line": 11
       },
-      "text": "        push    256                           ; 00000100H"
+      "text": "        push    256                                     ; 00000100H"
     },
     {
       "source": {
@@ -447,7 +447,7 @@
     },
     {
       "source": null,
-      "text": "?regexTest@@YAXXZ ENDP                              ; regexTest"
+      "text": "?regexTest@@YAXXZ ENDP                                  ; regexTest"
     }
   ]
 }
