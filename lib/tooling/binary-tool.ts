@@ -34,7 +34,10 @@ export class BinaryTool extends BaseTool {
 
     override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
         if (!compilationInfo.filters.binary && !compilationInfo.filters.binaryObject) {
-            return this.createErrorResponse(`${this.tool.name ?? this.id} requires an executable or binary object`);
+            return this.createErrorResponse(
+                `${this.tool.name ?? this.id} requires an executable or binary object: ` +
+                    'enable "Link to binary" or "Compile to binary object" in the compiler\'s Output menu',
+            );
         }
 
         const {executableFilename, outputFilename} = compilationInfo;

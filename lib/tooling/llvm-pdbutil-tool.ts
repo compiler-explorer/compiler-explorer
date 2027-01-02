@@ -33,7 +33,10 @@ export class LLVMPDBUtilTool extends BaseTool {
 
     override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[]) {
         if (!compilationInfo.filters.binary) {
-            return this.createErrorResponse(`${this.tool.name ?? 'llvm-pdbutil'} requires an executable`);
+            return this.createErrorResponse(
+                `${this.tool.name ?? 'llvm-pdbutil'} requires an executable: ` +
+                    'enable "Link to binary" in the compiler\'s Output menu',
+            );
         }
 
         let filename = compilationInfo.executableFilename;
