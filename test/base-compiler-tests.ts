@@ -1517,6 +1517,204 @@ describe('Rust MIR opt pipeline output cap', () => {
         expect(output.results).toEqual({});
         expect(fs.existsSync(capturedDumpDir)).toBe(false);
     });
+
+    it('stops a compiler that keeps writing dumps past max-asm-size', async () => {
+        const tmpDir = newTempDir();
+        const inputFilename = path.join(tmpDir, 'example.rs');
+        fs.writeFileSync(inputFilename, 'pub fn f() {}');
+        const script = path.join(tmpDir, 'fake-rustc.cjs');
+        fs.writeFileSync(
+            script,
+            `const fs = require('node:fs');
+            const path = require('node:path');
+            const dir = process.argv.find(arg => arg.startsWith('-Zdump-mir-dir=')).slice('-Zdump-mir-dir='.length);
+            for (let i = 0; i < 10; i++) {
+                fs.writeFileSync(path.join(dir, 'f.' + i + '.Pass.before.mir'), 'x'.repeat(100));
+                fs.writeFileSync(path.join(dir, 'f.' + i + '.Pass.after.mir'), 'x'.repeat(100));
+            }
+            setTimeout(() => {}, 20000);`,
+        );
+        const compiler = new RustCompiler(
+            makeFakeCompilerInfo({lang: 'rust', exe: process.execPath, options: '', semver: 'nightly'}),
+            makeCompilationEnvironment({languages, props: {'max-asm-size': 1000, compileTimeoutMs: 3000}}),
+        );
+
+        const output = await compiler.generateRustMirOptPipeline(inputFilename, [script]);
+
+        expect(output.error).toBe('Exceeded max output limit');
+        expect(output.results).toEqual({});
+        expect(fs.readdirSync(tmpDir).filter(name => name.startsWith('mir_dump'))).toEqual([]);
+    }, 10000);
+
+    describe('file count', () => {
+        class LimitedRustCompiler extends RustCompiler {
+            protected override readonly maxRustMirDumpFiles = 20;
+        }
+        let tmpDir: string;
+        let inputFilename: string;
+        let compiler: LimitedRustCompiler;
+
+        beforeEach(() => {
+            tmpDir = newTempDir();
+            inputFilename = path.join(tmpDir, 'example.rs');
+            fs.writeFileSync(inputFilename, 'pub fn f() {}');
+            compiler = new LimitedRustCompiler(
+                makeFakeCompilerInfo({lang: 'rust', exe: process.execPath, options: '', semver: 'nightly'}),
+                makeCompilationEnvironment({languages, props: {compileTimeoutMs: 3000}}),
+            );
+        });
+
+        const fakeRustc = (files: number, then: string) => {
+            const script = path.join(tmpDir, 'fake-rustc.cjs');
+            fs.writeFileSync(
+                script,
+                `const fs = require('node:fs');
+                const path = require('node:path');
+                const dir = process.argv.find(arg => arg.startsWith('-Zdump-mir-dir=')).slice('-Zdump-mir-dir='.length);
+                for (let i = 0; i < ${files}; i++) fs.writeFileSync(path.join(dir, 'f.' + i + '.nll.0.mir'), 'x');
+                ${then}`,
+            );
+            return script;
+        };
+
+        it('stops a compiler that writes too many files, leaving a concurrent run alone', async () => {
+            const script = fakeRustc(30, 'setTimeout(() => {}, 20000);');
+            const [output, main] = await Promise.all([
+                compiler.generateRustMirOptPipeline(inputFilename, [script]),
+                exec.execute(process.execPath, ['-e', 'setTimeout(() => {}, 300)'], {customCwd: tmpDir}),
+            ]);
+
+            expect(output.error).toBe('Exceeded max output limit');
+            expect(output.results).toEqual({});
+            expect(main.code).toBe(0);
+            expect(fs.readdirSync(tmpDir).filter(name => name.startsWith('mir_dump'))).toEqual([]);
+        }, 10000);
+
+        it('rejects too many files left by a compiler that has already exited', async () => {
+            const output = await compiler.generateRustMirOptPipeline(inputFilename, [fakeRustc(21, '')]);
+            expect(output.error).toBe('Exceeded max output limit');
+        });
+
+        it('accepts as many files as the limit', async () => {
+            const output = await compiler.generateRustMirOptPipeline(inputFilename, [fakeRustc(20, '')]);
+            expect(output.error).toBeUndefined();
+            expect(output.code).toBe(0);
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        const dumpDirOf = (args: string[]) => {
+            const arg = args.find(arg => arg.startsWith('-Zdump-mir-dir='));
+            return arg!.slice('-Zdump-mir-dir='.length);
+        };
+
+        const writePass = (dir: string, body = 'fn f() {}') => {
+            fs.writeFileSync(path.join(dir, 'example.f.0-1-000.Pass.before.mir'), body);
+            fs.writeFileSync(path.join(dir, 'example.f.0-1-000.Pass.after.mir'), body);
+        };
+
+        it('reports the limit ahead of a timeout', async () => {
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args, _input, execOptions) => {
+                for (let i = 0; i < 21; i++) fs.writeFileSync(path.join(dumpDirOf(args), `${i}.dot`), '');
+                await vi.waitFor(() => expect(execOptions.abortSignal?.aborted).toBe(true), {timeout: 3000});
+                return {code: 143, timedOut: true, stdout: [], stderr: []};
+            });
+            const output = await compiler.generateRustMirOptPipeline(inputFilename, []);
+            expect(output.error).toBe('Exceeded max output limit');
+            expect(output.code).toBe(143);
+        });
+
+        it('stops watching when the compiler cannot be run', async () => {
+            let signal: AbortSignal | undefined;
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args, _input, execOptions) => {
+                signal = execOptions.abortSignal;
+                for (let i = 0; i < 21; i++) fs.writeFileSync(path.join(dumpDirOf(args), `${i}.dot`), '');
+                throw new Error('cannot run');
+            });
+            vi.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
+            await expect(compiler.generateRustMirOptPipeline(inputFilename, [])).rejects.toThrow('cannot run');
+            expect(signal).toBeDefined();
+            await new Promise(resolve => setTimeout(resolve, 250));
+            expect(signal!.aborted).toBe(false);
+        });
+
+        it('does not stop a compiler for large files the MIR parser does not read', async () => {
+            const small = new LimitedRustCompiler(
+                makeFakeCompilerInfo({lang: 'rust', exe: process.execPath, options: '', semver: 'nightly'}),
+                makeCompilationEnvironment({languages, props: {'max-asm-size': 100}}),
+            );
+            vi.spyOn(small, 'runCompiler').mockImplementation(async (_exe, args, _input, execOptions) => {
+                const dir = dumpDirOf(args);
+                writePass(dir);
+                fs.writeFileSync(path.join(dir, 'example.f.-------.nll.0.mir'), 'x'.repeat(1000));
+                fs.writeFileSync(path.join(dir, 'example.f.0-1-000.Pass.before.dot'), 'x'.repeat(1000));
+                fs.writeFileSync(path.join(dir, 'example.f.1-1-000.built.after.mir'), 'x'.repeat(1000));
+                await new Promise(resolve => setTimeout(resolve, 250));
+                expect(execOptions.abortSignal?.aborted).toBe(false);
+                return {code: 0, timedOut: false, stdout: [], stderr: []};
+            });
+            const output = await small.generateRustMirOptPipeline(inputFilename, []);
+            expect(output.error).toBeUndefined();
+            expect(Object.keys(output.results)).toEqual(['example.f']);
+        });
+
+        it.each([
+            [
+                ['--emit', 'asm', '--emit', 'mir=output.mir'],
+                ['--emit', 'asm', '--emit', 'mir=<out>/out.mir'],
+            ],
+            [['--emit=mir'], ['--emit=mir=<out>/out.mir']],
+            [['--emit=mir,dep-info'], ['--emit=mir=<out>/out.mir,dep-info']],
+            [['--emit=obj=shared.o,mir'], ['--emit=obj=<out>/shared.o,mir=<out>/out.mir']],
+        ])('sends the outputs of %j to a private directory', async (emits, expected) => {
+            const options = ['-o', path.join(tmpDir, 'output.s'), ...emits];
+            const given = [...options];
+            let outputDir = '';
+            const run = vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+                outputDir = path.dirname(args[1]);
+                expect(path.dirname(outputDir)).toBe(tmpDir);
+                expect(outputDir).not.toBe(dumpDirOf(args));
+                expect(fs.existsSync(outputDir)).toBe(true);
+                return {code: 0, timedOut: false, stdout: [], stderr: []};
+            });
+
+            await compiler.generateRustMirOptPipeline(inputFilename, given);
+
+            const resolved = expected.map(arg => arg.replaceAll('<out>/', outputDir + path.sep));
+            expect(run.mock.calls[0][1].slice(0, -3)).toEqual(['-o', path.join(outputDir, 'output.s'), ...resolved]);
+            expect(given).toEqual(options);
+            expect(fs.existsSync(outputDir)).toBe(false);
+        });
+
+        it('removes the private output directory when the compiler cannot be run', async () => {
+            let outputDir = '';
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+                outputDir = path.dirname(args[1]);
+                throw new Error('cannot run');
+            });
+            await expect(
+                compiler.generateRustMirOptPipeline(inputFilename, ['-o', path.join(tmpDir, 'output.s')]),
+            ).rejects.toThrow('cannot run');
+            expect(outputDir).not.toBe(tmpDir);
+            expect(fs.existsSync(outputDir)).toBe(false);
+        });
+
+        it('counts files in the private output directory towards the limit', async () => {
+            vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, args) => {
+                const outputDir = path.dirname(args[1]);
+                for (let i = 0; i < 15; i++) fs.writeFileSync(path.join(dumpDirOf(args), `${i}.dot`), '');
+                for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(outputDir, `${i}.tmp`), '');
+                return {code: 0, timedOut: false, stdout: [], stderr: []};
+            });
+            const output = await compiler.generateRustMirOptPipeline(inputFilename, [
+                '-o',
+                path.join(tmpDir, 'output.s'),
+            ]);
+            expect(output.error).toBe('Exceeded max output limit');
+        });
+    });
 });
 
 describe('Flat ClangIR', () => {
@@ -1868,6 +2066,13 @@ describe('Timeouts', () => {
         const {timeoutSubject, ...unlabelled} = options;
         const key = (opts: object) => JSON.stringify(compiler.getCompilerCacheKey('/dev/null', ['--version'], opts));
         expect(key(options)).toEqual(key(unlabelled));
+    });
+
+    it('keeps an abort signal out of the compiler cache key', () => {
+        const compiler = makeCompiler() as any;
+        const options = compiler.getDefaultExecOptions();
+        const key = (opts: object) => compiler.getCompilerCacheKey('/dev/null', ['--version'], opts);
+        expect(key({...options, abortSignal: new AbortController().signal})).toStrictEqual(key(options));
     });
 
     it('labels a user program as executing', async () => {

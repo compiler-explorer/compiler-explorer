@@ -92,3 +92,16 @@ export async function parseMirPassDump(
 
     return results;
 }
+
+/** The files of a dump directory that `parseMirPassDump` reads. rustc also writes some `.after.mir` files unpaired. */
+export function mirPassDumpFiles(names: string[]): string[] {
+    const present = new Set(names);
+    const files: string[] = [];
+    for (const name of names) {
+        if (!name.endsWith(beforeMir)) continue;
+        files.push(name);
+        const after = `${name.slice(0, -beforeMir.length)}.after.mir`;
+        if (present.has(after)) files.push(after);
+    }
+    return files;
+}

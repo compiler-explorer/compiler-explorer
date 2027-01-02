@@ -339,6 +339,8 @@ export type ExecutionOptions = {
     // Stdin
     input?: any;
     killChild?: () => void;
+    // Kills the process once aborted.
+    abortSignal?: AbortSignal;
 };
 
 export type ExecutionOptionsWithEnv = ExecutionOptions & {env: Record<string, string>};
@@ -404,7 +406,7 @@ export type CompilationCacheKey = {
     mtime: any;
     compiler: any;
     args: string[];
-    options: ExecutionOptions;
+    options: Omit<ExecutionOptions, 'abortSignal'>;
 };
 
 export type CacheKeyCompiler = {id: string};
