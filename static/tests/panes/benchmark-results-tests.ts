@@ -34,6 +34,9 @@ import {
     HARDWARE_GROUP_TITLE,
     hardwareCell,
     hardwareNote,
+    IPC_HINT,
+    ipcCell,
+    ipcFollows,
     linkedDebugLibrary,
     looksOptimised,
     looksOptimisedAway,
@@ -418,7 +421,7 @@ const COUNTERS = [
 type Counted = [name: string, cpu: number, counts?: number[] | string, extra?: Record<string, unknown>];
 
 // Google Benchmark's JSON as a server with hardware counters sends it. A null block leaves the block out.
-function benchmarkJson(rows: Counted[], block: Record<string, unknown> | null = {}) {
+function benchmarkJson(rows: Counted[], block: Record<string, unknown> | null = {}, counters = COUNTERS) {
     const benchmarks = Object.fromEntries(
         rows
             .filter(([, , counts]) => counts)
@@ -430,7 +433,7 @@ function benchmarkJson(rows: Counted[], block: Record<string, unknown> | null = 
                           cpuNs: 512e6,
                           activeFraction: 1,
                           approximate: false,
-                          counts: Object.fromEntries(COUNTERS.map((c, i) => [c.id, counts![i]])),
+                          counts: Object.fromEntries(counters.map((c, i) => [c.id, counts![i]])),
                           ...extra,
                       },
             ]),
@@ -438,7 +441,7 @@ function benchmarkJson(rows: Counted[], block: Record<string, unknown> | null = 
     return {
         context: {num_cpus: 4, ce_cpu_model: 'Intel(R) Xeon(R) Platinum 8488C'},
         benchmarks: rows.map(([name, cpu]) => entry(name, cpu)),
-        ...(block && {ce_perf_counters: {counters: COUNTERS, benchmarks, ...block}}),
+        ...(block && {ce_perf_counters: {counters, benchmarks, ...block}}),
     };
 }
 
@@ -472,6 +475,26 @@ const FIXTURES: Record<string, object> = {
         ['BM_Chase/134217728', 69.5, [44201439, 7366906, 21364029, 9576978, 3683]],
     ]),
 };
+// A host that counts cycles too. The counts are in this order.
+const WITH_CYCLES = [
+    COUNTERS[0],
+    {id: 'cycles', name: 'Cycles', description: 'CPU cycles spent in user space.'},
+    {id: 'brmiss', name: 'Branch misses', description: 'Branches mispredicted.'},
+];
+FIXTURES['with-cycles'] = benchmarkJson(
+    [
+        ['BM_BranchRandom', 1030000, [1370000000, 1918000000, 65000000]],
+        ['BM_Arith', 35100, [2940000000, 1960000000, 142000], {activeFraction: 0.74, approximate: true}],
+        ['BM_Chase', 415000, [8380000, 1000000000, 4000]],
+        ['BM_Stalled', 415000, [20000, 1000000000, 0]],
+        ['BM_RoundsDown', 415000, [7149000, 1000000000, 0]],
+        ['BM_RoundsUp', 415000, [8351000, 1000000000, 0]],
+        ['BM_Tiny', 0.24, 'too-short'],
+        ['BM_Idle', 100, [1000, 0, 0]],
+    ],
+    {},
+    WITH_CYCLES,
+);
 for (const reason of ['not-counted', 'no-timings', 'failed']) {
     FIXTURES[`run-${reason}`] = benchmarkJson([['BM_Sort', 18400]], {unavailable: reason});
 }
@@ -550,6 +573,39 @@ describe('Hardware counters in benchmark results', () => {
         expect(cellsOf('mixed', 'BM_Pause')[0].title).toEqual(
             'This benchmark pauses and resumes timing too often to tell its timed code from the rest.',
         );
+    });
+
+    it('adds instructions per cycle after the cycles, for a run that counted both', () => {
+        const withCycles = parseBenchmarkJson(fixture('with-cycles'))!.hardware!.counters;
+        expect(withCycles.map(counter => ipcFollows(counter, withCycles))).toEqual([false, true, false]);
+        const without = parseBenchmarkJson(fixture('all-counters'))!.hardware!.counters;
+        expect(without.some(counter => ipcFollows(counter, without))).toBe(false);
+        const cyclesOnly = withCycles.slice(1);
+        expect(cyclesOnly.some(counter => ipcFollows(counter, cyclesOnly))).toBe(false);
+        expect(IPC_HINT).toContain('not a count per iteration');
+    });
+
+    it('shows instructions per cycle as a ratio, with the counts behind it', () => {
+        const rows = parseBenchmarkJson(fixture('with-cycles'))!.rows;
+        const cellOf = (name: string) => ipcCell(rows.find(r => r.name === name)!);
+        expect(cellOf('BM_BranchRandom')).toEqual({
+            text: '0.714',
+            title: 'Counted 1.37G instructions and 1.92G cycles over 512 ms of timed runs.',
+            unavailable: false,
+        });
+        expect(cellOf('BM_Arith')!.text).toEqual('~1.5');
+        expect(cellOf('BM_Arith')!.title).toContain('active for only 74% of that time');
+        // At most four decimals, however slow the code: 0.00838 instructions per cycle.
+        expect(cellOf('BM_Chase')!.text).toEqual('0.0084');
+        expect(cellOf('BM_Stalled')!.text).toEqual('<0.0001');
+        // Rounded once, not to three figures and then to four decimals: 0.007149 and 0.008351.
+        expect(cellOf('BM_RoundsDown')!.text).toEqual('0.0071');
+        expect(cellOf('BM_RoundsUp')!.text).toEqual('0.0084');
+        expect(cellOf('BM_Tiny')).toMatchObject({text: 'n/a', unavailable: true});
+        // No cycles counted leaves the cell empty rather than dividing by zero.
+        expect(cellOf('BM_Idle')).toBeUndefined();
+        const noCycles = parseBenchmarkJson(fixture('all-counters'))!.rows[0];
+        expect(ipcCell(noCycles)).toBeUndefined();
     });
 
     it('has a row for each size of an argument family', () => {
