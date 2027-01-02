@@ -276,6 +276,8 @@ type ProjectBuild = {
     executeOptions: ExecutableExecutionOptions;
 };
 
+type IrPaneResult = NonNullable<CompilationResult['irOutput']> & Pick<CompilationResult, 'okToCache'>;
+
 // Options that make a second compiler run write files the main run also writes, see bugs #5854 / #6745. Clang's
 // -foptimization-record-file= implies -fsave-optimization-record, so it needs to go too. -foptimization-record-passes=
 // only narrows an existing record and does not enable one, so it is left alone.
@@ -1698,13 +1700,21 @@ export class BaseCompiler {
         }
     }
 
+    /**
+     * For compilers that can write LLVM IR in the same run as their main output: the main compilation's options, changed
+     * to ask for the IR too. The main output must stay the same. By default the IR gets a run of its own.
+     */
+    protected addIrToMainOptions(options: string[], irOptions: LLVMIrBackendOptions): string[] | undefined {
+        return undefined;
+    }
+
     async generateIR(
         inputFilename: string,
         options: string[],
         irOptions: LLVMIrBackendOptions,
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
-    ) {
+    ): Promise<IrPaneResult> {
         const newOptions: string[] = [];
 
         if (irOptions.noDiscardValueNames && this.compiler.optPipeline?.noDiscardValueNamesArg) {
@@ -1724,25 +1734,23 @@ export class BaseCompiler {
         execOptions.maxOutput = 1024 * 1024 * 1024;
 
         const output = await this.runCompiler(this.compiler.exe, newOptions, this.filename(inputFilename), execOptions);
-        if (output.code !== 0) {
-            return {
-                code: output.code,
-                compilationOptions: newOptions,
-                asm: [{text: 'Failed to run compiler to get IR code'}],
-            };
-        }
-        const ir = await this.processIrOutput(output, irOptions, filters, newOptions);
+        return this.buildIrPaneResult(output, newOptions, irOptions, produceCfg, filters);
+    }
 
-        const result: {
-            code: number;
-            compilationOptions?: string[];
-            asm: ParsedAsmResultLine[];
-            cfg?: Record<string, cfg.CFG>;
-        } = {
-            code: output.code,
-            compilationOptions: newOptions,
-            asm: ir.asm,
-        };
+    private async buildIrPaneResult(
+        output: CompilationResult,
+        options: string[],
+        irOptions: LLVMIrBackendOptions,
+        produceCfg: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ): Promise<IrPaneResult> {
+        const compilation = {code: output.code, compilationOptions: options, okToCache: output.okToCache};
+        if (output.code !== 0) {
+            return {...compilation, asm: [{text: 'Failed to run compiler to get IR code'}]};
+        }
+
+        const ir = await this.processIrOutput(output, irOptions, filters, options);
+        const result: IrPaneResult = {...compilation, asm: ir.asm};
 
         if (result.asm.length > 0 && result.asm[result.asm.length - 1].text === '[truncated; too many lines]') {
             return result;
@@ -1759,6 +1767,15 @@ export class BaseCompiler {
         return result;
     }
 
+    private async runIrPaneTask(compilationOptions: string[], run: () => Promise<IrPaneResult>): Promise<IrPaneResult> {
+        try {
+            return await run();
+        } catch (error) {
+            logger.error(`Failed to produce LLVM IR with ${this.compiler.id}:`, error);
+            return {code: 1, compilationOptions, okToCache: false, asm: [{text: 'Failed to produce LLVM IR'}]};
+        }
+    }
+
     async processIrOutput(
         output: CompilationResult,
         irOptions: LLVMIrBackendOptions,
@@ -1770,8 +1787,8 @@ export class BaseCompiler {
     }> {
         const irPath = this.getIrOutputFilename(output.inputFilename!, filters, irOptions, options);
         if (await utils.isRegularFile(irPath)) {
-            const output = await this.readOutputText(irPath, 'LLVM IR');
-            return await this.llvmIr.process(output, irOptions);
+            const outputText = await this.readOutputText(irPath, 'LLVM IR');
+            return await this.llvmIr.process(outputText, irOptions);
         }
         return {
             asm: [{text: 'Internal error; unable to open output path'}],
@@ -3215,7 +3232,10 @@ export class BaseCompiler {
         const makePp = this.compiler.supportsPpView && backendOptions.producePp;
         const makeGnatDebug = backendOptions.produceGnatDebug && this.compiler.supportsGnatDebugViews;
         const makeGnatDebugTree = backendOptions.produceGnatDebugTree && this.compiler.supportsGnatDebugViews;
-        const makeIr = this.compiler.supportsIrView && backendOptions.produceIr;
+        const irOptions = this.compiler.supportsIrView && backendOptions.produceIr;
+        const produceIrCfg = backendOptions.produceCfg ? backendOptions.produceCfg.ir : false;
+        const optionsWithIr = irOptions ? this.addIrToMainOptions(options, irOptions) : undefined;
+        const mainOptions = optionsWithIr ?? options;
         const makeClangir = this.compiler.supportsClangirView && backendOptions.produceClangir;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
         const makeOptPipeline = this.compiler.optPipeline && backendOptions.produceOptPipeline;
@@ -3234,7 +3254,7 @@ export class BaseCompiler {
             asmResult,
             astResult,
             ppResult,
-            irResult,
+            separateIrResult,
             clangirResult,
             optPipelineResult,
             rustMirOptPipelineResult,
@@ -3245,20 +3265,16 @@ export class BaseCompiler {
         ] = await utils.allSettledOrThrow([
             this.runCompiler(
                 this.compiler.exe,
-                this.withExtraUnits(options, inputFilename, backendOptions, filters),
+                this.withExtraUnits(mainOptions, inputFilename, backendOptions, filters),
                 inputFilenameSafe,
                 execOptions,
                 filters,
             ),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
             makePp ? this.generatePP(inputFilename, options, makePp) : undefined,
-            makeIr
-                ? this.generateIR(
-                      inputFilename,
-                      options,
-                      makeIr,
-                      backendOptions.produceCfg ? backendOptions.produceCfg.ir : false,
-                      filters,
+            irOptions && !optionsWithIr
+                ? this.runIrPaneTask(options, () =>
+                      this.generateIR(inputFilename, options, irOptions, produceIrCfg, filters),
                   )
                 : undefined,
             makeClangir ? this.generateClangir(inputFilename, options, makeClangir) : undefined,
@@ -3275,6 +3291,13 @@ export class BaseCompiler {
                 ),
             ),
         ]);
+
+        const irResult =
+            irOptions && optionsWithIr
+                ? await this.runIrPaneTask(optionsWithIr, () =>
+                      this.buildIrPaneResult(asmResult, optionsWithIr, irOptions, produceIrCfg, filters),
+                  )
+                : separateIrResult;
 
         // GNAT, GCC and rustc can produce their extra output files along
         // with the main compilation command.
@@ -3311,7 +3334,7 @@ export class BaseCompiler {
         const yulResult = makeYul ? await this.processYulOutput(outputFilename, asmResult, makeYul) : undefined;
 
         asmResult.dirPath = dirPath;
-        if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
+        if (!asmResult.compilationOptions) asmResult.compilationOptions = mainOptions;
         asmResult.downloads = downloads;
         asmResult.buildEnvSetupTime = buildEnvSetupTime;
         this.noteUnavailableLibraries(asmResult, unavailableLibraries);
@@ -4371,6 +4394,11 @@ export class BaseCompiler {
             }
 
             this.cleanupResult(result);
+
+            // Assembly processing also uses okToCache, so only clear it after that work is done.
+            const irOutput: IrPaneResult | undefined = result.irOutput;
+            if (irOutput?.okToCache === false) result.okToCache = false;
+            if (irOutput) delete irOutput.okToCache;
 
             // The cache key holds the requested library version, not the resolved one, so don't cache a result compiled
             // without one.

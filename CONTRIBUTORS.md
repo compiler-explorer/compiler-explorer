@@ -187,3 +187,4 @@ From oldest to newest contributor, we would like to thank:
 - [Jacen Li](https://github.com/jtl06)
 - [Sourav Choudhary](https://github.com/SOURAVi0001)
 - [Ethan Stoner](https://github.com/ethanstoner)
+- [Jan Piotrowicz](https://github.com/taw3e8)

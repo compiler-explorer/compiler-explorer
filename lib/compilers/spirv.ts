@@ -189,7 +189,7 @@ export class SPIRVCompiler extends BaseSPIRVCompiler {
             this.filename(inputFilename),
             execOptions,
         );
-        const result = {code: output.code, compilationOptions: newOptions};
+        const result = {code: output.code, compilationOptions: newOptions, okToCache: output.okToCache};
         if (output.code !== 0) {
             logger.error('Failed to run compiler to get IR code');
             return {
