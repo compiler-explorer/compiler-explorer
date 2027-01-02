@@ -425,7 +425,6 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
 
     override registerCallbacks(): void {
         this.container.on('shown', () => {
-            this.resize();
             // Monaco keeps the 0 width it measured for a line while hidden, which puts any click on that line at its
             // end (microsoft/monaco-editor#5663). The method is Monaco's own but missing from its typings.
             (

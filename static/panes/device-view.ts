@@ -228,8 +228,6 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
         this.eventHub.emit('deviceViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
-
-        this.container.on('shown', this.resize, this);
     }
 
     onDevices(devices: Record<string, CompilationResult>): void {

@@ -147,6 +147,37 @@ export function setupAndWaitForCompilation() {
     monacoEditorTextShouldContain(compilerOutput(), 'square');
 }
 
+/**
+ * Asserts that the character cells of a line of output are the whole number of device pixels wide and high that is
+ * nearest to what the font and a line height, in multiples of the font size, would give them.
+ */
+export const assertWholeCells = (lineHeight: number) => ($line: JQuery<HTMLElement>) => {
+    const win = $line[0].ownerDocument.defaultView!;
+    const rootStyle = win.document.documentElement.style;
+    const actual = `${1 / win.devicePixelRatio}px`;
+    expect(rootStyle.getPropertyValue('--device-pixel')).to.equal(actual);
+    const text = win.document.createRange();
+    text.selectNodeContents($line[0]);
+    const style = win.getComputedStyle($line[0]);
+    try {
+        // The others are what screens scaled to 125% and 225% have.
+        for (const devicePixel of [actual, '0.8px', `${1 / 2.25}px`]) {
+            rootStyle.setProperty('--device-pixel', devicePixel);
+            const width = text.getBoundingClientRect().width / $line.text().length / Number.parseFloat(devicePixel);
+            const height = $line[0].getBoundingClientRect().height / Number.parseFloat(devicePixel);
+            // No spacing is reported as `normal`.
+            const spacing = (Number.parseFloat(style.letterSpacing) || 0) / Number.parseFloat(devicePixel);
+            const fontHeight = (lineHeight * Number.parseFloat(style.fontSize)) / Number.parseFloat(devicePixel);
+            expect(width, `character width in pixels of ${devicePixel}`).to.be.closeTo(Math.round(width), 0.02);
+            expect(spacing, `letter spacing in pixels of ${devicePixel}`).to.be.within(-0.51, 0.51);
+            expect(height, `row height in pixels of ${devicePixel}`).to.be.closeTo(Math.round(height), 0.02);
+            expect(height - fontHeight, 'row height less the font height').to.be.within(-0.51, 0.51);
+        }
+    } finally {
+        rootStyle.setProperty('--device-pixel', actual);
+    }
+};
+
 /** Get all visible compiler tab title elements whose title contains "Editor #". */
 export function allCompilerTabs() {
     return cy.get('span.lm_title:visible').filter(':contains("Editor #")');

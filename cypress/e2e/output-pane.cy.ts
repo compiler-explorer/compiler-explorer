@@ -24,9 +24,11 @@
 
 import {
     assertNoConsoleOutput,
+    assertWholeCells,
     findPane,
     setMonacoEditorContent,
     setupAndWaitForCompilation,
+    stubConsoleOutput,
     visitPage,
 } from '../support/utils';
 
@@ -122,6 +124,51 @@ describe('Output pane', () => {
             const selected = win.getSelection()?.toString() ?? '';
             expect(selected).to.contain('Compiler returned: 0');
         });
+    });
+
+    it('lays out characters on whole device pixels', () => {
+        setupAndWaitForCompilation();
+        openOutputPane();
+        findPane('Output').find('.content', {timeout: 10_000}).should('contain.text', 'Compiler returned: 0');
+
+        // At this size neither the width nor the height is whole without the rounding.
+        findPane('Output').find('button.fs-button').click();
+        findPane('Output').find('.font-size-list .dropdown-item').contains(/^17$/).click();
+        findPane('Output')
+            .find('.content > div')
+            .last()
+            .should(assertWholeCells(1.5))
+            // Browsers drop ligatures from text laid out like this without it. No font here has any to look for.
+            .and('have.css', 'font-feature-settings')
+            .and('contain', '"liga"')
+            .and('contain', '"calt"');
+    });
+
+    it('lays panes out again when the window moves to a screen of another scale', () => {
+        const queries: MediaQueryList[] = [];
+        cy.visit('/', {
+            onBeforeLoad(win) {
+                stubConsoleOutput(win);
+                const matchMedia = win.matchMedia.bind(win);
+                win.matchMedia = text => {
+                    const query = matchMedia(text);
+                    if (text.startsWith('(resolution:')) queries.push(query);
+                    return query;
+                };
+            },
+        });
+        setupAndWaitForCompilation();
+        openOutputPane();
+        findPane('Output')
+            .find('.content')
+            .then($content => {
+                const height = $content.height();
+                $content.height(10);
+                const win = $content[0].ownerDocument.defaultView!;
+                Object.defineProperty(win, 'devicePixelRatio', {value: win.devicePixelRatio + 1, configurable: true});
+                for (const query of [...queries]) query.dispatchEvent(new win.Event('change'));
+                expect($content.height()).to.equal(height);
+            });
     });
 
     it('scales output font size and preserves rendered output across live theme switches', () => {

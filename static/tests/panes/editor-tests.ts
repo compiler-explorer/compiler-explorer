@@ -285,7 +285,6 @@ function registeredView(delayAfterChange = 0) {
         eventHub: {on: vi.fn(), emit: vi.fn(), unsubscribe: vi.fn()},
         hub: {removeEditor: vi.fn()},
         settings: {delayAfterChange},
-        resize: vi.fn(),
         updateState: vi.fn(),
         maybeEmitChange: vi.fn(),
     });
@@ -299,13 +298,12 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('Editor shown lifecycle', () => {
     it('drops the line widths Monaco measured while hidden when the container is shown', () => {
-        const {view, callbacks, container, editorInstance} = registeredView();
+        const {callbacks, container, editorInstance} = registeredView();
 
         expect(container.on).toHaveBeenCalledWith('shown', expect.any(Function));
 
         callbacks.shown();
 
-        expect(view.resize).toHaveBeenCalled();
         expect(editorInstance.resetLineWidthCaches).toHaveBeenCalled();
     });
 });

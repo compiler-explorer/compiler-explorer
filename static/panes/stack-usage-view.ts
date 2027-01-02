@@ -73,8 +73,6 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
         this.eventHub.emit('requestSettings');
         this.eventHub.emit('findCompilers');
 
-        this.container.on('shown', this.resize, this);
-
         const cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);
         this.editor.onDidChangeCursorSelection(e => {
             cursorSelectionThrottledFunction(e);

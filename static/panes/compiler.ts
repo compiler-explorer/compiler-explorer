@@ -2390,7 +2390,6 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     // Disable only for registerCallbacks as there are more and more callbacks.
 
     override registerCallbacks(): void {
-        this.container.on('shown', this.resize, this);
         this.container.on('open', () => {
             this.eventHub.emit('compilerOpen', this.id, this.sourceEditorId ?? 0, this.sourceTreeId ?? 0);
         });

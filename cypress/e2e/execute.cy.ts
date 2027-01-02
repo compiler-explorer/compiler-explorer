@@ -25,6 +25,7 @@
 import {requireCapability} from '../support/capabilities';
 import {
     assertNoConsoleOutput,
+    assertWholeCells,
     compilerOutput,
     findPane,
     monacoEditorTextShouldContain,
@@ -63,6 +64,17 @@ int main() { printf("hello from cypress"); return 0; }`);
         monacoEditorTextShouldContain(compilerOutput(), 'main');
         openExecutor();
         executorPane().find('.execution-stdout', {timeout: 15000}).should('contain.text', 'hello from cypress');
+    });
+
+    it('should lay out program output on whole device pixels', function () {
+        requireCapability(this, 'canExecute', 'host compiler cannot execute binaries locally');
+        waitForEditors();
+        setMonacoEditorContent(`\
+#include <cstdio>
+int main() { printf("hello from cypress"); return 0; }`);
+        monacoEditorTextShouldContain(compilerOutput(), 'main');
+        openExecutor();
+        executorPane().find('.execution-stdout > div', {timeout: 15000}).should(assertWholeCells(1));
     });
 
     it('should show non-zero exit code', function () {
