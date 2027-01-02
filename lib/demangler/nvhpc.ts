@@ -39,13 +39,13 @@ export class NVHPCDemangler extends BaseDemangler {
         this.llvmDemangler = new LLVMIRDemangler(this);
     }
 
+    // The output is LLVM IR or assembly, depending on the version and the options.
     protected override collectLabels() {
         this.llvmDemangler.collect(this.result as any);
-        if (!this.symbolstore) {
-            this.symbolstore = new SymbolStore();
-        }
+        this.symbolstore ??= new SymbolStore();
         for (const symbol of this.llvmDemangler.labels) {
             this.symbolstore.add(symbol);
         }
+        super.collectLabels();
     }
 }
