@@ -31,7 +31,7 @@ import {suCodeEntry} from '../../static/panes/stack-usage-view.interfaces.js';
 import {ParsedAsmResultLine} from '../asmresult/asmresult.interfaces.js';
 import {CompilerInfo} from '../compiler.interfaces.js';
 import {PossibleArguments} from '../compiler-arguments.interfaces.js';
-import {BasicExecutionResult, ConfiguredRuntimeTools} from '../execution/execution.interfaces.js';
+import {BasicExecutionResult, ConfiguredRuntimeTools, ExecutableRunner} from '../execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../features/filters.interfaces.js';
 import {InstructionSet} from '../instructionsets.js';
 import {SelectedLibraryVersion} from '../libraries/libraries.interfaces.js';
@@ -355,6 +355,8 @@ export type DemanglerExecutionOptions = ExecutionOptions & {
 export type BuildResult = CompilationResult & {
     downloads: BuildEnvDownloadInfo[];
     executableFilename: string;
+    // What runs the executable, where it can't run by itself.
+    runner?: ExecutableRunner;
     compilationOptions: string[];
     preparedLdPaths?: string[];
     defaultExecOptions?: ExecutionOptions;

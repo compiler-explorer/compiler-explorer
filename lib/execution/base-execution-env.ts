@@ -196,6 +196,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             ldPath: this.buildResult.preparedLdPaths || [],
             env: {},
             runtimeTools: params.runtimeTools,
+            ...(this.buildResult.runner && {runner: this.buildResult.runner}),
         };
 
         const file = this.buildResult.executableFilename;
@@ -226,6 +227,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const isExecutable =
             process.platform === 'win32' ||
             !path.isAbsolute(executable) ||
+            executeParameters.runner !== undefined ||
             (await fs.access(executable, fs.constants.X_OK).then(
                 () => true,
                 () => false,
@@ -297,11 +299,18 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         let runWithGoogleBenchmark: ConfiguredRuntimeTool | undefined;
         const lineParseOptions: Set<utils.LineParseOption> = new Set<utils.LineParseOption>();
 
+        const runner = executeParameters.runner;
+        // The variables that the user sets are the program's, not the runner's.
+        const programOptions: ExecutionOptions & {env: Record<string, string>} = {env: {}};
+
         if (!execOptions.env) execOptions.env = {};
         execOptions.timeoutSubject = 'execution';
 
         if (executeParameters.runtimeTools) {
-            LocalExecutionEnvironment.setEnvironmentVariablesFromRuntime(executeParameters.runtimeTools, execOptions);
+            LocalExecutionEnvironment.setEnvironmentVariablesFromRuntime(
+                executeParameters.runtimeTools,
+                runner ? programOptions : execOptions,
+            );
 
             for (const runtime of executeParameters.runtimeTools) {
                 if (runtime.name === RuntimeToolType.heaptrack) {
@@ -317,7 +326,7 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         // Last, so that they win over anything the user passed.
         const runArgs = runWithGoogleBenchmark ? [...args, ...googleBenchmarkArgs] : args;
 
-        if (runWithLibSegFault) {
+        if (runWithLibSegFault && !runner) {
             lineParseOptions.add(utils.LineParseOption.AtFileLine);
 
             const libSegFaultPath = this.environment.ceProps('libSegFaultPath', '/usr/lib');
@@ -341,7 +350,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             }
         }
 
-        if (runWithHeaptrack && HeaptrackWrapper.isSupported(this.environment)) {
+        // It would follow the runner's memory, not the program's.
+        if (runWithHeaptrack && !runner && HeaptrackWrapper.isSupported(this.environment)) {
             lineParseOptions.add(utils.LineParseOption.AtFileLine);
 
             const wrapper = new HeaptrackWrapper(
@@ -384,9 +394,27 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
             };
         }
         const annotateTimeoutMs = perf ? recordWithPerf(execOptions, perf, homeDir) : 0;
-        const execResult = await exec.sandbox(executable, runArgs, execOptions);
+        let resultsDir = homeDir;
+        if (runner) {
+            execOptions.env = {...execOptions.env, ...runner.env};
+            // The program gets a new directory as its own, as it could write over itself in this one.
+            resultsDir = await fs.mkdtemp(path.join(homeDir, 'wasi-'));
+        }
+        const execResult = await (runner
+            ? exec.sandbox(
+                  runner.exe,
+                  [
+                      ...runner.args,
+                      ...['--dir', `${path.basename(resultsDir)}::.`],
+                      ...Object.entries(programOptions.env).flatMap(([name, value]) => ['--env', `${name}=${value}`]),
+                      executable,
+                      ...runArgs,
+                  ],
+                  execOptions,
+              )
+            : exec.sandbox(executable, runArgs, execOptions));
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
-        if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
+        if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, resultsDir);
         if (perf) {
             // perf stops a run whose recording gets too big, and when that happens depends on how fast this host is.
             if (execResult.code !== 0) processed.okToCache = false;

@@ -94,7 +94,16 @@ export type ConfiguredRuntimeTool = {
 
 export type ConfiguredRuntimeTools = ConfiguredRuntimeTool[];
 
+/** The program that runs an executable which can't run by itself. Only the server chooses it, never a request. */
+export type ExecutableRunner = {
+    exe: string;
+    // Before the executable's own path and arguments.
+    args: string[];
+    env: Record<string, string>;
+};
+
 export type ExecutableExecutionOptions = {
+    runner?: ExecutableRunner;
     args: string[];
     stdin: string;
     ldPath: string[];
