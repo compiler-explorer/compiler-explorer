@@ -104,7 +104,7 @@ export class SwayCompiler extends BaseCompiler {
             asm: result.irOutput?.asm || [],
             timedOut: result.timedOut,
             execTime: result.execTime,
-            okToCache: true,
+            okToCache: result.okToCache,
             inputFilename: result.inputFilename,
             dirPath: result.dirPath,
         };
@@ -230,7 +230,7 @@ export class SwayCompiler extends BaseCompiler {
             asm,
             inputFilename,
             execTime: buildResult.execTime,
-            okToCache: true,
+            okToCache: buildResult.okToCache,
             irOutput:
                 irLines.length > 0
                     ? {

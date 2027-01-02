@@ -1,0 +1,619 @@
+{
+    "asm": [
+        {
+            "text": "mpy_source_file: /app/example.mpy"
+        },
+        {
+            "text": "source_file: example.py"
+        },
+        {
+            "text": "header: 4d:06:00:1f"
+        },
+        {
+            "text": "arch: NONE"
+        },
+        {
+            "text": "qstr_table[16]:"
+        },
+        {
+            "text": "    example.py"
+        },
+        {
+            "text": "    <module>"
+        },
+        {
+            "text": "    B"
+        },
+        {
+            "text": "    g"
+        },
+        {
+            "text": "    a"
+        },
+        {
+            "text": "    b"
+        },
+        {
+            "text": "    <lambda>"
+        },
+        {
+            "text": "    f"
+        },
+        {
+            "text": "    h"
+        },
+        {
+            "text": "    xs"
+        },
+        {
+            "text": "    print"
+        },
+        {
+            "text": "    ValueError"
+        },
+        {
+            "text": "    __name__"
+        },
+        {
+            "text": "    __module__"
+        },
+        {
+            "text": "    __qualname__"
+        },
+        {
+            "text": "    self"
+        },
+        {
+            "text": "obj_table: []"
+        },
+        {
+            "text": "simple_name: <module>"
+        },
+        {
+            "text": "  raw bytecode: 30 10:0a:01:84:0b:49:24:32:00:16:03:54:32:01:10:02:34:02:16:02:32:02:16:07:32:03:16:08:51:63"
+        },
+        {
+            "text": "  prelude: (3, 0, 0, 0, 0, 0)"
+        },
+        {
+            "text": "  args: []"
+        },
+        {
+            "text": "  line info: 84:0b:49:24"
+        },
+        {
+            "text": "  32:00       MAKE_FUNCTION 0"
+        },
+        {
+            "text": "  16:03       STORE_NAME g"
+        },
+        {
+            "text": "  54          LOAD_BUILD_CLASS "
+        },
+        {
+            "text": "  32:01       MAKE_FUNCTION 1"
+        },
+        {
+            "text": "  10:02       LOAD_CONST_STRING B"
+        },
+        {
+            "text": "  34:02       CALL_FUNCTION 2"
+        },
+        {
+            "text": "  16:02       STORE_NAME B"
+        },
+        {
+            "text": "  32:02       MAKE_FUNCTION 2"
+        },
+        {
+            "text": "  16:07       STORE_NAME f"
+        },
+        {
+            "text": "  32:03       MAKE_FUNCTION 3"
+        },
+        {
+            "text": "  16:08       STORE_NAME h"
+        },
+        {
+            "text": "  51          LOAD_CONST_NONE "
+        },
+        {
+            "text": "  63          RETURN_VALUE "
+        },
+        {
+            "text": "  children: [g, B, <lambda>, <lambda>]"
+        },
+        {
+            "text": "simple_name: g"
+        },
+        {
+            "text": "  raw bytecode: 70 d5:40:16:03:09:20:25:22:25:23:25:23:47:29:b0:5f:4b:23:c1:49:17:b1:83:d9:44:43:40:34:01:b1:84:d9:44:43:40:51:81:b1:45:01:85:67:59:51:12:0a:b1:34:01:59:5d:42:1b:12:0b:b0:44:47:b1:44:44:10:04:42:42:10:05:34:01:65"
+        },
+        {
+            "text": "  prelude: (11, 1, 1, 1, 0, 0)"
+        },
+        {
+            "text": "  args: ['xs']"
+        },
+        {
+            "text": "  line info: 20:25:22:25:23:25:23:47:29"
+        },
+        {
+            "text": "  b0          LOAD_FAST 0 "
+        },
+        {
+            "text": "  5f          GET_ITER_STACK "
+        },
+        {
+            "text": "  4b:23       FOR_ITER 35"
+        },
+        {
+            "text": "  c1          STORE_FAST 1 "
+        },
+        {
+            "text": "  49:17       SETUP_FINALLY 23"
+        },
+        {
+            "text": "  b1          LOAD_FAST 1 "
+        },
+        {
+            "text": "  83          LOAD_CONST_SMALL_INT 3 "
+        },
+        {
+            "text": "  d9          BINARY_OP 2 __eq__ "
+        },
+        {
+            "text": "  44:43       POP_JUMP_IF_FALSE 3"
+        },
+        {
+            "text": "  40:34:01    UNWIND_JUMP -12"
+        },
+        {
+            "text": "  b1          LOAD_FAST 1 "
+        },
+        {
+            "text": "  84          LOAD_CONST_SMALL_INT 4 "
+        },
+        {
+            "text": "  d9          BINARY_OP 2 __eq__ "
+        },
+        {
+            "text": "  44:43       POP_JUMP_IF_FALSE 3"
+        },
+        {
+            "text": "  40:51:81    UNWIND_JUMP 17"
+        },
+        {
+            "text": "  b1          LOAD_FAST 1 "
+        },
+        {
+            "text": "  45:01       JUMP_IF_TRUE_OR_POP 1"
+        },
+        {
+            "text": "  85          LOAD_CONST_SMALL_INT 5 "
+        },
+        {
+            "text": "  67          YIELD_VALUE "
+        },
+        {
+            "text": "  59          POP_TOP "
+        },
+        {
+            "text": "  51          LOAD_CONST_NONE "
+        },
+        {
+            "text": "  12:0a       LOAD_GLOBAL print"
+        },
+        {
+            "text": "  b1          LOAD_FAST 1 "
+        },
+        {
+            "text": "  34:01       CALL_FUNCTION 1"
+        },
+        {
+            "text": "  59          POP_TOP "
+        },
+        {
+            "text": "  5d          END_FINALLY "
+        },
+        {
+            "text": "  42:1b       JUMP -37"
+        },
+        {
+            "text": "  12:0b       LOAD_GLOBAL ValueError"
+        },
+        {
+            "text": "  b0          LOAD_FAST 0 "
+        },
+        {
+            "text": "  44:47       POP_JUMP_IF_FALSE 7"
+        },
+        {
+            "text": "  b1          LOAD_FAST 1 "
+        },
+        {
+            "text": "  44:44       POP_JUMP_IF_FALSE 4"
+        },
+        {
+            "text": "  10:04       LOAD_CONST_STRING a"
+        },
+        {
+            "text": "  42:42       JUMP 2"
+        },
+        {
+            "text": "  10:05       LOAD_CONST_STRING b"
+        },
+        {
+            "text": "  34:01       CALL_FUNCTION 1"
+        },
+        {
+            "text": "  65          RAISE_OBJ "
+        },
+        {
+            "text": "  children: []"
+        },
+        {
+            "text": "simple_name: B"
+        },
+        {
+            "text": "  raw bytecode: 19 00:06:02:88:0c:11:0c:16:0d:10:02:16:0e:32:00:16:03:51:63"
+        },
+        {
+            "text": "  prelude: (1, 0, 0, 0, 0, 0)"
+        },
+        {
+            "text": "  args: []"
+        },
+        {
+            "text": "  line info: 88:0c"
+        },
+        {
+            "text": "  11:0c       LOAD_NAME __name__"
+        },
+        {
+            "text": "  16:0d       STORE_NAME __module__"
+        },
+        {
+            "text": "  10:02       LOAD_CONST_STRING B"
+        },
+        {
+            "text": "  16:0e       STORE_NAME __qualname__"
+        },
+        {
+            "text": "  32:00       MAKE_FUNCTION 0"
+        },
+        {
+            "text": "  16:03       STORE_NAME g"
+        },
+        {
+            "text": "  51          LOAD_CONST_NONE "
+        },
+        {
+            "text": "  63          RETURN_VALUE "
+        },
+        {
+            "text": "  children: [g]"
+        },
+        {
+            "text": "simple_name: g"
+        },
+        {
+            "text": "  raw bytecode: 8 09:08:03:0f:80:0c:81:63"
+        },
+        {
+            "text": "  prelude: (2, 0, 0, 1, 0, 0)"
+        },
+        {
+            "text": "  args: ['self']"
+        },
+        {
+            "text": "  line info: 80:0c"
+        },
+        {
+            "text": "  81          LOAD_CONST_SMALL_INT 1 "
+        },
+        {
+            "text": "  63          RETURN_VALUE "
+        },
+        {
+            "text": "  children: []"
+        },
+        {
+            "text": "simple_name: <lambda>"
+        },
+        {
+            "text": "  raw bytecode: 7 00:06:06:80:0d:81:63"
+        },
+        {
+            "text": "  prelude: (1, 0, 0, 0, 0, 0)"
+        },
+        {
+            "text": "  args: []"
+        },
+        {
+            "text": "  line info: 80:0d"
+        },
+        {
+            "text": "  81          LOAD_CONST_SMALL_INT 1 "
+        },
+        {
+            "text": "  63          RETURN_VALUE "
+        },
+        {
+            "text": "  children: []"
+        },
+        {
+            "text": "simple_name: <lambda>"
+        },
+        {
+            "text": "  raw bytecode: 7 00:06:06:80:0e:82:63"
+        },
+        {
+            "text": "  prelude: (1, 0, 0, 0, 0, 0)"
+        },
+        {
+            "text": "  args: []"
+        },
+        {
+            "text": "  line info: 80:0e"
+        },
+        {
+            "text": "  82          LOAD_CONST_SMALL_INT 2 "
+        },
+        {
+            "text": "  63          RETURN_VALUE "
+        },
+        {
+            "text": "  children: []"
+        }
+    ],
+    "cfg": {
+        "<module>": {
+            "nodes": [
+                {
+                    "id": "<module>:",
+                    "label": "<module>:\n 0 MAKE_FUNCTION 0\n 2 STORE_NAME g\n 4 LOAD_BUILD_CLASS\n 5 MAKE_FUNCTION 1\n 7 LOAD_CONST_STRING B\n 9 CALL_FUNCTION 2\n11 STORE_NAME B\n13 MAKE_FUNCTION 2\n15 STORE_NAME f\n17 MAKE_FUNCTION 3\n19 STORE_NAME h\n21 LOAD_CONST_NONE\n22 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "g": {
+            "nodes": [
+                {
+                    "id": "g:",
+                    "label": "g:\n0 LOAD_FAST 0\n1 GET_ITER_STACK"
+                },
+                {
+                    "id": "2",
+                    "label": "2:\n2 FOR_ITER 35 (to 39)"
+                },
+                {
+                    "id": "4",
+                    "label": "4:\n4 STORE_FAST 1\n5 SETUP_FINALLY 23 (to 30)"
+                },
+                {
+                    "id": "7",
+                    "label": "7:\n 7 LOAD_FAST 1\n 8 LOAD_CONST_SMALL_INT 3\n 9 BINARY_OP 2 __eq__\n10 POP_JUMP_IF_FALSE 3 (to 15)"
+                },
+                {
+                    "id": "12",
+                    "label": "12:\n12 UNWIND_JUMP -12 (to 2)"
+                },
+                {
+                    "id": "15",
+                    "label": "15:\n15 LOAD_FAST 1\n16 LOAD_CONST_SMALL_INT 4\n17 BINARY_OP 2 __eq__\n18 POP_JUMP_IF_FALSE 3 (to 23)"
+                },
+                {
+                    "id": "20",
+                    "label": "20:\n20 UNWIND_JUMP 17 (to 39)"
+                },
+                {
+                    "id": "23",
+                    "label": "23:\n23 LOAD_FAST 1\n24 JUMP_IF_TRUE_OR_POP 1 (to 27)"
+                },
+                {
+                    "id": "26",
+                    "label": "26:\n26 LOAD_CONST_SMALL_INT 5"
+                },
+                {
+                    "id": "27",
+                    "label": "27:\n27 YIELD_VALUE\n28 POP_TOP\n29 LOAD_CONST_NONE"
+                },
+                {
+                    "id": "30",
+                    "label": "30:\n30 LOAD_GLOBAL print\n32 LOAD_FAST 1\n33 CALL_FUNCTION 1\n35 POP_TOP\n36 END_FINALLY\n37 JUMP -37 (to 2)"
+                },
+                {
+                    "id": "39",
+                    "label": "39:\n39 LOAD_GLOBAL ValueError\n41 LOAD_FAST 0\n42 POP_JUMP_IF_FALSE 7 (to 51)"
+                },
+                {
+                    "id": "44",
+                    "label": "44:\n44 LOAD_FAST 1\n45 POP_JUMP_IF_FALSE 4 (to 51)"
+                },
+                {
+                    "id": "47",
+                    "label": "47:\n47 LOAD_CONST_STRING a\n49 JUMP 2 (to 53)"
+                },
+                {
+                    "id": "51",
+                    "label": "51:\n51 LOAD_CONST_STRING b"
+                },
+                {
+                    "id": "53",
+                    "label": "53:\n53 CALL_FUNCTION 1\n55 RAISE_OBJ"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "g:",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "2",
+                    "to": "39",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "2",
+                    "to": "4",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "4",
+                    "to": "30",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "4",
+                    "to": "7",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "7",
+                    "to": "15",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "7",
+                    "to": "12",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "12",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "15",
+                    "to": "23",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "15",
+                    "to": "20",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "20",
+                    "to": "39",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "23",
+                    "to": "27",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "23",
+                    "to": "26",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "26",
+                    "to": "27",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "27",
+                    "to": "30",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "30",
+                    "to": "2",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "39",
+                    "to": "51",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "39",
+                    "to": "44",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "44",
+                    "to": "51",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "44",
+                    "to": "47",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "47",
+                    "to": "53",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "51",
+                    "to": "53",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "B": {
+            "nodes": [
+                {
+                    "id": "B:",
+                    "label": "B:\n 0 LOAD_NAME __name__\n 2 STORE_NAME __module__\n 4 LOAD_CONST_STRING B\n 6 STORE_NAME __qualname__\n 8 MAKE_FUNCTION 0\n10 STORE_NAME g\n12 LOAD_CONST_NONE\n13 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "g (2)": {
+            "nodes": [
+                {
+                    "id": "g (2):",
+                    "label": "g (2):\n0 LOAD_CONST_SMALL_INT 1\n1 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "<lambda>": {
+            "nodes": [
+                {
+                    "id": "<lambda>:",
+                    "label": "<lambda>:\n0 LOAD_CONST_SMALL_INT 1\n1 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        },
+        "<lambda> (2)": {
+            "nodes": [
+                {
+                    "id": "<lambda> (2):",
+                    "label": "<lambda> (2):\n0 LOAD_CONST_SMALL_INT 2\n1 RETURN_VALUE"
+                }
+            ],
+            "edges": []
+        }
+    }
+}

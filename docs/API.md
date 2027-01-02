@@ -15,15 +15,18 @@ the main **Compiler Explorer** site anyway).
 
 Returns a list of the currently supported languages, as pairs of languages IDs and their names.
 
-In JSON, request `?fields=id,defaultOptions` to include the configured default compiler options for each language.
-The optional `defaultOptions` field comes from the language's `defaultOptions` configuration property and is used when
-initializing a compiler pane without saved options. Requests without a `fields` parameter retain the existing default
-response fields.
+In JSON, each language has these fields by default: `['id', 'name', 'extensions', 'monaco', 'defaultCompiler']`.
+`defaultCompiler` is the ID of the compiler the site picks for a new pane in that language, or an empty string if
+the language has no default compiler configured.
+
+Request `?fields=id,defaultOptions` to include the configured default compiler options for each language. The optional
+`defaultOptions` field comes from the language's `defaultOptions` configuration property and is used when initializing a
+compiler pane without saved options. Use `?fields=all` to see every available field.
 
 ### `GET /api/compilers` - return a list of compilers
 
-Returns a list of compilers. In text form, there's a simple formatting of the ID of the compiler, its description and
-its language ID. In JSON, all the information is returned as an array of compilers, with the `id` key being the primary
+Returns a list of compilers. In text form, there's a simple formatting of the ID of the compiler and its description.
+In JSON, all the information is returned as an array of compilers, with the `id` key being the primary
 identifier of each compiler.
 
 Due to the amount of compilers and information available through this api call, by default you will only get these
@@ -41,7 +44,7 @@ override them.
 ### `GET /api/compilers/<language-id>` - return a list of compilers with matching language
 
 Returns a list of compilers for the provided language id. In text form, there's a simple formatting of the ID of the
-compiler, its description and its language ID. In JSON, all the information is returned as an array of compilers, with
+compiler and its description. In JSON, all the information is returned as an array of compilers, with
 the `id` key being the primary identifier of each compiler.
 
 The same field restrictions apply as with `GET /api/compilers`
@@ -63,7 +66,7 @@ Returns a list of tools available for the provided language id. This request onl
 The response contains an array of tool objects, each with:
 - `id`: Tool identifier
 - `name`: Human-readable tool name  
-- `type`: Tool type (e.g., "postprocessor")
+- `type`: Tool type, either `independent` or `postcompilation`
 - `languageId`: Language the tool supports
 - `allowStdin`: Boolean indicating if the tool accepts stdin input
 
@@ -168,12 +171,14 @@ Execution Only request example:
 }
 ```
 
-A `googlebenchmark` runtime tool (no options) runs a program built with Google Benchmark, which the request has to link
+A `googlebenchmark` runtime tool runs a program built with Google Benchmark, which the request has to link
 (for example `{"id": "benchmark", "version": "162"}` in `libraries`). The server appends `--benchmark_out=benchmark.json
 --benchmark_out_format=json` to the program's arguments, after any given in `args`. The result's `artifacts` (for an
 execution-only request) or `execResult.artifacts` (otherwise) then holds an entry with `type` `googlebenchmarkjson` and
 the Google Benchmark JSON, base64 encoded, in `content`. Its `context` has an extra `ce_cpu_model` field naming the CPU
-it ran on. There is no artifact if the program wrote no valid results.
+it ran on. There is no artifact if the program wrote no valid results. Where the host records benchmarks with perf, a
+`perfEvent` option (for example `{"name": "perfEvent", "value": "cpu-clock"}`) names the event the annotation is sampled
+on, in place of the host's default. A host that doesn't offer the event fails the execution and names those it offers.
 
 The filters are a JSON object with `true`/`false` values. If not supplied, defaults are used. If supplied, the provided
 filters override their default values. The `compilerOptions` is used to pass extra arguments to the back end, and is
@@ -187,6 +192,40 @@ in `stderr`.
 Set `compilerOptions.darkBackgroundColours` to `true` when the output will be shown on a dark background. A compiler
 whose `supportsDarkBackgroundColours` is set then colours its output to suit one, and colours it for a light background
 otherwise. Other compilers ignore it.
+
+Set `compilerOptions.produceHandoff` to `true` (experimental: this and the `handoff` it gives may change) to get the
+compiler's intermediate output, for another compiler to take as its input. Only a compiler with a `handoffLanguage`
+(e.g. cppfront; ask for it with `/api/compilers?fields=id,handoffLanguage,handoffFromOptions,handoffLibraries,handoffOptions`)
+has one, or one with `handoffFromOptions` given options that pick its language (gcc's and clang's `-E`, clang's
+`-emit-llvm`; with neither, a WASI SDK clang hands on its WebAssembly as WAT). The
+result then has `handoff`: either `{"error": "..."}` (including when its files add up to more than the server's
+`handoffMaxSize`), or `{"lang": "<language id>", "mainFile": "...", "files": [...], "lineSources": {"file": "...",
+"lines": [...]}}`. `files` holds the intermediate as the compiler wrote it, with its working directory taken out of
+paths, and unaffected by `filters`. To compile it, send a request to a compiler of that language with an empty `source`,
+with `compilerOptions.upstream` set to the upstream compile's own request (its `compiler`, `source` and `options`, and
+its `lang` and `files` if it has them), and with the upstream compiler's `handoffLibraries` (such as cppfront's, for its
+`cpp2util.h`) as `libraries` and its `handoffOptions` (such as `-std=c++20`) in `userArguments`. The server compiles the
+upstream again (usually a cache hit, and never running it) and compiles its hand-off: the main file in place of
+`source`, and any other files after the request's own `files`. If there's no hand-off, or it isn't in the downstream
+compiler's language, the result says why. `upstream` can itself name an `upstream`, up to 8 deep. A project build can't
+take one. The upstream compiler must be one this server compiles with itself (not one on another environment, such as
+Windows). The downstream one needn't be: this server resolves the upstream and sends that environment the result.
+`lineSources`, where present, gives for each line of the main file the line of the original source it came from, or
+`null`; `file` is the name the main file gives that source (in cppfront's `#line` directives), which is how a compiler
+of the main file reports its lines. A hand-off may also have `extraUnits`, naming files that are translation units of
+their own (such as nim's C for each standard library module). They can be hundreds of KB, so the server keeps them:
+`files` leaves them out, `extraUnitsDigest` changes when they do, and the server adds them to a compile naming this one
+as its `upstream`, which it links with the main file.
+
+To analyse a compile's assembly rather than recompile it (for instance with llvm-mca, in the `analysis` language), set
+`output` to `"displayed"` in `upstream`. The source is then the upstream's `asm` as its own request shows it, with its
+`filters` applied except `demangle` (demangled names aren't labels an assembler can read): any compiler's output will
+do, and there's no hand-off. Filtered assembly usually doesn't
+reassemble, so a downstream that compiles the code should take the hand-off.
+
+Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units
+of their own and link with the source, when the compilation links (with `filters.binary`, or to execute). A
+compilation to assembly or an object file compiles the source alone.
 
 To force a cache bypass, `bypassCache` can be set. This accepts an enum value according to:
 
@@ -278,12 +317,43 @@ The response will include the compilation results similar to the regular compile
 
 ### `POST /api/compiler/<compiler-id>/build/<build-system>` - build a project with a build system
 
-The same as the CMake endpoint above, but with the build system named in the URL rather than implied by it. `cmake` is
-currently the only build system, so `POST /api/compiler/<compiler-id>/build/cmake` is equivalent to
+The same as the CMake endpoint above, but with the build system named in the URL rather than implied by it. The
+build systems are `cmake`, `cargo`, `maven` and `make`, and `source` is the text of the build system's manifest
+(`CMakeLists.txt`, `Cargo.toml`, `pom.xml` or `Makefile`). `POST /api/compiler/<compiler-id>/build/cmake` is equivalent to
 `POST /api/compiler/<compiler-id>/cmake`. Requesting an unknown build system returns a 404.
 
 The request and response bodies are identical to the CMake endpoint's. Prefer `compilerOptions.buildSystemArgs` over
 `compilerOptions.cmakeArgs` here.
+
+### Asynchronous compiles and builds
+
+A compile or build request may take longer than you want to hold a connection open for, and some proxies cut requests
+off at 60 seconds. Send the standard (RFC 7240) `Prefer: respond-async` header with any of the compile or build `POST`s
+above, optionally with `wait=N` to say how many seconds you're prepared to wait first. The server caps the wait.
+
+- If the work finishes within the wait, the response is exactly what it would have been without the header.
+- If not, the response is a `202 Accepted` with a `Location` header pointing at `/api/job/<job-id>`, a `Retry-After`
+  header, and a JSON body of `{"jobId": "<job-id>", "state": "pending"}`.
+
+The server may ignore the header and always answer synchronously. Clients must handle both. A single instance keeps jobs
+in memory; if you run several instances behind a load balancer, set `asyncRequests=false` so that a poll never reaches
+an instance that doesn't know the job. A request for a compiler hosted on another instance (a "remote" compiler) carries
+the header on to that instance, and polls for the job it hands out are passed on to it in turn.
+
+```bash
+curl -i -H 'Prefer: respond-async, wait=5' -H 'Content-Type: application/json' \
+  -d '{"source": "int main() {}"}' https://godbolt.org/api/compiler/g151/compile
+```
+
+### `GET /api/job/<job-id>` - collect the result of an asynchronous request
+
+Answers `202` with the same body as above while the work goes on, and then the response the original request would have
+had (formatted for its `Accept` header and options). The `202` body may also say how the request is going, in a
+`status` field: `{"state": "queued", "queueDepth": 3}` while it waits for a compiler, then `{"state": "compiling"}`,
+and for a run on another machine `{"state": "waiting-for-host", "queueDepth": 1}` then `{"state": "running"}`.
+`queueDepth`, where present, is how many others were already waiting when the request joined that queue.
+Ignore states you don't recognise. Results are kept for a while after they finish; an unknown or
+expired id gives a `404`, and the two can't be told apart. Poll no faster than `Retry-After` asks.
 
 ### `GET /api/formats` - return available code formatters
 
@@ -303,8 +373,8 @@ structure:
 Formatters with styles backed by a style file on the server also have a `styleFiles` object, mapping each such style
 name to its file path.
 
-The name property corresponds to the `<formatter>` when requesting `POST /api/format/<formatter>`. The `type` key in the
-JSON request corresponds to one of the `formatters.<key>.type` found in the compiler-explorer configuration properties
+The `<formatter>` when requesting `POST /api/format/<formatter>` is the formatter's key in the `formatters` property, which
+can differ from its `name`. The `type` key in the response corresponds to the `formatter.<key>.type` found in the compiler-explorer configuration properties
 (see [Configuration.md](Configuration.md) for more details)
 
 ### `POST /api/format/<formatter>` - perform a formatter run
@@ -332,7 +402,7 @@ The returned JSON body has the following object structure:
 }
 ```
 
-In cases of internal code formatter failure an additional field named `throw` is also provided and set to true.
+In cases of internal code formatter failure an additional field named `thrown` is also provided and set to true.
 
 ### `GET /api/asm/<instructionSet>/<opcode>` - get documentation for an opcode
 
@@ -407,9 +477,10 @@ If JSON is present in the request's `Accept` header, the compilation results are
   ],
   "tools": [],
   "okToCache": true if output could be locally cached else false,
-  ** "optOutput" : {
+  ** "optOutput" : [{
                      "displayString" : String displayed in output,
-                     "Pass" : [ Missed | Passed | Analysis ] (Specifies the type of optimisation output),
+                     "optType" : [ Missed | Passed | Analysis ] (Specifies the type of optimisation output),
+                     "Pass" : Name of the optimisation pass,
                      "Name" : Name of the output (mostly represents the reason for the output),
                      "DebugLoc" : {
                         "File": Name of file,
@@ -418,7 +489,7 @@ If JSON is present in the request's `Accept` header, the compilation results are
                      },
                      "Function": Name of function for which optimisation output is provided,
                      "Args": Array of objects representing the arguments that the optimiser used when trying to optimise
-     }
+     }, ...]
 }
 ```
 
@@ -439,7 +510,9 @@ base64-encoded in the URL rather than sent in a POST body).
 
 You may optionally wrap the state object under a top-level `config` key (`{"config": <state>}`); only the value of
 `config` is stored. This wrapper is what the site itself sends when you create a short link from the UI (its state is a
-GoldenLayout captured from the current layout), and it is accepted for both forms.
+GoldenLayout captured from the current layout), and it is accepted for both forms. The value of `config` must be the
+state object itself: a JSON-encoded string of it (`{"config": "{\"sessions\": ...}"}`) or an array is rejected with
+status 400.
 
 To save a client state _with a layout_, post a GoldenLayout. This one stacks an editor above its compiler in a single
 column (the compiler's `source` refers to the editor's `id`):
@@ -509,6 +582,36 @@ An example of one the easiest forms of a clientstate:
 ```
 
 `compilers` and `executors` are optional; a session without either opens as just an editor.
+
+A compiler that hands its output on to another language (cppfront's C++, say) can have `downstream` sessions. Each is
+a session without a `source`: it opens as a read-only editor showing that compiler's output, and its own compilers and
+executors compile that. They take their libraries and options from the state alone, so list any the output needs (the
+upstream compiler's `handoffLibraries` and `handoffOptions` in `/api/compilers`). A downstream session with
+`"upstreamOutput": "displayed"` shows the compiler's assembly as displayed instead, for analysis compilers such as
+llvm-mca, and any compiler can have one. A downstream session's compilers can have downstream sessions of their own:
+
+```JSON
+{
+  "sessions": [
+    {
+      "id": 1,
+      "language": "cpp2_cppfront",
+      "source": "main: () = std::cout << \"Hello\";",
+      "compilers": [
+        {
+          "id": "cppfront_trunk",
+          "downstream": [
+            {
+              "language": "c++",
+              "compilers": [{"id": "g152", "options": "-std=c++20 -O2", "libs": [{"name": "cpp2util", "ver": "trunk"}]}]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
 
 An executor with a `benchmark` object opens as a benchmark pane. The object holds the pane's display settings, all
 optional: `chartMode` (`auto` or `bar`), `normalisation` (`absolute`, `baseline` or `noop`), `baseline` (a benchmark

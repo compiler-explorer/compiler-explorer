@@ -40,6 +40,17 @@
           - 'static/modes/asm-mode.ts'
           - 'static/modes/asm6502-mode.ts'
 
+'lang-blood':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/blood.ts'
+          - 'lib/demangler/blood.ts'
+          - 'etc/config/blood.*.properties'
+          - 'examples/blood/**'
+          - 'static/modes/blood-mode.ts'
+          - 'static/tests/modes/blood-mode-tests.ts'
+          - 'test/blood-tests.ts'
+
 'lang-c':
   - changed-files:
       - any-glob-to-any-file:
@@ -237,6 +248,14 @@
           - 'lib/compilers/golang.ts'
           - 'etc/config/go.*.properties'
 
+'lang-h0':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/h0.ts'
+          - 'etc/config/h0.*.properties'
+          - 'examples/h0/**'
+          - 'test/h0-tests.ts'
+
 'lang-haskell':
   - changed-files:
       - any-glob-to-any-file:
@@ -269,6 +288,21 @@
       - any-glob-to-any-file:
           - 'lib/compilers/julia.ts'
           - 'etc/config/julia.*.properties'
+
+'lang-koji':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/koji.ts'
+          - 'etc/config/koji.*.properties'
+          - 'examples/koji/**'
+          - 'static/modes/koji-mode.ts'
+          - 'test/koji-tests.ts'
+
+'lang-koka':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/koka.ts'
+          - 'etc/config/koka.*.properties'
 
 'lang-kotlin':
   - changed-files:
@@ -391,6 +425,17 @@
           - 'lib/compilers/pascal.ts'
           - 'etc/config/pascal.*.properties'
 
+'lang-phorm':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/phorm.ts'
+          - 'etc/config/phorm.*.properties'
+          - 'static/modes/phorm-mode.ts'
+          - 'examples/phorm/**'
+          - 'test/phorm-tests.ts'
+          - 'static/tests/modes/phorm-mode-tests.ts'
+          - 'public/logos/phorm.svg'
+
 'lang-pony':
   - changed-files:
       - any-glob-to-any-file:
@@ -415,6 +460,13 @@
       - any-glob-to-any-file:
           - 'lib/compilers/revare.ts'
           - 'etc/config/revare.*.properties'
+
+'lang-roc':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/roc.ts'
+          - 'lib/formatters/rocfmt.ts'
+          - 'etc/config/roc.*.properties'
 
 'lang-ruby':
   - changed-files:
@@ -529,6 +581,13 @@
           - 'etc/config/vala.*.properties'
           - 'static/modes/vala-mode.ts'
 
+'lang-wang':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/wang.ts'
+          - 'etc/config/wang.*.properties'
+          - 'examples/wang/**'
+
 'lang-wasm':
   - changed-files:
       - any-glob-to-any-file:
@@ -616,6 +675,6 @@
           - 'lib/compilers/slang.ts'
           - 'lib/compilers/spirv*.ts'
           - 'lib/parsers/asm-parser-{amdgpu,ptx,sass,spirv}.ts'
-          - 'lib/asm-docs/{amdgpu,amdgpu-render,ptx,sass}.ts'
+          - 'lib/asm-docs/{amdgpu,amdgpu-render}.ts'
           - 'lib/asm-docs/generated/asm-docs-{ptx,sass}.ts'
           - 'static/panes/device-view*.ts'

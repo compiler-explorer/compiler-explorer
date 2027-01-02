@@ -49,7 +49,6 @@ export class PascalWinCompiler extends BaseCompiler {
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
-        info.supportsFiltersInBinary = true;
 
         this.compileFilename = 'output.pas';
         this.dprFilename = 'prog.dpr';
@@ -151,10 +150,6 @@ export class PascalWinCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const alreadyHasDPR = path.basename(inputFilename) === this.dprFilename;
 
         const tempPath = path.dirname(inputFilename);

@@ -24,10 +24,14 @@
 
 import {WebSocket} from 'ws';
 
-import {CompilationResult, TEMP_STORAGE_TTL_DAYS} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationResult,
+    RequestStatus,
+    TEMP_STORAGE_TTL_DAYS,
+} from '../../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../../types/execution/execution.interfaces.js';
 import type {CompilationEnvironment} from '../compilation-env.js';
-import {logger} from '../logger.js';
+import {logger, withoutRequestId} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
 
 export class EventsWsBase {
@@ -77,6 +81,13 @@ export class EventsWsSender extends EventsWsBase {
     }
 }
 
+/** A status sent while a request is under way. Results never have a `type`; frames that are not results always do. */
+export type StatusFrame = RequestStatus & {guid: string; type: 'status'};
+
+function statusOf(frame: StatusFrame): RequestStatus {
+    return {state: frame.state, ...(frame.queueDepth !== undefined && {queueDepth: frame.queueDepth})};
+}
+
 /**
  * The bytes a payload takes in an events websocket frame. API Gateway's limit (WEBSOCKET_SIZE_THRESHOLD) is in
  * bytes, and output that is not ASCII has more of those than characters.
@@ -104,50 +115,46 @@ export async function storeInTempCache(
     }
 }
 
+type PendingAck = {
+    timeout?: NodeJS.Timeout;
+    retryCount: number;
+    resolve: () => void;
+    reject: (error: any) => void;
+    messageData: any;
+    expiresAtMs?: number;
+};
+
 export class PersistentEventsSender extends EventsWsBase {
-    private messageQueue: Array<{
+    private readonly messageQueue: Array<{
         guid: string;
         result: CompilationResult;
         resolve: () => void;
         reject: (error: any) => void;
+        expiresAtMs?: number;
     }> = [];
     private isConnected = false;
     private isConnecting = false;
     private reconnectAttempts = 0;
-    private maxReconnectAttempts = 5;
+    private readonly maxReconnectAttempts = 5;
     private reconnectDelay = 1000; // Start with 1 second
     private hasPermanentlyFailed = false;
     private heartbeatInterval: NodeJS.Timeout | undefined;
-    private heartbeatIntervalMs = 30000; // 30 seconds
+    private readonly heartbeatIntervalMs = 30000; // 30 seconds
     private pongTimer: NodeJS.Timeout | undefined;
     /** A connection shorter than this did not really work, so it earns no backoff reset. */
-    private stableConnectionMs = 30000;
+    private readonly stableConnectionMs = 30000;
     private lastOpenedAt = 0;
-    private pongTimeoutMs = 10000;
+    private readonly pongTimeoutMs = 10000;
+    private readonly handshakeTimeoutMs = 10000;
     private lastActivityTime = 0;
-    private pendingAcks = new Map<
-        string,
-        {
-            timeout: NodeJS.Timeout;
-            retryCount: number;
-            resolve: () => void;
-            reject: (error: any) => void;
-            messageData: any;
-            expiresAtMs?: number;
-        }
-    >();
-    private maxRetries = 3;
-    private ackTimeoutMs = 3000;
-    private requireAcknowledgments = true;
-    // How long the caller waits, measured from when its request was queued. One value for
-    // compilations and executions alike, since one sender carries both. Must track ce-router's
-    // own request deadline: a result produced after it reaches nobody.
-    private requestDeadlineMs: number;
+    private readonly pendingAcks = new Map<string, PendingAck>();
+    private readonly maxRetries = 3;
+    private readonly ackTimeoutMs = 3000;
+    private readonly requireAcknowledgments: boolean;
 
     constructor(props: PropertyGetter, requireAcknowledgments = true) {
         super(props);
         this.requireAcknowledgments = requireAcknowledgments;
-        this.requestDeadlineMs = props<number>('execqueue.request_deadline_ms', 60000);
         this.connect();
     }
 
@@ -172,7 +179,7 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = new WebSocket(this.events_url);
+        this.ws = withoutRequestId(() => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}));
 
         this.ws.on('open', () => {
             this.isConnected = true;
@@ -182,8 +189,9 @@ export class PersistentEventsSender extends EventsWsBase {
             logger.info(`Persistent WebSocket connection established to ${this.events_url}`);
 
             this.startHeartbeat();
-            this.processQueuedMessages();
+            // Before the queued results: those join pendingAcks, and would otherwise be resent at once.
             this.retryPendingAcknowledgments();
+            this.processQueuedMessages();
         });
 
         this.ws.on('error', (error: any) => {
@@ -260,7 +268,6 @@ export class PersistentEventsSender extends EventsWsBase {
         }, this.pongTimeoutMs);
     }
 
-    /** Anything inbound proves the peer is alive, pong or not. */
     /**
      * Reset the reconnection budget only for a connection that lasted. Resetting on every open
      * means a socket that closes immediately reports "attempt 1/5" forever, never reaches
@@ -327,17 +334,14 @@ export class PersistentEventsSender extends EventsWsBase {
         while (this.messageQueue.length > 0 && this.isConnected) {
             const message = this.messageQueue.shift();
             if (message && this.ws?.readyState === WebSocket.OPEN) {
-                try {
-                    this.ws.send(
-                        JSON.stringify({
-                            ...message.result,
-                            guid: message.guid,
-                        }),
-                    );
-                    message.resolve();
-                } catch (error) {
-                    message.reject(error);
+                if (this.hasExpired(message.expiresAtMs)) {
+                    logger.warn(`Not sending queued ${message.guid}: its deadline passed while disconnected`);
+                    message.reject(new Error(`Gave up on ${message.guid}: the requester's deadline passed`));
+                    continue;
                 }
+                // Acknowledged and retried like any other result: the router's subscription may not be back yet
+                // after the same outage.
+                this.send(message.guid, message.result, message.expiresAtMs).then(message.resolve, message.reject);
             }
         }
     }
@@ -381,87 +385,42 @@ export class PersistentEventsSender extends EventsWsBase {
         return expiresAtMs !== undefined && Date.now() >= expiresAtMs;
     }
 
-    private setupAckTimeout(
-        guid: string,
-        messageData: any,
-        resolve: () => void,
-        reject: (error: any) => void,
-        expiresAtMs?: number,
-    ): void {
-        const timeout = setTimeout(() => {
-            const pending = this.pendingAcks.get(guid);
-            if (pending) {
-                pending.retryCount++;
-                if (this.hasExpired(expiresAtMs)) {
-                    logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
-                    this.pendingAcks.delete(guid);
-                    reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                } else if (pending.retryCount < this.maxRetries) {
-                    logger.warn(`No acknowledgment for ${guid}, retry ${pending.retryCount}/${this.maxRetries}`);
-                    this.sendWithRetry(guid, messageData, pending.retryCount, resolve, reject, expiresAtMs);
-                } else {
-                    logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
-                    this.pendingAcks.delete(guid);
-                    reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                }
-            }
+    /** Waits for the acknowledgement of a result that has just been sent, retrying if none comes in time. */
+    private awaitAck(guid: string, pending: PendingAck): void {
+        pending.timeout = setTimeout(() => {
+            if (this.pendingAcks.has(guid)) this.retryOrGiveUp(guid, pending);
         }, this.ackTimeoutMs);
-
-        this.pendingAcks.set(guid, {
-            timeout,
-            retryCount: 0,
-            resolve,
-            reject,
-            messageData,
-            expiresAtMs,
-        });
+        this.pendingAcks.set(guid, pending);
     }
 
-    private sendWithRetry(
-        guid: string,
-        messageData: any,
-        retryCount: number,
-        resolve: () => void,
-        reject: (error: any) => void,
-        expiresAtMs?: number,
-    ): void {
-        if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
-            reject(new Error('WebSocket not connected'));
-            return;
+    private retryOrGiveUp(guid: string, pending: PendingAck): void {
+        if (this.hasExpired(pending.expiresAtMs)) {
+            logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
+            this.giveUp(guid, pending, new Error(`Gave up on ${guid}: the requester's deadline passed`));
+        } else if (pending.retryCount >= this.maxRetries) {
+            logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
+            const error = new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`);
+            this.giveUp(guid, pending, error);
+        } else if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) {
+            // The result stays in pendingAcks, to be sent again after reconnecting
+            pending.reject(new Error('WebSocket not connected'));
+        } else {
+            pending.retryCount++;
+            logger.warn(`No acknowledgment for ${guid}, retry ${pending.retryCount}/${this.maxRetries}`);
+            try {
+                this.ws.send(JSON.stringify(pending.messageData));
+                this.awaitAck(guid, pending);
+            } catch (error) {
+                logger.error(`Failed to resend ${guid}:`, error);
+                this.giveUp(guid, pending, error);
+            }
         }
+    }
 
-        try {
-            this.ws.send(JSON.stringify(messageData));
-
-            const timeout = setTimeout(() => {
-                const pending = this.pendingAcks.get(guid);
-                if (pending) {
-                    if (this.hasExpired(expiresAtMs)) {
-                        logger.warn(`No acknowledgment for ${guid} and its deadline has passed, giving up`);
-                        this.pendingAcks.delete(guid);
-                        reject(new Error(`Gave up on ${guid}: the requester's deadline passed`));
-                    } else if (retryCount < this.maxRetries) {
-                        logger.warn(`No acknowledgment for ${guid}, retry ${retryCount + 1}/${this.maxRetries}`);
-                        this.sendWithRetry(guid, messageData, retryCount + 1, resolve, reject, expiresAtMs);
-                    } else {
-                        logger.error(`Max retries (${this.maxRetries}) reached for ${guid}, giving up`);
-                        this.pendingAcks.delete(guid);
-                        reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                    }
-                }
-            }, this.ackTimeoutMs);
-
-            this.pendingAcks.set(guid, {
-                timeout,
-                retryCount,
-                resolve,
-                reject,
-                messageData,
-                expiresAtMs,
-            });
-        } catch (error) {
-            reject(error);
-        }
+    private giveUp(guid: string, pending: PendingAck, error: unknown): void {
+        clearTimeout(pending.timeout);
+        this.pendingAcks.delete(guid);
+        pending.reject(error);
     }
 
     private pauseAckTimeouts(): void {
@@ -473,69 +432,19 @@ export class PersistentEventsSender extends EventsWsBase {
     private retryPendingAcknowledgments(): void {
         for (const [guid, pending] of this.pendingAcks.entries()) {
             // Each reconnection costs a retry. Without this the budget is never spent when
-            // reconnections arrive faster than ackTimeoutMs: the timer below is replaced
+            // reconnections arrive faster than ackTimeoutMs: the acknowledgement timer is replaced
             // before it can fire, so the same result is resent indefinitely and pendingAcks
             // never empties - which also keeps isReadyForNewMessages() false forever.
-            pending.retryCount++;
-            if (pending.retryCount > this.maxRetries) {
-                logger.error(`Max retries (${this.maxRetries}) reached for ${guid} across reconnections, giving up`);
-                clearTimeout(pending.timeout);
-                this.pendingAcks.delete(guid);
-                pending.reject(new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`));
-                continue;
-            }
-            logger.info(
-                `Retrying pending acknowledgment for ${guid} after reconnection, ` +
-                    `retry ${pending.retryCount}/${this.maxRetries}`,
-            );
-            try {
-                if (this.ws?.readyState === WebSocket.OPEN) {
-                    this.ws.send(JSON.stringify(pending.messageData));
-
-                    // Reset timeout for this message
-                    const timeout = setTimeout(() => {
-                        const stillPending = this.pendingAcks.get(guid);
-                        if (stillPending) {
-                            if (stillPending.retryCount < this.maxRetries) {
-                                logger.warn(
-                                    `No acknowledgment for ${guid} after reconnection, retry ${stillPending.retryCount + 1}/${this.maxRetries}`,
-                                );
-                                this.sendWithRetry(
-                                    guid,
-                                    pending.messageData,
-                                    stillPending.retryCount + 1,
-                                    pending.resolve,
-                                    pending.reject,
-                                );
-                            } else {
-                                logger.error(
-                                    `Max retries (${this.maxRetries}) reached for ${guid} after reconnection, giving up`,
-                                );
-                                this.pendingAcks.delete(guid);
-                                pending.reject(
-                                    new Error(`Failed to receive acknowledgment after ${this.maxRetries} retries`),
-                                );
-                            }
-                        }
-                    }, this.ackTimeoutMs);
-
-                    pending.timeout = timeout;
-                }
-            } catch (error) {
-                logger.error(`Failed to retry pending acknowledgment for ${guid}:`, error);
-                this.pendingAcks.delete(guid);
-                pending.reject(error);
-            }
+            this.retryOrGiveUp(guid, pending);
         }
     }
 
     /**
-     * @param sentTimestampMs When the request was queued, from the SQS SentTimestamp. Retries
-     *     stop once the deadline measured from it has passed, since a result can no longer
-     *     reach anyone; the acknowledgement itself is still asked for as usual.
+     * @param expiresAtMs When the requester stops waiting, if known. Retries stop once it has
+     *     passed, since a result can no longer reach anyone; the acknowledgement itself is still
+     *     asked for as usual.
      */
-    async send(guid: string, result: CompilationResult, sentTimestampMs?: number): Promise<void> {
-        const expiresAtMs = sentTimestampMs === undefined ? undefined : sentTimestampMs + this.requestDeadlineMs;
+    async send(guid: string, result: CompilationResult, expiresAtMs?: number): Promise<void> {
         return new Promise((resolve, reject) => {
             if (this.isConnected && this.ws?.readyState === WebSocket.OPEN) {
                 // The guid goes last: a result can carry one of its own - a remote execution's
@@ -547,7 +456,7 @@ export class PersistentEventsSender extends EventsWsBase {
                     guid: guid,
                 };
                 if (this.requireAcknowledgments) {
-                    this.setupAckTimeout(guid, messageData, resolve, reject, expiresAtMs);
+                    this.awaitAck(guid, {retryCount: 0, resolve, reject, messageData, expiresAtMs});
                 }
 
                 try {
@@ -571,7 +480,7 @@ export class PersistentEventsSender extends EventsWsBase {
                 }
             } else {
                 // Queue the message for when connection is available
-                this.messageQueue.push({guid, result, resolve, reject});
+                this.messageQueue.push({guid, result, resolve, reject, expiresAtMs});
 
                 // Ensure we're trying to connect
                 if (!this.isConnecting && !this.isConnected) {
@@ -579,6 +488,21 @@ export class PersistentEventsSender extends EventsWsBase {
                 }
             }
         });
+    }
+
+    /**
+     * Tells whoever is waiting for `guid` how far it has got. Only for requesters that asked for it: one that didn't
+     * would take the frame for the result. Unlike a result it is not acknowledged, retried or queued; a status that
+     * can't be sent now is out of date by the time it could be.
+     */
+    sendStatus(guid: string, status: RequestStatus): void {
+        if (!this.isConnected || this.ws?.readyState !== WebSocket.OPEN) return;
+        const frame: StatusFrame = {...status, guid, type: 'status'};
+        try {
+            this.ws.send(JSON.stringify(frame));
+        } catch (error) {
+            logger.warn(`Failed to send a status for ${guid}:`, error);
+        }
     }
 
     override async close(): Promise<void> {
@@ -615,46 +539,74 @@ export class RemoteExecutionTimeoutError extends Error {
 }
 
 export class EventsWsWaiter extends EventsWsBase {
-    private timeout: number;
+    private readonly timeout: number;
     private result: Promise<BasicExecutionResult> | undefined;
     private settled = false;
     private rejectOnTimeout: ((error: Error) => void) | undefined;
     private waitTimer: NodeJS.Timeout | undefined;
+    private readonly subscribeTimeoutMs: number;
+    /** Called with each status the worker reports before its result. */
+    onStatus: ((status: RequestStatus) => void) | undefined;
 
     constructor(props: PropertyGetter, timeoutMs: number = props<number>('binaryExecTimeoutMs', 10000)) {
         super(props);
 
         this.timeout = remoteExecutionWaitMs(timeoutMs);
+        this.subscribeTimeoutMs = props<number>('execqueue.subscribe_timeout_ms', 5000);
     }
 
+    /**
+     * Subscribe to the guid's result, resolving once the events relay confirms it has stored the subscription. Only
+     * then is it safe to queue the job: a result relayed before that finds nobody to deliver it to.
+     */
     async subscribe(guid: string): Promise<void> {
         this.connect();
         // Listen before the job is queued, so a fast worker's result isn't missed.
         this.listen();
         return new Promise((resolve, reject) => {
-            // The socket's own error handler only records the failure, so poll for it. The poll must stop on
-            // every way out of this promise, or it ticks (and rejects an already-settled promise) forever.
+            const acknowledgement = `subscribed: ${guid}`;
+            const onMessage = (message: any) => {
+                if (message.toString() === acknowledgement) {
+                    stop();
+                    resolve();
+                }
+            };
+            // The socket's own error handler only records the failure, so poll for it. The poll and the deadline
+            // must stop on every way out of this promise, or they tick (and reject an already-settled promise).
             const errorCheck = setInterval(() => {
                 if (this.got_error) {
-                    clearInterval(errorCheck);
+                    stop();
                     reject(new Error('Unable to subscribe: websocket error'));
                 }
             }, 500);
+            const deadline = setTimeout(() => {
+                stop();
+                reject(new Error(`Unable to subscribe: not acknowledged within ${this.subscribeTimeoutMs}ms`));
+            }, this.subscribeTimeoutMs);
+            const onOpen = () => {
+                try {
+                    this.ws!.send(`subscribe-with-ack: ${guid}`);
+                } catch (e) {
+                    stop();
+                    reject(e);
+                }
+            };
+            const stop = () => {
+                clearInterval(errorCheck);
+                clearTimeout(deadline);
+                this.ws?.off('message', onMessage);
+                // A socket that only opens after we have given up must not subscribe for a request that has failed.
+                this.ws?.off('open', onOpen);
+            };
+
+            this.ws!.on('message', onMessage);
 
             this.ws!.on('close', () => {
-                clearInterval(errorCheck);
+                stop();
                 reject(new Error('Unable to subscribe: websocket closed'));
             });
 
-            this.ws!.on('open', async () => {
-                clearInterval(errorCheck);
-                try {
-                    this.ws!.send(`subscribe: ${guid}`);
-                    resolve();
-                } catch (e) {
-                    reject(e);
-                }
-            });
+            this.ws!.on('open', onOpen);
         });
     }
 
@@ -685,10 +637,25 @@ export class EventsWsWaiter extends EventsWsBase {
             this.rejectOnTimeout = reject;
 
             this.ws!.on('message', async (message: any) => {
+                // subscribe() handles the relay's acknowledgement; it is not the result.
+                if (message.toString().startsWith('subscribed: ')) return;
+                let data: any;
+                try {
+                    data = JSON.parse(message.toString());
+                } catch (e) {
+                    this.settled = true;
+                    clearInterval(this.waitTimer);
+                    reject(e);
+                    return;
+                }
+                // Anything with a type is not the result, so it must not end the wait.
+                if (data?.type !== undefined) {
+                    if (data.type === 'status' && !this.settled) this.onStatus?.(statusOf(data as StatusFrame));
+                    return;
+                }
                 this.settled = true;
                 clearInterval(this.waitTimer);
                 try {
-                    const data = JSON.parse(message.toString());
                     // The frame carries the guid it was relayed under. Returned as part of the
                     // result it reaches the cache, and every later compile that reuses that entry
                     // sends its own result labelled with this execution's guid.

@@ -22,7 +22,7 @@ levels:
         img: url of an image # optional
         priority: 100 # optional, higher means shown first, else sorted by name
         url: link to navigate to if clicked # optional
-        topIcon: true # optional, if true, show on the top of index.pug
+        topIconShowEvery: 1 # optional, show at the top of the page at least once every this many page loads
       - name: Another...
       - Yet another # top level string treated as a {name: "Yet another"}
   - name: Level two

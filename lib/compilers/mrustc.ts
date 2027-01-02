@@ -41,7 +41,7 @@ export class MrustcCompiler extends BaseCompiler {
         super(info, env);
 
         // the output is the generated C, which the asm parser would mangle
-        this.asm = new AsmParserCpp();
+        this.asm = new AsmParserCpp(this.compileFilename);
     }
 
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {

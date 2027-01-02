@@ -16,8 +16,8 @@
       "!lib/asm-docs/generated/**/*",
       "!test/**/*.json",
       "!**/*.svg",
-      "!**/*.scss",
-      "!**/*.md"
+      "!**/*.md",
+      "!!**/.claude/worktrees"
     ]
   },
   "overrides": [
@@ -27,6 +27,19 @@
         "rules": {
           "suspicious": {
             "noPrototypeBuiltins": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["static/styles/**/*.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          },
+          "style": {
+            "noDescendingSpecificity": "off"
           }
         }
       }
@@ -46,7 +59,8 @@
         "noParameterAssign": "off",
         "noNonNullAssertion": "off",
         "useImportType": "off",
-        "useTemplate": "off"
+        "useTemplate": "off",
+        "useReadonlyClassProperties": "error"
       },
       "correctness": {
         "noUnsafeOptionalChaining": "off",

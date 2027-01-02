@@ -1,0 +1,55 @@
+{
+  "asm": [
+    {
+      "text": "f(int):",
+      "source": null
+    },
+    {
+      "text": " test   edi,edi",
+      "address": 0,
+      "source": 3
+    },
+    {
+      "text": " jne    8 <f(int)+0x8>",
+      "address": 2,
+      "source": 3
+    },
+    {
+      "text": "    R_X86_64_PLT32 g(int)-0x4",
+      "address": 4,
+      "source": 3
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 8,
+      "source": 5
+    },
+    {
+      "text": " ret",
+      "address": 10,
+      "source": 5
+    }
+  ],
+  "cfg": {
+    "f(int):": {
+      "nodes": [
+        {
+          "id": "f(int):",
+          "label": "f(int):\n test   edi,edi\n jne    8 <f(int)+0x8>\n    R_X86_64_PLT32 g(int)-0x4"
+        },
+        {
+          "id": "8",
+          "label": "8:\n xor    eax,eax\n ret"
+        }
+      ],
+      "edges": [
+        {
+          "from": "f(int):",
+          "to": "8",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    }
+  }
+}

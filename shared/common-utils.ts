@@ -252,3 +252,13 @@ export function maskRootdirKeepingAppPrefix(filepath: string): string {
     // cannot match without the marker anyway.
     return filepath.includes(ce_temp_prefix) ? filepath.replace(TEMPDIR_RE, '$1/app/') : filepath;
 }
+
+/** Parses a `:`-separated list of `library.version` ids, as in a language's `defaultLibs`, skipping malformed entries. */
+export function parseLibraryVersions(list: string | undefined): {id: string; version: string}[] {
+    const result: {id: string; version: string}[] = [];
+    for (const pair of list ? list.split(':') : []) {
+        const [id, version, ...rest] = pair.split('.');
+        if (id && version && rest.length === 0) result.push({id, version});
+    }
+    return result;
+}

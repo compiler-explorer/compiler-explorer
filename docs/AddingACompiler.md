@@ -125,8 +125,8 @@ compiler.clang5.name=Clang 5
 compiler.clang5.exe=/usr/bin/clang5
 ```
 
-Note about group properties: Properties defined for a group in one configuration file (e.g., `defaults`) will not be carried 
-forward if that group is redefined in a higher-priority configuration file (e.g., `amazon`) without that property.
+Note about group properties: Properties defined for a group in one configuration file (e.g., `defaults`) still apply if that
+group is redefined in a higher-priority configuration file (e.g., `amazon`) without that property.
 
 You can also use the `+=` operator to append to existing string properties. See [Configuration.md](Configuration.md#property-append-syntax) for details.
 
@@ -144,6 +144,9 @@ You can also use the `+=` operator to append to existing string properties. See 
 | supportsBinary       | Boolean    | Whether this compiler supports linking to binary (e.g. compile, assemble and link to final executable program)                                                     |
 | supportsBinaryObject | Boolean    | Whether this compiler supports compiling to binary object (e.g. compile and assemble to binary object)                                                             |
 | supportsExecute      | Boolean    | Whether binary output from this compiler can be executed                                                                                                           |
+| handoffLanguage      | String     | The language id of the intermediate output this compiler can hand on as the source of other compilers                                                              |
+| handoffLibraries     | String     | `:`-separated `library.version` pairs that compilers of the handed-on output start with, e.g. for headers it includes                                              |
+| handoffOptions       | String     | Options that compilers of the handed-on output start with, e.g. the language standard it needs                                                                     |
 | versionFlag          | String     | The flag to pass to the compiler to make it emit its version                                                                                                       |
 | versionRe            | RegExp     | A regular expression used to capture the version from the version output                                                                                           |
 | compilerType         | String     | The name of the class handling this compiler                                                                                                                       |
@@ -168,6 +171,14 @@ override the `compilers` list to include your own compiler, and its configuratio
 Once you've done that, running `make` should pick up the configuration and during startup you should see your compiler
 being run and its version being extracted. If you don't, check for any errors, and try running with
 `make EXTRA_ARGS='--debug'` to see (a lot of) debug output.
+
+Be aware that a local instance caches the output of the commands it runs to probe a compiler at startup (its version,
+its supported arguments and targets, and so on) on disk in `out/compiler-cache` (set by `compilerCacheConfig`), and that
+this cache survives restarts. The cache key is the compiler's path, its modification time, the arguments and the
+execution options. Results are cached even when the command fails, so if you change something the key does not cover,
+such as the program a wrapper script calls or a file the compiler reads, CE keeps returning the old output, errors
+included. While experimenting with a compiler, delete `out/compiler-cache` before each restart, or start CE with
+`make EXTRA_ARGS='--no-cache'`, which turns this cache off along with the compilation result cache.
 
 If you're looking to add other language compilers for another language, obviously create the
 `etc/config/LANG.local.properties` in the above steps, and run with `make EXTRA_ARGS='--language LANG'` (e.g.
@@ -237,20 +248,15 @@ Add a case block to `build/build.sh` in [clang-builder](https://github.com/compi
 p3334-trunk)
   BRANCH=p3334-cross-static
   URL=https://github.com/tal-yac/llvm-project
-  VERSION=p3334-trunk-$(date +%Y%m%d)
   ;;
 ```
 
 #### GCC
 
 ```bash
-elif echo "${VERSION}" | grep 'lock3-contracts'; then
-    VERSION=lock3-contracts-trunk-$(date +%Y%m%d)
-    URL=https://github.com/lock3/gcc.git
-    BRANCH=contracts
-    MAJOR=13
-    MAJOR_MINOR=13-trunk
-    LANGUAGES=c,c++
+lock3-contracts-trunk)
+    buildBranch https://github.com/lock3/gcc.git contracts
+    ;;
 ```
 
 ### 2. Configure CI workflow
@@ -258,10 +264,12 @@ elif echo "${VERSION}" | grep 'lock3-contracts'; then
 Add to [compiler-workflows](https://github.com/compiler-explorer/compiler-workflows)' `compilers.yaml` ([example](https://github.com/compiler-explorer/compiler-workflows/commit/688f0008a5f12fb976842926fd9d64d279685dd1)):
 
 ```yaml
-- { image: clang, name: clang_p3334, args: p3334-trunk }
+- { image: clang, name: clang_p3334, args: p3334-trunk, repos: ["https://github.com/tal-yac/llvm-project/tree/p3334-cross-static"] }
 ```
 
-The `args` value must match the case label (or `if` check) in `build.sh`. Run `make build-yamls` to generate the workflow file.
+With `repos`, the nightly run skips the build while the branch is unchanged. Without it, the compiler is rebuilt every night.
+
+The `args` value must match the case label in `build.sh`. Run `make build-yamls` to generate the workflow file.
 
 ### 3. Configure installation
 
@@ -286,7 +294,7 @@ In `etc/config/c++.amazon.properties` ([example](https://github.com/compiler-exp
 
 ```ini
 # Add to group compiler list
-group.clangx86trunk.compilers=clang_trunk:clang_assertions_trunk:clang_p3334:...
+group.clangx86experimental.compilers=clang_concepts:clang_p1144:clang_p3334:...
 
 # Configure the compiler
 compiler.clang_p3334.exe=/opt/compiler-explorer/clang-p3334-trunk/bin/clang++

@@ -23,7 +23,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import {DynamoDB} from '@aws-sdk/client-dynamodb';
-import {Counter} from 'prom-client';
+import {Counter} from '@prometheus-io/client';
 
 import {awsCredentials} from '../aws.js';
 import {logger} from '../logger.js';

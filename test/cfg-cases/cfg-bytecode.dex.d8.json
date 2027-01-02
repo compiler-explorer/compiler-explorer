@@ -1,0 +1,1302 @@
+{
+    "asm": [
+        {
+            "text": ".class LTest;"
+        },
+        {
+            "text": ".super Ljava/lang/Object;"
+        },
+        {
+            "text": ".source \"example.java\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "# direct methods"
+        },
+        {
+            "text": ".method static constructor <clinit>()V"
+        },
+        {
+            "text": "    .registers 2"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 20"
+        },
+        {
+            "text": "    sget-object v0, Ljava/lang/System;->out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@2"
+        },
+        {
+            "text": "    const/4 v1, 0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@3"
+        },
+        {
+            "text": "    invoke-virtual {v0, v1}, Ljava/io/PrintStream;->println(I)V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@6"
+        },
+        {
+            "text": "    return-void"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ".method constructor <init>()V"
+        },
+        {
+            "text": "    .registers 1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 18"
+        },
+        {
+            "text": "    invoke-direct {p0}, Ljava/lang/Object;-><init>()V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@3"
+        },
+        {
+            "text": "    return-void"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ".method static loop(I[I)I"
+        },
+        {
+            "text": "    .registers 6"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 3"
+        },
+        {
+            "text": "    nop"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1"
+        },
+        {
+            "text": "    .line 4"
+        },
+        {
+            "text": "    const/4 v0, 0x0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@2"
+        },
+        {
+            "text": "    move v1, v0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@3"
+        },
+        {
+            "text": "    :goto_3"
+        },
+        {
+            "text": "    if-ge v0, p0, :cond_13"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@5"
+        },
+        {
+            "text": "    .line 5"
+        },
+        {
+            "text": "    aget v2, p1, v0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@7"
+        },
+        {
+            "text": "    const/4 v3, 0x3"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@8"
+        },
+        {
+            "text": "    if-le v2, v3, :cond_e"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@a"
+        },
+        {
+            "text": "    aget v2, p1, v0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@c"
+        },
+        {
+            "text": "    add-int/2addr v1, v2"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@d"
+        },
+        {
+            "text": "    goto :goto_10"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@e"
+        },
+        {
+            "text": "    :cond_e"
+        },
+        {
+            "text": "    add-int/lit8 v1, v1, -0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@10"
+        },
+        {
+            "text": "    .line 4"
+        },
+        {
+            "text": "    :goto_10"
+        },
+        {
+            "text": "    add-int/lit8 v0, v0, 0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@12"
+        },
+        {
+            "text": "    goto :goto_3"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@13"
+        },
+        {
+            "text": "    .line 7"
+        },
+        {
+            "text": "    :cond_13"
+        },
+        {
+            "text": "    return v1"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ".method static ls(Ljava/lang/String;)Ljava/lang/String;"
+        },
+        {
+            "text": "    .registers 2"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 13"
+        },
+        {
+            "text": "    invoke-virtual {p0}, Ljava/lang/String;->hashCode()I"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@3"
+        },
+        {
+            "text": "    move-result v0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@4"
+        },
+        {
+            "text": "    sparse-switch v0, :sswitch_data_28"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@7"
+        },
+        {
+            "text": "    goto :goto_1c"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@8"
+        },
+        {
+            "text": "    :sswitch_8"
+        },
+        {
+            "text": "    const-string v0, \"zz\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@a"
+        },
+        {
+            "text": "    invoke-virtual {p0, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@d"
+        },
+        {
+            "text": "    move-result p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@e"
+        },
+        {
+            "text": "    if-eqz p0, :cond_1c"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@10"
+        },
+        {
+            "text": "    const/4 p0, 0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@11"
+        },
+        {
+            "text": "    goto :goto_1d"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@12"
+        },
+        {
+            "text": "    :sswitch_12"
+        },
+        {
+            "text": "    const-string v0, \"a\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@14"
+        },
+        {
+            "text": "    invoke-virtual {p0, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@17"
+        },
+        {
+            "text": "    move-result p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@18"
+        },
+        {
+            "text": "    if-eqz p0, :cond_1c"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1a"
+        },
+        {
+            "text": "    const/4 p0, 0x0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1b"
+        },
+        {
+            "text": "    goto :goto_1d"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1c"
+        },
+        {
+            "text": "    :cond_1c"
+        },
+        {
+            "text": "    :goto_1c"
+        },
+        {
+            "text": "    const/4 p0, -0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1d"
+        },
+        {
+            "text": "    :goto_1d"
+        },
+        {
+            "text": "    packed-switch p0, :pswitch_data_32"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@20"
+        },
+        {
+            "text": "    const/4 p0, 0x0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@21"
+        },
+        {
+            "text": "    return-object p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@22"
+        },
+        {
+            "text": "    :pswitch_22"
+        },
+        {
+            "text": "    const-string p0, \"c\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@24"
+        },
+        {
+            "text": "    return-object p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@25"
+        },
+        {
+            "text": "    :pswitch_25"
+        },
+        {
+            "text": "    const-string p0, \"b\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@27"
+        },
+        {
+            "text": "    return-object p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@28"
+        },
+        {
+            "text": "    :sswitch_data_28"
+        },
+        {
+            "text": "    .sparse-switch"
+        },
+        {
+            "text": "        0x61 -> :sswitch_12"
+        },
+        {
+            "text": "        0xf40 -> :sswitch_8"
+        },
+        {
+            "text": "    .end sparse-switch"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@32"
+        },
+        {
+            "text": "    :pswitch_data_32"
+        },
+        {
+            "text": "    .packed-switch 0x0"
+        },
+        {
+            "text": "        :pswitch_25"
+        },
+        {
+            "text": "        :pswitch_22"
+        },
+        {
+            "text": "    .end packed-switch"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ".method static sw(I)I"
+        },
+        {
+            "text": "    .registers 2"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 10"
+        },
+        {
+            "text": "    packed-switch p0, :pswitch_data_12"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@3"
+        },
+        {
+            "text": "    new-instance p0, Ljava/lang/RuntimeException;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@5"
+        },
+        {
+            "text": "    const-string v0, \"x\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@7"
+        },
+        {
+            "text": "    invoke-direct {p0, v0}, Ljava/lang/RuntimeException;-><init>(Ljava/lang/String;)V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@a"
+        },
+        {
+            "text": "    throw p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@b"
+        },
+        {
+            "text": "    :pswitch_b"
+        },
+        {
+            "text": "    const/16 p0, 0x1e"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@d"
+        },
+        {
+            "text": "    return p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@e"
+        },
+        {
+            "text": "    :pswitch_e"
+        },
+        {
+            "text": "    const/16 p0, 0xa"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@10"
+        },
+        {
+            "text": "    return p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@11"
+        },
+        {
+            "text": "    nop"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@12"
+        },
+        {
+            "text": "    :pswitch_data_12"
+        },
+        {
+            "text": "    .packed-switch 0x1"
+        },
+        {
+            "text": "        :pswitch_e"
+        },
+        {
+            "text": "        :pswitch_b"
+        },
+        {
+            "text": "        :pswitch_b"
+        },
+        {
+            "text": "    .end packed-switch"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ".method static tr(I)I"
+        },
+        {
+            "text": "    .registers 3"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 16"
+        },
+        {
+            "text": "    const-string v0, \"f\""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@2"
+        },
+        {
+            "text": "    :try_start_2"
+        },
+        {
+            "text": "    new-instance v1, Ljava/lang/StringBuilder;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@4"
+        },
+        {
+            "text": "    invoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@7"
+        },
+        {
+            "text": "    invoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@a"
+        },
+        {
+            "text": "    move-result-object p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@b"
+        },
+        {
+            "text": "    invoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@e"
+        },
+        {
+            "text": "    move-result-object p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@f"
+        },
+        {
+            "text": "    invoke-static {p0}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@12"
+        },
+        {
+            "text": "    move-result p0"
+        },
+        {
+            "text": "    :try_end_13"
+        },
+        {
+            "text": "    .catch Ljava/lang/NumberFormatException; {:try_start_2 .. :try_end_13} :catch_20"
+        },
+        {
+            "text": "    .catchall {:try_start_2 .. :try_end_13} :catchall_19"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@13"
+        },
+        {
+            "text": "    sget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@15"
+        },
+        {
+            "text": "    invoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@18"
+        },
+        {
+            "text": "    return p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@19"
+        },
+        {
+            "text": "    :catchall_19"
+        },
+        {
+            "text": "    move-exception p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1a"
+        },
+        {
+            "text": "    sget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1c"
+        },
+        {
+            "text": "    invoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1f"
+        },
+        {
+            "text": "    throw p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@20"
+        },
+        {
+            "text": "    :catch_20"
+        },
+        {
+            "text": "    move-exception p0"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@21"
+        },
+        {
+            "text": "    sget-object p0, Ljava/lang/System;->out:Ljava/io/PrintStream;"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@23"
+        },
+        {
+            "text": "    invoke-virtual {p0, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@26"
+        },
+        {
+            "text": "    const/4 p0, -0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@27"
+        },
+        {
+            "text": "    return p0"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "# virtual methods"
+        },
+        {
+            "text": ".method one()I"
+        },
+        {
+            "text": "    .registers 2"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@0"
+        },
+        {
+            "text": "    .line 19"
+        },
+        {
+            "text": "    const/4 v0, 0x1"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": "    #@1"
+        },
+        {
+            "text": "    return v0"
+        },
+        {
+            "text": ".end method"
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        },
+        {
+            "text": ""
+        }
+    ],
+    "cfg": {
+        "<clinit>()V": {
+            "nodes": [
+                {
+                    "id": "<clinit>()V:",
+                    "label": "<clinit>()V:\nsget-object v0, Ljava/lang/System;->out:Ljava/io/PrintStream;\nconst/4 v1, 0x1\ninvoke-virtual {v0, v1}, Ljava/io/PrintStream;->println(I)V\nreturn-void"
+                }
+            ],
+            "edges": []
+        },
+        "<init>()V": {
+            "nodes": [
+                {
+                    "id": "<init>()V:",
+                    "label": "<init>()V:\ninvoke-direct {p0}, Ljava/lang/Object;-><init>()V\nreturn-void"
+                }
+            ],
+            "edges": []
+        },
+        "loop(I[I)I": {
+            "nodes": [
+                {
+                    "id": "loop(I[I)I:",
+                    "label": "loop(I[I)I:\nnop\nconst/4 v0, 0x0\nmove v1, v0"
+                },
+                {
+                    "id": ":goto_3",
+                    "label": ":goto_3\nif-ge v0, p0, :cond_13"
+                },
+                {
+                    "id": "#@5",
+                    "label": "#@5:\naget v2, p1, v0\nconst/4 v3, 0x3\nif-le v2, v3, :cond_e"
+                },
+                {
+                    "id": "#@a",
+                    "label": "#@a:\naget v2, p1, v0\nadd-int/2addr v1, v2\ngoto :goto_10"
+                },
+                {
+                    "id": ":cond_e",
+                    "label": ":cond_e\nadd-int/lit8 v1, v1, -0x1"
+                },
+                {
+                    "id": ":goto_10",
+                    "label": ":goto_10\nadd-int/lit8 v0, v0, 0x1\ngoto :goto_3"
+                },
+                {
+                    "id": ":cond_13",
+                    "label": ":cond_13\nreturn v1"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "loop(I[I)I:",
+                    "to": ":goto_3",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":goto_3",
+                    "to": ":cond_13",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ":goto_3",
+                    "to": "#@5",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "#@5",
+                    "to": ":cond_e",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "#@5",
+                    "to": "#@a",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "#@a",
+                    "to": ":goto_10",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":cond_e",
+                    "to": ":goto_10",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":goto_10",
+                    "to": ":goto_3",
+                    "arrows": "to",
+                    "color": "blue"
+                }
+            ]
+        },
+        "ls(Ljava/lang/String;)Ljava/lang/String;": {
+            "nodes": [
+                {
+                    "id": "ls(Ljava/lang/String;)Ljava/lang/String;:",
+                    "label": "ls(Ljava/lang/String;)Ljava/lang/String;:\ninvoke-virtual {p0}, Ljava/lang/String;->hashCode()I\nmove-result v0\nsparse-switch v0, :sswitch_data_28"
+                },
+                {
+                    "id": "#@7",
+                    "label": "#@7:\ngoto :goto_1c"
+                },
+                {
+                    "id": ":sswitch_8",
+                    "label": ":sswitch_8\nconst-string v0, \"zz\"\ninvoke-virtual {p0, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\nmove-result p0\nif-eqz p0, :cond_1c"
+                },
+                {
+                    "id": "#@10",
+                    "label": "#@10:\nconst/4 p0, 0x1\ngoto :goto_1d"
+                },
+                {
+                    "id": ":sswitch_12",
+                    "label": ":sswitch_12\nconst-string v0, \"a\"\ninvoke-virtual {p0, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\nmove-result p0\nif-eqz p0, :cond_1c"
+                },
+                {
+                    "id": "#@1a",
+                    "label": "#@1a:\nconst/4 p0, 0x0\ngoto :goto_1d"
+                },
+                {
+                    "id": ":cond_1c",
+                    "label": ":cond_1c\n:goto_1c\nconst/4 p0, -0x1"
+                },
+                {
+                    "id": ":goto_1d",
+                    "label": ":goto_1d\npacked-switch p0, :pswitch_data_32"
+                },
+                {
+                    "id": "#@20",
+                    "label": "#@20:\nconst/4 p0, 0x0\nreturn-object p0"
+                },
+                {
+                    "id": ":pswitch_22",
+                    "label": ":pswitch_22\nconst-string p0, \"c\"\nreturn-object p0"
+                },
+                {
+                    "id": ":pswitch_25",
+                    "label": ":pswitch_25\nconst-string p0, \"b\"\nreturn-object p0"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "ls(Ljava/lang/String;)Ljava/lang/String;:",
+                    "to": ":sswitch_12",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "ls(Ljava/lang/String;)Ljava/lang/String;:",
+                    "to": ":sswitch_8",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "ls(Ljava/lang/String;)Ljava/lang/String;:",
+                    "to": "#@7",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "#@7",
+                    "to": ":cond_1c",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":sswitch_8",
+                    "to": ":cond_1c",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ":sswitch_8",
+                    "to": "#@10",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "#@10",
+                    "to": ":goto_1d",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":sswitch_12",
+                    "to": ":cond_1c",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ":sswitch_12",
+                    "to": "#@1a",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "#@1a",
+                    "to": ":goto_1d",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":cond_1c",
+                    "to": ":goto_1d",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":goto_1d",
+                    "to": ":pswitch_25",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":goto_1d",
+                    "to": ":pswitch_22",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": ":goto_1d",
+                    "to": "#@20",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "sw(I)I": {
+            "nodes": [
+                {
+                    "id": "sw(I)I:",
+                    "label": "sw(I)I:\npacked-switch p0, :pswitch_data_12"
+                },
+                {
+                    "id": "#@3",
+                    "label": "#@3:\nnew-instance p0, Ljava/lang/RuntimeException;\nconst-string v0, \"x\"\ninvoke-direct {p0, v0}, Ljava/lang/RuntimeException;-><init>(Ljava/lang/String;)V\nthrow p0"
+                },
+                {
+                    "id": ":pswitch_b",
+                    "label": ":pswitch_b\nconst/16 p0, 0x1e\nreturn p0"
+                },
+                {
+                    "id": ":pswitch_e",
+                    "label": ":pswitch_e\nconst/16 p0, 0xa\nreturn p0"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "sw(I)I:",
+                    "to": ":pswitch_e",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "sw(I)I:",
+                    "to": ":pswitch_b",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "sw(I)I:",
+                    "to": "#@3",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        },
+        "tr(I)I": {
+            "nodes": [
+                {
+                    "id": "tr(I)I:",
+                    "label": "tr(I)I:\nconst-string v0, \"f\""
+                },
+                {
+                    "id": ":try_start_2",
+                    "label": ":try_start_2\nnew-instance v1, Ljava/lang/StringBuilder;\ninvoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V\ninvoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;\nmove-result-object p0\ninvoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;\nmove-result-object p0\ninvoke-static {p0}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I\nmove-result p0"
+                },
+                {
+                    "id": ":try_end_13",
+                    "label": ":try_end_13\nsget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;\ninvoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V\nreturn p0"
+                },
+                {
+                    "id": ":catchall_19",
+                    "label": ":catchall_19\nmove-exception p0\nsget-object v1, Ljava/lang/System;->out:Ljava/io/PrintStream;\ninvoke-virtual {v1, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V\nthrow p0"
+                },
+                {
+                    "id": ":catch_20",
+                    "label": ":catch_20\nmove-exception p0\nsget-object p0, Ljava/lang/System;->out:Ljava/io/PrintStream;\ninvoke-virtual {p0, v0}, Ljava/io/PrintStream;->println(Ljava/lang/String;)V\nconst/4 p0, -0x1\nreturn p0"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "tr(I)I:",
+                    "to": ":try_start_2",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":try_start_2",
+                    "to": ":try_end_13",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":try_start_2",
+                    "to": ":catch_20",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ":try_start_2",
+                    "to": ":catchall_19",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        },
+        "one()I": {
+            "nodes": [
+                {
+                    "id": "one()I:",
+                    "label": "one()I:\nconst/4 v0, 0x1\nreturn v0"
+                }
+            ],
+            "edges": []
+        }
+    }
+}

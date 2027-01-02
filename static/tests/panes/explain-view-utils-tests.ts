@@ -78,7 +78,6 @@ function createFakeCompilationResult(overrides: Partial<CompilationResult> = {})
         code: 0,
         timedOut: false,
         okToCache: true,
-        source: 'int main() { return 0; }',
         compilationOptions: ['-O2', '-g'],
         instructionSet: 'amd64',
         asm: [
@@ -115,6 +114,7 @@ describe('ExplainView Utils - Pure Functions', () => {
         fakeResult = createFakeCompilationResult();
         testContext = {
             lastResult: fakeResult,
+            source: 'int main() { return 0; }',
             compiler: fakeCompiler,
             selectedAudience: 'beginner',
             selectedExplanation: 'assembly',
@@ -178,7 +178,7 @@ describe('ExplainView Utils - Pure Functions', () => {
         });
 
         it('should return error when no-ai directive is found', () => {
-            testContext.lastResult!.source = 'int main() { /* no-ai */ return 0; }';
+            testContext.source = 'int main() { /* no-ai */ return 0; }';
             expectValidationFailure(ValidationErrorCode.NO_AI_DIRECTIVE_FOUND, 'no-ai directive found in source code');
         });
     });
@@ -204,11 +204,11 @@ describe('ExplainView Utils - Pure Functions', () => {
 
         it('should handle missing optional fields with defaults', () => {
             testContext.lastResult = createFakeCompilationResult({
-                source: undefined,
                 compilationOptions: undefined,
                 instructionSet: undefined,
                 asm: undefined,
             });
+            testContext.source = '';
 
             const request = buildExplainRequest(testContext, false);
 
@@ -348,6 +348,27 @@ describe('ExplainView Utils - Pure Functions', () => {
 
         it('should handle empty input', () => {
             expect(formatMarkdown('')).toBe('');
+        });
+
+        it.each([
+            ['inline HTML', 'Calls vector<int> <b title="x">now</b>'],
+            ['block HTML', '<div title="x">\nhello\n</div>'],
+            ['HTML that follows a code tag', '<code> <b/title=x>'],
+            ['HTML in a link that is not a web page', '[<b>x</b>](data:text/plain,x)'],
+            ['HTML in an image description', '![<b>x</b>](https://example.com/x.png)'],
+        ])('should show %s as text', (_, markdown) => {
+            const container = document.createElement('div');
+            container.innerHTML = formatMarkdown(markdown);
+
+            expect(container.querySelector('b, div, int, img, a')).toBeNull();
+            expect(container.textContent).toContain('<');
+        });
+
+        it('should only link to web pages', () => {
+            expect(formatMarkdown('[docs](https://example.com/a)')).toContain(
+                '<a href="https://example.com/a">docs</a>',
+            );
+            expect(formatMarkdown('[**docs**](other:thing)')).toBe('<p><strong>docs</strong></p>\n');
         });
     });
 

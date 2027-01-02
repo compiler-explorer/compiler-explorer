@@ -25,7 +25,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import {Counter} from 'prom-client';
+import {Counter} from '@prometheus-io/client';
 
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredRuntimeTools, RuntimeToolType} from '../../types/execution/execution.interfaces.js';
@@ -36,7 +36,7 @@ import {OutputFileTooLargeError, readOutputFile} from '../utils.js';
 // A file rather than stdout, so the program's own output is left alone.
 export const BenchmarkOutputFilename = 'benchmark.json';
 
-const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
+export const MAX_BENCHMARK_OUTPUT = 2 * 1024 * 1024;
 
 const BenchmarkRunCounter = new Counter({
     name: 'ce_benchmark_runs_total',
@@ -89,6 +89,8 @@ export function parseBenchmarkOutput(text: string, cpuModel: string | undefined)
     const output = parsed as {context?: Record<string, unknown>; benchmarks: unknown[]};
     if (typeof output.context !== 'object' || output.context === null) output.context = {};
     if (cpuModel) output.context.ce_cpu_model = cpuModel;
+    // The server's counts are added under this name later, so a program must not be able to write its own.
+    delete (output as Record<string, unknown>).ce_perf_counters;
     return JSON.stringify(output);
 }
 

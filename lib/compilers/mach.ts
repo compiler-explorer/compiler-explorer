@@ -30,6 +30,7 @@ import type {
     CacheKey,
     CompilationCacheKey,
     CompilationResult,
+    CompilerBackendOptions,
     ExecutionOptionsWithEnv,
     FiledataPair,
 } from '../../types/compilation/compilation.interfaces.js';
@@ -48,7 +49,7 @@ import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.in
 import type {InstructionSet} from '../../types/instructionsets.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {unwrap} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, completedExecution, StartedExecution} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import {LlvmObjdumper} from '../objdumper/llvm.js';
@@ -389,7 +390,7 @@ export class MachCompiler extends BaseCompiler {
         filters: ParseFiltersAndOutputOptions,
         options: string[],
         files: FiledataPair[],
-        backendOptions: Record<string, any>,
+        backendOptions: CompilerBackendOptions,
     ) {
         super.fixFiltersForCompiler(filters, options, files, backendOptions);
         const target = this.requestedTarget(options, backendOptions.overrides);
@@ -462,7 +463,7 @@ export class MachCompiler extends BaseCompiler {
         return ['--emit', filters.binaryObject ? 'obj' : 'asm'];
     }
 
-    override optionsForBackend(backendOptions: Record<string, any>, outputFilename: string) {
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string) {
         const options = super.optionsForBackend(backendOptions, outputFilename);
         if (backendOptions.produceMachIr) options.push('--emit', 'ir-opt');
         return options;
@@ -617,10 +618,10 @@ export class MachCompiler extends BaseCompiler {
         key: CacheKey,
         executeParameters: ExecutableExecutionOptions,
         bypassCache: BypassCache,
-    ): Promise<CompilationResult> {
+    ): Promise<StartedExecution> {
         const target = this.requestedTarget(key.options, key.backendOptions.overrides);
         if (target && !hostedSystems.has(target.sys)) {
-            return {
+            return completedExecution({
                 code: -1,
                 didExecute: false,
                 buildResult: {
@@ -636,7 +637,7 @@ export class MachCompiler extends BaseCompiler {
                 stdout: [],
                 execTime: 0,
                 timedOut: false,
-            };
+            });
         }
         return super.doExecution(key, executeParameters, bypassCache);
     }

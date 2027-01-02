@@ -41,7 +41,7 @@ import path from 'node:path';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {BaseCompiler} from '../lib/base-compiler.js';
+import {BaseCompiler, completedExecution} from '../lib/base-compiler.js';
 import {cmakeBuildSystem} from '../lib/build-systems/index.js';
 import {BaseCache} from '../lib/cache/base.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
@@ -57,7 +57,14 @@ const languages = {'c++': {id: 'c++'}} as const;
 
 const SOURCE = '#include <cstdio>\nint main() { std::puts("hi"); return 0; }\n';
 
-const COMPILER_INFO = {id: 'g161', exe: '/dev/null', lang: 'c++' as const, options: '', supportsBinary: true};
+const COMPILER_INFO = {
+    id: 'g161',
+    exe: '/dev/null',
+    lang: 'c++' as const,
+    options: '',
+    supportsBinary: true,
+    supportsExecute: true,
+};
 
 // All the key holds of the compiler.
 const KEY_COMPILER = {id: 'g161'};
@@ -289,7 +296,7 @@ async function recordCacheKeys(
 }
 
 const noRunNeeded = (compiler: BaseCompiler) =>
-    vi.spyOn(compiler, 'doExecution').mockResolvedValue({code: 0, stdout: [], stderr: []} as any);
+    vi.spyOn(compiler, 'doExecution').mockResolvedValue(completedExecution({code: 0, stdout: [], stderr: []} as any));
 
 describe('Compilation cache key', () => {
     afterEach(() => vi.restoreAllMocks());

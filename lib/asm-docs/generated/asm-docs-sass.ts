@@ -2,7 +2,7 @@ import type {AssemblyInstructionInfo} from '../../../types/assembly-docs.interfa
 
     export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInfo | undefined {
         if (!opcode) return;
-        switch (opcode) {
+        switch (opcode.toUpperCase()) {
             case "ACQBULK":
             return {
                 "html": "Wait for Bulk Release Status Warp State<br><br>For more information, visit <a href=\"https://docs.nvidia.com/cuda/cuda-binary-utilities/index.html#instruction-set-reference\" target=\"_blank\" rel=\"noopener noreferrer\">CUDA Binary Utilities documentation <sup><small class=\"fas fa-external-link-alt opens-new-window\" title=\"Opens in a new window\"></small></sup></a>.",

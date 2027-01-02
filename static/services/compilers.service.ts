@@ -104,8 +104,11 @@ export class CompilersService {
         'supportsIrViewOptToggleOption',
         'supportsDemangle',
         'supportsVerboseDemangling',
-        'supportsFiltersInBinary',
         'supportsDarkBackgroundColours',
+        'handoffLanguage',
+        'handoffFromOptions',
+        'handoffLibraries',
+        'handoffOptions',
     ];
 
     private async fetchCompilersForLang(langId: string): Promise<Record<string, CompilerInfo>> {

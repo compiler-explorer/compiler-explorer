@@ -24,11 +24,12 @@
 
 import _ from 'underscore';
 
+import type {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {SelectedLibraryVersion} from '../../types/libraries/libraries.interfaces.js';
 import {unwrap} from '../assert.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, removeOption} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 
 export class SnowballCompiler extends BaseCompiler {
@@ -94,7 +95,18 @@ export class SnowballCompiler extends BaseCompiler {
         return options;
     }
 
-    override isCfgCompiler() {
-        return true;
+    override async generateIR(
+        inputFilename: string,
+        options: string[],
+        irOptions: LLVMIrBackendOptions,
+        produceCfg: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        // Snowball writes the IR to the --output path. The main compilation runs at the same time, so the IR needs a
+        // file of its own.
+        const newOptions = [...options];
+        removeOption(newOptions, '--output');
+        newOptions.push('--output', this.getIrOutputFilename(inputFilename));
+        return super.generateIR(inputFilename, newOptions, irOptions, produceCfg, filters);
     }
 }

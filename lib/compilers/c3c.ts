@@ -71,6 +71,10 @@ export class C3Compiler extends BaseCompiler {
         } else {
             options.push('--no-strip-unused', '--no-emit-stdlib');
         }
+        // From 0.8.7, -O0 splits a large module into `<module>-<n>` files, which we would not join.
+        if (Semver.gte(asSafeVer(this.compiler.semver), '0.8.7', true)) {
+            options.push('--split-modules=no');
+        }
         return options;
     }
 

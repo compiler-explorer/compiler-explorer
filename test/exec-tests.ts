@@ -42,10 +42,11 @@ describe('Execution tests', async () => {
     if (process.platform === 'win32') {
         // win32
         describe('Executes external commands', () => {
-            // note: we use powershell, since echo is a builtin, and false doesn't exist
+            // These use cmd.exe rather than PowerShell: PowerShell can take over 5s to start on a cold
+            // CI runner, which timed these specs out (#10314).
             it('supports output', async () => {
                 await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'echo "hello world"'], {})),
+                    testExecOutput(exec.execute('cmd', ['/c', 'echo', 'hello', 'world'], {})),
                 ).resolves.toEqual({
                     code: 0,
                     okToCache: true,
@@ -58,7 +59,7 @@ describe('Execution tests', async () => {
             it('limits output', async () => {
                 await expect(
                     testExecOutput(
-                        exec.execute('powershell', ['-Command', 'echo "A very very very very very long string"'], {
+                        exec.execute('cmd', ['/c', 'echo', ...'A very very very very very long string'.split(' ')], {
                             maxOutput: 22,
                         }),
                     ),
@@ -72,9 +73,7 @@ describe('Execution tests', async () => {
                 });
             });
             it('handles failing commands', async () => {
-                await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'function Fail { exit 1 }; Fail'], {})),
-                ).resolves.toEqual({
+                await expect(testExecOutput(exec.execute('cmd', ['/c', 'exit', '1'], {}))).resolves.toEqual({
                     code: 1,
                     okToCache: true,
                     stderr: '',
@@ -84,10 +83,12 @@ describe('Execution tests', async () => {
                 });
             });
             it('handles timeouts', async () => {
-                // Start-Sleep actually blocks; the bare string "sleep 5" is just echoed by PowerShell and
-                // exits immediately, making the timeout a race against process startup (flaky on CI).
+                // ping blocks for about 5s, so the 10ms timeout always fires first. Its output goes to nul, so a ping
+                // that outlives the kill holds no pipe open and can't delay the result.
                 await expect(
-                    testExecOutput(exec.execute('powershell', ['-Command', 'Start-Sleep -Seconds 5'], {timeoutMs: 10})),
+                    testExecOutput(
+                        exec.execute('cmd', ['/c', 'ping', '-n', '6', '127.0.0.1', '>nul', '2>&1'], {timeoutMs: 10}),
+                    ),
                 ).resolves.toEqual({
                     code: 1,
                     okToCache: false,

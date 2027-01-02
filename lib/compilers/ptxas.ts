@@ -96,9 +96,6 @@ export class PtxAssembler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
         const dirPath = path.dirname(inputFilename);
         options.push('-o', this.getOutputFilename(dirPath, this.outputFilebase));
         execOptions.customCwd = path.dirname(inputFilename);

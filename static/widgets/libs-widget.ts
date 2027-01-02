@@ -25,7 +25,9 @@
 import $ from 'jquery';
 
 import {unwrapString} from '../../shared/assert.js';
+import {parseLibraryVersions} from '../../shared/common-utils.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
+import type {StateLib} from '../../types/libraries/libraries.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {localStorage} from '../local.js';
 import {Library, LibraryVersion} from '../options.interfaces.js';
@@ -34,7 +36,7 @@ import {compilersService} from '../services/compilers.service.js';
 import {languagesService} from '../services/languages.service.js';
 import {libsService} from '../services/libs.service.js';
 import {Alert} from './alert.js';
-import {Lib, StateLib, WidgetState} from './libs-widget.interfaces.js';
+import {Lib, WidgetState} from './libs-widget.interfaces.js';
 
 const FAV_LIBS_STORE_KEY = 'favlibs';
 
@@ -71,6 +73,8 @@ export function stateLibsToLibs(libs: StateLib[] | undefined): Lib[] {
 }
 
 export type CompilerLibs = Record<string, Library>;
+// Recorded in place of a list that couldn't be fetched, so that the next change to it loads it.
+const UNLOADED_LIBS: CompilerLibs = Object.freeze({});
 type LangLibs = Record<string, CompilerLibs>;
 type AvailableLibs = Record<string, LangLibs>;
 type LibInUse = {libId: string; versionId: string} & LibraryVersion;
@@ -103,13 +107,16 @@ type LibraryAnnotationDetail = {
 };
 
 class LibraryAnnotations {
-    private all: Record<string, LibraryAnnotationDetail[]> = {};
+    private readonly all: Record<string, LibraryAnnotationDetail[]> = {};
 
     private async get(library: string, version: string): Promise<LibraryAnnotationDetail[]> {
         const libver = `${library}/${version}`;
         if (!Object.keys(this.all).includes(libver)) {
-            const response = await fetch(`https://conan.compiler-explorer.com/annotations/${libver}`);
-            this.all[libver] = (await response.json()) as LibraryAnnotationDetail[];
+            const response = await fetch(
+                `https://conan.compiler-explorer.com/annotations/${library}/${encodeURIComponent(version)}`,
+            );
+            // A version we have no built packages for (a header-only library, say) has no annotations page.
+            this.all[libver] = response.status === 404 ? [] : ((await response.json()) as LibraryAnnotationDetail[]);
         }
         return this.all[libver];
     }
@@ -145,14 +152,7 @@ async function getCompilerName(compilerId: string, langId: string): Promise<stri
 
 async function getLangDefaultLibs(langId: string): Promise<Lib[]> {
     const languages = await languagesService.getLanguages();
-    const result: Lib[] = [];
-    for (const libPair of languages[langId]?.defaultLibs?.split(':') ?? []) {
-        const pairSplits = libPair.split('.');
-        if (pairSplits.length === 2) {
-            result.push({name: pairSplits[0], ver: pairSplits[1]});
-        }
-    }
-    return result;
+    return parseLibraryVersions(languages[langId]?.defaultLibs).map(({id, version}) => ({name: id, ver: version}));
 }
 
 function shortenMachineName(name: string): string {
@@ -172,13 +172,13 @@ function shortenMachineName(name: string): string {
 const lib_annotations = new LibraryAnnotations();
 
 export class LibsWidget {
-    private domRoot: JQuery;
+    private readonly domRoot: JQuery;
 
     private currentLangId: string;
     private currentCompilerId: string;
     private currentCompilerName: string = '';
 
-    private dropdownButton: JQuery;
+    private readonly dropdownButton: JQuery;
     private searchResults: JQuery;
 
     private readonly onChangeCallback: () => void;
@@ -187,6 +187,8 @@ export class LibsWidget {
     public readonly stateLoaded: Promise<void>;
 
     private readonly availableLibs: AvailableLibs;
+    // The saved state, while the list it was to be applied to couldn't be fetched.
+    private unappliedState: WidgetState | null = null;
     private langChangeGeneration = 0;
     private readonly filters: PopupAlertFilter[] = [
         (compilerId, langId) => {
@@ -210,8 +212,10 @@ export class LibsWidget {
         dropdownButton: JQuery,
         state: WidgetState,
         onChangeCallback: () => void,
-        possibleLibs: CompilerLibs,
+        // null if the compiler's libraries couldn't be fetched: the widget then has none until a change loads them.
+        possibleLibs: CompilerLibs | null,
     ) {
+        if (possibleLibs === null) this.unappliedState = state;
         this.dropdownButton = dropdownButton;
         this.currentCompilerId = toCompilerKey(compiler);
         if (compiler && typeof compiler !== 'string') {
@@ -285,6 +289,18 @@ export class LibsWidget {
         for (const lib of stateLibsToLibs(state.libs)) {
             this.markLibrary(lib.name, lib.ver, true);
         }
+    }
+
+    /**
+     * Adds libraries to those in use, in place of any other version of them, e.g. what a hand-off needs when a pane's
+     * language follows it. The pane saves its state and compiles itself.
+     */
+    addLibs(libs: Lib[]) {
+        for (const lib of libs) {
+            this.selectLibAndVersion(lib.name, lib.ver);
+        }
+        this.fullRefresh();
+        this.updateButton();
     }
 
     initButtons() {
@@ -682,13 +698,15 @@ export class LibsWidget {
     private async loadLibs(
         langId: string,
         compilerKey: string,
-        possibleLibs: CompilerLibs,
+        possibleLibs: CompilerLibs | null,
         withLangDefaults: boolean,
     ): Promise<Lib[]> {
         const libsByCompiler = (this.availableLibs[langId] ??= {});
-        if (!(compilerKey in libsByCompiler)) {
-            const libs = compilerKey === DEFAULT_COMPILER_KEY ? await libsService.getLibsForLang(langId) : possibleLibs;
-            libsByCompiler[compilerKey] ??= $.extend(true, {}, libs);
+        const isLoaded = () => ![undefined, UNLOADED_LIBS].includes(libsByCompiler[compilerKey]);
+        if (!isLoaded()) {
+            let libs = possibleLibs;
+            if (libs !== null && compilerKey === DEFAULT_COMPILER_KEY) libs = await libsService.getLibsForLang(langId);
+            if (!isLoaded()) libsByCompiler[compilerKey] = libs === null ? UNLOADED_LIBS : $.extend(true, {}, libs);
         }
         return withLangDefaults ? await getLangDefaultLibs(langId) : [];
     }
@@ -697,12 +715,18 @@ export class LibsWidget {
         const generation = ++this.langChangeGeneration;
         const compilerKey = toCompilerKey(compilerId);
         const isLangChanged = this.currentLangId !== langId;
+        const unappliedState = this.unappliedState;
         const compilerName = compilerId ? (await getCompilerName(compilerId, langId)) || compilerId : '';
-        const defaultLibs = await this.loadLibs(langId, compilerKey, possibleLibs, isLangChanged);
+        // The language's default libraries weren't selected either if the saved state couldn't be applied.
+        const withLangDefaults = isLangChanged || (unappliedState !== null && unappliedState.libs === undefined);
+        const defaultLibs = await this.loadLibs(langId, compilerKey, possibleLibs, withLangDefaults);
         // A later call has started meanwhile; it applies its own state, which applying ours now would undo.
         if (generation !== this.langChangeGeneration) return;
 
-        const libsInUse = this.listUsedLibs();
+        const libsInUse = unappliedState
+            ? Object.fromEntries(stateLibsToLibs(unappliedState.libs).map(lib => [lib.name, lib.ver]))
+            : this.listUsedLibs();
+        this.unappliedState = null;
         this.currentLangId = langId;
         this.currentCompilerId = compilerKey;
         this.currentCompilerName = compilerName;
@@ -773,6 +797,13 @@ export class LibsWidget {
             result.push({name: libId, ver: usedLibs[libId]});
         }
         return result;
+    }
+
+    // The libraries to save with the pane: the saved state's own, as given, until they could be applied.
+    getLibsToSave(): Lib[] | undefined {
+        if (this.unappliedState === null) return this.get();
+        const libs = this.unappliedState.libs;
+        return libs === undefined ? undefined : stateLibsToLibs(libs);
     }
 
     listUsedLibs(): Record<string, string> {

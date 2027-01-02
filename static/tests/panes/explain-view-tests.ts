@@ -52,9 +52,53 @@ describe('ExplainView options', () => {
         const contentElement = $('<div>').text('unavailable');
         Object.assign(view, {explainApiEndpoint: '', isInitializing: false, showConsentUI, contentElement});
 
-        (view as any).handleCompilationResult({code: 0, source: 'int main() {}'});
+        (view as any).handleCompilationResult({code: 0}, 'int main() {}');
 
         expect(showConsentUI).not.toHaveBeenCalled();
         expect(contentElement.text()).toBe('unavailable');
+    });
+});
+
+describe('ExplainView explanation requests', () => {
+    it('keeps the newest explanation when an older request finishes last', async () => {
+        const view = Object.create(ExplainView.prototype) as ExplainView;
+        const contentElement = $('<div>');
+        let audience = 'first';
+        const responses: Record<string, (value: unknown) => void> = {};
+        Object.assign(view, {
+            contentElement,
+            explanationGeneration: 0,
+            getExplainContext: () => ({
+                lastResult: {code: 0, asm: []},
+                source: 'int main() {}',
+                compiler: {lang: 'c++', name: 'gcc'},
+                selectedAudience: audience,
+                selectedExplanation: 'assembly',
+                explainApiEndpoint: 'https://example.com',
+                consentGiven: true,
+                availableOptions: {},
+            }),
+            fetchFromAPI: (payload: {audience: string}) =>
+                new Promise(resolve => {
+                    responses[payload.audience] = resolve;
+                }),
+            showLoading: vi.fn(),
+            hideLoading: vi.fn(),
+            showSuccess: vi.fn(),
+            showError: vi.fn(),
+            showBottomBar: vi.fn(),
+            renderMarkdown: (markdown: string) => contentElement.text(markdown),
+        });
+        (ExplainView as any).cache = new Map();
+
+        const first = (view as any).fetchExplanation();
+        audience = 'second';
+        const second = (view as any).fetchExplanation();
+        responses.second({status: 'success', explanation: 'newer'});
+        await second;
+        responses.first({status: 'success', explanation: 'older'});
+        await first;
+
+        expect(contentElement.text()).toBe('newer');
     });
 });

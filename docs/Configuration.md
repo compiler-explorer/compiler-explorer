@@ -34,7 +34,7 @@ base.options+= -Wextra
 This results in `base.options` having the value `-Wall -Wextra`.
 
 > [!NOTE]
-> The `+=` operator only works for string properties that have already been defined.
+> The `+=` operator only works for string properties that have already been defined earlier in the same file.
 
 ### File Naming Convention
 
@@ -81,10 +81,10 @@ This means if the same property is defined in multiple files, the one from the m
 
 ### Important Note on Group Properties
 
-The hierarchy/cascade only works for top-level properties. Group properties (discussed below) do not inherit across
-different environment files. That is, if you define a group property in `c++.defaults.properties`, but that group is
-defined without that property in `c++.amazon.properties`, the property will not be carried forward to the amazon
-environment.
+The hierarchy applies to every key separately, including group and compiler properties (discussed below). That is, if you
+define a group property in `c++.defaults.properties`, and `c++.amazon.properties` defines the same group without that
+property, the value from `c++.defaults.properties` still applies in the amazon environment. To remove it there, set the
+property to an empty value.
 
 ## Property Types
 
@@ -216,22 +216,28 @@ Environment variables can be configured using a special format:
 envVars=VAR1=value1:VAR2=value2
 ```
 
-This is parsed and converted into environment variable key-value pairs that are passed to the compiler when it's
-executed.
+Each `VAR=value` pair is set in the environment the compiler runs in, for example
+`compiler.mycc.envVars=MYCC_HOME=/opt/mycc:LC_ALL=C`. A value can't contain `:`, which separates the pairs, or `=`.
 
 ### Path Lists
 
-Multiple types of path lists exist in the system, mainly using two separator styles:
+Multiple types of path lists exist in the system, using three separator styles:
 
 1. **Colon-separated**: Used for general lists (compilers, versions, etc.)
    ```
    compilers=gcc:clang:msvc
    ```
 
-2. **Pipe-separated**: Used for path lists and command arguments
+2. **Pipe-separated**: Used for `ldPath` and command arguments
    ```
    ldPath=/path/to/lib1|/path/to/lib2
    demanglerArgs=-n|-C|--no-verbose
+   ```
+
+3. **Separated by the operating system's path delimiter** (`:`, or `;` on Windows): Used for `libPath`, `extraPath` and
+   the `path` and `libpath` of library versions
+   ```
+   libPath=/path/to/lib1:/path/to/lib2
    ```
 
 Note that path-style properties often support variable substitution as shown above.
@@ -249,11 +255,12 @@ source they come from.
 Compiler Explorer supports defining remote compilers using a special syntax in the configuration:
 
 ```
-compilers=local1:local2:remote@hostname:port
+compilers=local1:local2:hostname@port/path
 ```
 
-When a compiler ID contains the `@` symbol followed by a hostname and port, it is interpreted as a remote compiler. This
-allows running compilers on separate machines and accessing them through the main Compiler Explorer instance.
+When an entry has the form `hostname@port`, optionally followed by a path, it is interpreted as a remote Compiler
+Explorer instance, and the compilers that instance offers are added to the list. This allows
+running compilers on separate machines and accessing them through the main Compiler Explorer instance.
 
 Compilations are proxied by the server, but the browser fetches a remote compiler's library list itself, by default
 from the remote's own address (e.g. `https://hostname:port/path/api/libraries/<lang>`). If the remote's path is also

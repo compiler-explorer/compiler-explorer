@@ -1,0 +1,174 @@
+{
+    "asm": [
+        {
+            "text": "scale_pos_:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movsxd  rax, dword ptr [rdi]",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        test    rax, rax",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        jle     .LBB0_3",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_3",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        movss   xmm0, dword ptr [rdx]",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        xor     ecx, ecx",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": ".LBB0_2:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movss   xmm1, dword ptr [rsi + 4*rcx]",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movaps  xmm2, xmm0",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mulss   xmm2, xmm1",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        xorps   xmm3, xmm3",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        cmpltss xmm3, xmm1",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        andps   xmm3, xmm2",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        movss   dword ptr [rsi + 4*rcx], xmm3",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        inc     rcx",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        cmp     rax, rcx",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        jne     .LBB0_2",
+            "source": null,
+            "labels": [
+                {
+                    "name": ".LBB0_2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 24
+                    }
+                }
+            ]
+        },
+        {
+            "text": ".LBB0_3:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        ret",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "",
+            "source": null,
+            "labels": []
+        }
+    ],
+    "cfg": {
+        "scale_pos_:": {
+            "nodes": [
+                {
+                    "id": "scale_pos_:",
+                    "label": "scale_pos_:\n        movsxd  rax, dword ptr [rdi]\n        test    rax, rax\n        jle     .LBB0_3"
+                },
+                {
+                    "id": "scale_pos_:@4",
+                    "label": "scale_pos_:@4\n        movss   xmm0, dword ptr [rdx]\n        xor     ecx, ecx"
+                },
+                {
+                    "id": ".LBB0_2:",
+                    "label": ".LBB0_2:\n        movss   xmm1, dword ptr [rsi + 4*rcx]\n        movaps  xmm2, xmm0\n        mulss   xmm2, xmm1\n        xorps   xmm3, xmm3\n        cmpltss xmm3, xmm1\n        andps   xmm3, xmm2\n        movss   dword ptr [rsi + 4*rcx], xmm3\n        inc     rcx\n        cmp     rax, rcx\n        jne     .LBB0_2"
+                },
+                {
+                    "id": ".LBB0_3:",
+                    "label": ".LBB0_3:\n        ret"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "scale_pos_:",
+                    "to": ".LBB0_3:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "scale_pos_:",
+                    "to": "scale_pos_:@4",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "scale_pos_:@4",
+                    "to": ".LBB0_2:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": ".LBB0_2:",
+                    "to": ".LBB0_2:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": ".LBB0_2:",
+                    "to": ".LBB0_3:",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        }
+    }
+}

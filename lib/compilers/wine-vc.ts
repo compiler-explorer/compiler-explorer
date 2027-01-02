@@ -43,7 +43,6 @@ export class WineVcCompiler extends BaseCompiler {
     private readonly mapFileReaders = new WeakMap<ParseFiltersAndOutputOptions, MapFileReaderVS>();
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
-        info.supportsFiltersInBinary = true;
         super(info, env);
         this.asm = new VcAsmParser();
     }
@@ -58,10 +57,6 @@ export class WineVcCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ) {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         execOptions.customCwd = path.dirname(inputFilename);
         if (inputFilename.startsWith('Z:')) {
             execOptions.customCwd = execOptions.customCwd.substring(2);

@@ -40,6 +40,10 @@ _lib/tooling_ is used for these classes.
 Should you want to deviate from the standard behaviour of `base-tool`, which runs the tool on the sourcecode filename,
 you should add a new class that extends from `base-tool`.
 
+A tool that only inspects the compiled executable or object file needs no class of its own. Use one of the keys that
+`BinaryTool` lists, such as `readelf-tool`. A class that needs the compilation's flags can get them from
+`getCompileFlags`, which includes those for the selected libraries.
+
 The `stdinHint` is there to show the user a hint as to what the stdin field is used for in the tool. To disable stdin
 you can use _disabled_ here.
 
@@ -51,7 +55,9 @@ The `languageId` can be used to highlight the output of the tool according to a 
 
 The `options` field is useful for tools that derive `base-tool` and want to add non-user configurable options to it.
 `clang-tidy-tool` passes them as compiler flags placed before the compiler's own options and the user's, so they are
-only defaults: a `--gcc-toolchain` there applies only to compilers whose configuration doesn't name one
+only defaults: a `--gcc-toolchain` there applies only to compilers whose configuration doesn't name one. It also writes a
+`.clang-tidy` next to the source that enables `clang-analyzer-*`, the default checks of clang-tidy before LLVM 22, unless
+the user's files include one
 
 The `args` field is shown and editable by the user in the UI, and passed automatically to the tool
 

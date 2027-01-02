@@ -1,0 +1,9 @@
+// Type your code here, or load an example.
+// Functions that main doesn't reach are left out of the output.
+pub fn square(num: u64) -> u64 {
+    num * num
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${square(12)}\n")?
+}

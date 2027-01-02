@@ -17,7 +17,7 @@ across restarts and test runs.
 1. Discover with the config the server normally uses (`etc` by default), into a file git doesn't track:
    `.claude/skills/compiler-discovery/scripts/discover.sh etc <dir>/discovered.json c++`
 2. Optionally keep only the compilers you want:
-   `jq '[.[] | select(.id as $id | $ARGS.positional | index($id))]' <dir>/discovered.json --args g161 clang2110 > <dir>/fixed.json`
+   `jq '.compilers |= map(select(.id as $id | $ARGS.positional | index($id)))' <dir>/discovered.json --args g161 clang2110 > <dir>/fixed.json`
    (`--args` must come after the input file.)
 3. Start from it with the same `--language` list:
    - dev mode: `make dev EXTRA_ARGS='--prediscovered <dir>/fixed.json --language c++'`
@@ -29,8 +29,8 @@ as its first argument and then lists the failed compilers. Use it when the confi
 are installed, like your own server's. With CE's full config on a dev machine it always fails, because most of those
 compilers aren't installed there.
 
-The file freezes the compiler list and every compiler and group property. After editing those or installing a
-compiler, discover again. Language-level settings, libraries and tools are still read from config.
+The file freezes the compiler list and every compiler and group property. After editing those, installing a compiler
+or updating Compiler Explorer, discover again. Language-level settings, libraries and tools are still read from config.
 
 ## Testing a change in both modes
 

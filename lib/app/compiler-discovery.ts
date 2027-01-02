@@ -30,6 +30,51 @@ import {AppArguments} from '../app.interfaces.js';
 import {CompilerFinder} from '../compiler-finder.js';
 import {logger} from '../logger.js';
 
+// Many compilers have identical entries in these fields, such as the list of every GCC toolchain. The discovery file
+// holds each distinct entry once, in `sharedValues`, and the compilers hold indices into that.
+const sharedFields = ['possibleOverrides', 'possibleRuntimeTools'] as const;
+
+type DiscoveryFile = {
+    compilers: Record<string, any>[];
+    sharedValues: unknown[];
+};
+
+function toDiscoveryFile(compilers: Partial<CompilerInfo>[]): DiscoveryFile {
+    const sharedValues: unknown[] = [];
+    const indices = new Map<string, number>();
+    const share = (value: unknown) => {
+        const key = JSON.stringify(value);
+        let index = indices.get(key);
+        if (index === undefined) {
+            index = sharedValues.push(value) - 1;
+            indices.set(key, index);
+        }
+        return index;
+    };
+
+    const saved = compilers.map(compiler => {
+        const result: Record<string, any> = {...compiler};
+        for (const field of sharedFields) {
+            if (compiler[field]) result[field] = compiler[field].map(share);
+        }
+        // Loading the file looks up a local compiler's tools by id in the configuration, so only the ids are needed.
+        if (!compiler.remote && compiler.tools) {
+            result.tools = Object.fromEntries(Object.keys(compiler.tools).map(id => [id, {}]));
+        }
+        return result;
+    });
+    return {compilers: saved, sharedValues};
+}
+
+function fromDiscoveryFile({compilers, sharedValues}: DiscoveryFile): CompilerInfo[] {
+    for (const compiler of compilers) {
+        for (const field of sharedFields) {
+            if (compiler[field]) compiler[field] = compiler[field].map((index: number) => sharedValues[index]);
+        }
+    }
+    return compilers as CompilerInfo[];
+}
+
 /**
  * Discover and prepare compilers for use in the application
  * @param appArgs - Application arguments
@@ -68,7 +113,11 @@ export async function loadPrediscoveredCompilers(
     compilerFinder: CompilerFinder,
 ): Promise<CompilerInfo[]> {
     const prediscoveredCompilersJson = await fs.readFile(filename, 'utf8');
-    const initialCompilers = JSON.parse(prediscoveredCompilersJson) as CompilerInfo[];
+    const discoveryFile = JSON.parse(prediscoveredCompilersJson);
+    if (Array.isArray(discoveryFile)) {
+        throw new Error(`${filename} was written by an older Compiler Explorer: run discovery again`);
+    }
+    const initialCompilers = fromDiscoveryFile(discoveryFile);
     const prediscResult = await compilerFinder.loadPrediscovered(initialCompilers);
     if (prediscResult.length === 0) {
         throw new Error('Unexpected failure, no compilers found!');
@@ -128,7 +177,7 @@ export async function handleDiscoveryOnlyMode(
             compiler.cachedPossibleArguments = compilerInstance.possibleArguments.possibleArguments;
         }
     }
-    await fs.writeFile(savePath, JSON.stringify(initialCompilers));
+    await fs.writeFile(savePath, JSON.stringify(toDiscoveryFile(initialCompilers)));
     logger.info(`Discovered compilers saved to ${savePath}`);
     process.exit(0);
 }

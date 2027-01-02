@@ -43,10 +43,10 @@ example: example.rs
 
 1. Refuse if `!compiler.supportsBinary`; force `filters.binary` and `filters.dontMaskFilenames`
    (`getUnsupportedReason()`, `applyRequestDefaults()`).
-2. Create a temp dir, write the main source as `CMakeLists.txt` plus the extra files (`writeProjectFiles()`), and
-   `mkdir build/` (`prepareBuildDirectory()`).
-3. Build a cache key (`getBuildProjectCacheKey()`) discriminated by `api: 'cmake'`, and try to load a prebuilt
+2. Build a cache key (`getBuildProjectCacheKey()`) discriminated by `api: 'cmake'`, and try to load a prebuilt
    executable package from the cache before doing any work.
+3. Create a temp dir, write the main source as `CMakeLists.txt` plus the extra files (`writeProjectFiles()`), and
+   `mkdir build/` (`prepareBuildDirectory()`).
 4. Run the plan's steps via `doBuildstepAndAddToResult()`: the configure step (`ceProps('cmake')`, optionally `-GNinja`
    from `ceProps('useninja')`, plus the toolchain param and the user's build system arguments), then
    `cmake --build .`.
@@ -61,7 +61,8 @@ The compiler to use is injected through environment variables rather than a comm
 - `getCompilerEnvironmentVariables()` sets `CXXFLAGS`/`FFLAGS`/`CUDAFLAGS`/`CFLAGS`/`RUSTFLAGS`.
 - `createCmakeExecParams()` sets `LDFLAGS` and `ldPath`.
 
-Compilers that need to deviate override `getExtraCMakeArgs()` (`win32-vc`, `llvm-mos`), `getCMakeExtToolchainParam()`
+Compilers that need to deviate override `getExtraCMakeArgs()` (`win32-vc`, `llvm-mos`, `clang`, `clangcl`, `rust`),
+`getCMakeExtToolchainParam()`
 (`llvm-mos`) or the environment (`cc65`). These hooks live on `BaseCompiler` and are called by `CMakeBuildSystem`.
 
 Note the configure and build steps deliberately share one `env` object — `createCmakeExecParams()` takes a shallow copy
@@ -88,7 +89,8 @@ Surrounding plumbing:
 - The compiler and executor panes each duplicate a parallel request path — `sendBuildCompile()`,
   `pendingBuildRequestSentAt`, `nextBuildRequest`, `onBuildResponse()` — taken when the tree has a build system.
 - `CompilerService.submitBuild()` posts to `/build/<buildSystem>`.
-- Each manifest language (`cmake`, `cargo`) is a pseudo-language in `lib/languages.ts`, force-exposed to the frontend
+- Each manifest language (`cmake`, `cargo`, `maven`, `makefile`) is a pseudo-language in
+  `lib/languages.ts`, force-exposed to the frontend
   even when no compiler claims it (`lib/handlers/api.ts`, `lib/app/config.ts`) so tree mode can always resolve it.
 - Shortlinks persist the choice through `ClientStateTree` (`lib/clientstate.ts`), still writing `isCMakeProject`
   alongside it; `test/state/*.json` are golden fixtures of that format.
@@ -143,9 +145,9 @@ The wire was widened in back-compatible ways:
 - Stats record the build system id as the build method. The `ce_cmake_*` counters still count CMake for existing
   dashboards, and `ce_project_build_*` / `ce_sqs_project_build_*` count every build system with a `build_system` label.
 
-**Infra dependency:** the ALB has overriding routes for `/api/compiler/*/compile` and `/api/compiler/*/cmake` per
-environment. They need `/api/compiler/*/build/*` adding before the frontend starts using the new route —
-[compiler-explorer/infra#2269](https://github.com/compiler-explorer/infra/issues/2269).
+**Infra dependency:** the ALB has overriding routes for `/api/compiler/*/compile`, `/api/compiler/*/cmake` and
+`/api/compiler/*/build/*` per environment, set by infra's `bin/lib/cli/ce_router.py`
+([compiler-explorer/infra#2269](https://github.com/compiler-explorer/infra/issues/2269)).
 
 ### Phase 1 — extract a build system driver (done)
 
@@ -189,7 +191,7 @@ Not yet done, deferred to the phase it is needed by: the execution shape hook, s
 `test/build-systems-tests.ts` locks the emitted build plan — step order, argument composition, the shared environment
 between the configure and build steps, and the `-GNinja` and toolchain arguments.
 
-### Phase 2 — frontend: an enum, not a boolean
+### Phase 2 — frontend: an enum, not a boolean (first two points done, except dropping the boolean)
 
 - `MultifileServiceState.isCMakeProject: boolean` becomes `buildSystem: BuildSystemId | 'none'`, migrated on read in
   both `MultifileService` and `ClientStateTree`. Write *both* fields for a transition period so old shortlinks and
@@ -292,7 +294,8 @@ The same driver, with `kotlin` added to the descriptor's languages. Three things
 - **Running a Kotlin program needs its standard library beside the classes.** Maven leaves dependencies in the shared
   repository, which the execution sandbox cannot see, so `prepareExecution` has maven copy them into the project
   first — named in full, since resolving the `dependency:` prefix would need metadata from Maven Central. It also
-  needs a bigger stack than the Java compiler's `-Xss136K`: reaching Kotlin's collections overflows it during the
+  needs a bigger stack than the Java compiler's `getExecutionThreadStackSize()`: reaching
+  Kotlin's collections overflows that during the
   nested class loading before `main` is entered.
 
 ### Phase 6 — Make (done)
@@ -303,7 +306,7 @@ than being tied to a toolchain. One `make=` in the properties names the binary, 
 
 - **It is handed the environment CMake is handed**, by the same `createCmakeExecParams`: `CXX`/`CC`/`FC`/`CUDACXX`/
   `AS`/`RUSTC` from the selected compiler, the matching `CXXFLAGS`/`CFLAGS`/`FFLAGS`/`CUDAFLAGS`/`RUSTFLAGS` carrying
-  the user's options and libraries, and `LDFLAGS`. So a recipe reading `$(CXX) $(CXXFLAGS) -o output main.cpp`
+  the user's options and libraries, and `LDFLAGS`. So a recipe reading `$(CXX) $(CXXFLAGS) -o output.s main.cpp`
   compiles with what was selected in the UI, which is the whole point of offering it.
 - **`NVCC` as well, when the compiler really is nvcc.** CMake has no need of it, but a CUDA Makefile conventionally
   says `$(NVCC)`, and make has no built-in for it, so it would otherwise expand to nothing and the recipe would run
@@ -312,7 +315,7 @@ than being tied to a toolchain. One `make=` in the properties names the binary, 
   own built-in `g++` rather than anything selected here, since CE sets `CUDACXX` for that language.
 - **Nothing is added to the command line.** A bare `make` is the default target; targets, `-j`, variable overrides
   are the user's to pass.
-- **The artifact is `output` unless the project says otherwise**, because only the Makefile knows what it built.
+- **The artifact is `output.s` unless the project says otherwise**, because only the Makefile knows what it built.
   When nothing is there, the failure says so and points at the output file box rather than letting the disassembler
   fail on a missing file.
 - **Makefiles are edited with tabs**, whatever the indentation setting says, since a recipe line that begins with

@@ -1,0 +1,169 @@
+{
+  "asm": [
+    {
+      "text": "main:",
+      "source": null
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 4198432,
+      "source": 9
+    },
+    {
+      "text": " ret",
+      "address": 4198434,
+      "source": 9
+    },
+    {
+      "text": " cs nop WORD PTR [rax+rax*1+0x0]",
+      "address": 4198435,
+      "source": 9
+    },
+    {
+      "text": " nop    DWORD PTR [rax]",
+      "address": 4198445,
+      "source": 9
+    },
+    {
+      "text": "testFunction(int*, int):",
+      "source": null
+    },
+    {
+      "text": " test   esi,esi",
+      "address": 4198688,
+      "source": 3
+    },
+    {
+      "text": " jle    401140 <testFunction(int*, int)+0x20>",
+      "address": 4198690,
+      "source": 3
+    },
+    {
+      "text": " movsxd rsi,esi",
+      "address": 4198692,
+      "source": 3
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 4198695,
+      "source": 2
+    },
+    {
+      "text": " lea    rdx,[rdi+rsi*4]",
+      "address": 4198697,
+      "source": 2
+    },
+    {
+      "text": " nop    DWORD PTR [rax]",
+      "address": 4198701,
+      "source": 2
+    },
+    {
+      "text": " add    eax,DWORD PTR [rdi]",
+      "address": 4198704,
+      "source": 4
+    },
+    {
+      "text": " add    rdi,0x4",
+      "address": 4198706,
+      "source": 3
+    },
+    {
+      "text": " cmp    rdi,rdx",
+      "address": 4198710,
+      "source": 3
+    },
+    {
+      "text": " jne    401130 <testFunction(int*, int)+0x10>",
+      "address": 4198713,
+      "source": 3
+    },
+    {
+      "text": " ret",
+      "address": 4198715,
+      "source": 3
+    },
+    {
+      "text": " nop    DWORD PTR [rax+0x0]",
+      "address": 4198716,
+      "source": 3
+    },
+    {
+      "text": " xor    eax,eax",
+      "address": 4198720,
+      "source": 2
+    },
+    {
+      "text": " ret",
+      "address": 4198722,
+      "source": 7
+    }
+  ],
+  "cfg": {
+    "main:": {
+      "nodes": [
+        {
+          "id": "main:",
+          "label": "main:\n xor    eax,eax\n ret"
+        }
+      ],
+      "edges": []
+    },
+    "testFunction(int*, int):": {
+      "nodes": [
+        {
+          "id": "testFunction(int*, int):",
+          "label": "testFunction(int*, int):\n test   esi,esi\n jle    401140 <testFunction(int*, int)+0x20>"
+        },
+        {
+          "id": "401124",
+          "label": "401124:\n movsxd rsi,esi\n xor    eax,eax\n lea    rdx,[rdi+rsi*4]\n nop    DWORD PTR [rax]"
+        },
+        {
+          "id": "401130",
+          "label": "401130:\n add    eax,DWORD PTR [rdi]\n add    rdi,0x4\n cmp    rdi,rdx\n jne    401130 <testFunction(int*, int)+0x10>"
+        },
+        {
+          "id": "40113b",
+          "label": "40113b:\n ret"
+        },
+        {
+          "id": "401140",
+          "label": "401140:\n xor    eax,eax\n ret"
+        }
+      ],
+      "edges": [
+        {
+          "from": "testFunction(int*, int):",
+          "to": "401140",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "testFunction(int*, int):",
+          "to": "401124",
+          "arrows": "to",
+          "color": "red"
+        },
+        {
+          "from": "401124",
+          "to": "401130",
+          "arrows": "to",
+          "color": "grey"
+        },
+        {
+          "from": "401130",
+          "to": "401130",
+          "arrows": "to",
+          "color": "green"
+        },
+        {
+          "from": "401130",
+          "to": "40113b",
+          "arrows": "to",
+          "color": "red"
+        }
+      ]
+    }
+  }
+}

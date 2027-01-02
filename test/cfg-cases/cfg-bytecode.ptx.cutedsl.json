@@ -1,0 +1,138 @@
+{
+    "asm": [
+        {
+            "text": ".extern .func  (.param .b32 func_retval0) vprintf"
+        },
+        {
+            "text": "("
+        },
+        {
+            "text": "\t.param .b64 vprintf_param_0,"
+        },
+        {
+            "text": "\t.param .b64 vprintf_param_1"
+        },
+        {
+            "text": ")"
+        },
+        {
+            "text": ";"
+        },
+        {
+            "text": ".global .align 1 .b8 printfFormat_0[27] = {72, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100, 32, 102, 114, 111, 109, 32, 67, 117, 84, 101, 32, 68, 83, 76, 10};"
+        },
+        {
+            "text": ".visible .entry kernel_cutlass_hello_world_kernel_0()"
+        },
+        {
+            "text": "{"
+        },
+        {
+            "text": "\tmov.u64 \t%SPL, __local_depot0;"
+        },
+        {
+            "text": "\tcvta.local.u64 \t%SP, %SPL;"
+        },
+        {
+            "text": "\tmov.u32 \t%r1, %tid.x;"
+        },
+        {
+            "text": "\tsetp.ne.s32 \t%p1, %r1, 0;"
+        },
+        {
+            "text": "\t@%p1 bra \t$L__BB0_2;"
+        },
+        {
+            "text": "\tmov.u64 \t%rd1, printfFormat_0;"
+        },
+        {
+            "text": "\tcvta.global.u64 \t%rd2, %rd1;"
+        },
+        {
+            "text": "\tadd.u64 \t%rd3, %SP, 0;"
+        },
+        {
+            "text": "\t{"
+        },
+        {
+            "text": "\t\tst.param.b64 \t[param0], %rd2;"
+        },
+        {
+            "text": "\t\tst.param.b64 \t[param1], %rd3;"
+        },
+        {
+            "text": "\t\tcall.uni (retval0),"
+        },
+        {
+            "text": "\t\tvprintf,"
+        },
+        {
+            "text": "\t\t("
+        },
+        {
+            "text": "\t\tparam0,"
+        },
+        {
+            "text": "\t\tparam1"
+        },
+        {
+            "text": "\t\t);"
+        },
+        {
+            "text": "\t\tld.param.b32 \t%r2, [retval0];"
+        },
+        {
+            "text": "\t}"
+        },
+        {
+            "text": "$L__BB0_2:"
+        },
+        {
+            "text": "\tret;"
+        },
+        {
+            "text": "}"
+        },
+        {
+            "text": "\u0000"
+        }
+    ],
+    "cfg": {
+        "kernel_cutlass_hello_world_kernel_0": {
+            "nodes": [
+                {
+                    "id": "kernel_cutlass_hello_world_kernel_0:",
+                    "label": "kernel_cutlass_hello_world_kernel_0:\nmov.u64 \t%SPL, __local_depot0;\ncvta.local.u64 \t%SP, %SPL;\nmov.u32 \t%r1, %tid.x;\nsetp.ne.s32 \t%p1, %r1, 0;\n@%p1 bra \t$L__BB0_2;"
+                },
+                {
+                    "id": "kernel_cutlass_hello_world_kernel_0@5",
+                    "label": "kernel_cutlass_hello_world_kernel_0@5:\nmov.u64 \t%rd1, printfFormat_0;\ncvta.global.u64 \t%rd2, %rd1;\nadd.u64 \t%rd3, %SP, 0;\n{\n\tst.param.b64 \t[param0], %rd2;\n\tst.param.b64 \t[param1], %rd3;\n\tcall.uni (retval0),\n\tvprintf,\n\t(\n\tparam0,\n\tparam1\n\t);\n\tld.param.b32 \t%r2, [retval0];\n}"
+                },
+                {
+                    "id": "$L__BB0_2",
+                    "label": "$L__BB0_2:\nret;"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "kernel_cutlass_hello_world_kernel_0:",
+                    "to": "$L__BB0_2",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "kernel_cutlass_hello_world_kernel_0:",
+                    "to": "kernel_cutlass_hello_world_kernel_0@5",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "kernel_cutlass_hello_world_kernel_0@5",
+                    "to": "$L__BB0_2",
+                    "arrows": "to",
+                    "color": "grey"
+                }
+            ]
+        }
+    }
+}

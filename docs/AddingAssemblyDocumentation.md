@@ -4,7 +4,8 @@ This document explains how to add assembly documentation for a new instruction s
 on).
 
 If you were not already aware, CE has both quick-tip and more thorough assembly instruction documentation available for
-a couple instruction sets (currently JVM bytecode, amd64 and arm32). The feature is demonstrated in the gif below.
+many instruction sets (see `lib/asm-docs/_all.ts` and `lib/asm-docs/simple.ts`). The feature is demonstrated in the gif
+below.
 
 ![Demo of Assembly Documentation](images/show_assembly_documentation.gif)
 
@@ -47,31 +48,20 @@ case "CALL":
 Once your tool has generated the JavaScript file, you want to connect it to CE. This is done by editing the files found
 in the `/lib/asm-docs` directory which is adjacent to your newly generated JavaScript file.
 
-First you want to add a new file named after your instruction set which exports a class extending the
-`BaseAssemblyDocumentationProvider` class. The class should implement the `getInstructionInformation` method which in
-most cases, delegates to your generated JavaScript. Instruction sets like Arm32 have use code to tweak the output if
-needed.
-
-This method is expected to take the instruction opcode in full uppercase and either return the associated data or null
-if not found.
+In most cases a provider only looks the opcode up in your generated file. For those, add one line to
+`/lib/asm-docs/simple.ts`, giving the instruction set name and the generated lookup function. That function
+should ignore the case of the opcode.
 
 ```ts
-import {getAsmOpcode} from './generated//asm-docs-java';
-import {BaseAssemblyDocumentationProvider} from './base';
+import {getAsmOpcode as getJavaOpcode} from './generated/asm-docs-java.js';
 
-export class JavaDocumentationProvider extends BaseAssemblyDocumentationProvider {
-  // Return the instruction set name
-  public static get key() {
-    return 'java';
-  }
-  public override getInstructionInformation(instruction: string): AssemblyInstructionInfo | null {
-    return getAsmOpcode(instruction) || null;
-  }
-}
+export const JavaDocumentationProvider = makeDocumentationProvider('java', getJavaOpcode);
 ```
 
-Finally we want to tell CE that the new documentation provider exists. This is done by re-exporting the class inside
-`/lib/asm-docs/_all.ts`. Please keep the exports here in alphabetic order.
+If the instruction set needs more than that, as Arm32 does for its condition codes, add a new file named after it
+instead. It should export a class extending `BaseAssemblyDocumentationProvider`, with a static `key` and a
+`getInstructionInformation` method that returns null if the opcode is not found. Re-export the class from
+`/lib/asm-docs/_all.ts` so that CE knows about it, keeping the exports there in alphabetic order.
 
 ## 4. Testing
 

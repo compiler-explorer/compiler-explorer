@@ -29,6 +29,7 @@ export type LanguageKey =
     | 'android-java'
     | 'android-kotlin'
     | 'assembly'
+    | 'blood'
     | 'c'
     | 'c++'
     | 'c3'
@@ -66,6 +67,7 @@ export type LanguageKey =
     | 'gleam'
     | 'glsl'
     | 'go'
+    | 'h0'
     | 'haskell'
     | 'hlsl'
     | 'helion'
@@ -77,6 +79,8 @@ export type LanguageKey =
     | 'java'
     | 'julia'
     | 'javascript'
+    | 'koji'
+    | 'koka'
     | 'kotlin'
     | 'lapila'
     | 'lean'
@@ -102,12 +106,14 @@ export type LanguageKey =
     | 'openclc'
     | 'pascal'
     | 'perl'
+    | 'phorm'
     | 'pony'
     | 'python'
     | 'ptx'
     | 'racket'
     | 'raku'
     | 'revare'
+    | 'roc'
     | 'ruby'
     | 'rust'
     | 'sail'
@@ -129,9 +135,11 @@ export type LanguageKey =
     | 'vala'
     | 'vb'
     | 'vyper'
+    | 'wang'
     | 'wasm'
     | 'yul'
-    | 'zig';
+    | 'zig'
+    | 'wlang';
 
 export interface Language {
     /** Id of language. Added programmatically based on CELanguages key */

@@ -77,16 +77,17 @@ export class LeanCompiler extends BaseCompiler {
         this.compiler.supportsLeanCView = true;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string) {
         return [`--c=${this.getLeanCOutputFilename(outputFilename)}`];
     }
 
     override getSharedLibraryPathsAsArguments() {
         return [];
+    }
+
+    // The C that leanc compiles, also shown as the "Lean C" view.
+    protected override async getHandoffOutputs(result: CompilationResult, outputFilename: string) {
+        return {main: this.getLeanCOutputFilename(outputFilename), extraUnits: []};
     }
 
     private async getLeanPrefix(compiler: string, execOptions: ExecutionOptionsWithEnv): Promise<string | null> {
@@ -170,10 +171,6 @@ export class LeanCompiler extends BaseCompiler {
         inputFilename: string,
         execOptions: ExecutionOptionsWithEnv,
     ): Promise<CompilationResult> {
-        if (!execOptions) {
-            execOptions = this.getDefaultExecOptions();
-        }
-
         const tmpDir = path.dirname(inputFilename);
         if (!execOptions.customCwd) {
             execOptions.customCwd = tmpDir;

@@ -24,18 +24,15 @@
 
 import GoldenLayout from 'golden-layout';
 
-import type {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
 import {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js';
 import {CompilerOutputOptions} from '../types/features/filters.interfaces.js';
-import {ResultLine} from '../types/resultline/resultline.interfaces.js';
 import {CfgState} from './panes/cfg-view.interfaces.js';
-import {ClangirState} from './panes/clangir-view.interfaces.js';
 import {GccDumpViewState} from './panes/gccdump-view.interfaces.js';
-import {IrState} from './panes/ir-view.interfaces.js';
 import {OptPipelineViewState} from './panes/opt-pipeline.interfaces.js';
 import {MonacoPane, Pane} from './panes/pane';
 import {MonacoPaneState, PaneState} from './panes/pane.interfaces.js';
+import type {Lib} from './widgets/libs-widget.interfaces.js';
 
 /**
  * Component name constants with 'as const' assertions.
@@ -51,6 +48,7 @@ export const COMPILER_COMPONENT_NAME = 'compiler' as const;
 export const EXECUTOR_COMPONENT_NAME = 'executor' as const;
 export const BENCHMARK_COMPONENT_NAME = 'benchmark' as const;
 export const EDITOR_COMPONENT_NAME = 'codeEditor' as const;
+export const DERIVED_EDITOR_COMPONENT_NAME = 'derivedEditor' as const;
 export const TREE_COMPONENT_NAME = 'tree' as const;
 export const OUTPUT_COMPONENT_NAME = 'output' as const;
 export const TOOL_COMPONENT_NAME = 'tool' as const;
@@ -93,7 +91,10 @@ export type StateWithTree = {tree: number};
 export type StateWithId = {id: number};
 export type EmptyState = Record<never, never>;
 
-export type EmptyCompilerState = StateWithLanguage & StateWithEditor;
+/** What a new compiler or executor starts with in place of its language's defaults. */
+export type NewPaneStart = {libs?: Lib[]; options?: string};
+
+export type EmptyCompilerState = StateWithLanguage & StateWithEditor & NewPaneStart;
 export type PopulatedCompilerState = StateWithEditor & {
     filters: CompilerOutputOptions | undefined;
     options: unknown;
@@ -106,7 +107,8 @@ export type PopulatedCompilerState = StateWithEditor & {
 export type CompilerForTreeState = StateWithLanguage & StateWithTree;
 
 export type EmptyExecutorState = StateWithLanguage &
-    StateWithEditor & {
+    StateWithEditor &
+    NewPaneStart & {
         compilationPanelShown: boolean;
         compilerOutShown: boolean;
     };
@@ -132,6 +134,16 @@ export type PopulatedEditorState = StateWithId &
     StateWithLanguage & {
         source: string;
         options: unknown;
+    };
+/**
+ * Which compiler pane a derived editor takes its source from, and which of its outputs. Only the hand-off for now: no
+ * `output` means that too.
+ */
+export type DerivedEditorUpstream = {compiler: number; output?: string};
+/** A read-only editor whose source is an output of the upstream compiler pane; its text isn't saved. */
+export type DerivedEditorState = Partial<StateWithId> &
+    StateWithLanguage & {
+        upstream: DerivedEditorUpstream;
     };
 
 type CmakeArgsState = {cmakeArgs: string};
@@ -177,47 +189,19 @@ export type PopulatedDiffViewState = {
     rhs: unknown;
 };
 
-export type EmptyOptViewState = EmptyState;
-export type PopulatedOptViewState = StateWithId &
-    StateWithEditor & {
-        optOutput: unknown;
-        compilerName: string;
-        editorid: number;
-        treeid: number;
-    };
-
-export type EmptyStackUsageViewState = EmptyState;
-export type PopulatedStackUsageViewState = StateWithId &
-    StateWithEditor & {
-        suOutput: unknown;
-        compilerName: string;
-        editorid: number;
-        treeid: number;
-    };
+/** A pane showing one of a compiler's outputs, which is in the state only if the compiler had it already. */
+export type OutputViewState<K extends string> = StateWithId & {
+    source: string;
+    compilerName: string;
+    editorid: number;
+    treeid: number;
+} & {[key in K]?: unknown};
 
 export type EmptyFlagsViewState = EmptyState;
 export type PopulatedFlagsViewState = StateWithId & {
     compilerName: string;
     compilerFlags: unknown;
 };
-
-export type EmptyPpViewState = EmptyState;
-export type PopulatedPpViewState = StateWithId &
-    StateWithEditor & {
-        ppOutput: unknown;
-        compilerName: string;
-        editorid: number;
-        treeid: number;
-    };
-
-export type EmptyAstViewState = EmptyState;
-export type PopulatedAstViewState = StateWithId &
-    StateWithEditor & {
-        astOutput: unknown;
-        compilerName: string;
-        editorid: number;
-        treeid: number;
-    };
 
 export type EmptyGccDumpViewState = EmptyState;
 export type PopulatedGccDumpViewState = StateWithId &
@@ -240,25 +224,8 @@ export type PopulatedConformanceViewState = {
     treeid: number;
     langId: string;
     source: string;
+    libs?: Lib[];
 };
-
-export type EmptyIrViewState = EmptyState;
-export type PopulatedIrViewState = StateWithId &
-    IrState & {
-        editorid: number;
-        treeid: number;
-        source: string;
-        compilerName: string;
-    };
-
-export type EmptyClangirViewState = EmptyState;
-export type PopulatedClangirViewState = StateWithId &
-    ClangirState & {
-        editorid: number;
-        treeid: number;
-        source: string;
-        compilerName: string;
-    };
 
 export type EmptyOptPipelineViewState = EmptyState;
 export type PopulatedOptPipelineViewState = StateWithId &
@@ -268,125 +235,8 @@ export type PopulatedOptPipelineViewState = StateWithId &
         treeid: number;
     };
 
-export type EmptyRustMirViewState = EmptyState;
-export type PopulatedRustMirViewState = StateWithId & {
-    source: string;
-    rustMirOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyHaskellCoreViewState = EmptyState;
-export type PopulatedHaskellCoreViewState = StateWithId & {
-    source: string;
-    haskellCoreOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyHaskellStgViewState = EmptyState;
-export type PopulatedHaskellStgViewState = StateWithId & {
-    source: string;
-    haskellStgOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyHaskellCmmViewState = EmptyState;
-export type PopulatedHaskellCmmViewState = StateWithId & {
-    source: string;
-    haskellCmmOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyLeanCViewState = EmptyState;
-export type PopulatedLeanCViewState = StateWithId & {
-    source: string;
-    leanCOutput: ResultLine[];
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyMachIrViewState = EmptyState;
-export type PopulatedMachIrViewState = StateWithId & {
-    source: string;
-    machIrOutput: ParsedAsmResultLine[];
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyGnatDebugTreeViewState = EmptyState;
-export type PopulatedGnatDebugTreeViewState = StateWithId & {
-    source: string;
-    gnatDebugTreeOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyGnatDebugViewState = EmptyState;
-export type PopulatedGnatDebugViewState = StateWithId & {
-    source: string;
-    gnatDebugOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyRustMacroExpViewState = EmptyState;
-export type PopulatedRustMacroExpViewState = StateWithId & {
-    source: string;
-    rustMacroExpOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyRustHirViewState = EmptyState;
-export type PopulatedRustHirViewState = StateWithId & {
-    source: string;
-    rustHirOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyClojureMacroExpViewState = EmptyState;
-export type PopulatedClojureMacroExpViewState = StateWithId & {
-    source: string;
-    clojureMacroExpOutput: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyDeviceViewState = EmptyState;
-export type PopulatedDeviceViewState = StateWithId & {
-    source: string;
-    devices: unknown;
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
 export type EmptyExplainViewState = EmptyState;
 export type PopulatedExplainViewState = StateWithId & {
-    compilerName: string;
-    editorid: number;
-    treeid: number;
-};
-
-export type EmptyYulViewState = EmptyState;
-export type PopulatedYulViewState = StateWithId & {
-    source: string;
-    yulOutput: unknown;
     compilerName: string;
     editorid: number;
     treeid: number;
@@ -401,46 +251,39 @@ export interface ComponentStateMap {
     [EXECUTOR_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [BENCHMARK_COMPONENT_NAME]: EmptyExecutorState | PopulatedExecutorState | ExecutorForTreeState;
     [EDITOR_COMPONENT_NAME]: EmptyEditorState | PopulatedEditorState;
+    [DERIVED_EDITOR_COMPONENT_NAME]: DerivedEditorState;
     [TREE_COMPONENT_NAME]: EmptyTreeState;
     [OUTPUT_COMPONENT_NAME]: OutputState;
     [TOOL_COMPONENT_NAME]: ToolViewState;
     [TOOL_INPUT_VIEW_COMPONENT_NAME]: EmptyToolInputViewState | PopulatedToolInputViewState;
     [DIFF_VIEW_COMPONENT_NAME]: EmptyDiffViewState | PopulatedDiffViewState;
-    [OPT_VIEW_COMPONENT_NAME]: EmptyOptViewState | PopulatedOptViewState;
-    [STACK_USAGE_VIEW_COMPONENT_NAME]: EmptyStackUsageViewState | PopulatedStackUsageViewState;
+    [OPT_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'optOutput'>;
+    [STACK_USAGE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'suOutput'>;
     [FLAGS_VIEW_COMPONENT_NAME]: EmptyFlagsViewState | PopulatedFlagsViewState;
-    [PP_VIEW_COMPONENT_NAME]: EmptyPpViewState | PopulatedPpViewState;
-    [AST_VIEW_COMPONENT_NAME]: EmptyAstViewState | PopulatedAstViewState;
+    [PP_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'ppOutput'>;
+    [AST_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'astOutput'>;
     [GCC_DUMP_VIEW_COMPONENT_NAME]: EmptyGccDumpViewState | PopulatedGccDumpViewState;
     [CFG_VIEW_COMPONENT_NAME]: EmptyCfgViewState | PopulatedCfgViewState;
     [CONFORMANCE_VIEW_COMPONENT_NAME]: PopulatedConformanceViewState;
-    [IR_VIEW_COMPONENT_NAME]: EmptyIrViewState | PopulatedIrViewState;
-    [CLANGIR_VIEW_COMPONENT_NAME]: EmptyClangirViewState | PopulatedClangirViewState;
+    [IR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'irOutput'>;
+    [CLANGIR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'clangirOutput'>;
     [OPT_PIPELINE_VIEW_COMPONENT_NAME]: EmptyOptPipelineViewState | PopulatedOptPipelineViewState;
     [LLVM_OPT_PIPELINE_VIEW_COMPONENT_NAME]: EmptyOptPipelineViewState | PopulatedOptPipelineViewState;
-    [RUST_MIR_VIEW_COMPONENT_NAME]: EmptyRustMirViewState | PopulatedRustMirViewState;
-    [HASKELL_CORE_VIEW_COMPONENT_NAME]: EmptyHaskellCoreViewState | PopulatedHaskellCoreViewState;
-    [HASKELL_STG_VIEW_COMPONENT_NAME]: EmptyHaskellStgViewState | PopulatedHaskellStgViewState;
-    [HASKELL_CMM_VIEW_COMPONENT_NAME]: EmptyHaskellCmmViewState | PopulatedHaskellCmmViewState;
-    [MACH_IR_VIEW_COMPONENT_NAME]: EmptyMachIrViewState | PopulatedMachIrViewState;
-    [JVM_BYTECODE_VIEW_COMPONENT_NAME]:
-        | EmptyState
-        | (StateWithId & {
-              source: string;
-              jvmBytecodeOutput?: ParsedAsmResultLine[];
-              compilerName: string;
-              editorid: number;
-              treeid: number;
-          });
-    [LEAN_C_VIEW_COMPONENT_NAME]: EmptyLeanCViewState | PopulatedLeanCViewState;
-    [GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME]: EmptyGnatDebugTreeViewState | PopulatedGnatDebugTreeViewState;
-    [GNAT_DEBUG_VIEW_COMPONENT_NAME]: EmptyGnatDebugViewState | PopulatedGnatDebugViewState;
-    [RUST_MACRO_EXP_VIEW_COMPONENT_NAME]: EmptyRustMacroExpViewState | PopulatedRustMacroExpViewState;
-    [RUST_HIR_VIEW_COMPONENT_NAME]: EmptyRustHirViewState | PopulatedRustHirViewState;
-    [CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME]: EmptyClojureMacroExpViewState | PopulatedClojureMacroExpViewState;
-    [DEVICE_VIEW_COMPONENT_NAME]: EmptyDeviceViewState | PopulatedDeviceViewState;
+    [RUST_MIR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'rustMirOutput'>;
+    [HASKELL_CORE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellCoreOutput'>;
+    [HASKELL_STG_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellStgOutput'>;
+    [HASKELL_CMM_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'haskellCmmOutput'>;
+    [MACH_IR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'machIrOutput'>;
+    [JVM_BYTECODE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'jvmBytecodeOutput'>;
+    [LEAN_C_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'leanCOutput'>;
+    [GNAT_DEBUG_TREE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'gnatDebugTreeOutput'>;
+    [GNAT_DEBUG_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'gnatDebugOutput'>;
+    [RUST_MACRO_EXP_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'rustMacroExpOutput'>;
+    [RUST_HIR_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'rustHirOutput'>;
+    [CLOJURE_MACRO_EXP_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'clojureMacroExpOutput'>;
+    [DEVICE_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'devices'>;
     [EXPLAIN_VIEW_COMPONENT_NAME]: EmptyExplainViewState | PopulatedExplainViewState;
-    [YUL_VIEW_COMPONENT_NAME]: EmptyYulViewState | PopulatedYulViewState;
+    [YUL_VIEW_COMPONENT_NAME]: EmptyState | OutputViewState<'yulOutput'>;
 }
 
 /**

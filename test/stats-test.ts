@@ -29,6 +29,8 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {ParsedRequest} from '../lib/handlers/compile.js';
 import {createStatsNoter, filterCompilerOptions, KnownBuildMethod, makeSafe} from '../lib/stats.js';
 import {getHash} from '../lib/utils.js';
+import {CompilerBackendOptions} from '../types/compilation/compilation.interfaces.js';
+import {CompilerOverrideType} from '../types/compilation/compiler-overrides.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
 
 describe('Stats', () => {
@@ -100,6 +102,41 @@ describe('Stats', () => {
         });
     });
 
+    it("hashes a chained request's upstream as its source", () => {
+        const chained = (upstreamSource: string) =>
+            makeSafe(
+                someDate,
+                'g130',
+                {
+                    source: '',
+                    options: [],
+                    backendOptions: {
+                        upstream: {
+                            compiler: 'cppfront',
+                            source: upstreamSource,
+                            options: {
+                                userArguments: '',
+                                compilerOptions: {},
+                                executeParameters: {},
+                                filters: {},
+                                tools: [],
+                                libraries: [],
+                            },
+                        },
+                    },
+                    filters: {} as ParseFiltersAndOutputOptions,
+                    bypassCache: 0,
+                    tools: [],
+                    executeParameters: {},
+                    libraries: [],
+                },
+                [],
+                KnownBuildMethod.Compile,
+            ).sourceHash;
+        expect(chained('main: () = {}')).not.toEqual(chained('f: () = {}'));
+        expect(chained('main: () = {}')).toEqual(chained('main: () = {}'));
+    });
+
     it('should filter compiler arguments', () => {
         expect(filterCompilerOptions(['-moo', 'foo', '/moo'])).toEqual(['-moo', '/moo']);
         expect(filterCompilerOptions(['-Dsecret=1234', '/Dsecret'])).toEqual([]);
@@ -143,10 +180,10 @@ describe('Stats', () => {
                     source: '',
                     options: ['-O2', '-fsanitize=undefined'],
                     backendOptions: {
-                        overrides: [{name: 'test', value: '123'}],
+                        overrides: [{name: CompilerOverrideType.stdver, value: '123'}],
                         skipAsm: false,
                         SKIPASM: 'hello123',
-                    },
+                    } as CompilerBackendOptions,
                     filters: {
                         binary: false,
                         binaryObject: false,
@@ -198,7 +235,7 @@ describe('Stats', () => {
             sourceHash: getHash('[]'),
             time: '2023-07-12T02:04:06.000Z',
             tools: [],
-            overrides: ['test=123'],
+            overrides: ['stdver=123'],
             backendOptions: ['skipasm=1'],
             runtimeTools: [],
             buildMethod: KnownBuildMethod.Compile,

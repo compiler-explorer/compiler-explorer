@@ -41,7 +41,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
 import {GraphLayoutCore} from '../graph-layout-core.js';
 import * as MonacoConfig from '../monaco-config.js';
-import {replaceOptions} from '../tom-select-utils.js';
+import {highlightBestMatchOnSearch, replaceOptions} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
 import {Toggles} from '../widgets/toggles.js';
 import {CfgState} from './cfg-view.interfaces.js';
@@ -183,6 +183,7 @@ export class Cfg extends Pane<CfgState> {
             sortField: 'title',
             onChange: (e: string) => this.selectFunction(e),
         });
+        highlightBestMatchOnSearch(this.functionSelector);
         this.functionSelector.on('dropdown_close', () => {
             // scroll back to the selection on the next open
             const selection = unwrap(this.functionSelector).getOption(this.state.selectedFunction);

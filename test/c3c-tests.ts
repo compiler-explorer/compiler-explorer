@@ -381,6 +381,11 @@ describe('C3 compiler', () => {
             expect(optionsFor('0.6.7')).not.toContain('--llvm-out');
         });
 
+        it('keeps each module in one output file from 0.8.7, which added --split-modules', () => {
+            expect(optionsFor('0.8.7')).toContain('--split-modules=no');
+            expect(optionsFor('0.8.6')).not.toContain('--split-modules=no');
+        });
+
         it('puts user options after ours, so the user can turn stripping back on', async () => {
             // c3c honours the last occurrence of an option.
             const dir = await tempDir();
