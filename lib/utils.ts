@@ -163,9 +163,12 @@ function _parseOutputLine(line: string, inputFilename?: string, pathPrefix?: str
     return line;
 }
 
+// `remark` is clang's word for what an optimisation did, and `optimized` and `missed` are GCC's, from -fopt-info
+const noteRe = /^(?:note|help|remark:|optimized:|missed:)/;
+
 export function parseSeverity(message: string): DiagnosticSeverity {
     if (message.startsWith('warning')) return DiagnosticSeverity.Warning;
-    if (message.startsWith('note') || message.startsWith('help')) return DiagnosticSeverity.Note;
+    if (noteRe.test(message)) return DiagnosticSeverity.Note;
     return DiagnosticSeverity.Error;
 }
 
