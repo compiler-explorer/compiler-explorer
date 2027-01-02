@@ -3185,6 +3185,15 @@ export class BaseCompiler {
         return path.join(dirPath, `${outputFilebase}.opt.yaml`);
     }
 
+    protected async findOptFile(dirPath: string, inputFilename: string): Promise<string | undefined> {
+        // Clang names the file after its output, except when it links: then it's named after the source.
+        for (const filebase of [this.outputFilebase, path.parse(inputFilename).name]) {
+            const optPath = this.getOptFilePath(dirPath, filebase);
+            if (await utils.isRegularFile(optPath)) return optPath;
+        }
+        return undefined;
+    }
+
     async doCompilation(
         inputFilename: string,
         dirPath: string,
@@ -3357,10 +3366,7 @@ export class BaseCompiler {
         asmResult.tools = toolsResult;
         this;
         if (this.compiler.supportsOptOutput && backendOptions.produceOptInfo) {
-            const optPath = this.getOptFilePath(dirPath, this.outputFilebase);
-            if (await utils.isRegularFile(optPath)) {
-                asmResult.optPath = optPath;
-            }
+            asmResult.optPath = await this.findOptFile(dirPath, inputFilename);
         }
         if (this.compiler.supportsStackUsageOutput && backendOptions.produceStackUsageInfo) {
             const suPath = path.join(dirPath, `${this.outputFilebase}.su`);
