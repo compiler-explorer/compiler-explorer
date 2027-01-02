@@ -42,6 +42,7 @@ import {SentryCapture} from './sentry.js';
 import {compilersService} from './services/compilers.service.js';
 import {languagesService} from './services/languages.service.js';
 import {SiteSettings} from './settings.js';
+import type {Alert} from './widgets/alert.js';
 
 const ASCII_COLORS_RE = new RegExp(/\x1B\[[\d;]*m(.\[K)?/g);
 
@@ -83,6 +84,17 @@ export function describeRequestStatus(status: RequestStatus, wording: StatusWord
 const POLL_RETRY_STATUSES = new Set([0, 502, 503, 504]);
 const MAX_POLL_RETRIES = 5;
 
+/** Tells the user that a pane isn't using the compiler it was asked to, as we don't have that one. */
+export function reportMissingCompiler(alertSystem: Alert, missingCompilerId: string, used: CompilerInfo) {
+    alertSystem.notify(
+        `The compiler "${_.escape(missingCompilerId)}" isn't available here. ` +
+            `Using ${_.escape(used.name)} instead, so the results may differ.`,
+        {group: 'missingcompiler', collapseSimilar: false, alertClass: 'notification-error', autoDismiss: false},
+    );
+    // Only for a short link, which we promise to keep working: anything can be asked for in other ways.
+    if (options.config) SentryCapture(missingCompilerId, 'Short link asks for a compiler we do not have');
+}
+
 type HasCompilationStatus = Partial<Pick<CompilationResult, 'code' | 'stdout' | 'stderr' | 'inputFilename'>>;
 
 export class CompilerService {
@@ -109,12 +121,14 @@ export class CompilerService {
         return languages[langId]?.defaultCompiler ?? '';
     }
 
+    /** `missingCompilerId` is the compiler asked for, when we don't have it and give another instead. */
     public async processFromLangAndCompiler(
         langId: string | null,
         compilerId: string,
-    ): Promise<{langId: string | null; compiler: CompilerInfo | null} | null> {
+    ): Promise<{langId: string | null; compiler: CompilerInfo | null; missingCompilerId?: string} | null> {
         try {
             if (langId) {
+                const requestedCompilerId = compilerId;
                 if (!compilerId) {
                     compilerId = await this.getDefaultCompilerForLang(langId);
                 }
@@ -126,6 +140,7 @@ export class CompilerService {
                         return {
                             compiler: compilers[0],
                             langId: langId,
+                            missingCompilerId: requestedCompilerId || undefined,
                         };
                     }
                     return {
