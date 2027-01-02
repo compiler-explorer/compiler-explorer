@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import $ from 'jquery';
 import * as monaco from 'monaco-editor';
 import {ShiftCommand} from 'monaco-editor/editor/common/commands/shiftCommand';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -478,5 +479,61 @@ describe('Editor close', () => {
         await sleep(30);
 
         expect(view.maybeEmitChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('Ctrl+S', () => {
+    function pressCtrlS(enableCtrlS: string) {
+        let close = () => {};
+        let dialog = $();
+        const alert = vi.fn((_title: string, body: string, {onClose}: {onClose: () => void}) => {
+            close = onClose;
+            dialog = $('<div>').html(body);
+            return dialog;
+        });
+        const emit = vi.fn();
+        const triggerManualCompile = vi.fn();
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            hub: {getTree: () => undefined},
+            settings: {enableCtrlS, enableCtrlStree: true, enableSharingPopover: true},
+            alertSystem: {alert},
+            eventHub: {emit},
+            triggerManualCompile,
+        });
+        view.handleCtrlS({preventDefault: () => {}} as any);
+        const answer = (action?: string) => {
+            if (action) dialog.find(`[data-action="${action}"]`).trigger('click');
+            close();
+        };
+        return {alert, emit, triggerManualCompile, answer};
+    }
+
+    it('asks what to do, then does it and remembers the answer', () => {
+        const {emit, triggerManualCompile, answer} = pressCtrlS('ask');
+        expect(triggerManualCompile).not.toHaveBeenCalled();
+
+        answer('4');
+        expect(emit).toHaveBeenCalledWith('modifySettings', {enableCtrlS: '4'});
+        expect(triggerManualCompile).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes the short link when that is the answer', () => {
+        const {emit, answer} = pressCtrlS('ask');
+        answer('false');
+        expect(emit).toHaveBeenCalledWith('displaySharingPopover');
+    });
+
+    it('does nothing and asks again next time when the question is dismissed', () => {
+        const {alert, emit, answer} = pressCtrlS('ask');
+        answer();
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('does not ask once an action is set', () => {
+        const {alert, triggerManualCompile} = pressCtrlS('4');
+        expect(alert).not.toHaveBeenCalled();
+        expect(triggerManualCompile).toHaveBeenCalledTimes(1);
     });
 });

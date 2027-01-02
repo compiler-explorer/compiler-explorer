@@ -48,7 +48,7 @@ import * as monacoConfig from '../monaco-config.js';
 import {options} from '../options.js';
 import * as quickFixesHandler from '../quick-fixes-handler.js';
 import {languagesService} from '../services/languages.service.js';
-import {SiteSettings} from '../settings.js';
+import {ctrlSActions, SiteSettings} from '../settings.js';
 import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import {Alert} from '../widgets/alert.js';
 import * as loadSaveLib from '../widgets/load-save.js';
@@ -720,20 +720,59 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
             tree.multifileService.includeByEditorId(this.id).then(() => {
                 tree.refresh();
             });
+        } else if (this.settings.enableCtrlS === 'ask') {
+            this.askCtrlSAction();
         } else {
-            if (this.settings.enableCtrlS === 'true') {
-                if (this.currentLanguage) loadSave.setMinimalOptions(this.getSource() ?? '', this.currentLanguage);
-                if (!loadSave.onSaveToFile(this.id.toString())) {
-                    this.showLoadSaver();
-                }
-            } else if (this.settings.enableCtrlS === '2') {
-                this.runFormatDocumentAction();
-            } else if (this.settings.enableCtrlS === '3') {
-                this.handleCtrlSDoNothing();
-            } else if (this.settings.enableCtrlS === '4') {
-                this.triggerManualCompile();
-            }
+            this.runCtrlSAction(this.settings.enableCtrlS);
         }
+    }
+
+    private runCtrlSAction(action: string): void {
+        if (action === 'true') {
+            if (this.currentLanguage) loadSave.setMinimalOptions(this.getSource() ?? '', this.currentLanguage);
+            if (!loadSave.onSaveToFile(this.id.toString())) {
+                this.showLoadSaver();
+            }
+        } else if (action === '2') {
+            this.runFormatDocumentAction();
+        } else if (action === '3') {
+            this.handleCtrlSDoNothing();
+        } else if (action === '4') {
+            this.triggerManualCompile();
+        }
+    }
+
+    private askCtrlSAction(): void {
+        let chosen: string | undefined;
+        const buttons = ctrlSActions.map(
+            ({label, desc}) =>
+                `<button type="button" class="btn btn-outline-primary" data-bs-dismiss="modal" data-action="${label}">${desc}</button>`,
+        );
+        const modal = this.alertSystem.alert(
+            'What should Ctrl+S do?',
+            `<p>We'll remember your answer. You can change it later in the settings.</p>
+            <div class="d-grid gap-2">${buttons.join('')}</div>`,
+            {
+                // Some actions open a popup of their own, which has to wait until this one has gone
+                onClose: () => {
+                    const action = chosen;
+                    chosen = undefined;
+                    if (action === undefined) return;
+                    if (action === 'false') {
+                        // The page's own Ctrl+S handler makes the short links, and it has already seen this key press
+                        this.eventHub.emit(
+                            this.settings.enableSharingPopover ? 'displaySharingPopover' : 'copyShortLinkToClip',
+                        );
+                    } else {
+                        this.runCtrlSAction(action);
+                    }
+                },
+            },
+        );
+        modal.find('[data-action]').on('click', event => {
+            chosen = event.currentTarget.dataset.action;
+            this.eventHub.emit('modifySettings', {enableCtrlS: chosen});
+        });
     }
 
     handleCtrlSDoNothing(): void {
