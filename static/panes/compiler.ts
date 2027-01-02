@@ -851,7 +851,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         if (filters.binary && !this.compiler.supportsBinary) {
             delete filters.binary;
         }
-        if (filters.execute && !this.compiler.supportsExecute && !this.compiler.supportsBinary) {
+        if (filters.execute && !this.compiler.supportsExecute) {
             delete filters.execute;
         }
         if (filters.libraryCode && !this.compiler.supportsLibraryCodeFilter) {
@@ -2120,7 +2120,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         const unavailable: Partial<Record<FilterName, boolean>> = {
             binaryObject: !this.compiler.supportsBinaryObject,
             binary: !this.compiler.supportsBinary,
-            execute: !this.compiler.supportsBinary && !this.compiler.supportsExecute,
+            execute: !this.compiler.supportsExecute,
             demangle: !this.compiler.supportsDemangle,
             verboseDemangling: !this.compiler.supportsVerboseDemangling || !filters.demangle,
             libraryCode: !this.compiler.supportsLibraryCodeFilter,
@@ -2158,7 +2158,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // TODO(jeremy-rifkin): Disable cfg button when binary mode is set?
         this.cfgButton.toggle(!!this.compiler.supportsCfg);
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
-        this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
+        this.executorButton.toggle(!!this.compiler.supportsExecute);
         this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
         // Our server takes the asm from the same request, which it can't for another environment's compiler or a project
         // build.

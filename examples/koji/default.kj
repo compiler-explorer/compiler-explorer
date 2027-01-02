@@ -1,0 +1,5 @@
+function square(n: int): int {
+    return n * n
+}
+
+print(square(7))
