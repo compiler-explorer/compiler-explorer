@@ -24,6 +24,7 @@
 
 import express from 'express';
 
+import {isString} from '../../shared/common-utils.js';
 import {deserialiseState} from '../../shared/url-serialization.js';
 import {Language} from '../../types/languages.interfaces.js';
 import {unwrap, unwrapString} from '../assert.js';
@@ -191,14 +192,24 @@ export class RouteAPI {
         }
     }
 
-    simpleLayoutHandler(req: express.Request, res: express.Response) {
+    simpleLayoutHandler(req: express.Request, res: express.Response, next: express.NextFunction) {
+        const query: express.Request['query'] = {compiler_flags: '', ...req.query};
+        const invalid = ['lang', 'code', 'compiler', 'compiler_flags'].filter(name => !isString(query[name]));
+        if (invalid.length > 0) {
+            next({
+                statusCode: 400,
+                message: `Missing or repeated query parameters: ${invalid.join(', ')}`,
+            });
+            return;
+        }
+
         const state = new ClientState();
         const session = state.findOrCreateSession(1);
-        session.language = unwrapString(req.query.lang);
-        session.source = unwrapString(req.query.code);
+        session.language = unwrapString(query.lang);
+        session.source = unwrapString(query.code);
         const compiler = session.findOrCreateCompiler(1);
-        compiler.id = unwrapString(req.query.compiler);
-        compiler.options = unwrapString(req.query.compiler_flags) || '';
+        compiler.id = unwrapString(query.compiler);
+        compiler.options = unwrapString(query.compiler_flags);
 
         this.renderClientState(state, null, req, res);
     }

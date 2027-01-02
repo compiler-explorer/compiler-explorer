@@ -38,6 +38,7 @@ export class ParsingState {
     inNvccDef = false;
     inNvccCode = false;
     inVLIWpacket = false;
+    inMachODebugInfo = false;
     customAssemblyDepth = 0;
 
     constructor(

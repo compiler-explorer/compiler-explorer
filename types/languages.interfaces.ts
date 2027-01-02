@@ -78,6 +78,7 @@ export type LanguageKey =
     | 'java'
     | 'julia'
     | 'javascript'
+    | 'koji'
     | 'koka'
     | 'kotlin'
     | 'lapila'

@@ -25,7 +25,11 @@
 import fs from 'node:fs/promises';
 
 import type {ParsedAsmResult} from '../../types/asmresult/asmresult.interfaces.js';
-import {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
+import {
+    CompilationResult,
+    CompilerBackendOptions,
+    ExecutionOptionsWithEnv,
+} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
@@ -34,9 +38,30 @@ import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {BaseParser} from './argument-parsers.js';
 
+// Options for the `carbon` driver itself, which go ahead of the subcommand. With these, `COLORTERM` and
+// `--terminal-background`, the output panes show the colours and line drawing that Carbon's diagnostics are designed to
+// have in a terminal. By default the driver only uses colour on a terminal, and only draws with Unicode in a UTF-8
+// locale. The design, including the palette, is described in
+// https://github.com/carbon-language/carbon-lang/blob/trunk/toolchain/docs/diagnostics_rendering.md
+const carbonDiagnosticOptions = ['--color=always', '--terminal-unicode=always'];
+
 export class CarbonCompiler extends BaseCompiler {
     static get key() {
         return 'carbon';
+    }
+
+    constructor(compilerInfo: PreliminaryCompilerInfo, env: CompilationEnvironment) {
+        super(compilerInfo, env);
+        this.compiler.supportsDarkBackgroundColours = true;
+    }
+
+    override getDefaultExecOptions(): ExecutionOptionsWithEnv {
+        const execOptions = super.getDefaultExecOptions();
+        // Carbon has its own 24-bit palette, which it uses in a terminal that supports it. The output panes do, but the
+        // driver only learns that from the environment: `--color` just says whether to use colour. Otherwise it can
+        // fall back to the 16 named ANSI colours, which have fewer shades to tell the parts of a diagnostic apart.
+        execOptions.env.COLORTERM = 'truecolor';
+        return execOptions;
     }
 
     override orderArguments(
@@ -69,11 +94,19 @@ export class CarbonCompiler extends BaseCompiler {
         return outputFile;
     }
 
-    private removePrebuiltRuntimesFromOptions(options: string[]): [string, string[]] {
-        const findArg = opt => opt.startsWith('--prebuilt-runtimes=');
-        const runtimesOpt = unwrap(options.filter(findArg)[0]);
+    override optionsForBackend(backendOptions: CompilerBackendOptions, outputFilename: string): string[] {
+        // Carbon's palette has a set of colours for each background, chosen to contrast with it while keeping errors,
+        // warnings and notes equally prominent. Few terminals tell the driver which background they have, and it then
+        // assumes a dark one. Here the viewer's theme decides.
+        const background = backendOptions.darkBackgroundColours ? 'dark' : 'light';
+        return [...super.optionsForBackend(backendOptions, outputFilename), `--terminal-background=${background}`];
+    }
+
+    private removeOptionFromOptions(options: string[], prefix: string): [string, string[]] {
+        const findArg = opt => opt.startsWith(prefix);
+        const foundOpt = unwrap(options.filter(findArg)[0]);
         const otherOptions = options.filter(opt => !findArg(opt));
-        return [runtimesOpt, otherOptions];
+        return [foundOpt, otherOptions];
     }
 
     async moveFileToTemp(sourceFilePath: string): Promise<string> {
@@ -89,10 +122,15 @@ export class CarbonCompiler extends BaseCompiler {
         execOptions: ExecutionOptionsWithEnv,
         filters?: ParseFiltersAndOutputOptions,
     ): Promise<CompilationResult> {
-        // `options` are all fed into the compile step except for `--prebuilt-runtimes` which is
-        // used for linking.
-        const [runtimesOpt, otherOptions] = this.removePrebuiltRuntimesFromOptions(options);
-        const compileOptions = ['compile'].concat(otherOptions);
+        // `options` are all fed into the compile step except for two that go ahead of the subcommand:
+        // `--prebuilt-runtimes` when linking, and `--terminal-background` for both steps.
+        const [runtimesOpt, nonRuntimesOptions] = this.removeOptionFromOptions(options, '--prebuilt-runtimes=');
+        const [backgroundOpt, otherOptions] = this.removeOptionFromOptions(
+            nonRuntimesOptions,
+            '--terminal-background=',
+        );
+        const driverOptions = [...carbonDiagnosticOptions, backgroundOpt];
+        const compileOptions = [...driverOptions, 'compile', ...otherOptions];
         const result = await super.runCompiler(compiler, compileOptions, inputFilename, execOptions, filters);
         if (result.code !== 0) {
             return result;
@@ -104,7 +142,13 @@ export class CarbonCompiler extends BaseCompiler {
         if (filters?.binary) {
             const compileOutputFilePath = this.getOutputPathFileFromOptions(options);
             const objectFilePath = await this.moveFileToTemp(compileOutputFilePath);
-            const linkOptions = [runtimesOpt, 'link', `--output=${compileOutputFilePath}`, objectFilePath];
+            const linkOptions = [
+                runtimesOpt,
+                ...driverOptions,
+                'link',
+                `--output=${compileOutputFilePath}`,
+                objectFilePath,
+            ];
             const linkResult = await this.exec(this.compiler.exe, linkOptions, execOptions);
             return {...result, ...this.transformToCompilationResult(linkResult, inputFilename)};
         }

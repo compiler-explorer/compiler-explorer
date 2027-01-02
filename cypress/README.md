@@ -31,6 +31,9 @@ npx cypress open
 
 When using the interactive UI, choose "E2E Testing" and select your browser.
 
+`npm run cypress:live` runs the smoke tests in `cypress/live` against https://godbolt.org, or against the site in
+`CYPRESS_BASE_URL` if that is set.
+
 ### Capability Checks (`CE_CYPRESS_CAPABILITY_MODE`)
 
 Some specs require server capabilities (`canExecute`, `supportsGccDump`, `supportsOptOutput`). Behaviour when a required capability is missing is controlled by `CE_CYPRESS_CAPABILITY_MODE`:

@@ -30,7 +30,7 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {PropertyGetter} from '../properties.interfaces.js';
-import {countersWrapperArgs, getPerfCounters, PerfCounter} from './perf-counters.js';
+import {countersWrapperArgs, getPerfCounters, MAX_RECORDING_ARG, PerfCounter} from './perf-counters.js';
 
 // In the program's home directory, so that the annotation, which runs jailed like the program, can read it.
 export const PerfDataFilename = 'perf.data';
@@ -104,6 +104,7 @@ export function recordWithPerf(execOptions: ExecutionOptions, perf: PerfSettings
         `${perf.sampledEvent}:u`,
         '--no-buildid',
         '--no-buildid-cache',
+        MAX_RECORDING_ARG,
         '-o',
         path.join(homeDir, PerfDataFilename),
         '--',

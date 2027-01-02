@@ -539,7 +539,8 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.vimFlag.prop('class', 'btn btn-info');
         (this.editor as any).vimInUse = true;
         void monacoVimLoader.load().then(monacoVim => {
-            if (!this.settings.useVim || !(this.editor as any)?.vimInUse) return;
+            // The Vim button can turn it off again, or off and on, while the code is loading.
+            if (this.vimMode || !(this.editor as any)?.vimInUse) return;
             const vimMode = monacoVim.initVimMode(this.editor, statusElem);
             patchVimIndentLine(vimMode);
             patchVimReplaceStack(vimMode);
