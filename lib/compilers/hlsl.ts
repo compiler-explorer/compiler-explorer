@@ -38,12 +38,23 @@ export class HLSLCompiler extends BaseCompiler {
 
         this.compiler.supportsIntel = false;
         this.spirvAsm = new SPIRVAsmParser(this.compilerProps);
+        this.compiler.handoffLanguage ??= 'spirv';
 
         this.compiler.optPipeline = {
             arg: ['-print-before-all', '-print-after-all'],
             moduleScopeArg: [],
             noDiscardValueNamesArg: [],
         };
+    }
+
+    override getHandoffLanguage(options: string[]) {
+        return options.includes('-spirv')
+            ? super.getHandoffLanguage(options)
+            : {error: 'Only SPIR-V (-spirv) can be handed on'};
+    }
+
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromParsed(this.spirvAsm.processAsm(text, {}).asm);
     }
 
     override async generateAST(inputFilename: string, options: string[]): Promise<AstResultLine[]> {

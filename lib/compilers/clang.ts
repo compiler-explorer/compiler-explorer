@@ -54,6 +54,7 @@ import {LlvmObjdumper} from '../objdumper/llvm.js';
 import {AmdgpuAsmParser} from '../parsers/asm-parser-amdgpu.js';
 import {HexagonAsmParser} from '../parsers/asm-parser-hexagon.js';
 import {PTXAsmParser} from '../parsers/asm-parser-ptx.js';
+import {SPIRVAsmParser} from '../parsers/asm-parser-spirv.js';
 import {StackUsageInfo} from '../stack-usage-transformer.js';
 import * as utils from '../utils.js';
 
@@ -537,6 +538,8 @@ export class ClangHexagonCompiler extends ClangCompiler {
 }
 
 export class ClangDxcCompiler extends ClangCompiler {
+    private readonly spirvAsm: SPIRVAsmParser;
+
     static override get key() {
         return 'clang-dxc';
     }
@@ -544,11 +547,23 @@ export class ClangDxcCompiler extends ClangCompiler {
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
 
+        this.spirvAsm = new SPIRVAsmParser(this.compilerProps);
+        this.compiler.handoffLanguage ??= 'spirv';
         this.compiler.supportsIntel = false;
         this.compiler.irArg = ['-Xclang', '-emit-llvm'];
         // dxc mode doesn't have -fsave-optimization-record or -fstack-usage
         this.compiler.supportsOptOutput = false;
         this.compiler.supportsStackUsageOutput = false;
+    }
+
+    override getHandoffLanguage(options: string[]) {
+        return options.includes('-spirv')
+            ? super.getHandoffLanguage(options)
+            : {error: 'Only SPIR-V (-spirv) can be handed on'};
+    }
+
+    protected override getHandoffLineSources(text: string) {
+        return this.lineSourcesFromParsed(this.spirvAsm.processAsm(text, {}).asm);
     }
 
     override optionsForFilter(
