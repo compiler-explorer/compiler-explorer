@@ -81,6 +81,7 @@ describe('Compiles handed on to a remote', () => {
     let remote: Server;
     let target: string;
     let seenPrefer: (string | undefined)[];
+    let seenText: {type: string | undefined; source: string; query: unknown}[];
     let polls: number;
     let pollStatuses: number[];
     let pollQuery: unknown;
@@ -94,9 +95,8 @@ describe('Compiles handed on to a remote', () => {
         remoteApp.post('/remote-env/api/compiler/remote/compile', (req, res) => {
             seenPrefer.push(req.get('Prefer'));
             if (typeof req.body === 'string') {
-                res.type('text').send(
-                    JSON.stringify({type: req.get('Content-Type'), source: req.body, query: req.query}),
-                );
+                seenText.push({type: req.get('Content-Type'), source: req.body, query: req.query});
+                res.type('text').send('compiled by the remote');
                 return;
             }
             if (req.headers.prefer) {
@@ -183,6 +183,7 @@ describe('Compiles handed on to a remote', () => {
     });
 
     it('passes on a plain text request as it came, with its query string', async () => {
+        seenText = [];
         const {app, compileHandler} = makeApp(false);
         await addRemoteCompiler(compileHandler, target);
 
@@ -192,14 +193,18 @@ describe('Compiles handed on to a remote', () => {
             .send('int foo() { return 1; }')
             .expect(200);
         expect(res.type).toEqual('text/plain');
-        expect(JSON.parse(res.text)).toEqual({
-            type: 'application/x-www-form-urlencoded',
-            source: 'int foo() { return 1; }',
-            query: {options: '-O2', filters: 'intel'},
-        });
+        expect(res.text).toEqual('compiled by the remote');
+        expect(seenText).toEqual([
+            {
+                type: 'application/x-www-form-urlencoded',
+                source: 'int foo() { return 1; }',
+                query: {options: '-O2', filters: 'intel'},
+            },
+        ]);
     });
 
     it('passes on a plain text request sent as text/plain', async () => {
+        seenText = [];
         const {app, compileHandler} = makeApp(false);
         await addRemoteCompiler(compileHandler, target);
 
@@ -208,10 +213,12 @@ describe('Compiles handed on to a remote', () => {
             .set('Content-Type', 'text/plain')
             .send('int foo() { return 1; }')
             .expect(200);
-        expect(JSON.parse(res.text)).toMatchObject({type: 'text/plain', source: 'int foo() { return 1; }'});
+        expect(res.text).toEqual('compiled by the remote');
+        expect(seenText).toMatchObject([{type: 'text/plain', source: 'int foo() { return 1; }'}]);
     });
 
     it('labels a decoded plain text request as the UTF-8 it is passed on as', async () => {
+        seenText = [];
         const {app, compileHandler} = makeApp(false);
         await addRemoteCompiler(compileHandler, target);
 
@@ -221,10 +228,12 @@ describe('Compiles handed on to a remote', () => {
             .set('Content-Type', 'text/plain; charset=utf-16le')
             .send(Buffer.from(source, 'utf16le'))
             .expect(200);
-        expect(JSON.parse(res.text)).toMatchObject({type: 'text/plain; charset=utf-8', source});
+        expect(res.text).toEqual('compiled by the remote');
+        expect(seenText).toMatchObject([{type: 'text/plain; charset=utf-8', source}]);
     });
 
     it('passes on a compressed plain text request', async () => {
+        seenText = [];
         const {app, compileHandler} = makeApp(false);
         await addRemoteCompiler(compileHandler, target);
 
@@ -234,10 +243,12 @@ describe('Compiles handed on to a remote', () => {
             .set('Content-Encoding', 'gzip')
             .send(gzipSync('int foo() { return 1; }'))
             .expect(200);
-        expect(JSON.parse(res.text)).toMatchObject({source: 'int foo() { return 1; }'});
+        expect(res.text).toEqual('compiled by the remote');
+        expect(seenText).toMatchObject([{source: 'int foo() { return 1; }'}]);
     });
 
     it('passes on a chunked plain text request', async () => {
+        seenText = [];
         const {app, compileHandler} = makeApp(false);
         await addRemoteCompiler(compileHandler, target);
 
@@ -245,7 +256,8 @@ describe('Compiles handed on to a remote', () => {
         const req = request(app).post('/api/compiler/remote/compile').set('Content-Type', 'text/plain');
         req.write('int foo() { return 1; }');
         const res = await req.expect(200);
-        expect(JSON.parse(res.text)).toMatchObject({source: 'int foo() { return 1; }'});
+        expect(res.text).toEqual('compiled by the remote');
+        expect(seenText).toMatchObject([{source: 'int foo() { return 1; }'}]);
     });
 
     it('passes on a chunked and compressed JSON request', async () => {
