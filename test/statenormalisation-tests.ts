@@ -374,6 +374,34 @@ describe('Special output panes', () => {
         expect(gccDump.componentName).toEqual('gccdump');
         expect(gccDump.componentState).toEqual({_compilerid: 3, _editorid: 7});
     });
+
+    // For each pane: the keys in links saved now, then those in older links.
+    it.each([
+        ['output', {id: 1, editorid: 1}, 'compilerOutput'],
+        ['output', {compiler: 1, editor: 1}, 'compilerOutput'],
+        ['gccdump', {id: 1, editorid: 1}, 'gccdump'],
+        ['gccdump', {_compilerid: 1, _editorid: 1}, 'gccdump'],
+    ])('Should keep %s panes with %j', (componentName, componentState, specialoutput) => {
+        const normalizer = new ClientStateNormalizer();
+        normalizer.fromGoldenLayout({
+            content: [
+                {
+                    type: 'row',
+                    content: [
+                        {type: 'component', componentName: 'codeEditor', componentState: {id: 1, lang: 'c++'}},
+                        {
+                            type: 'component',
+                            componentName: 'compiler',
+                            componentState: {id: 1, compiler: 'g142', source: 1, lang: 'c++'},
+                        },
+                        {type: 'component', componentName, componentState},
+                    ],
+                },
+            ],
+        } as unknown as GoldenLayoutRootStruct);
+
+        expect(normalizer.normalized.sessions[0].compilers[0].specialoutputs).toEqual([specialoutput]);
+    });
 });
 
 describe('Tool panes', () => {
