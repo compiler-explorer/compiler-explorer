@@ -322,6 +322,25 @@ class DotNetCompiler extends BaseCompiler {
         return defines;
     }
 
+    private async roslynSources(inputFilename: string, extension: '.cs' | '.vb', assemblyInfo: string) {
+        const directory = path.dirname(inputFilename);
+        const entries = await fs.readdir(directory, {recursive: true, withFileTypes: true});
+        const additional = entries
+            .filter(entry => entry.isFile() && path.extname(entry.name).toLowerCase() === extension)
+            .map(entry => path.join(entry.parentPath, entry.name))
+            .filter(file => file !== inputFilename)
+            .sort();
+
+        const sources = [inputFilename, ...additional];
+        const infoName = `AssemblyInfo${extension}`;
+        if (!sources.some(file => path.basename(file).toLowerCase() === infoName.toLowerCase())) {
+            const infoPath = path.join(directory, infoName);
+            await fs.writeFile(infoPath, assemblyInfo);
+            sources.push(infoPath);
+        }
+        return sources;
+    }
+
     async runCsc(
         dotnetPath: string,
         compilerInfo: DotNetCompilerInfo,
@@ -375,11 +394,8 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyTitleAttribute("CompilerExplorer")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
 `;
-        const programDir = path.dirname(inputFilename);
-        const assemblyInfoPath = path.join(programDir, 'AssemblyInfo.cs');
-        await fs.writeFile(assemblyInfoPath, assemblyInfo);
-
-        options.push(`-define:${defines.join(';')}`, `-out:${outputFilename}`, inputFilename, assemblyInfoPath);
+        const sources = await this.roslynSources(inputFilename, '.cs', assemblyInfo);
+        options.push(`-define:${defines.join(';')}`, `-out:${outputFilename}`, ...sources);
         const args = [compilerInfo.compilerPath, ...options];
         const result = await super.runCompiler(dotnetPath, args, inputFilename, execOptions);
 
@@ -459,11 +475,8 @@ Imports System.Reflection
  Assembly: System.Reflection.AssemblyTitleAttribute("CompilerExplorer"),  _
  Assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")>
 `;
-        const programDir = path.dirname(inputFilename);
-        const assemblyInfoPath = path.join(programDir, 'AssemblyInfo.vb');
-        await fs.writeFile(assemblyInfoPath, assemblyInfo);
-
-        options.push(`-define:${defines.join(',')}`, `-out:${outputFilename}`, inputFilename, assemblyInfoPath);
+        const sources = await this.roslynSources(inputFilename, '.vb', assemblyInfo);
+        options.push(`-define:${defines.join(',')}`, `-out:${outputFilename}`, ...sources);
         return await super.runCompiler(dotnetPath, [compilerInfo.compilerPath, ...options], inputFilename, execOptions);
     }
 
