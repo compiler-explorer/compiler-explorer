@@ -92,7 +92,9 @@ export class BuildEnvSetupBase {
         this.compilerOptionsArr = splitArguments(this.compiler.options);
         this.compilerArch = this.getCompilerArch();
         this.compilerTypeOrGCC = compilerInfo.compilerType || 'gcc';
-        if (this.compilerTypeOrGCC === 'clang-intel') this.compilerTypeOrGCC = 'gcc';
+        if (this.compilerTypeOrGCC === 'clang-intel' || this.compilerTypeOrGCC === 'nvcpp') {
+            this.compilerTypeOrGCC = 'gcc';
+        }
         this.compilerSupportsX86 = !this.compilerArch;
         this.compilerSupportsAMD64 = this.compilerSupportsX86;
         this.defaultLibCxx = 'libstdc++';
