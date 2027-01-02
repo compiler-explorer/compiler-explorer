@@ -1,5 +1,6 @@
 @import "./themes/tokens.css";
 @import "./markdown.css";
+@import "./diagnostics-outline.css";
 
 /*
  * https://github.com/Microsoft/monaco-editor/issues/417
@@ -264,9 +265,159 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     white-space: pre-wrap; /* Preserve sequences of white space */
 }
 
+.compiler-bottom-bar {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+    padding: 2px 6px;
+}
+
+.compiler-bottom-bar > * {
+    flex-shrink: 0;
+}
+
+.compiler-bottom-bar > .compile-stats {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.compiler-bottom-bar .btn.btn-light {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    padding: 0 0.45rem;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition:
+        background-color 0.12s ease,
+        border-color 0.12s ease,
+        color 0.12s ease;
+}
+
+.compiler-bottom-bar .btn.btn-light.clear-cache,
+.compiler-bottom-bar .btn.btn-light.full-compiler-name {
+    min-width: 24px;
+    padding: 0 0.35rem;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+}
+
+.compiler-bottom-bar .btn.btn-light:hover,
+.compiler-bottom-bar .btn.btn-light:focus-visible {
+    background-color: color-mix(in oklab, var(--ce-text, currentColor) 10%, transparent);
+    border-color: var(--ce-border, var(--bs-border-color, #adb5bd));
+    color: var(--ce-text, var(--bs-body-color, #212529));
+}
+
+.compiler-bottom-bar .output-label,
+.compiler-bottom-bar .compile-info,
+.compiler-bottom-bar .compiler-license > span {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    text-underline-offset: 3px;
+}
+
+.compiler-bottom-bar .btn.btn-light:hover .output-label,
+.compiler-bottom-bar .btn.btn-light:focus-visible .output-label,
+.compiler-bottom-bar .btn.btn-light:hover .compile-info,
+.compiler-bottom-bar .btn.btn-light:focus-visible .compile-info,
+.compiler-bottom-bar .btn.btn-light:hover.compiler-license > span,
+.compiler-bottom-bar .btn.btn-light:focus-visible.compiler-license > span {
+    text-decoration-style: solid;
+    text-decoration-color: currentColor;
+}
+
+.compile-info-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.compile-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    align-content: flex-start;
+    height: 22px;
+    overflow: hidden;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--ce-text-muted, var(--bs-secondary-color, #6c757d));
+    opacity: 0.9;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Zero-width sentinel on row 1 so even the first stat wraps cleanly out of view instead of clipping mid-word. */
+.compile-stats::before {
+    content: "";
+    flex: 0 0 0;
+    height: 22px;
+}
+
+.compile-stat-size,
+.compile-stat-filtered-wrap {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    line-height: 22px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.compile-stat-sep {
+    margin: 0 0.3rem;
+    opacity: 0.55;
+}
+
 .compile-info {
-    font-size: x-small;
-    font-style: italic;
+    color: var(--ce-text, var(--bs-body-color, #212529));
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.full-compiler-name-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.full-compiler-name-wrap[data-compiler-name]::after {
+    content: attr(data-compiler-name);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    padding: 0.35rem 0.65rem;
+    border-radius: 4px;
+    border: 1px solid var(--ce-border, var(--bs-border-color, #dee2e6));
+    background-color: var(--ce-surface-elevated, var(--bs-tertiary-bg, #212529));
+    color: var(--ce-text, var(--bs-body-color, #f8f9fa));
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: 1060;
+    transition: opacity 0.12s ease;
+}
+
+.full-compiler-name-wrap[data-compiler-name]:not(:has(.full-compiler-name[aria-describedby])):hover::after,
+.full-compiler-name-wrap[data-compiler-name]:not(:has(.full-compiler-name[aria-describedby])):focus-within::after {
+    opacity: 1;
+    visibility: visible;
 }
 
 .compile-time {
@@ -557,8 +708,10 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
 }
 
 .short-compiler-name {
-    font-size: 12px;
+    font-size: 0.875rem;
+    font-weight: 400;
     padding-left: 3px;
+    vertical-align: middle;
 }
 
 .header-fontscale {

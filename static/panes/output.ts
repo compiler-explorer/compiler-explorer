@@ -29,9 +29,12 @@ import _ from 'underscore';
 import {escapeHTML} from '../../shared/common-utils.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
+import type {Diagnostic, DiagnosticLocation} from '../../types/diagnostics/diagnostics.interfaces.js';
 import {Fix} from '../../types/resultline/resultline.interfaces.js';
 import * as AnsiToHtml from '../ansi-to-html.js';
+import {collectCompilationDiagnostics} from '../diagnostics.js';
 import {returnCodeText, updateAndCalcTopBarHeight} from '../utils.js';
+import {DiagnosticsOutline} from '../widgets/diagnostics-outline.js';
 import {FontScale} from '../widgets/fontscale.js';
 import {Toggles} from '../widgets/toggles.js';
 import {OutputState} from './output.interfaces.js';
@@ -63,6 +66,8 @@ export class Output extends Pane<OutputState> {
     keydownCallback: (e: JQuery.KeyDownEvent) => void;
 
     private isOutputCurrentSelection = false;
+    private diagnosticsOutline: DiagnosticsOutline | null = null;
+    private lastHighlightedEditorId: number | null = null;
 
     override initialize(state: OutputState & PaneState): void {
         // canonicalize state
@@ -76,6 +81,15 @@ export class Output extends Pane<OutputState> {
         this.fontScale.on('change', this.updateState.bind(this));
         this.normalAnsiToHtml = makeAnsiToHtml();
         this.errorAnsiToHtml = makeAnsiToHtml('var(--terminal-red)');
+        const diagPanel = this.domRoot.find<HTMLElement>('.diagnostics-outline')[0];
+        if (diagPanel) {
+            this.diagnosticsOutline = new DiagnosticsOutline({
+                panelEl: diagPanel,
+                onJumpToLocation: loc => this.linkDiagnosticLocation(loc, true),
+                onHighlightLocation: loc => this.linkDiagnosticLocation(loc, false),
+                onClearHighlight: () => this.clearDiagnosticHighlight(),
+            });
+        }
         this.eventHub.emit('outputOpened', this.compilerInfo.compilerId);
         this.eventHub.on('printrequest', this.sendPrintData, this);
         this.onOptionsChange();
@@ -145,11 +159,7 @@ export class Output extends Pane<OutputState> {
     }
 
     override resize() {
-        const rootHeight = this.domRoot.height();
-        const toolbarHeight = updateAndCalcTopBarHeight(this.domRoot, this.optionsToolbar, this.hideable);
-        if (rootHeight && toolbarHeight) {
-            this.contentRoot.height(rootHeight - toolbarHeight - 5);
-        }
+        updateAndCalcTopBarHeight(this.domRoot, this.optionsToolbar, this.hideable);
     }
 
     override getCurrentState() {
@@ -249,8 +259,51 @@ export class Output extends Pane<OutputState> {
                 }
             }
         }
+        this.diagnosticsOutline?.setDiagnostics(collectCompilationDiagnostics(result, compiler.name));
         this.setCompileStatus(false);
         this.updateTitle();
+    }
+
+    public clearDiagnostics(): void {
+        this.diagnosticsOutline?.clear();
+    }
+
+    public appendDiagnostics(diagnostics: readonly Diagnostic[]): void {
+        this.diagnosticsOutline?.appendDiagnostics(diagnostics);
+    }
+
+    private resolveEditorIdForLocation(loc: DiagnosticLocation): number | null {
+        if (this.compilerInfo.editorId) return this.compilerInfo.editorId;
+        if (this.compilerInfo.treeId) {
+            const tree = this.hub.getTreeById(this.compilerInfo.treeId);
+            if (tree) {
+                if (loc.file) {
+                    const id = tree.multifileService.getEditorIdByFilename(loc.file);
+                    if (id) return id;
+                }
+                return tree.multifileService.getMainSourceEditorId() || null;
+            }
+        }
+        return null;
+    }
+
+    private linkDiagnosticLocation(loc: DiagnosticLocation, goto: boolean): void {
+        const editorId = this.resolveEditorIdForLocation(loc);
+        if (!editorId) return;
+        const col = loc.column ?? -1;
+        const endCol = loc.endColumn !== undefined && col >= 0 ? Math.max(col, loc.endColumn - 1) : col;
+        if (!goto) {
+            this.lastHighlightedEditorId = editorId;
+        }
+        this.eventHub.emit('editorLinkLine', editorId, loc.line, col, endCol, goto);
+    }
+
+    private clearDiagnosticHighlight(): void {
+        const editorId = this.lastHighlightedEditorId ?? this.compilerInfo.editorId ?? null;
+        this.lastHighlightedEditorId = null;
+        if (editorId) {
+            this.eventHub.emit('editorLinkLine', editorId, -1, -1, -1, false);
+        }
     }
 
     override onCompiler(
@@ -383,6 +436,8 @@ export class Output extends Pane<OutputState> {
     }
 
     override close() {
+        this.diagnosticsOutline?.dispose();
+        this.diagnosticsOutline = null;
         this.eventHub.emit('outputClosed', this.compilerInfo.compilerId);
         this.eventHub.unsubscribe();
         $(document).off('click', this.clickCallback);

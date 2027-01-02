@@ -159,6 +159,7 @@ You can also use the `+=` operator to append to existing string properties. See 
 | objdumper            | String     | Path to the object dump tool                                                                                                                                       |
 | objdumperArgs        | String     | List of arguments passed to the object dump tool (separated by `\|` character)                                                                                     |
 | instructionSet       | String     | The default set for the compiler, it will fall into that group of compilers (so you can filter by it) and get different instruction set documentation if available |
+| problemMatcher       | String     | Diagnostic problem matcher(s) based on VS Code's Problem Matcher format (named matcher(s) or inline JSON; see [Diagnostic problem matchers](#diagnostic-problem-matchers)) |
 
 The `compilerType` option is special: it refers to the Javascript class in `lib/compilers/*.ts` which handles running
 and handling output for this compiler type.
@@ -353,6 +354,103 @@ group.wasmclang.releaseTrack=nightly
 
 Valid values: `stable`, `nightly`, `prerelease`, `experimental`. An invalid value will fail compiler discovery loudly
 at startup rather than silently mislabelling the compiler.
+
+### Diagnostic problem matchers
+
+Compiler Explorer extracts structured diagnostics (inline editor squiggles and the diagnostics outline) from compiler
+output using a declarative matcher system based on [VS Code's Problem Matcher format](https://code.visualstudio.com/docs/debugtest/tasks#_defining-a-problem-matcher)
+(`tasks.json`), plus built-in [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) support.
+
+#### Automatic SARIF 2.1.0 support
+
+If your compiler can emit SARIF 2.1.0 diagnostics to stderr/stdout, you do not need to write a custom `problemMatcher`.
+When `compiler.supportsSarif` is enabled, `BaseCompiler.getDiagnosticExtractor()` automatically runs CE's streaming
+SARIF 2.1.0 extractor (`{kind: 'sarif'}`) ahead of the problem matchers, extracting full end-column spans, rule IDs,
+related locations, and fix-its as soon as the compiler is invoked with its SARIF output arguments (for example
+`-fdiagnostics-format=sarif-stderr` on GCC or `-fdiagnostics-format=sarif` on Clang, passed via compiler `options` or
+user arguments).
+
+- **SARIF capability detection examples:** see `GCCParser.checkAndSetSarifIfSupported()` and
+  `ClangParser.checkAndSetSarifIfSupported()` in
+  [`lib/compilers/argument-parsers.ts`](../lib/compilers/argument-parsers.ts), and the composite extractor wiring in
+  [`lib/base-compiler.ts`](../lib/base-compiler.ts).
+- **Non-SARIF structured JSON compilers:** compilers that emit their own JSON diagnostic format can map it directly to
+  SARIF 2.1.0 with `defineJsonToSarifMapper` — see
+  [`lib/compilers/rust-diagnostics.ts`](../lib/compilers/rust-diagnostics.ts) for an end-to-end `rustc` example.
+
+#### Configuring `problemMatcher` in `.properties`
+
+When `problemMatcher` is omitted, a compiler uses CE's default matcher stack (GCC/Clang, MSVC, TypeScript, and generic
+`<file>:<line>:<col>` / `<file>(<line>,<col>)` fallbacks). Compilers whose output does not fit those defaults — or that
+should match one specific format without fallback noise — can declare `problemMatcher` in `.properties`.
+
+#### Built-in and registered matchers
+
+| Name | Aliases | Format matched |
+| --- | --- | --- |
+| `$gcc` | `gcc`, `$clang`, `clang` | `<file>:<line>(:<col>)?: <severity>: <message> [<code>]` |
+| `$msCompile` | `msCompile`, `$msvc`, `msvc` | `<file>(<line>,<col>): <severity> <code>: <message>` |
+| `$tsc` | `tsc` | `<file>(<line>,<col>): <severity> TS<code>: <message>` |
+| `$rustc` | `rustc` | Multi-line `rustc` diagnostics (`error[E0382]: ...` followed by `--> <file>:<line>:<col>`) |
+| `$ce-generic` | `ce-generic` | Generic `<file>:<line>(:<col>)?: <message>` |
+| `$ce-generic-paren` | `ce-generic-paren` | Generic `<file>(<line>,<col>): <message>` |
+| `$default` | `default` | Full default CE matcher stack |
+
+You can specify a single name or a `:`-separated list tried in order:
+
+```ini
+group.rust.problemMatcher=$rustc
+compiler.mycc.problemMatcher=$gcc:$ce-generic
+```
+
+#### Custom VS Code-compatible JSON matchers
+
+For a bespoke diagnostic format, set `problemMatcher` to a VS Code-compatible JSON object (`{...}`) or a JSON array
+(`[...]`) mixing built-in names and custom objects.
+
+Top-level object fields:
+
+- **`pattern`** *(required)* — a single pattern object or a non-empty array of pattern objects for multi-line diagnostics
+- **`owner`** *(optional)* — diagnostic source label (defaults to the compiler name)
+- **`severity`** *(optional)* — default severity when a pattern has no `severity` group: `error`, `warning`, `info`, or `note`
+- **`fileLocation`** *(optional)* — `"absolute"`, `"relative"`, `"autoDetect"`, or `["relative", "<base>"]`
+- **`name`** *(optional)* — descriptive name for the matcher
+
+Pattern object fields (capture group indices are 1-based positive integers):
+
+- **`regexp`** *(required)* — JavaScript regular expression source string
+- **`file`** — source filename capture group
+- **`location`** — combined location group (`line`, `line,col`, `line:col`, `line,col-endCol`, or `line,col,endLine,endColumn`)
+- **`line`**, **`column`**, **`endLine`**, **`endColumn`** — individual 1-based position capture groups
+- **`severity`** — severity text capture group (`error`, `fatal error`, `warning`, `note`, `info`, `help`, `remark`, ...)
+- **`code`** — rule/error code capture group
+- **`message`** — diagnostic message capture group (required on at least one pattern step)
+- **`kind`** — `"file"` or `"location"`
+- **`loop`** — boolean; when `true` on the final step of a multi-line `pattern` array, repeats that step while reusing fields captured by earlier steps
+
+Single-line custom matcher example:
+
+```ini
+compiler.mycc.problemMatcher={"owner":"mycc","severity":"error","pattern":{"regexp":"^(.+?):(\\d+):(\\d+)\\s+(error|warning)\\s+\\[(\\w+)\\]\\s+(.+)$","file":1,"line":2,"column":3,"severity":4,"code":5,"message":6}}
+```
+
+Multi-line matcher with a fallback built-in matcher (using `+=` to split long JSON across lines):
+
+```ini
+group.mylang.problemMatcher=[{"owner":"mylang","pattern":[{"regexp":"^(error|warning):\\s*(.+)$","severity":1,"message":2},
+group.mylang.problemMatcher+={"regexp":"^\\s+at\\s+(.+?):(\\d+):(\\d+)$","file":1,"line":2,"column":3}]},"$ce-generic"]
+```
+
+> [!NOTE]
+> `.properties` files strip everything from `#` to end of line as a comment. If a custom `regexp` needs a literal `#`,
+> escape it in JSON as `\u0023`.
+
+#### Inheritance and validation
+
+`problemMatcher` follows standard CE property resolution: `compiler.<id>.problemMatcher` overrides
+`group.<group>.problemMatcher`, which overrides a top-level language default `problemMatcher`. Values are validated once
+at compiler discovery time (unknown names, malformed JSON, unknown keys, invalid regular expressions, or missing
+`message` groups fail discovery loudly rather than being ignored silently).
 
 ## Putting it all together
 

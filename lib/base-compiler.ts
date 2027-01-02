@@ -25,6 +25,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type {Readable} from 'node:stream';
 
 import * as PromClient from '@prometheus-io/client';
 import {default as PQueue} from 'p-queue';
@@ -75,6 +76,7 @@ import type {
 } from '../types/compilation/opt-pipeline-output.interfaces.js';
 import type {YulBackendOptions} from '../types/compilation/yul.interfaces.js';
 import {type CompilerInfo, canHandOn, type PreliminaryCompilerInfo} from '../types/compiler.interfaces.js';
+import type {Diagnostic, ProblemMatcher} from '../types/diagnostics/diagnostics.interfaces.js';
 import {
     BasicExecutionResult,
     ExecutableExecutionOptions,
@@ -114,6 +116,14 @@ import {
 } from './compilers/argument-parsers.js';
 import {BaseDemangler, getDemanglerTypeByKey} from './demangler/index.js';
 import {LLVMIRDemangler} from './demangler/llvm.js';
+import {
+    CE_DEFAULT_PROBLEM_MATCHERS,
+    type DiagnosticExtractorSpec,
+    DiagnosticStream,
+    enrichResultLinesWithDiagnostics,
+    remapDiagnosticFiles,
+    resolveProblemMatcherConfig,
+} from './diagnostics/index.js';
 import * as exec from './exec.js';
 import {BaseExecutionTriple} from './execution/base-execution-triple.js';
 import {frameBytes} from './execution/events-websocket.js';
@@ -378,6 +388,7 @@ export class BaseCompiler {
         if (!this.compiler.optArg) this.compiler.optArg = '';
         if (!this.compiler.supportsOptOutput) this.compiler.supportsOptOutput = false;
         if (!this.compiler.supportsVerboseAsm) this.compiler.supportsVerboseAsm = false;
+        if (!this.compiler.supportsSarif) this.compiler.supportsSarif = false;
 
         if (!compilerInfo.disabledFilters) this.compiler.disabledFilters = [];
         else if (typeof (this.compiler.disabledFilters as any) === 'string') {
@@ -756,12 +767,63 @@ export class BaseCompiler {
             execOptions.customCwd = path.dirname(inputFilename);
         }
 
-        const result = await this.exec(compiler, options, execOptions);
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) {
+            const result = await this.exec(compiler, options, execOptions);
+            return {
+                ...this.transformToCompilationResult(result, inputFilename),
+                languageId: this.getCompilerResultLanguageId(filters),
+                instructionSet: this.getInstructionSetFromCompilerArgs(options),
+            };
+        }
+
+        const streamContext = {inputFilename, sourceName: this.compiler.name};
+        const stderrExtractor = new DiagnosticStream(spec, streamContext).createExtractor();
+        const stdoutExtractor = new DiagnosticStream(spec, streamContext).createExtractor();
+        const streamedStderr: Diagnostic[] = [];
+        const streamedStdout: Diagnostic[] = [];
+
+        const prevOnStderr = execOptions.onStderrChunk;
+        const prevOnStdout = execOptions.onStdoutChunk;
+        const streamingExecOptions: ExecutionOptionsWithEnv = {
+            ...execOptions,
+            onStderrChunk: chunk => {
+                streamedStderr.push(...stderrExtractor.push(chunk));
+                prevOnStderr?.(chunk);
+            },
+            onStdoutChunk: chunk => {
+                streamedStdout.push(...stdoutExtractor.push(chunk));
+                prevOnStdout?.(chunk);
+            },
+        };
+
+        const result = await this.exec(compiler, options, streamingExecOptions);
+        streamedStderr.push(...stderrExtractor.flush());
+        streamedStdout.push(...stdoutExtractor.flush());
+
+        if (streamedStderr.length > 0 || streamedStdout.length > 0) {
+            result.streamedDiagnostics = {
+                stderr: streamedStderr,
+                stdout: streamedStdout,
+            };
+        }
+
         return {
             ...this.transformToCompilationResult(result, inputFilename),
             languageId: this.getCompilerResultLanguageId(filters),
             instructionSet: this.getInstructionSetFromCompilerArgs(options),
         };
+    }
+
+    /** Streams typed diagnostics directly from a Node `Readable` (e.g. pipe or SARIF file stream). */
+    public async *streamDiagnosticsFromReadable(
+        readable: Readable,
+        inputFilename?: string,
+    ): AsyncGenerator<Diagnostic> {
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) return;
+        const stream = new DiagnosticStream(spec, {inputFilename, sourceName: this.compiler.name});
+        yield* stream.fromReadable(readable);
     }
 
     async runCompilerRawOutput(
@@ -2773,8 +2835,65 @@ export class BaseCompiler {
         }
     }
 
+    protected getProblemMatchers(): readonly ProblemMatcher[] {
+        if (this.compiler.problemMatcher && this.compiler.problemMatcher.length > 0) {
+            return resolveProblemMatcherConfig(this.compiler.problemMatcher, this.compiler.id);
+        }
+        return CE_DEFAULT_PROBLEM_MATCHERS;
+    }
+
+    protected getDiagnosticExtractor(): DiagnosticExtractorSpec | undefined {
+        const matchers = this.getProblemMatchers();
+        if (this.compiler.supportsSarif) {
+            return {
+                kind: 'composite',
+                extractors: [{kind: 'sarif'}, {kind: 'problem-matcher', matcher: matchers}],
+            };
+        }
+        return {kind: 'problem-matcher', matcher: matchers};
+    }
+
     protected processExecutionResult(input: UnprocessedExecResult, inputFilename?: string): BasicExecutionResult {
-        return utils.processExecutionResult(input, inputFilename);
+        const result = utils.processExecutionResult(input, inputFilename);
+        const context = {
+            inputFilename,
+            sourceName: this.compiler.name,
+        };
+        if (input.streamedDiagnostics) {
+            const stderrDiags = remapDiagnosticFiles(input.streamedDiagnostics.stderr, context);
+            const stdoutDiags = remapDiagnosticFiles(input.streamedDiagnostics.stdout, context);
+            if (stderrDiags.length > 0) {
+                result.stderr = enrichResultLinesWithDiagnostics(result.stderr, stderrDiags);
+            }
+            if (stdoutDiags.length > 0) {
+                result.stdout = enrichResultLinesWithDiagnostics(result.stdout, stdoutDiags);
+            }
+            const combined = [...stderrDiags, ...stdoutDiags];
+            if (combined.length > 0) {
+                result.diagnostics = combined;
+            }
+            return result;
+        }
+
+        const spec = this.getDiagnosticExtractor();
+        if (!spec) return result;
+
+        const stream = new DiagnosticStream(spec, context);
+        const stderrDiags = stream.parseText(input.stderr);
+        const stdoutDiags = stream.parseText(input.stdout);
+
+        if (stderrDiags.length > 0) {
+            result.stderr = enrichResultLinesWithDiagnostics(result.stderr, stderrDiags);
+        }
+        if (stdoutDiags.length > 0) {
+            result.stdout = enrichResultLinesWithDiagnostics(result.stdout, stdoutDiags);
+        }
+
+        const diagnostics = [...stderrDiags, ...stdoutDiags];
+        if (diagnostics.length > 0) {
+            result.diagnostics = diagnostics;
+        }
+        return result;
     }
 
     async runExecutableRemotely(
