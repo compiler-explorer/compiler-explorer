@@ -678,6 +678,79 @@ describe('Compiler output views', () => {
     });
 });
 
+describe('Compiler filter buttons', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function buttonStates(info: Partial<CompilerInfo>, filters: Record<string, boolean>) {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({} as LanguageMap);
+        const names = ['binary', 'execute', 'intel', 'demangle', 'verboseDemangling', 'labels', 'trim', 'debugCalls'];
+        const domRoot = $('<div>');
+        for (const name of names) {
+            const active = filters[name] ? 'active' : '';
+            domRoot.append(`<div><button data-bind="${name}" title="${name}" class="${active}"></button></div>`);
+        }
+        const compiler = Object.create(Compiler.prototype) as Compiler;
+        Object.assign(compiler, {
+            domRoot,
+            compiler: {lang: 'c++', disabledFilters: [], ...info},
+            options: '',
+            openOutputViews: {},
+            outputViewButtons: Object.fromEntries(outputViewNames.map(view => [view, $('<button>')])),
+            getEffectiveFilters: () => filters,
+            enableToolButtons: vi.fn(),
+        });
+        for (const name of ['gccDump', 'optPipeline', 'rustMirOptPipeline', 'cfg', 'executor', 'benchmark']) {
+            Reflect.set(compiler, `${name}Button`, $('<button>'));
+        }
+        Reflect.set(compiler, 'compilerLicenseButton', $('<button>'));
+        compiler.initFilterButtons();
+        compiler.updateButtons();
+
+        return Object.fromEntries(
+            names.map(name => {
+                const button = domRoot.find(`[data-bind='${name}']`);
+                const isHidden = [button, button.parent()].some(element => element.css('display') === 'none');
+                return [name, isHidden ? 'hidden' : button.prop('title')];
+            }),
+        );
+    }
+
+    it('locks or hides what the compiler does not support', () => {
+        expect(buttonStates({disabledFilters: ['labels', 'debugCalls']}, {labels: true})).toEqual({
+            binary: 'hidden',
+            execute: '[OFF] execute [LOCKED]',
+            intel: 'hidden',
+            demangle: '[OFF] demangle [LOCKED]',
+            verboseDemangling: 'hidden',
+            labels: '[ON] labels [LOCKED]',
+            trim: '[OFF] trim',
+            debugCalls: '[OFF] debugCalls [LOCKED]',
+        });
+    });
+
+    it('unlocks what the compiler supports', () => {
+        const info = {
+            lang: 'llvm',
+            supportsBinary: true,
+            supportsDemangle: true,
+            supportsVerboseDemangling: true,
+        } as const;
+        // Binaries are disassembled by objdump, which can write Intel syntax whatever the compiler supports.
+        expect(buttonStates(info, {binary: true})).toEqual({
+            binary: '[ON] binary',
+            execute: '[OFF] execute',
+            intel: '[OFF] intel',
+            demangle: '[OFF] demangle',
+            verboseDemangling: '[OFF] verboseDemangling [LOCKED]',
+            labels: '[OFF] labels',
+            trim: '[OFF] trim',
+            debugCalls: '[OFF] debugCalls',
+        });
+    });
+});
+
 describe('Compiler popular arguments', () => {
     const popular = {'-O2': {description: 'Optimize more'}};
 
