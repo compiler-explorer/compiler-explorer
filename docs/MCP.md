@@ -121,8 +121,10 @@ systems are in the tool's description.
 
 The result has each step's exit code and output in `steps`, and the disassembly of what was built in
 `asm`. With `execute: true` the program is run instead of disassembled, with `stdin` and `executeArgs`,
-and its output is in `execResult`. CMake and make projects must either build `output.s`, or
-give the CMake target (without Windows' `.exe`) or the file make builds as `outputFilename`. The output is capped as `compile`'s is, for each step
+and its output is in `execResult`. CMake and make projects must either build a file called
+`output.s`, or name the file they do build in `outputFilename`, relative to the build directory for
+CMake (and without Windows' `.exe`) or the project directory for make. The output is
+capped as `compile`'s is, for each step
 separately, and long builds report progress in the same way. Builds have no network access. Read-only.
 
 ### `lookup_asm_instruction`

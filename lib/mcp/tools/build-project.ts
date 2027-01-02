@@ -89,9 +89,9 @@ export function registerBuildProjectTool(
                 .string()
                 .optional()
                 .describe(
-                    'What the build produces, to disassemble and run: for cmake the name of the executable target (without ' +
-                        "Windows' .exe), and for make the file name. Either name it " +
-                        `${BuildSystems.cmake.defaultArtifactName} in the project, which is the default, or give its name here.`,
+                    'The file the build produces, to disassemble and run, relative to the build directory for cmake (and ' +
+                        "without Windows' .exe) or the project directory for make. Either have the project build " +
+                        `${BuildSystems.cmake.defaultArtifactName}, the default, or give the name of the file here.`,
                 ),
             libraries: librariesSchema.optional().describe('Libraries to make available to the build.'),
             execute: z
