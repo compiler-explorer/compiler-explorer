@@ -1439,7 +1439,8 @@ html[data-theme="one-dark"] {
     right: 14px; /* width of monaco scrollbar */
     font-size: small;
     border-radius: 0.5rem;
-    z-index: 1;
+    z-index: 5; /* above Monaco's minimap (4) */
+    pointer-events: none; /* clicks reach the minimap underneath */
     padding: 5px;
 }
 
