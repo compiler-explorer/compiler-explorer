@@ -38,8 +38,9 @@ import {getSafeHash} from '../../storage/base.js';
 import {extractShortId} from '../../url-utils.js';
 import {normaliseRequestLibraries} from '../library-utils.js';
 import {mainSourceFilename, projectFromTree, treeFromProject} from '../saved-projects.js';
+import {type ToolRequest, toolsSchema} from '../tool-utils.js';
 import {findManifest, projectSchema} from './build-project.js';
-import {filesSchema, noBenchmarkSupport, toolError} from './compile.js';
+import {disassemblyFilters, filesSchema, noBenchmarkSupport, toolError} from './compile.js';
 
 // CE shortlinks save the canonical "config" shape used by the web app, where each
 // compiler entry uses {id, options, libs:[{id, ver}]}. The MCP `compile` tool accepts
@@ -49,6 +50,8 @@ type CompileReadyCompiler = {
     compiler: string;
     options: string;
     libraries: Array<{id: string; version: string}>;
+    tools?: ToolRequest[];
+    filters?: {binary?: boolean; binaryObject?: boolean};
     /** The compilers compiling this one's hand-off: what `compile` takes as its `downstream`. */
     downstream?: CompileReadyCompiler[];
 };
@@ -56,6 +59,8 @@ type SavedCompiler = {
     id?: string;
     options?: string;
     libs?: StateLib[];
+    tools?: ToolRequest[];
+    filters?: {binary?: boolean; binaryObject?: boolean};
     downstream?: SavedSession[];
 };
 type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; stdin?: string; benchmark?: unknown};
@@ -70,6 +75,7 @@ type SavedSession = {
 };
 
 function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
+    const {binary, binaryObject} = savedCompiler.filters ?? {};
     // A session analysing the displayed asm doesn't take the hand-off. One level, as `compile` takes.
     const downstream = (savedCompiler.downstream ?? [])
         .filter(session => !session.upstreamOutput)
@@ -83,6 +89,10 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
             const version = lib.ver ?? lib.version;
             return id && version ? {id, version} : [];
         }),
+        ...((binary || binaryObject) && {
+            filters: {...(binary && {binary}), ...(binaryObject && {binaryObject})},
+        }),
+        ...(savedCompiler.tools?.length && {tools: savedCompiler.tools}),
         ...(downstream.length > 0 && {downstream}),
     };
 }
@@ -153,6 +163,13 @@ export function registerShortlinkTools(
                 )
                 .optional()
                 .describe('Libraries to include.'),
+            filters: z
+                .object(disassemblyFilters)
+                .optional()
+                .describe('Filters to open the compiler with, which tools such as readelf need. Not with benchmark.'),
+            tools: toolsSchema
+                .optional()
+                .describe('Tools to open beside the compiler, as compile takes them. Not with benchmark.'),
             benchmark: z
                 .boolean()
                 .optional()
@@ -182,6 +199,8 @@ export function registerShortlinkTools(
             compiler,
             options,
             libraries,
+            filters,
+            tools = [],
             benchmark,
             executeArgs,
         }) => {
@@ -213,6 +232,9 @@ export function registerShortlinkTools(
                     ],
                     isError: true,
                 };
+            }
+            if (benchmark && (filters || tools.length > 0)) {
+                return toolError('A Benchmark pane has no filters or tools.');
             }
             try {
                 // Normalise library versions before saving so the resulting shortlink
@@ -248,7 +270,7 @@ export function registerShortlinkTools(
                               },
                           ],
                       }
-                    : {compilers: [savedCompiler]};
+                    : {compilers: [{...savedCompiler, ...(filters && {filters}), ...(tools.length > 0 && {tools})}]};
                 let config: object;
                 if (files?.length) {
                     const {languages} = apiHandler;
@@ -292,12 +314,13 @@ export function registerShortlinkTools(
     server.tool(
         'get_shortlink_info',
         'Retrieve source and compiler config from a CE short URL. Compiler entries are returned in the ' +
-            "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); a compiler whose output other " +
-            "compilers compile lists them as its `downstream`, each in the shape of `compile`'s `downstream`. Benchmark " +
+            "`compile` tool's shape ({compiler, options, libraries:[{id, version}], filters, tools}); a compiler whose output other " +
+            "compilers compile lists them as its `downstream`, each in the shape of `compile`'s `downstream`, except that " +
+            "its filters and tools go in compile's own filters and tools. Benchmark " +
             'panes come back in `benchmarks`, each with its executeArgs, to compile with benchmark: true (but those in a project only run on the site). Projects ' +
             'with a build system come back in `projects`, in the shape build_project takes, and a multi-file ' +
             'session without one has its other `files` for compile. Anything else (executors outside projects, ' +
-            'conformance views, per-compiler filters/tools) is left out.',
+            'conformance views, other filters) is left out.',
         {
             id: z
                 .string()

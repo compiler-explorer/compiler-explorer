@@ -76,6 +76,12 @@ id and name. Read-only.
 List libraries available for a given language, with the same `match`/`maxResults`/`lean`
 controls as `list_compilers`. Read-only.
 
+### `list_tools`
+
+List the tools (clang-tidy, include-what-you-use, llvm-mca, readelf, ...) that a compiler, by default the
+language's, can run alongside a compile. `takesStdin` says whether each reads standard input, and
+`compileOnly` marks those `build_project` can't run. Read-only.
+
 ### `compile`
 
 Compile a source string with a chosen `compiler` and `options`, optionally linking
@@ -111,6 +117,12 @@ event stream that the server keeps alive while it works, and a client that sends
 `progressToken` gets a progress notification every ten seconds saying what the request
 is waiting for, so that a client which resets its timeout on progress waits it out.
 
+`tools` (`{id, args, stdin}`, with ids from `list_tools`) runs tools along with the compile, on the
+second compiler if there is a `downstream`. Each one's exit code and output come back in `tools`, with
+`newSource` if it changed the source, as clang-tidy's `--fix` does. Tools that read an object file or
+executable, such as readelf, need `filters.binary` or `filters.binaryObject`, while llvm-mca needs neither
+set. Tools can't be combined with `execute` or `benchmark`.
+
 ### `build_project`
 
 Build a multi-file project with a build system: `cmake`, `cargo`, `maven` or `make`, as the REST API's
@@ -125,7 +137,8 @@ and its output is in `execResult`. CMake and make projects must either build a f
 `output.s`, or name the file they do build in `outputFilename`, relative to the build directory for
 CMake (and without Windows' `.exe`) or the project directory for make. The output is
 capped as `compile`'s is, for each step
-separately, and long builds report progress in the same way. Builds have no network access. Read-only.
+separately, and long builds report progress in the same way. `tools` runs tools on what was built, as in
+`compile`, but not those marked `compileOnly` in `list_tools`, such as clang-tidy. Builds have no network access. Read-only.
 
 ### `lookup_asm_instruction`
 
@@ -139,7 +152,8 @@ and libraries, and return its `https://godbolt.org/z/...` form. Additive only â€
 calls with the same payload return the same URL (the storage layer dedupes by config
 hash). Marked as a write tool with `idempotentHint: true`.
 With `benchmark: true` the link opens a Benchmark pane instead of a compiler, with
-`executeArgs` as its arguments.
+`executeArgs` as its arguments. Otherwise `tools` opens tool panes beside the compiler, and
+`filters` sets its `binary` or `binaryObject` filter.
 
 To share a project, give `buildSystem`, `files`, `buildSystemArgs` and `outputFilename` as
 `build_project` takes them, and no `source`. Without a `buildSystem`, `files` are put beside the
@@ -149,16 +163,17 @@ To share a project, give `buildSystem`, `files`, `buildSystemArgs` and `outputFi
 
 Resolve an `https://godbolt.org/z/<id>` URL (or just the id) back into source plus
 compiler config. The returned compiler entries use the same shape `compile` accepts
-(`{compiler, options, libraries:[{id, version}]}`), so a shortlink can be re-compiled
+(`{compiler, options, libraries:[{id, version}], filters, tools}`), so a shortlink can be re-compiled
 without translation. A compiler whose output other compilers compile lists them as its
-`downstream`, in the shape `compile`'s `downstream` takes. Benchmark panes come back in
+`downstream`, in the shape `compile`'s `downstream` takes, except that `compile` takes the
+downstream compiler's `filters` and `tools` as its own. Benchmark panes come back in
 `benchmarks`, each with its `executeArgs`, ready for `compile` with `benchmark: true`.
 
 Projects with a build system come back in `projects`, each with its `compilers` and `executors`, and
 otherwise in the shape `build_project` takes. Their `benchmarks` can only be run on the site. A multi-file session without a build system has its other
 files in `files`, as `compile` takes them, and no `source` if none of them has the name the site
 compiles, such as `example.cpp`. Anything else (executors outside projects, conformance views,
-per-compiler filters and tools) is left out. Read-only.
+filters other than `binary` and `binaryObject`) is left out. Read-only.
 
 ## Notes for tool authors
 

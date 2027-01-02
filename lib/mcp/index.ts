@@ -39,6 +39,7 @@ import {registerCompilersTool} from './tools/compilers.js';
 import {registerLanguagesTool} from './tools/languages.js';
 import {registerLibrariesTool} from './tools/libraries.js';
 import {registerShortlinkTools} from './tools/shortlinks.js';
+import {registerToolsTool} from './tools/tools.js';
 
 function createMcpServer(
     compileHandler: CompileHandler,
@@ -64,6 +65,7 @@ function createMcpServer(
     registerCompilersTool(server, apiHandler);
     registerLanguagesTool(server, apiHandler);
     registerLibrariesTool(server, apiHandler);
+    registerToolsTool(server, compileHandler, apiHandler);
     registerAsmDocsTool(server);
     // req is the original /mcp POST request and is captured by tool callbacks
     // (notably the shortlink tool, which threads it into storeItem for S3 audit
