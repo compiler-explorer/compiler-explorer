@@ -101,6 +101,7 @@ import {CompilerOutputOptions} from '../../types/features/filters.interfaces.js'
 import {InstructionSet} from '../../types/instructionsets.js';
 import {LanguageKey} from '../../types/languages.interfaces.js';
 import {ArtifactHandler} from '../artifact-handler.js';
+import {versionedDocumentationUrl} from '../asm-docs-url.js';
 import {type AssemblySyntax, addAttSyntaxWarningIfNeeded, determineAssemblySyntax} from '../assembly-syntax.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
@@ -3134,13 +3135,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         try {
             if (this.compiler?.supportsAsmDocs) {
                 const asmSyntax = this.asmSyntax();
-                const asmHelp = await Compiler.getAsmInfo(
-                    word.word,
-                    unwrap(this.recentInstructionSet || this.compiler.instructionSet),
-                    asmSyntax,
-                );
+                const instructionSet = unwrap(this.recentInstructionSet || this.compiler.instructionSet);
+                const asmHelp = await Compiler.getAsmInfo(word.word, instructionSet, asmSyntax);
                 if (asmHelp) {
-                    this.alertSystem.alert(opcode + ' help', asmHelp.html + appendInfo(asmHelp.url), {
+                    const url = versionedDocumentationUrl(asmHelp.url, instructionSet, this.compiler.semver);
+                    this.alertSystem.alert(opcode + ' help', asmHelp.html + appendInfo(url), {
                         onClose: () => {
                             ed.focus();
                             ed.setPosition(pos);
