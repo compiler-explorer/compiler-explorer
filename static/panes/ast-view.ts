@@ -24,31 +24,16 @@
 
 import $ from 'jquery';
 import * as monaco from 'monaco-editor';
-import _ from 'underscore';
 
-import {unwrap} from '../../shared/assert.js';
 import {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
-import * as colour from '../colour.js';
 import * as monacoConfig from '../monaco-config.js';
 import {AstState} from './ast-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
+import {SourceLinkedView, SourceSpan} from './source-linked-view.js';
 
-type DecorationEntry = {
-    linkedCode: any[];
-};
-
-export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstState> {
-    // TODO: eliminate deprecated deltaDecorations monaco API
-    decorations: DecorationEntry = {linkedCode: []};
-    prevDecorations: any[] = [];
-    colourScheme?: string = undefined;
-    srcColours?: Record<number, number> = undefined;
-    astCode?: AstResultLine[] = undefined;
-    linkedFadeTimeoutId?: NodeJS.Timeout = undefined;
-
+export class Ast extends SourceLinkedView<AstResultLine, AstState> {
     override initialize(state: AstState & MonacoPaneState): void {
         super.initialize(state);
 
@@ -62,18 +47,11 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
     }
 
     override registerCallbacks(): void {
-        const mouseMoveThrottledFunction = _.throttle(this.onMouseMove.bind(this), 50);
-        this.editor.onMouseMove(e => mouseMoveThrottledFunction(e));
-
-        this.eventHub.on('colours', this.onColours, this);
-        this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
+        super.registerCallbacks();
         this.eventHub.emit('astViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
 
         this.container.on('shown', this.resize, this);
-
-        const cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);
-        this.editor.onDidChangeCursorSelection(e => cursorSelectionThrottledFunction(e));
     }
 
     override createEditor(editorRoot: HTMLElement): void {
@@ -96,47 +74,14 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         return 'Ast Viewer';
     }
 
-    onMouseMove(e: monaco.editor.IEditorMouseEvent) {
-        if (e.target.position === null) return;
-        if (this.settings.hoverShowSource === true) {
-            this.clearLinkedLines();
-            if (this.astCode && e.target.position.lineNumber - 1 in this.astCode) {
-                const hoverCode = this.astCode[e.target.position.lineNumber - 1];
-                let sourceLine = -1;
-                let colBegin = -1;
-                let colEnd = -1;
-                // We check that we actually have something to show at this point!
-                if (hoverCode.source?.from.line) {
-                    sourceLine = hoverCode.source.from.line;
-                    // Highlight part of a line corresponding to the node if it fits on one line
-                    if (
-                        hoverCode.source.from.line === hoverCode.source.to.line &&
-                        hoverCode.source.from.col &&
-                        hoverCode.source.to.col
-                    ) {
-                        colBegin = hoverCode.source.from.col;
-                        colEnd = hoverCode.source.to.col;
-                    }
-                }
-                this.eventHub.emit(
-                    'editorLinkLine',
-                    unwrap(this.compilerInfo.editorId),
-                    sourceLine,
-                    colBegin,
-                    colEnd,
-                    false,
-                );
-                this.eventHub.emit(
-                    'panesLinkLine',
-                    this.compilerInfo.compilerId,
-                    sourceLine,
-                    colBegin,
-                    colEnd,
-                    false,
-                    this.getPaneName(),
-                );
-            }
-        }
+    protected override sourceSpan({source}: AstResultLine): SourceSpan | undefined {
+        // the line is null if the location was malformed
+        return source?.from.line ? source : undefined;
+    }
+
+    protected override isDirectlyLinked(span: SourceSpan, colBegin: number, colEnd: number): boolean {
+        // The editor links a word, which ends just before colEnd, so a node starting there isn't part of it.
+        return super.isDirectlyLinked(span, colBegin, colEnd) && span.from.col !== colEnd;
     }
 
     getCurrentEditorLanguage() {
@@ -148,7 +93,6 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
 
         if (result.astOutput) {
             this.showAstResults(result.astOutput);
-            this.tryApplyAstColours();
         } else if (compiler.supportsAstView) {
             this.showAstResults([{text: '<No output>'}]);
         }
@@ -163,10 +107,7 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
     }
 
     showAstResults(results: AstResultLine[] | string) {
-        this.astCode = typeof results === 'string' ? results.split('\n').map(text => ({text})) : results;
-        this.editor.setValue(this.astCode.map(line => line.text).join('\n'));
-
-        this.restoreSelectionOnFirstResults();
+        this.showListing(typeof results === 'string' ? results.split('\n').map(text => ({text})) : results, '');
     }
 
     override onCompiler(id: number, compiler: CompilerInfo | null, options: string, editorid: number, treeid: number) {
@@ -181,117 +122,8 @@ export class Ast extends MonacoPane<monaco.editor.IStandaloneCodeEditor, AstStat
         }
     }
 
-    tryApplyAstColours(): void {
-        if (!this.srcColours || !this.colourScheme || !this.astCode || this.astCode.length === 0) return;
-        const astColours: Record<number, number> = {};
-        for (const [index, code] of this.astCode.entries()) {
-            if (
-                code.source?.from.line &&
-                code.source.to.line &&
-                code.source.from.line <= code.source.to.line &&
-                code.source.to.line < code.source.from.line + 100
-            ) {
-                for (let i = code.source.from.line; i <= code.source.to.line; ++i) {
-                    if (i - 1 in this.srcColours) {
-                        astColours[index] = this.srcColours[i - 1];
-                        break;
-                    }
-                }
-            }
-        }
-        colour.applyColours(astColours, this.colourScheme, this.editorDecorations);
-    }
-
-    onColours(id: number, srcColours: Record<number, number>, colourScheme: string): void {
-        if (id !== this.compilerInfo.editorId) return;
-
-        this.srcColours = srcColours;
-        this.colourScheme = colourScheme;
-
-        this.tryApplyAstColours();
-    }
-
-    updateDecorations() {
-        this.prevDecorations = this.editor.deltaDecorations(
-            this.prevDecorations,
-            _.flatten(_.values(this.decorations)),
-        );
-    }
-
-    clearLinkedLines() {
-        this.decorations.linkedCode = [];
-        this.updateDecorations();
-    }
-
-    onPanesLinkLine(
-        compilerId: number,
-        lineNumber: number,
-        colBegin: number,
-        colEnd: number,
-        revealLine: boolean,
-        sender: string,
-    ) {
-        if (Number(compilerId) === this.compilerInfo.compilerId && this.astCode) {
-            const lineNums: number[] = [];
-            const singleNodeLines: number[] = [];
-            const signalFromAnotherPane = sender !== this.getPaneName();
-            for (const [i, astLine] of this.astCode.entries()) {
-                if (
-                    astLine.source?.from.line &&
-                    astLine.source.to.line &&
-                    astLine.source.from.line <= lineNumber &&
-                    lineNumber <= astLine.source.to.line
-                ) {
-                    const line = i + 1;
-                    lineNums.push(line);
-                    if (
-                        signalFromAnotherPane &&
-                        astLine.source.from.line === lineNumber &&
-                        astLine.source.to.line === lineNumber &&
-                        astLine.source.from.col &&
-                        astLine.source.to.col &&
-                        astLine.source.from.col < colEnd &&
-                        colBegin <= astLine.source.to.col
-                    ) {
-                        singleNodeLines.push(line);
-                    }
-                }
-            }
-            if (revealLine && lineNums[0]) this.editor.revealLineInCenter(lineNums[0]);
-            const lineClass = signalFromAnotherPane ? 'linked-code-decoration-line' : '';
-            const linkedLineDecorations = lineNums.map(line => ({
-                range: new monaco.Range(line, 1, line, 1),
-                options: {
-                    isWholeLine: true,
-                    linesDecorationsClassName: 'linked-code-decoration-margin',
-                    className: lineClass,
-                },
-            }));
-            const directlyLinkedLineDecorations = singleNodeLines.map(line => ({
-                range: new monaco.Range(line, 1, line, 1),
-                options: {
-                    isWholeLine: true,
-                    inlineClassName: 'linked-code-decoration-column',
-                },
-            }));
-            this.decorations.linkedCode = [...linkedLineDecorations, ...directlyLinkedLineDecorations];
-
-            if (!this.settings.indefiniteLineHighlight) {
-                if (this.linkedFadeTimeoutId) {
-                    clearTimeout(this.linkedFadeTimeoutId);
-                }
-                this.linkedFadeTimeoutId = setTimeout(() => {
-                    this.clearLinkedLines();
-                    this.linkedFadeTimeoutId = undefined;
-                }, 5000);
-            }
-            this.updateDecorations();
-        }
-    }
-
     override close() {
-        this.eventHub.unsubscribe();
+        super.close();
         this.eventHub.emit('astViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
     }
 }
