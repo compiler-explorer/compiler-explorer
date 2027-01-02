@@ -336,6 +336,56 @@ describe('LLVM IR compilation', () => {
     });
 });
 
+describe('Finding the optimisation remarks file', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+        {name: 'the output', file: 'output.opt.yaml', filters: {}},
+        {name: 'the source, as clang does when linking', file: 'example.opt.yaml', filters: {binary: true}},
+    ])('reads remarks named after $name', async ({file, filters}) => {
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({
+                exe: 'fake-compiler',
+                lang: 'c++',
+                ldPath: [],
+                libPath: [],
+                supportsOptOutput: true,
+                optArg: '-fsave-optimization-record',
+            }),
+            makeCompilationEnvironment({languages}),
+        );
+        const dirPath = newTempDir();
+        vi.spyOn(compiler, 'runCompiler').mockImplementation(async (_exe, _options, inputFilename) => {
+            await fs.promises.writeFile(
+                path.join(dirPath, file),
+                '--- !Missed\nPass: inline\nName: NeverInline\n' +
+                    'DebugLoc: { File: example.cpp, Line: 4, Column: 21 }\nFunction: main\nArgs: []\n...\n',
+            );
+            return {code: 0, stdout: [], stderr: [], timedOut: false, inputFilename, dirPath};
+        });
+        vi.spyOn(compiler, 'postProcess').mockImplementation(async result => [
+            result,
+            await compiler.processOptOutput(result),
+            [],
+        ]);
+
+        const backendOptions = {produceOptInfo: true};
+        const key = compiler.getCacheKey('', ['-O2'], backendOptions, filters, [], [], []);
+        const [, remarks] = await compiler.doCompilation(
+            path.join(dirPath, 'example.cpp'),
+            dirPath,
+            key,
+            key.options,
+            filters,
+            backendOptions,
+            [],
+            [],
+        );
+
+        expect(remarks).toMatchObject([{Name: 'NeverInline', optType: 'Missed', Function: 'main'}]);
+    });
+});
+
 describe('Compiler execution', () => {
     let ce: CompilationEnvironment;
     let compiler: BaseCompiler;
