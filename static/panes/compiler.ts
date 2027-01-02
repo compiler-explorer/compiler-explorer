@@ -164,6 +164,23 @@ type Assembly = {
 
 const COMPILING_PLACEHOLDER = '<Compiling...>';
 
+/** The buttons of the Output and Filter menus, by the names in views/options-output.pug and views/options-filters.pug. */
+const filterNames = [
+    'binaryObject',
+    'binary',
+    'execute',
+    'intel',
+    'demangle',
+    'verboseDemangling',
+    'labels',
+    'libraryCode',
+    'directives',
+    'commentOnly',
+    'trim',
+    'debugCalls',
+] as const;
+type FilterName = (typeof filterNames)[number];
+
 // Disable max line count only for the constructor. Turns out, it needs to do quite a lot of things
 
 export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, CompilerState> {
@@ -232,31 +249,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private fullCompilerName: JQuery<HTMLElement>;
     private fullTimingInfo: JQuery<HTMLElement>;
     private compilerLicenseButton: JQuery<HTMLElement>;
-    private filterBinaryButton: JQuery<HTMLButtonElement>;
-    private filterBinaryTitle: JQuery<HTMLElement>;
-    private filterBinaryObjectButton: JQuery<HTMLButtonElement>;
-    private filterBinaryObjectTitle: JQuery<HTMLElement>;
-    private filterExecuteButton: JQuery<HTMLButtonElement>;
-    private filterExecuteTitle: JQuery<HTMLElement>;
-    private filterLabelsButton: JQuery<HTMLButtonElement>;
-    private filterLabelsTitle: JQuery<HTMLElement>;
-    private filterDirectivesButton: JQuery<HTMLButtonElement>;
-    private filterDirectivesTitle: JQuery<HTMLElement>;
-    private filterLibraryCodeButton: JQuery<HTMLButtonElement>;
-    private filterLibraryCodeTitle: JQuery<HTMLElement>;
-    private filterCommentsButton: JQuery<HTMLButtonElement>;
-    private filterCommentsTitle: JQuery<HTMLElement>;
-    private filterTrimButton: JQuery<HTMLButtonElement>;
-    private filterTrimTitle: JQuery<HTMLElement>;
-    private filterDebugCallsButton: JQuery<HTMLButtonElement>;
-    private filterDebugCallsTitle: JQuery<HTMLElement>;
-    private filterIntelButton: JQuery<HTMLButtonElement>;
-    private filterIntelTitle: JQuery<HTMLElement>;
-    private filterDemangleButton: JQuery<HTMLButtonElement>;
-    private filterDemangleTitle: JQuery<HTMLElement>;
-    private filterVerboseDemanglingButton: JQuery<HTMLButtonElement>;
-    private filterVerboseDemanglingTitle: JQuery<HTMLElement>;
-    private noBinaryFiltersButtons: JQuery<HTMLButtonElement>;
+    private filterButtons: Record<FilterName, {button: JQuery<HTMLButtonElement>; title: string}>;
     private shortCompilerName: JQuery<HTMLElement>;
     private bottomBar: JQuery<HTMLElement>;
     private libsWidget: LibsWidget | null;
@@ -1877,43 +1870,12 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     initFilterButtons(): void {
-        this.filterBinaryObjectButton = this.domRoot.find("[data-bind='binaryObject']");
-        this.filterBinaryObjectTitle = this.filterBinaryObjectButton.prop('title');
-
-        this.filterBinaryButton = this.domRoot.find("[data-bind='binary']");
-        this.filterBinaryTitle = this.filterBinaryButton.prop('title');
-
-        this.filterExecuteButton = this.domRoot.find("[data-bind='execute']");
-        this.filterExecuteTitle = this.filterExecuteButton.prop('title');
-
-        this.filterLabelsButton = this.domRoot.find("[data-bind='labels']");
-        this.filterLabelsTitle = this.filterLabelsButton.prop('title');
-
-        this.filterDirectivesButton = this.domRoot.find("[data-bind='directives']");
-        this.filterDirectivesTitle = this.filterDirectivesButton.prop('title');
-
-        this.filterLibraryCodeButton = this.domRoot.find("[data-bind='libraryCode']");
-        this.filterLibraryCodeTitle = this.filterLibraryCodeButton.prop('title');
-
-        this.filterCommentsButton = this.domRoot.find("[data-bind='commentOnly']");
-        this.filterCommentsTitle = this.filterCommentsButton.prop('title');
-
-        this.filterTrimButton = this.domRoot.find("[data-bind='trim']");
-        this.filterTrimTitle = this.filterTrimButton.prop('title');
-
-        this.filterDebugCallsButton = this.domRoot.find("[data-bind='debugCalls']");
-        this.filterDebugCallsTitle = this.filterDebugCallsButton.prop('title');
-
-        this.filterIntelButton = this.domRoot.find("[data-bind='intel']");
-        this.filterIntelTitle = this.filterIntelButton.prop('title');
-
-        this.filterDemangleButton = this.domRoot.find("[data-bind='demangle']");
-        this.filterDemangleTitle = this.filterDemangleButton.prop('title');
-
-        this.filterVerboseDemanglingButton = this.domRoot.find("[data-bind='verboseDemangling']");
-        this.filterVerboseDemanglingTitle = this.filterVerboseDemanglingButton.prop('title');
-
-        this.noBinaryFiltersButtons = this.domRoot.find('.nonbinary');
+        this.filterButtons = Object.fromEntries(
+            filterNames.map(name => {
+                const button = this.domRoot.find<HTMLButtonElement>(`[data-bind='${name}']`);
+                return [name, {button, title: button.prop('title')}];
+            }),
+        ) as Compiler['filterButtons'];
     }
 
     override registerButtons(state: CompilerCurrentState) {
@@ -1951,8 +1913,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
 
         this.initFilterButtons();
 
-        this.filterExecuteButton.toggle(options.supportsExecute);
-        this.filterLibraryCodeButton.toggle(options.supportsLibraryCodeFilter);
+        this.filterButtons.execute.button.toggle(options.supportsExecute);
+        this.filterButtons.libraryCode.button.toggle(options.supportsLibraryCodeFilter);
 
         this.optionsField.val(this.options);
 
@@ -2146,74 +2108,36 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     updateButtons(): void {
         if (!this.compiler) return;
         const filters = this.getEffectiveFilters();
-        // We can support intel output if the compiler supports it, or if we're compiling
-        // to binary (as we can disassemble it however we like).
-        const formatFilterTitle = (
-            button: JQuery<HTMLElementTagNameMap[keyof HTMLElementTagNameMap]>,
-            title: JQuery<HTMLElement>,
-        ) => {
-            button.prop(
-                'title',
-                '[' +
-                    (button.hasClass('active') ? 'ON' : 'OFF') +
-                    '] ' +
-                    title +
-                    (button.prop('disabled') ? ' [LOCKED]' : ''),
-            );
-        };
 
         // Hide the Intel syntax option for languages where it doesn't make sense (e.g., Java, Go)
         // unless we're in binary mode (which uses objdump that might support Intel syntax)
         const shouldHideIntelFilter =
             (!this.compiler.supportsIntel && !filters.binary && !filters.binaryObject) ||
             (!!this.lastResult && !['x86', 'amd64'].includes(this.lastResult.instructionSet ?? ''));
-        if (shouldHideIntelFilter) {
-            this.filterIntelButton.parent().hide();
-        } else {
-            this.filterIntelButton.parent().show();
-            this.filterIntelButton.prop('disabled', false);
+        this.filterButtons.intel.button.parent().toggle(!shouldHideIntelFilter);
+
+        const {disabledFilters} = this.compiler;
+        const unavailable: Partial<Record<FilterName, boolean>> = {
+            binaryObject: !this.compiler.supportsBinaryObject,
+            binary: !this.compiler.supportsBinary,
+            execute: !this.compiler.supportsBinary && !this.compiler.supportsExecute,
+            demangle: !this.compiler.supportsDemangle,
+            verboseDemangling: !this.compiler.supportsVerboseDemangling || !filters.demangle,
+            libraryCode: !this.compiler.supportsLibraryCodeFilter,
+            labels: disabledFilters.includes('labels'),
+            directives: disabledFilters.includes('directives'),
+            commentOnly: disabledFilters.includes('commentOnly'),
+            trim: disabledFilters.includes('trim'),
+        };
+        for (const [name, isUnavailable] of Object.entries(unavailable)) {
+            this.filterButtons[name as FilterName].button.prop('disabled', isUnavailable);
         }
-        formatFilterTitle(this.filterIntelButton, this.filterIntelTitle);
-
-        // Disable binaryObject support on compilers that don't work with it
-        this.filterBinaryObjectButton.prop('disabled', !this.compiler.supportsBinaryObject);
-        formatFilterTitle(this.filterBinaryObjectButton, this.filterBinaryObjectTitle);
-
-        // Disable binary support on compilers that don't work with it
-        this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary);
-        formatFilterTitle(this.filterBinaryButton, this.filterBinaryTitle);
-
-        this.filterExecuteButton.prop('disabled', !this.compiler.supportsBinary && !this.compiler.supportsExecute);
-        formatFilterTitle(this.filterExecuteButton, this.filterExecuteTitle);
-        // Disable demangle for compilers where we can't access it
-        this.filterDemangleButton.prop('disabled', !this.compiler.supportsDemangle);
-        formatFilterTitle(this.filterDemangleButton, this.filterDemangleTitle);
-
-        // Disable verbose demangling when demangling is disabled
-        this.filterVerboseDemanglingButton.prop(
-            'disabled',
-            !this.compiler.supportsVerboseDemangling || !filters.demangle,
-        );
-        formatFilterTitle(this.filterVerboseDemanglingButton, this.filterVerboseDemanglingTitle);
-
-        // Disable any of the options which don't make sense in binary mode.
-        const noBinaryFiltersDisabled =
-            (filters.binaryObject || filters.binary) && !this.compiler.supportsFiltersInBinary;
-        this.noBinaryFiltersButtons.prop('disabled', noBinaryFiltersDisabled);
-
-        this.filterLibraryCodeButton.prop('disabled', !this.compiler.supportsLibraryCodeFilter);
-        formatFilterTitle(this.filterLibraryCodeButton, this.filterLibraryCodeTitle);
-
-        this.filterLabelsButton.prop('disabled', this.compiler.disabledFilters.includes('labels'));
-        formatFilterTitle(this.filterLabelsButton, this.filterLabelsTitle);
-        this.filterDirectivesButton.prop('disabled', this.compiler.disabledFilters.includes('directives'));
-        formatFilterTitle(this.filterDirectivesButton, this.filterDirectivesTitle);
-        this.filterCommentsButton.prop('disabled', this.compiler.disabledFilters.includes('commentOnly'));
-        formatFilterTitle(this.filterCommentsButton, this.filterCommentsTitle);
-        this.filterTrimButton.prop('disabled', this.compiler.disabledFilters.includes('trim'));
-        formatFilterTitle(this.filterTrimButton, this.filterTrimTitle);
         this.updateDebugCallsFilter();
-        formatFilterTitle(this.filterDebugCallsButton, this.filterDebugCallsTitle);
+
+        for (const {button, title} of Object.values(this.filterButtons)) {
+            const state = button.hasClass('active') ? 'ON' : 'OFF';
+            button.prop('title', `[${state}] ${title}${button.prop('disabled') ? ' [LOCKED]' : ''}`);
+        }
 
         if (this.flagsButton) {
             this.flagsButton.prop('disabled', this.flagsViewOpen);
@@ -2245,9 +2169,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,
         );
-        this.filterBinaryButton.toggle(!!this.compiler.supportsBinary);
-        this.filterBinaryObjectButton.toggle(!!this.compiler.supportsBinaryObject);
-        this.filterVerboseDemanglingButton.toggle(!!this.compiler.supportsVerboseDemangling);
+        this.filterButtons.binary.button.toggle(!!this.compiler.supportsBinary);
+        this.filterButtons.binaryObject.button.toggle(!!this.compiler.supportsBinaryObject);
+        this.filterButtons.verboseDemangling.button.toggle(!!this.compiler.supportsVerboseDemangling);
 
         this.compilerLicenseButton.toggle(!!this.hasCompilerLicenseInfo());
 
@@ -2263,7 +2187,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             enable ||= !!this.openOutputViews.ir;
             enable ||= this.compiler.lang === 'llvm';
         }
-        this.filterDebugCallsButton.prop('disabled', !enable);
+        this.filterButtons.debugCalls.button.prop('disabled', !enable);
     }
 
     hasCompilerLicenseInfo(): string | undefined {
