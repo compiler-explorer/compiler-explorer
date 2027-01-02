@@ -22,8 +22,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import type {editor} from 'monaco-editor';
 import {describe, expect, it, Mock, vi} from 'vitest';
 
+import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {Ast} from '../../panes/ast-view.js';
 
 function astView() {
@@ -78,5 +80,32 @@ describe('AST view pane', () => {
 
         view.onMouseMove({target: {position: {lineNumber: 1}}} as any);
         expect(view.eventHub.emit).toHaveBeenCalledWith('editorLinkLine', 2, 2, -1, -1, false);
+    });
+
+    it('forgets the old output when the new compiler has no AST support', () => {
+        const view = astView();
+        Object.assign(view, {
+            decorations: {linkedCode: []},
+            editor: {getModel: () => null, setValue: vi.fn(), deltaDecorations: vi.fn().mockReturnValue([])},
+            settings: {hoverShowSource: true},
+            updateTitle: vi.fn(),
+            restoreSelectionOnFirstResults: vi.fn(),
+        });
+        const hoverFirstLine = () =>
+            view.onMouseMove({target: {position: {lineNumber: 1, column: 1}}} as editor.IEditorMouseEvent);
+
+        view.showAstResults([
+            {
+                text: 'FunctionDecl <line:3:1, line:5:1> line:3:5 f',
+                source: {from: {line: 3, col: 1}, to: {line: 5, col: 1}},
+            },
+        ]);
+        hoverFirstLine();
+        expect(view.eventHub.emit).toHaveBeenCalledWith('editorLinkLine', 2, 3, -1, -1, false);
+        vi.mocked(view.eventHub.emit).mockClear();
+
+        view.onCompiler(1, {name: 'other', supportsAstView: false} as CompilerInfo, '', 2, 0);
+        hoverFirstLine();
+        expect(view.eventHub.emit).not.toHaveBeenCalled();
     });
 });

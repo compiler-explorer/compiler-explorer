@@ -26,6 +26,7 @@ import type {editor} from 'monaco-editor';
 import {describe, expect, it, vi} from 'vitest';
 
 import {ParsedAsmResultLine} from '../../../types/asmresult/asmresult.interfaces.js';
+import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {Ir} from '../../panes/ir-view.js';
 
 /**
@@ -75,5 +76,32 @@ describe('LLVM IR pane Scroll to source', () => {
     it('leaves the editor alone for a line with no particular source line', () => {
         expect(scrollToSource(4)).not.toHaveBeenCalled();
         expect(scrollToSource(3)).not.toHaveBeenCalled();
+    });
+});
+
+describe('LLVM IR pane on a compiler without LLVM IR support', () => {
+    it('forgets the old output', async () => {
+        const view = Object.create(Ir.prototype) as Ir;
+        Object.assign(view, {
+            compilerInfo: {compilerId: 1, editorId: 2, treeId: 0},
+            decorations: {},
+            editor: {getModel: () => null, setValue: vi.fn(), deltaDecorations: vi.fn().mockReturnValue([])},
+            eventHub: {emit: vi.fn()},
+            options: {enableToggle: vi.fn()},
+            settings: {hoverShowSource: true},
+            updateTitle: vi.fn(),
+            restoreSelectionOnFirstResults: vi.fn(),
+        });
+        const hoverFirstLine = () =>
+            view.onMouseMove({target: {position: {lineNumber: 1, column: 1}}} as editor.IEditorMouseEvent);
+
+        view.showIrResults(irCode);
+        await hoverFirstLine();
+        expect(view.eventHub.emit).toHaveBeenCalledWith('editorLinkLine', 2, 3, -1, -1, false);
+        vi.mocked(view.eventHub.emit).mockClear();
+
+        view.onCompiler(1, {name: 'other', supportsIrView: false} as CompilerInfo, '', 2, 0);
+        await hoverFirstLine();
+        expect(view.eventHub.emit).not.toHaveBeenCalled();
     });
 });
