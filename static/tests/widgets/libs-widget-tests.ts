@@ -101,6 +101,16 @@ const fakeLib = (name: string, version = '1'): Library => ({
     versions: {[version]: {alias: [], hidden: false, libId: name, used: false, version}},
 });
 
+const fakeLibs = (name: string, ...versions: string[]): CompilerLibs => ({
+    [name]: {
+        ...fakeLib(name),
+        versions: Object.assign({}, ...versions.map(version => fakeLib(name, version).versions)),
+    },
+});
+
+// What a compile request takes its libraries from, unlike get(), which has one version per library at most.
+const versionsInUse = (widget: LibsWidget) => widget.getLibsInUse().map(lib => `${lib.libId}.${lib.versionId}`);
+
 async function makeWidget(possibleLibs: CompilerLibs | null = {}, state: WidgetState = {}) {
     Object.assign(window, {compilerExplorerOptions: {}});
     if ($('#lib-search-result-tpl').length === 0) {
@@ -126,6 +136,35 @@ describe('LibsWidget compiler and language changes', () => {
         await widget.setNewLangId('c++', 'clang2010', {fmt: fakeLib('fmt')});
 
         expect(widget.get()).toEqual([{name: 'fmt', ver: '1'}]);
+    });
+
+    it('replaces the version a compiler had with the one selected since, on switching back to it', async () => {
+        const {widget} = await makeWidget(fakeLibs('fmt', '10', '11'), {libs: [{name: 'fmt', ver: '10'}]});
+        await widget.setNewLangId('c++', 'clang2010', fakeLibs('fmt', '10', '11'));
+        widget.selectLibAndVersion('fmt', '11');
+
+        await widget.setNewLangId('c++', 'g162', fakeLibs('fmt', '10', '11'));
+        expect(versionsInUse(widget)).toEqual(['fmt.11']);
+    });
+
+    it('keeps the version selected in a language on returning to it', async () => {
+        const {widget} = await makeWidget(fakeLibs('fmt', '10', '11'), {libs: [{name: 'fmt', ver: '10'}]});
+        await widget.setNewLangId('___c', 'cg162', fakeLibs('fmt', '11'));
+        widget.selectLibAndVersion('fmt', '11');
+        vi.spyOn(languagesService, 'getLanguages').mockResolvedValue({
+            'c++': {defaultLibs: 'fmt.11'},
+        } as unknown as LanguageMap);
+
+        await widget.setNewLangId('c++', 'g162', fakeLibs('fmt', '10', '11'));
+
+        expect(versionsInUse(widget)).toEqual(['fmt.10']);
+    });
+
+    it('selects a saved version that a link gives as a number', async () => {
+        const libs = [{name: 'fmt', ver: 10}] as unknown as WidgetState['libs'];
+        const {widget} = await makeWidget(fakeLibs('fmt', '10', '11'), {libs});
+
+        expect(versionsInUse(widget)).toEqual(['fmt.10']);
     });
 
     it("selects the new language's default libraries", async () => {
