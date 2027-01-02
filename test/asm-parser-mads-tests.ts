@@ -27,6 +27,79 @@ import {describe, expect, it} from 'vitest';
 import {MadsAsmParser} from '../lib/parsers/asm-parser-mads.js';
 import {fakeProps} from '../lib/properties.js';
 
+// Trimmed from the output of Mad Pascal for a program with a function and a main block
+const madPascalOutput = `
+.local\tSQ\t\t\t\t\t; FUNCTION
+
+\tsta X
+
+; optimize OK (output.pas), line = 7
+
+\tlda :eax
+\tsta RESULT
+@exit
+
+; ---------------------------------------------------------------
+
+X\t= DATAORIGIN+$000E
+
+\trts\t\t\t\t\t; ret
+.endl
+l_0004
+
+; optimize OK (output.pas), line = 12
+
+\tlda #$01
+\tsta I
+
+l_0099
+; --- ForToDoCondition
+\tlda I
+\tcmp #$06
+
+; optimize FAIL (1, output.pas), line = 13
+
+\tjsr SQ
+
+; optimize FAIL ('@print', output.pas), line = 14
+
+\tldy S+1
+.endl
+
+\tjsr MAIN.SYSTEM.@UnitInit
+`;
+
+describe('MadsAsmParser', () => {
+    const parser = new MadsAsmParser(fakeProps({}));
+
+    it('should link instructions to source lines', () => {
+        const result = parser.processAsm(madPascalOutput, {trim: true, commentOnly: true});
+        const lines = result.asm.filter(line => line.text.startsWith(' ')).map(line => [line.text.trim(), line.source]);
+
+        expect(lines).toEqual([
+            ['sta X', null],
+            ['lda :eax', {file: null, line: 7}],
+            ['sta RESULT', {file: null, line: 7}],
+            ['rts ; ret', null],
+            ['lda #$01', {file: null, line: 12}],
+            ['sta I', {file: null, line: 12}],
+            ['lda I', {file: null, line: 12}],
+            ['cmp #$06', {file: null, line: 12}],
+            ['jsr SQ', {file: null, line: 13}],
+            ['ldy S+1', {file: null, line: 14}],
+            ['jsr MAIN.SYSTEM.@UnitInit', null],
+        ]);
+    });
+
+    it('should leave the failure reason out of the file name', () => {
+        const result = parser.processAsm("; optimize FAIL ('@print', output.pas), line = 14\n\tldy S+1", {
+            dontMaskFilenames: true,
+        });
+
+        expect(result.asm[1].source).toEqual({file: 'output.pas', line: 14, mainsource: true});
+    });
+});
+
 // Lines in the format of a MADS listing: line number, address, opcodes, label and instruction
 const MADS_LISTING = [
     '     1 \t\t\t\t\topt l+',
