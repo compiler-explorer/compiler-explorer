@@ -33,6 +33,7 @@ import {cors} from '../handlers/middleware.js';
 import {logger} from '../logger.js';
 import type {StorageBase} from '../storage/index.js';
 import {registerAsmDocsTool} from './tools/asm-docs.js';
+import {registerBuildProjectTool} from './tools/build-project.js';
 import {registerCompileTool} from './tools/compile.js';
 import {registerCompilersTool} from './tools/compilers.js';
 import {registerLanguagesTool} from './tools/languages.js';
@@ -59,6 +60,7 @@ function createMcpServer(
     );
 
     registerCompileTool(server, compileHandler, apiHandler);
+    registerBuildProjectTool(server, compileHandler, apiHandler);
     registerCompilersTool(server, apiHandler);
     registerLanguagesTool(server, apiHandler);
     registerLibrariesTool(server, apiHandler);

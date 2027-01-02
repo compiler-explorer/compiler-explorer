@@ -742,7 +742,7 @@ export class CompileHandler implements ICompileHandler {
         const result = remote
             ? await CompileHandler.compileOnRemote(
                   env,
-                  remote,
+                  `${remote.target}${remote.path}`,
                   compiler,
                   {...request, source, backendOptions, filters, bypassCache},
                   files,
@@ -769,12 +769,13 @@ export class CompileHandler implements ICompileHandler {
     }
 
     /**
-     * Has a remote compiler compile a request whose upstream we resolved: the remote's server can't, as it hasn't the
-     * upstream's compiler. handle() proxies any other request for a remote compiler as it is.
+     * Sends a parsed request to a remote compiler's server. Requests to the REST API are proxied as they are, except one
+     * with an upstream: the remote's server hasn't the upstream's compiler, so we resolve it first. MCP requests all come
+     * this way, as there is no REST request to proxy.
      */
     private static async compileOnRemote(
         env: CompilationEnvironment,
-        remote: Remote,
+        url: string,
         compiler: BaseCompiler,
         request: ParsedRequest,
         files: FiledataPair[],
@@ -796,7 +797,7 @@ export class CompileHandler implements ICompileHandler {
         };
         // From here this request needs no worker thread.
         onWaiting?.();
-        const response = await fetch(`${remote.target}${remote.path}`, {
+        const response = await fetch(url, {
             method: 'POST',
             headers: {'Content-Type': 'application/json', Accept: 'application/json'},
             body: JSON.stringify(body),
@@ -809,9 +810,31 @@ export class CompileHandler implements ICompileHandler {
         return (await response.json()) as CompilationResult;
     }
 
-    /** Compiles a parsed request on this server, with nothing but its own source and upstream. */
-    compileHere(compiler: BaseCompiler, request: ParsedRequest, onWaiting?: OnWaiting) {
-        return CompileHandler.compileParsed(this.compilerEnv, compiler, request, [], onWaiting);
+    /** Compiles a parsed request on this server. */
+    compileHere(compiler: BaseCompiler, request: ParsedRequest, files: FiledataPair[], onWaiting?: OnWaiting) {
+        return CompileHandler.compileParsed(this.compilerEnv, compiler, request, files, onWaiting);
+    }
+
+    /** Builds a parsed request's project on this server, or on a remote compiler's own. */
+    async buildHere(
+        buildSystem: BuildSystemDriver,
+        compiler: BaseCompiler,
+        request: ParsedRequest,
+        files: FiledataPair[],
+        onWaiting?: OnWaiting,
+    ): Promise<CompilationResult> {
+        const remote = compiler.getRemote();
+        if (!remote) return compiler.buildProject(buildSystem, files, request, request.bypassCache, onWaiting);
+        const route = this.getRemoteBuildUrl(remote, buildSystem);
+        if (!route) throw new Error(`Build system '${buildSystem.id}' is not available on this compiler`);
+        return CompileHandler.compileOnRemote(
+            this.compilerEnv,
+            `${remote.target}${route}`,
+            compiler,
+            request,
+            files,
+            onWaiting,
+        );
     }
 
     private static async resolveUpstream(
