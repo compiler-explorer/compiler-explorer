@@ -35,6 +35,7 @@ export function parse(mapOrString: Record<string, any> | string): Sponsor {
     }
     return {
         name: mapOrString.name,
+        title: mapOrString.title,
         description: typeof mapOrString.description === 'string' ? [mapOrString.description] : mapOrString.description,
         url: mapOrString.url,
         onclick: mapOrString.url ? `window.onSponsorClick(${JSON.stringify(mapOrString.url)});` : '',

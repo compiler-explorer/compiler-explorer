@@ -39,6 +39,7 @@ describe('Sponsors', () => {
     });
     it('should default empty params', () => {
         const obj = parse('moo');
+        expect(obj.title).toBeUndefined();
         expect(obj.description).toBeUndefined();
         expect(obj.url).toBeUndefined();
         expect(obj.onclick).toEqual('');
@@ -67,6 +68,9 @@ describe('Sponsors', () => {
     });
     it('should pick dark icons if specified', () => {
         expect(parse({name: 'bob', icon: 'icon', icon_dark: 'icon_dark'}).icon_dark).toEqual('icon_dark');
+    });
+    it('should pass through titles', () => {
+        expect(parse({name: 'bob', title: 'What bob does'}).title).toEqual('What bob does');
     });
     it('should handle styles', () => {
         expect(parse({name: 'bob', bgColour: 'red'}).style).toEqual({'background-color': 'red'});

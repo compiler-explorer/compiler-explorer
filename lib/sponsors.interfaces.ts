@@ -25,6 +25,7 @@
 export type DisplayType = 'Above' | 'SideBySide' | 'ImageOnly';
 export type Sponsor = {
     name: string;
+    title?: string;
     description?: string[];
     img?: string;
     icon?: string;
