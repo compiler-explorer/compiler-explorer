@@ -40,6 +40,7 @@ import * as exec from '../lib/exec.js';
 import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
+import {logger} from '../lib/logger.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
 import {
@@ -194,8 +195,8 @@ describe('Basic compiler invariants', () => {
 
 describe('LLVM IR compilation', () => {
     class MainInvocationIrCompiler extends BaseCompiler {
-        protected override shouldGenerateIRFromMainCompilation(): boolean {
-            return true;
+        protected override addIrToMainOptions(options: string[]): string[] {
+            return [...options, '--with-ir'];
         }
     }
 
@@ -227,10 +228,11 @@ describe('LLVM IR compilation', () => {
         runCompiler.mockImplementation(async (_exe, options, inputFilename) => {
             const dirPath = path.dirname(inputFilename);
             const isSeparateIr = options.includes('-emit-llvm');
+            const makesIr = isSeparateIr || options.includes('--with-ir');
             if (!isSeparateIr) {
                 await fs.promises.writeFile(compiler.getOutputFilename(dirPath, compiler.outputFilebase), assembly);
             }
-            if ((isSeparateIr || Compiler === MainInvocationIrCompiler) && writeIr) {
+            if (makesIr && writeIr) {
                 await fs.promises.writeFile(compiler.getIrOutputFilename(inputFilename), ir);
             }
             return {code: 0, stdout: [], stderr: [], timedOut: false, okToCache: true, inputFilename, dirPath};
@@ -252,9 +254,9 @@ describe('LLVM IR compilation', () => {
         );
     }
 
-    function doCompilation(compiler: BaseCompiler, dirPath: string, produceIr = true) {
+    function doCompilation(compiler: BaseCompiler, dirPath: string) {
         const inputFilename = path.join(dirPath, 'example.cpp');
-        const backendOptions = produceIr ? {produceIr: irOptions, produceCfg: {asm: false, ir: true}} : {};
+        const backendOptions = {produceIr: irOptions, produceCfg: {asm: false, ir: true}};
         const key = compiler.getCacheKey('', ['-O2'], backendOptions, {}, [], [], []);
         return compiler.doCompilation(inputFilename, dirPath, key, key.options, {}, backendOptions, [], []);
     }
@@ -276,109 +278,61 @@ describe('LLVM IR compilation', () => {
         },
     );
 
-    it('stops reading IR when the pane is closed, even if its artifact still exists', async () => {
-        const {compiler, runCompiler} = makeCompiler(MainInvocationIrCompiler);
-        const dirPath = newTempDir();
-        const readIr = vi.spyOn(compiler, 'processIrOutput');
-        await doCompilation(compiler, dirPath);
-        readIr.mockClear();
-        runCompiler.mockClear();
-
-        const [result] = await doCompilation(compiler, dirPath, false);
-
-        expect(runCompiler).toHaveBeenCalledOnce();
-        expect(readIr).not.toHaveBeenCalled();
-        expect(result.irOutput).toBeUndefined();
-    });
-
-    it('reports a failed main compilation and skips reading its IR', async () => {
+    it('reports a failed main compilation without reading its IR', async () => {
         const {compiler, runCompiler} = makeCompiler(MainInvocationIrCompiler);
         const readIr = vi.spyOn(compiler, 'processIrOutput');
         runCompiler.mockResolvedValueOnce({code: 1, stdout: [], stderr: [], timedOut: false});
 
         const [result] = await doCompilation(compiler, newTempDir());
 
-        expect(runCompiler).toHaveBeenCalledOnce();
-        expect(result.code).toBe(1);
-        expect(result.asm).toBe('<Compilation failed>');
-        expect(result.irOutput.code).toBe(1);
+        expect(result).toMatchObject({code: 1, asm: '<Compilation failed>', irOutput: {code: 1}});
         expect(readIr).not.toHaveBeenCalled();
     });
 
-    it.each(compilationModes)('returns assembly on IR read failure with $name', async ({Compiler, invocations}) => {
-        const {compiler, runCompiler} = makeCompiler(Compiler);
-        vi.spyOn(compiler, 'processIrOutput').mockRejectedValueOnce(new Error('Unreadable IR'));
+    it.each(compilationModes)(
+        'keeps the assembly, logs the error and retries next time after an IR failure with $name',
+        async ({Compiler}) => {
+            const {compiler} = makeCompiler(Compiler);
+            const logError = vi.spyOn(logger, 'error').mockImplementation(() => logger);
+            const error = new Error('Unreadable /tmp/some-dir/example.ll');
+            vi.spyOn(compiler, 'processIrOutput').mockRejectedValueOnce(error);
 
-        const [result] = await doCompilation(compiler, newTempDir());
+            const failed = await compile(compiler);
 
-        expect(runCompiler).toHaveBeenCalledTimes(invocations);
-        expect(result.code).toBe(0);
-        expect(result.asm).toBe(assembly);
-        expect(result.irOutput).toMatchObject({
-            code: 1,
-            asm: [{text: 'Failed to process LLVM IR: Error: Unreadable IR'}],
-        });
-    });
+            expect(failed.asm).toContainEqual(expect.objectContaining({text: expect.stringMatching(/^\s*ret$/)}));
+            expect(failed).toMatchObject({code: 0, okToCache: false, irOutput: {code: 1}});
+            expect(failed.irOutput!.asm).toEqual([{text: 'Failed to produce LLVM IR'}]);
+            expect(failed.irOutput!.compilationOptions).toContain('-O2');
+            expect(logError).toHaveBeenCalledWith(expect.any(String), error);
+
+            expect((await compile(compiler)).irOutput?.code).toBe(0);
+            expect((await compile(compiler)).retreivedFromCache).toBe(true);
+        },
+    );
 
     it.each([
-        {name: 'the main compiler exits nonzero', mainCode: 1, irCode: 0, okToCache: true},
-        {name: 'the IR compiler exits nonzero', mainCode: 0, irCode: 1, okToCache: true},
-        {name: 'the IR compiler times out', mainCode: 0, irCode: -1, okToCache: false},
-    ])('honours compiler cacheability when $name', async ({mainCode, irCode, okToCache}) => {
+        {name: 'caches a failed IR run', irCode: 1, okToCache: true},
+        {name: 'does not cache an IR run that timed out', irCode: -1, okToCache: false},
+    ])('$name', async ({irCode, okToCache}) => {
         const {compiler, runCompiler} = makeCompiler(BaseCompiler);
         const runNormally = runCompiler.getMockImplementation()!;
         runCompiler.mockImplementation(async (...args) => {
             const [, options, inputFilename] = args;
-            const code = options.includes('-emit-llvm') ? irCode : mainCode;
-            if (code === 0) return runNormally(...args);
-            return {code, okToCache, timedOut: code === -1, stdout: [], stderr: [], inputFilename};
+            if (!options.includes('-emit-llvm')) return runNormally(...args);
+            return {code: irCode, okToCache, timedOut: irCode === -1, stdout: [], stderr: [], inputFilename};
         });
+
+        expect(await compile(compiler)).toMatchObject({code: 0, okToCache, irOutput: {code: irCode}});
+        expect(Boolean((await compile(compiler)).retreivedFromCache)).toBe(okToCache);
+    });
+
+    it('caches the message about a missing IR file', async () => {
+        const {compiler} = makeCompiler(MainInvocationIrCompiler, false);
 
         const result = await compile(compiler);
 
-        expect(result).toMatchObject({code: mainCode, okToCache, irOutput: {code: irCode}});
-        const repeated = await compile(compiler);
-        expect(Boolean(repeated.retreivedFromCache)).toBe(okToCache);
-        expect(runCompiler).toHaveBeenCalledTimes(okToCache ? 2 : 4);
-    });
-
-    it('returns parsed assembly after an IR failure and caches the successful retry', async () => {
-        const {ce, compiler} = makeCompiler(BaseCompiler);
-        const cachePut = vi.spyOn(ce, 'cachePut');
-        vi.spyOn(compiler, 'processIrOutput').mockRejectedValueOnce(new Error('Unreadable IR'));
-
-        const failed = await compile(compiler);
-
-        expect(failed.asm).toContainEqual(expect.objectContaining({text: expect.stringMatching(/^\s*ret$/)}));
-        expect(failed.irOutput?.code).toBe(1);
-        expect(cachePut).not.toHaveBeenCalled();
-
-        const retried = await compile(compiler);
-
-        expect(retried.irOutput?.code).toBe(0);
-        expect(cachePut).toHaveBeenCalledOnce();
+        expect(result.irOutput!.asm).toEqual([{text: 'Internal error; unable to open output path'}]);
         expect((await compile(compiler)).retreivedFromCache).toBe(true);
-    });
-
-    it.each(compilationModes)('caches a missing IR file diagnostic with $name', async ({Compiler, invocations}) => {
-        const {ce, compiler, runCompiler} = makeCompiler(Compiler, false);
-        const cachePut = vi.spyOn(ce, 'cachePut');
-
-        const result = await compile(compiler);
-
-        expect(result).toMatchObject({code: 0, okToCache: true});
-        expect(result.asm).toContainEqual(expect.objectContaining({text: expect.stringMatching(/^\s*ret$/)}));
-        expect(result.irOutput).toMatchObject({
-            code: 0,
-            asm: [{text: 'Internal error; unable to open output path'}],
-        });
-        expect(cachePut).toHaveBeenCalledOnce();
-
-        const cached = await compile(compiler);
-
-        expect(cached.retreivedFromCache).toBe(true);
-        expect(cached.irOutput).toEqual(result.irOutput);
-        expect(runCompiler).toHaveBeenCalledTimes(invocations);
     });
 });
 

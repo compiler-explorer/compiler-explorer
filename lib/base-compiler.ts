@@ -1700,9 +1700,12 @@ export class BaseCompiler {
         }
     }
 
-    // Opted-in adapters must request IR alongside the primary output without changing that output.
-    protected shouldGenerateIRFromMainCompilation(): boolean {
-        return false;
+    /**
+     * For compilers that can write LLVM IR in the same run as their main output: the main compilation's options, changed
+     * to ask for the IR too. The main output must stay the same. By default the IR gets a run of its own.
+     */
+    protected addIrToMainOptions(options: string[], irOptions: LLVMIrBackendOptions): string[] | undefined {
+        return undefined;
     }
 
     async generateIR(
@@ -1764,19 +1767,12 @@ export class BaseCompiler {
         return result;
     }
 
-    private async runIrPaneTask(
-        run: () => Promise<IrPaneResult>,
-        compilationOptions?: string[],
-    ): Promise<IrPaneResult> {
+    private async runIrPaneTask(compilationOptions: string[], run: () => Promise<IrPaneResult>): Promise<IrPaneResult> {
         try {
             return await run();
         } catch (error) {
-            return {
-                code: 1,
-                compilationOptions,
-                okToCache: false,
-                asm: [{text: `Failed to process LLVM IR: ${String(error)}`}],
-            };
+            logger.error(`Failed to produce LLVM IR with ${this.compiler.id}:`, error);
+            return {code: 1, compilationOptions, okToCache: false, asm: [{text: 'Failed to produce LLVM IR'}]};
         }
     }
 
@@ -3238,7 +3234,8 @@ export class BaseCompiler {
         const makeGnatDebugTree = backendOptions.produceGnatDebugTree && this.compiler.supportsGnatDebugViews;
         const irOptions = this.compiler.supportsIrView && backendOptions.produceIr;
         const produceIrCfg = backendOptions.produceCfg ? backendOptions.produceCfg.ir : false;
-        const irFromMainCompilation = irOptions && this.shouldGenerateIRFromMainCompilation();
+        const optionsWithIr = irOptions ? this.addIrToMainOptions(options, irOptions) : undefined;
+        const mainOptions = optionsWithIr ?? options;
         const makeClangir = this.compiler.supportsClangirView && backendOptions.produceClangir;
         const makeClojureMacroExp = backendOptions.produceClojureMacroExp && this.compiler.supportsClojureMacroExpView;
         const makeOptPipeline = this.compiler.optPipeline && backendOptions.produceOptPipeline;
@@ -3268,15 +3265,17 @@ export class BaseCompiler {
         ] = await utils.allSettledOrThrow([
             this.runCompiler(
                 this.compiler.exe,
-                this.withExtraUnits(options, inputFilename, backendOptions, filters),
+                this.withExtraUnits(mainOptions, inputFilename, backendOptions, filters),
                 inputFilenameSafe,
                 execOptions,
                 filters,
             ),
             makeAst ? this.generateAST(inputFilename, options) : undefined,
             makePp ? this.generatePP(inputFilename, options, makePp) : undefined,
-            irOptions && !irFromMainCompilation
-                ? this.runIrPaneTask(() => this.generateIR(inputFilename, options, irOptions, produceIrCfg, filters))
+            irOptions && !optionsWithIr
+                ? this.runIrPaneTask(options, () =>
+                      this.generateIR(inputFilename, options, irOptions, produceIrCfg, filters),
+                  )
                 : undefined,
             makeClangir ? this.generateClangir(inputFilename, options, makeClangir) : undefined,
             makeOptPipeline ? this.generateOptPipeline(inputFilename, options, filters, makeOptPipeline) : undefined,
@@ -3293,12 +3292,12 @@ export class BaseCompiler {
             ),
         ]);
 
-        const irResult = irFromMainCompilation
-            ? await this.runIrPaneTask(
-                  () => this.buildIrPaneResult(asmResult, options, irOptions, produceIrCfg, filters),
-                  options,
-              )
-            : separateIrResult;
+        const irResult =
+            irOptions && optionsWithIr
+                ? await this.runIrPaneTask(optionsWithIr, () =>
+                      this.buildIrPaneResult(asmResult, optionsWithIr, irOptions, produceIrCfg, filters),
+                  )
+                : separateIrResult;
 
         // GNAT, GCC and rustc can produce their extra output files along
         // with the main compilation command.
@@ -3335,7 +3334,7 @@ export class BaseCompiler {
         const yulResult = makeYul ? await this.processYulOutput(outputFilename, asmResult, makeYul) : undefined;
 
         asmResult.dirPath = dirPath;
-        if (!asmResult.compilationOptions) asmResult.compilationOptions = options;
+        if (!asmResult.compilationOptions) asmResult.compilationOptions = mainOptions;
         asmResult.downloads = downloads;
         asmResult.buildEnvSetupTime = buildEnvSetupTime;
         this.noteUnavailableLibraries(asmResult, unavailableLibraries);
