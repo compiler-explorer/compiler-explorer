@@ -28,6 +28,7 @@ import {z} from 'zod';
 
 import {DEFAULT_BENCHMARK_ARGS, DEFAULT_BENCHMARK_LIB} from '../../../shared/benchmark-results.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
+import type {StateLib} from '../../../types/libraries/libraries.interfaces.js';
 import {ClientStateTree, type ClientStateTreeJson} from '../../clientstate.js';
 import {ClientStateNormalizer} from '../../clientstate-normalizer.js';
 import type {ApiHandler} from '../../handlers/api.js';
@@ -54,7 +55,7 @@ type CompileReadyCompiler = {
 type SavedCompiler = {
     id?: string;
     options?: string;
-    libs?: Array<{id?: string; ver?: string}>;
+    libs?: StateLib[];
     downstream?: SavedSession[];
 };
 type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; stdin?: string; benchmark?: unknown};
@@ -76,9 +77,12 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
     return {
         compiler: savedCompiler.id ?? '',
         options: savedCompiler.options ?? '',
-        libraries: (savedCompiler.libs ?? [])
-            .filter(l => l.id !== undefined && l.ver !== undefined)
-            .map(l => ({id: l.id as string, version: l.ver as string})),
+        // The site saves libraries as {name, ver}, this endpoint as {id, ver}, and old links have {id, version}.
+        libraries: (savedCompiler.libs ?? []).flatMap(lib => {
+            const id = lib.name ?? lib.id;
+            const version = lib.ver ?? lib.version;
+            return id && version ? {id, version} : [];
+        }),
         ...(downstream.length > 0 && {downstream}),
     };
 }

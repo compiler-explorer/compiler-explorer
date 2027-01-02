@@ -278,6 +278,23 @@ describe('MCP shortlink tool', () => {
         expect(JSON.parse(result.content[0].text)).toEqual({url: 'https://example.org/z/cached'});
     });
 
+    it('returns libraries however the link saved them', async () => {
+        const libs = [
+            {name: 'fmt', ver: '1111'},
+            {id: 'boost', ver: '188'},
+            {id: 'range-v3', version: 'trunk'},
+        ];
+        const config = {sessions: [{language: 'c++', source: '', compilers: [{id: 'g161', libs}]}]};
+        (storageHandler.expandId as any).mockResolvedValue({config: JSON.stringify(config)});
+        registerShortlinkTools(fakeServer, storageHandler, fakeApiHandler, 'https://example.org', {} as any);
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].compilers[0].libraries).toEqual([
+            {id: 'fmt', version: '1111'},
+            {id: 'boost', version: '188'},
+            {id: 'range-v3', version: 'trunk'},
+        ]);
+    });
+
     it('normalises library version to id when generating a short url', async () => {
         const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
         const apiWithLibs = {
