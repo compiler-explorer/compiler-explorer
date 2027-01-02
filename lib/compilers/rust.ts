@@ -129,14 +129,13 @@ export class RustCompiler extends BaseCompiler {
         produceCfg: boolean,
         filters: ParseFiltersAndOutputOptions,
     ) {
-        // Drop the asm and mir outputs CE asks for, and specify explicit `.ll` extension
+        // Drop the asm and mir outputs CE asks for, and specify explicit `.ll` extension. The main compilation runs at
+        // the same time, so the IR must not go to its output file, which is a `.s` even for an executable.
         const newOptions = removeEmitKinds(
             options.filter(option => !option.startsWith('--color=')),
             isAsmOrMirEmitKind,
         ).map((opt, idx, allOpts) =>
-            opt.endsWith('.s') && idx > 0 && allOpts[idx - 1] === '-o'
-                ? this.getIrOutputFilename(inputFilename, filters)
-                : opt,
+            opt.endsWith('.s') && idx > 0 && allOpts[idx - 1] === '-o' ? this.getIrOutputFilename(inputFilename) : opt,
         );
         // Rust intermediate files that get copied to the output get a name of the form "base-HASH-*" -- so
         // if there are any other compiles running on the same code with `--emit-llvm` then those will clash
@@ -356,13 +355,9 @@ export class RustCompiler extends BaseCompiler {
     }
 
     // Override the IR file name method for rustc because the output file is different from clang.
-    override getIrOutputFilename(inputFilename: string, filters: ParseFiltersAndOutputOptions): string {
+    override getIrOutputFilename(inputFilename: string): string {
         const outputFilename = this.getOutputFilename(path.dirname(inputFilename), this.outputFilebase);
-        // As per #4054, if we are asked for binary mode, the output will be in the .s file, no .ll will be emited
-        if (!filters.binary) {
-            return changeExtension(outputFilename, '.ll');
-        }
-        return outputFilename;
+        return changeExtension(outputFilename, '.ll');
     }
 
     override getArgumentParserClass() {

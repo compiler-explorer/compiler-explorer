@@ -27,11 +27,12 @@ import path from 'node:path';
 import semverParser from 'semver';
 
 import type {CompilationResult} from '../../types/compilation/compilation.interfaces.js';
+import type {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {AstResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {BaseCompiler} from '../base-compiler.js';
+import {BaseCompiler, removeOption} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
 import {logger} from '../logger.js';
 import * as utils from '../utils.js';
@@ -130,6 +131,22 @@ export class LDCCompiler extends BaseCompiler {
             }
             throw e;
         }
+    }
+
+    override async generateIR(
+        inputFilename: string,
+        options: string[],
+        irOptions: LLVMIrBackendOptions,
+        produceCfg: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        // LDC writes the IR to the -of path as given. The main compilation runs at the same time, so the IR needs a file
+        // of its own. -output-o and -lib would write a program or library over that file, and -output-s would write to
+        // the asm file of the main compilation.
+        const newOptions = options.filter(option => !/^--?(output-[os]|lib)(=|$)/.test(option));
+        removeOption(newOptions, '-of');
+        newOptions.push('-of', this.getIrOutputFilename(inputFilename));
+        return super.generateIR(inputFilename, newOptions, irOptions, produceCfg, filters);
     }
 
     // Override the IR file name method for LDC because the output file is different from clang.
