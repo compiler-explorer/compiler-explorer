@@ -85,6 +85,9 @@ const binaryAnnotatedAddress = /[\s,](?:0x)?([\da-f]+)\s+<.*>(?:\s*\/\/.*)?\s*$/
 const binaryPadding = /^\s*(?:(?:data16|addr32|[c-gs]s|rex\.?\w*)\s+)*(?:c\.)?nop\w*\b|^\s*xchg\s+%?ax,\s*%?ax\s*$/i;
 // In an object file objdump lists each relocation after the instruction it patches, e.g. `R_X86_64_PLT32 g(int)-0x4`
 const binaryRelocation = /^\s*R_[\dA-Z_]+\b/;
+// Comment-only lines left in when Filter > Comments is off. Inline comments are kept so they match the
+// output with Filter > Comments on (e.g. `li $2,1 # 0x1` or `b.ne ... // b.any`).
+const commentOnly = /^\s*(?:#|\/\/|\/\*.*\*\/\s*$|;(?!;)|;;\s*[^\s#]|@(?:\s|$))/;
 
 export class BaseCFGParser {
     static get key() {
@@ -96,7 +99,9 @@ export class BaseCFGParser {
     public filterData(assembly: AssemblyLine[]): AssemblyLine[] {
         const jmpLabelRegex = /[.$]L\d+:/;
         const isCode = (x: AssemblyLine) =>
-            x?.text && (x.source !== null || jmpLabelRegex.test(x.text) || this.isFunctionName(x));
+            x?.text &&
+            !commentOnly.test(x.text) &&
+            (x.source !== null || jmpLabelRegex.test(x.text) || this.isFunctionName(x));
         return this.filterTextSection(assembly).map(_.clone).filter(isCode);
     }
 

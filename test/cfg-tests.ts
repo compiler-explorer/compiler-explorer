@@ -157,6 +157,118 @@ describe('Cfg test cases', () => {
         });
     });
 
+    describe('comments unfiltered', () => {
+        it('ignores comment-only lines in GCC output without stripping inline comments', async () => {
+            const info = makeFakeCompilerInfo({version: 'g++', compilerType: ''});
+            const code = [
+                {text: 'f(int):'},
+                {text: '        test    edi, edi', source: {file: null, line: 2}},
+                {text: '        jle     .L2', source: {file: null, line: 2}},
+                {text: '        mov     eax, 1  # imm', source: {file: null, line: 3}},
+                {text: '        ret', source: {file: null, line: 3}},
+                {text: '.L2:'},
+                {text: '        xor     eax, eax', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 5}},
+            ];
+            const withComments = [
+                {text: '# GNU C++17 (GCC) version 14.2.0 (x86_64-linux-gnu)'},
+                {text: '# options passed: -O1'},
+                code[0],
+                {text: '# /app/example.cpp:1: int f(int n) {'},
+                code[1],
+                code[2],
+                {text: '# /app/example.cpp:3: return 1;'},
+                code[3],
+                code[4],
+                {text: '        @ args = 0, pretend = 0, frame = 0'},
+                {text: '/* prologue: function */'},
+                {text: '; trailing note: ok'},
+                code[5],
+                {text: '# /app/example.cpp:5: return 0;'},
+                code[6],
+                code[7],
+            ];
+            const expected = await generateStructure(info, code, false);
+            const actual = await generateStructure(info, withComments, false);
+            expect(Object.keys(actual)).toEqual(['f(int):']);
+            expect(actual).toEqual(expected);
+            expect(actual['f(int):'].nodes.map(node => node.label).join('\n')).toContain('mov     eax, 1  # imm');
+        });
+
+        it('strips semicolon comments in arm64 macOS clang output while keeping ARM immediates', async () => {
+            const info = makeFakeCompilerInfo({version: 'clang', compilerType: '', instructionSet: 'aarch64'});
+            const code = [
+                {text: '_f:'},
+                {text: '        cmp     w0, #0', source: {file: null, line: 2}},
+                {text: '        b.le    LBB0_2', source: {file: null, line: 2}},
+                {text: '        add     w0, w0, #0x10', source: {file: null, line: 3}},
+                {text: '        ret', source: {file: null, line: 3}},
+                {text: 'LBB0_2:'},
+                {text: '        mov     w0, #0', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 5}},
+            ];
+            const withComments = [
+                {text: '_f:                                     ; @f'},
+                {text: '; %bb.0:'},
+                {text: '        cmp     w0, #0                  ; =0', source: {file: null, line: 2}},
+                {text: '        b.le    LBB0_2', source: {file: null, line: 2}},
+                {text: '; %bb.1:'},
+                {text: '        add     w0, w0, #0x10           ; =16', source: {file: null, line: 3}},
+                {text: '        ret', source: {file: null, line: 3}},
+                {text: 'LBB0_2:                                 ; %bb.2'},
+                {text: '; %bb.5:'},
+                {text: '        mov     w0, #0                  ; =0', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 5}},
+            ];
+            const expected = await generateStructure(info, code, false);
+            const actual = await generateStructure(info, withComments, false);
+            expect(Object.keys(actual)).toEqual(['_f:']);
+            expect(actual).toEqual(expected);
+            expect(actual['_f:'].nodes.map(node => node.id)).toEqual(['_f:', '_f:@3', 'LBB0_2:']);
+            expect(actual['_f:'].edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['_f:', 'LBB0_2:', 'green'],
+                ['_f:', '_f:@3', 'red'],
+            ]);
+            expect(actual['_f:'].nodes.map(node => node.label).join('\n')).toContain('#0x10');
+        });
+
+        it('strips ## and comment-only lines in x86_64 macOS clang output without leaving trailing #', async () => {
+            const info = makeFakeCompilerInfo({version: 'clang', compilerType: ''});
+            const code = [
+                {text: '_f:'},
+                {text: '        test    edi, edi', source: {file: null, line: 2}},
+                {text: '        je      LBB0_2', source: {file: null, line: 2}},
+                {text: '        mov     eax, 1', source: {file: null, line: 3}},
+                {text: '        ret', source: {file: null, line: 3}},
+                {text: 'LBB0_2:'},
+                {text: '        xor     eax, eax', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 5}},
+            ];
+            const withComments = [
+                {text: '_f:                                     ## @f'},
+                {text: '## %bb.0:'},
+                {text: '        #DEBUG_VALUE: f:n <- $edi'},
+                code[1],
+                code[2],
+                {text: '        mov     eax, 1                  ## imm = 0x1', source: {file: null, line: 3}},
+                code[4],
+                {text: 'LBB0_2:                                 ## %bb.2'},
+                {text: '        // kill: def $eax'},
+                code[6],
+                code[7],
+            ];
+            const expected = await generateStructure(info, code, false);
+            const actual = await generateStructure(info, withComments, false);
+            expect(Object.keys(actual)).toEqual(['_f:']);
+            expect(actual).toEqual(expected);
+            expect(actual['_f:'].nodes.map(node => node.id)).toEqual(['_f:', '_f:@3', 'LBB0_2:']);
+            expect(actual['_f:'].edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['_f:', 'LBB0_2:', 'green'],
+                ['_f:', '_f:@3', 'red'],
+            ]);
+        });
+    });
+
     describe('icc', () => {
         const iccCompilerInfo = makeFakeCompilerInfo({
             instructionSet: 'amd64',
