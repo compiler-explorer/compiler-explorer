@@ -253,6 +253,11 @@ export class CompilerService {
         reject(requestError);
     }
 
+    private static cacheKey(request: Record<string, any>) {
+        const {bypassCache, ...rest} = request;
+        return JSON.stringify(rest);
+    }
+
     private getBaseUrl() {
         return window.location.origin + this.base;
     }
@@ -260,8 +265,9 @@ export class CompilerService {
     public async submit(request: Record<string, any>, progress?: RequestProgress) {
         request.allowStoreCodeDebug = this.allowStoreCodeDebug;
         const jsonRequest = JSON.stringify(request);
+        const cacheKey = CompilerService.cacheKey(request);
         if (options.doCache && !request.bypassCache) {
-            const cachedResult = this.cache.get(jsonRequest);
+            const cachedResult = this.cache.get(cacheKey);
             if (cachedResult) {
                 return {
                     request: request,
@@ -271,14 +277,21 @@ export class CompilerService {
             }
         }
         const compilerId = encodeURIComponent(request.compiler);
-        return this.post(`${this.getBaseUrl()}api/compiler/${compilerId}/compile`, request, jsonRequest, progress);
+        return this.post(
+            `${this.getBaseUrl()}api/compiler/${compilerId}/compile`,
+            request,
+            jsonRequest,
+            cacheKey,
+            progress,
+        );
     }
 
     public submitBuild(buildSystem: BuildSystemId, request: Record<string, any>, progress?: RequestProgress) {
         request.allowStoreCodeDebug = this.allowStoreCodeDebug;
         const jsonRequest = JSON.stringify(request);
+        const cacheKey = CompilerService.cacheKey(request);
         if (options.doCache && !request.bypassCache) {
-            const cachedResult = this.cache.get(jsonRequest);
+            const cachedResult = this.cache.get(cacheKey);
             if (cachedResult) {
                 return Promise.resolve({
                     request: request,
@@ -292,6 +305,7 @@ export class CompilerService {
             `${this.getBaseUrl()}api/compiler/${compilerId}/build/${buildSystem}`,
             request,
             jsonRequest,
+            cacheKey,
             progress,
         );
     }
@@ -300,7 +314,13 @@ export class CompilerService {
      * Posts a compile or build request. A server that takes longer than our wait answers 202 with the job's
      * `Location` instead, which we poll until it gives the result. Each 202 may say how the request is getting on.
      */
-    private post(url: string, request: Record<string, any>, jsonRequest: string, progress?: RequestProgress) {
+    private post(
+        url: string,
+        request: Record<string, any>,
+        jsonRequest: string,
+        cacheKey: string,
+        progress?: RequestProgress,
+    ) {
         return new Promise((resolve, reject) => {
             const fail = (jqXHR: jqXHR, textStatus: ErrorTextStatus, errorThrown: string) =>
                 CompilerService.handleRequestError(request, reject, jqXHR, textStatus, errorThrown);
@@ -338,7 +358,7 @@ export class CompilerService {
                 const run = result?.execResult ?? result;
                 const runOkToCache = run?.okToCache !== false && run?.buildResult?.okToCache !== false;
                 if (result?.okToCache && runOkToCache && options.doCache) {
-                    this.cache.set(jsonRequest, result);
+                    this.cache.set(cacheKey, result);
                 }
                 resolve({
                     request: request,

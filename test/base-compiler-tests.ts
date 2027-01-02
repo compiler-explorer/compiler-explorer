@@ -1330,7 +1330,7 @@ describe('Execution results', () => {
         vi.restoreAllMocks();
     });
 
-    async function cachedFor(result: Partial<CompilationResult>) {
+    async function cachedFor(result: Partial<CompilationResult>, bypassCache = BypassCache.None) {
         const env = makeCompilationEnvironment({languages});
         const compiler = new BaseCompiler(
             makeFakeCompilerInfo({remote: undefined, lang: 'c++', exe: '/dev/null', options: ''}),
@@ -1347,7 +1347,7 @@ describe('Execution results', () => {
                 ...result,
             } as CompilationResult),
         );
-        await (await compiler.handleExecution({} as any, {} as any, BypassCache.None)).finish();
+        await (await compiler.handleExecution({} as any, {} as any, bypassCache)).finish();
         return cachePut.mock.calls.length > 0;
     }
 
@@ -1369,6 +1369,13 @@ describe('Execution results', () => {
             await cachedFor({okToCache: false, timedOut: true, buildResult: {code: 0, okToCache: true} as any}),
         ).toBe(false);
     });
+
+    it.each([BypassCache.Compilation, BypassCache.Execution])(
+        'are cached for the next request when this one bypassed the cache (%s)',
+        async bypassCache => {
+            expect(await cachedFor({buildResult: {code: 0, stdout: [], stderr: []} as any}, bypassCache)).toBe(true);
+        },
+    );
 
     it('is reported as the compilation result, uncached, and its directory removed', async () => {
         const env = makeCompilationEnvironment({languages});

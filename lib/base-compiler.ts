@@ -3025,11 +3025,7 @@ export class BaseCompiler {
 
                 // Nor when the build or the run failed in a way that may not happen again, timeouts included: a
                 // busy host can cause one.
-                if (
-                    !bypassExecutionCache(bypassCache) &&
-                    result.buildResult?.okToCache !== false &&
-                    result.okToCache !== false
-                ) {
+                if (result.buildResult?.okToCache !== false && result.okToCache !== false) {
                     await this.env.cachePut(execKey, result, undefined);
                 }
                 return result;
