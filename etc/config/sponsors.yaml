@@ -7,6 +7,7 @@ levels:
     sponsors:
       - name: Solid Sands
         description: The one-stop shop for C and C++ compiler and library testing, validation and safety services.
+        title: C and C++ compiler and library testing, validation and safety service.
         img: https://static.ce-cdn.net/SOLID+SANDS-LOGO-RGB-500px.png
         url: https://solidsands.com/
         priority: 100
@@ -55,14 +56,6 @@ levels:
         displayType: SideBySide
         topIconShowEvery: 3
         statsId: andreasfertig
-      - name: PVS-Studio
-        description: PVS-Studio is a cross-platform SAST solution for C, C++, and more, built to detect bugs and potential vulnerabilities early in the development cycle, helping enhance code quality, security, and safety.
-        img: https://static.ce-cdn.net/pvs/wordmark_120px_sized.svg
-        icon: https://static.ce-cdn.net/pvs/wordmark_24px_sized.svg
-        url: https://pvs-studio.com/en/pvs-studio/cpp/?utm_source=godbolt.org&utm_medium=sponsorship
-        topIconShowEvery: 3
-        statsId: pvs
-        displayType: SideBySide
   - name: Patreon Legends
     description: 'These amazing people have pledged at the highest level of support. Huge thanks to these fine folks:'
     class: legendary
@@ -108,6 +101,8 @@ levels:
         url: https://www.3db-labs.com/
       - name: Doug Patti
       - name: Guillaume Morin
+      - name: pganalyze
+        url: https://pganalyze.com/
   - name: Patreons
     description: 'Thanks to all my patrons:'
     sponsors:
@@ -267,7 +262,6 @@ levels:
       - Tim Cool
       - Jerry Ryle
       - ileonte
-      - Matt Weber
       - Simon Haegler
       - Jon Kalb
       - Reuben Scratton
@@ -326,7 +320,6 @@ levels:
       - Jeff Roberts
       - Pankaj Raghav
       - Fredrik Berggren
-      - Christoph Siedentop
       - Jeff Dash
       - Borislav Stanimirov
       - Joshua Norrid
@@ -469,7 +462,6 @@ levels:
       - Guillaume Xavier Taillon
       - Xavier R. Guérin
       - Vamist
-      - David Capello
       - Turing Eret
       - Kris van Rens
       - fubar
@@ -487,7 +479,6 @@ levels:
       - Cupcake
       - Rob Napier
       - Dean Berris
-      - Andrew Tridgell
       - Nick Gully
       - Ryan Brott
       - Олег Шатов
@@ -542,7 +533,6 @@ levels:
       - Yunsong Wang
       - nnshi_s
       - Sanveer Singh
-      - Martin Pernica
       - Sam
       - Trevor McCulloch
       - Michael Schmidt
@@ -560,12 +550,17 @@ levels:
       - Christopher Oelsner
       - Luis Felipe Gomes
       - Brian Tabone
-      - Alex Besogonov
       - fourish tolod
       - Rebecca Cran
-      - Andrew
       - Chris
       - Woof
       - Gašper Ažman
       - Airman09
       - Daniil Botnarenku
+      - llvm-beanz
+      - ZacSweers
+      - Bjorn
+      - Bennie
+      - Albert
+      - stackpointer
+      - kromych

@@ -19,6 +19,7 @@ levels:
     class: css-class-to-apply # optional
     sponsors:
       - name: Displayed name
+        title: tooltip for the sponsor's icon and button # optional
         img: url of an image # optional
         priority: 100 # optional, higher means shown first, else sorted by name
         url: link to navigate to if clicked # optional
