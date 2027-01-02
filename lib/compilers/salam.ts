@@ -22,8 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import path from 'node:path';
-
+import type {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
@@ -55,9 +54,18 @@ export class SalamCompiler extends BaseCompiler {
         return options;
     }
 
-    override getIrOutputFilename(inputFilename: string): string {
-        // Salam writes LLVM IR to the exact --output= path given, regardless of mode.
-        return this.getOutputFilename(path.dirname(inputFilename), this.outputFilebase);
+    override async generateIR(
+        inputFilename: string,
+        options: string[],
+        irOptions: LLVMIrBackendOptions,
+        produceCfg: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        // Salam writes LLVM IR to the exact --output= path given, regardless of mode. The main compilation runs at the
+        // same time, so the IR needs a file of its own.
+        const irOutput = `--output=${this.getIrOutputFilename(inputFilename)}`;
+        const newOptions = options.map(option => (option.startsWith('--output=') ? irOutput : option));
+        return super.generateIR(inputFilename, newOptions, irOptions, produceCfg, filters);
     }
 
     override getSharedLibraryPathsAsArguments(): string[] {

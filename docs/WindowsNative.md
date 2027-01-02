@@ -36,8 +36,6 @@ npm run dev
 
 For debugging, use `npm run debug` instead of `npm run dev`.
 
-For production builds, use `npm start` (which runs webpack and starts the server in production mode).
-
 Eventually, you'll see something that looks like
 
 ```
@@ -50,7 +48,7 @@ info: =======================================
 
 Now point your favourite web browser at http://localhost:10240, and you should be done!
 
-You only have to run `npm i` the first time; every time after that, you should just be able to run `npm run dev` (or `npm start` for production).
+You only have to run `npm i` the first time; every time after that, you should just be able to run `npm run dev`.
 
 ## Debugging using VSCode
 
@@ -99,6 +97,19 @@ objdumper=objdump
 
 _Note that the 32 bit version of MingW does not support 64 bit binaries._
 
+## Using the EDG frontend (`/BE`)
+
+`cl.exe /BE` checks code with EDG instead of MSVC's own frontend. It needs `cpfe.dll`, which Visual Studio installs
+with the IDE in `Common7\IDE\VC\vcpackages` rather than with the toolset. A developer command prompt puts that
+directory on the PATH, but Compiler Explorer doesn't run `cl.exe` from one, so add it to `extraPath` in your properties
+file:
+
+```
+extraPath=C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/VC/vcpackages
+```
+
+`/BE` only checks the code: you get EDG's diagnostics, but no assembly.
+
 ## Running a Production Build
 
 For a production deployment, you'll want to build a distribution package and run it with more control over node parameters.
@@ -111,15 +122,17 @@ First, build the distribution using the provided script:
 etc\scripts\build-dist-win.ps1
 ```
 
-This creates a ready-to-deploy package in `out/dist/`. You can then run node directly with custom parameters instead of using npm scripts. For example, as done in the [infra repository](https://github.com/compiler-explorer/infra/blob/main/init/run.ps1):
+This creates a ready-to-deploy package in `out/dist/`. Its static files are in `out/webpack/static`. You can then set `NODE_ENV` to `production` and run node directly in `out/dist` with custom parameters instead of using npm scripts. For example, as done in the [infra repository](https://github.com/compiler-explorer/infra/blob/main/init/run.ps1):
 
 ```bat
-node.exe --max_old_space_size=6000 -- app.js --dist --port 10240 --language c++
+set NODE_ENV=production
+node.exe --max_old_space_size=6000 -- app.js --dist --static ..\webpack\static --port 10240 --language c++
 ```
 
 Common parameters you might want to configure:
 - `--max_old_space_size`: Node memory limit (in MB)
 - `--dist`: Run in distribution mode
+- `--static`: Directory holding the static files
 - `--port`: Server port (default: 10240)
 - `--language`: Specify which languages to enable
 - `--env`: Environment configuration to load

@@ -23,13 +23,31 @@ In another terminal:
 npm run cypress
 
 # Run specific test file
-npm run cypress -- run --spec "cypress/e2e/claude-explain.cy.ts"
+npm run cypress -- --spec "cypress/e2e/claude-explain.cy.ts"
 
 # Open Cypress interactive UI (recommended for development)
-npm run cypress:open
+npx cypress open
 ```
 
 When using the interactive UI, choose "E2E Testing" and select your browser.
+
+`npm run cypress:live` runs the smoke tests in `cypress/live` against https://godbolt.org, or against the site in
+`CYPRESS_BASE_URL` if that is set.
+
+### Capability Checks (`CE_CYPRESS_CAPABILITY_MODE`)
+
+Some specs require server capabilities (`canExecute`, `supportsGccDump`, `supportsOptOutput`). Behaviour when a required capability is missing is controlled by `CE_CYPRESS_CAPABILITY_MODE`:
+
+- `strict`: fail the test immediately with diagnostic details (prevents silent skips from masking CI or compiler misconfigurations).
+- `allow-skip`: skip tests whose required capability is unavailable on the target server.
+
+Defaults when `CE_CYPRESS_CAPABILITY_MODE` is unset:
+
+- **CI (`CI` set) and local Linux/Windows (`cypress.config.ts`)**: `strict` (`.github/workflows/test-frontend.yml` also sets `CE_CYPRESS_CAPABILITY_MODE=strict` explicitly).
+- **Local macOS (`darwin`, non-CI)**: `allow-skip` (Apple Clang lacks GCC dumps and local execution in default dev setups).
+- **Live suite (`npm run cypress:live` / `cypress.live.config.ts`)**: `allow-skip` locally (for arbitrary `CYPRESS_BASE_URL` targets), `strict` in CI or when overridden with `CE_CYPRESS_CAPABILITY_MODE=strict`.
+
+Any value other than `strict` or `allow-skip` fails fast when loading the Cypress config.
 
 ## Important Testing Patterns & Lessons Learned
 

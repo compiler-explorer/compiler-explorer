@@ -4,14 +4,14 @@ Claude Explain uses Claude AI to provide natural language explanations of assemb
 
 ## How It Works
 
-1. Click the "Explain" button in the compiler toolbar to open a dedicated explanation pane
+1. Select "Claude Explain" from the compiler pane's "Add new..." menu to open a dedicated explanation pane
 2. After compilation completes:
    - Failed compilations show "Cannot explain: Compilation failed"
    - Code with `no-ai` directive shows a special message
    - Otherwise, users consent to sending code and compilation output to the Claude API
-3. Customize explanations by selecting audience level (beginner/intermediate/expert) and explanation type (assembly/source/optimization)
+3. Customize explanations by selecting audience level and explanation type
 4. Once consent is given (persisted for the session), Claude analyzes the code and assembly relationship
-5. The markdown-formatted explanation appears with syntax highlighting
+5. The markdown-formatted explanation appears
 6. Responses are cached client-side (LRU, 200KB limit) and server-side to reduce API costs
 7. Use the reload button to bypass caches and get fresh explanations
 
@@ -23,7 +23,7 @@ Add the API endpoint URL to `compiler-explorer.*.properties`:
 explainApiEndpoint=https://api.compiler-explorer.com/explain
 ```
 
-The explain button appears automatically when configured.
+The menu entry appears automatically when configured.
 
 ## Privacy Notice
 
@@ -40,7 +40,7 @@ The explain button appears automatically when configured.
 **Client-side**:
 - `ExplainView` class (`static/panes/explain-view.ts`) handles UI, consent, API requests, and caching
 - `explain-view-utils.ts` contains testable business logic (validation, formatting, request building)
-- Uses `marked` library for markdown rendering with syntax highlighting
+- Uses `marked` library for markdown rendering
 - LRU cache (200KB limit) shared across all explain views in the session
 - Theme-aware styling with responsive layout and font scaling
 
@@ -63,13 +63,11 @@ The explain button appears automatically when configured.
 {
   "audience": [
     {"value": "beginner", "description": "Simple language, explains technical terms"},
-    {"value": "intermediate", "description": "Focuses on compiler behavior and choices"},
-    {"value": "expert", "description": "Technical terminology, advanced optimizations"}
+    {"value": "experienced", "description": "Focuses on optimisations and technical details"}
   ],
   "explanation": [
     {"value": "assembly", "description": "Explains assembly instructions and purpose"},
-    {"value": "source", "description": "Maps source code constructs to assembly"},
-    {"value": "optimization", "description": "Explains compiler optimizations and transformations"}
+    {"value": "haiku", "description": "Captures the essence of the code as a haiku"}
   ]
 }
 ```
@@ -83,8 +81,8 @@ The explain button appears automatically when configured.
   "compilationOptions": ["-O2", "-std=c++20"],
   "instructionSet": "amd64",
   "asm": ["Assembly output lines"],
-  "audience": "intermediate",
-  "explanation": "optimization",
+  "audience": "experienced",
+  "explanation": "assembly",
   "bypassCache": false
 }
 ```
@@ -107,7 +105,7 @@ Response:
 
 **Multi-level caching** reduces API costs and improves response times:
 
-- **Client-side**: LRU cache, cache key from request payload hash
+- **Client-side**: LRU cache, cache key from the request payload
 - **Server-side**: Shared cache across users, indicated by `cached: true` in response
 - **Cache bypass**: Reload button sends `bypassCache: true` for fresh generation
 - **Status display**: Shows cache state, models, token usage and cost estimates

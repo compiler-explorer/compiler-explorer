@@ -116,4 +116,13 @@ describe('.NET C# compiler target', () => {
         const {targets} = await run(['-target:library'], false, [result(1, cs8805)]);
         expect(targets).toHaveLength(1);
     });
+
+    it.each(['--targetarch riscv64', '--targetarch=riscv64', '--targetarch= riscv64'])('handles %s', async args => {
+        compiler.compiler.group = 'dotnetnativeaot';
+        vi.spyOn(compiler, 'getCompilerInfo').mockResolvedValue(compilerInfo);
+        vi.spyOn(compiler, 'buildToDll').mockResolvedValue(result(0));
+        const runIlc = vi.spyOn(compiler, 'runIlc').mockResolvedValue(result(0));
+        await compiler.runCompiler('', [...args.split(' '), 'example.cs'], 'example.cs', {env: {}} as any, {} as any);
+        expect(runIlc.mock.calls[0][1]).toEqual('riscv64');
+    });
 });

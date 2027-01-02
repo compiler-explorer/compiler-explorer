@@ -20,117 +20,78 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import {AsmResultSource} from '../../types/asmresult/asmresult.interfaces.js';
+import {AsmResultSource, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 
+/** Everything the parser keeps track of while it reads one compiler's text output. */
 export class ParsingState {
-    public mayRemovePreviousLabel = true;
-    public keepInlineCode = false;
-    public lastOwnSource: AsmResultSource | undefined | null = null;
-    public inNvccDef = false;
-    public inNvccCode = false;
-    public inCustomAssembly = 0;
-    public inVLIWpacket = false;
-    public inMachODebugInfo = false;
-    private currentIndex = 0;
+    readonly asm: ParsedAsmResultLine[] = [];
+    readonly labelDefinitions: Record<string, number> = {};
+
+    source: AsmResultSource | null = null;
+    /** Whether anything so far in this block came from the user's own source. */
+    seenOwnSource = false;
+    prevLabel = '';
+    prevLabelIsUserFunction = false;
+
+    mayRemovePreviousLabel = true;
+    keepInlineCode = false;
+    inNvccDef = false;
+    inNvccCode = false;
+    inVLIWpacket = false;
+    inMachODebugInfo = false;
+    customAssemblyDepth = 0;
 
     constructor(
-        public files: Record<number, string>,
-        public source: AsmResultSource | undefined | null,
-        public prevLabel: string,
-        public prevLabelIsUserFunction: boolean,
-        public dontMaskFilenames: boolean,
-        private asmLines: string[],
+        readonly asmLines: string[],
+        readonly labelsUsed: Set<string>,
+        readonly files: Record<number, string>,
+        readonly dontMaskFilenames: boolean,
     ) {}
 
-    getCurrentLineIndex(): number {
-        return this.currentIndex;
+    get inCustomAssembly(): boolean {
+        return this.customAssemblyDepth > 0;
     }
 
-    *[Symbol.iterator](): Generator<string, void, unknown> {
-        while (this.currentIndex < this.asmLines.length) {
-            const line = this.asmLines[this.currentIndex];
-            this.currentIndex++;
-            yield line;
-        }
-    }
-
-    updateSource(newSource: AsmResultSource | null | undefined) {
-        this.source = newSource;
-        if (newSource?.file === null || newSource?.mainsource) {
-            this.lastOwnSource = newSource;
-        }
-    }
-
-    resetToBlockEnd() {
+    endBlock() {
         this.source = null;
+        this.seenOwnSource = false;
         this.prevLabel = '';
-        this.lastOwnSource = null;
+    }
+}
+
+/** Everything the parser keeps track of while it looks for the labels that some text output uses. */
+export class FindLabelsState {
+    public labelsUsed = new Set<string>();
+    public weakUsages = new Map<string, Set<string>>();
+    public currentLabelSet: string[] = [];
+    public inLabelGroup = false;
+    public customAssemblyDepth = 0;
+    public inFunction = false;
+    public inNvccCode = false;
+    public inVLIWpacket = false;
+    public definingAlias: string | undefined;
+
+    markWeak(fromLabel: string, toLabel: string): void {
+        const usageSet = this.weakUsages.get(fromLabel) ?? new Set<string>();
+        if (!this.weakUsages.has(fromLabel)) this.weakUsages.set(fromLabel, usageSet);
+        usageSet.add(toLabel);
     }
 
-    enterCustomAssembly() {
-        this.inCustomAssembly++;
+    enterLabelGroup(label: string): void {
+        if (this.inLabelGroup) {
+            this.currentLabelSet.push(label);
+        } else {
+            this.currentLabelSet = [label];
+        }
+        this.inLabelGroup = true;
+
+        if (this.definingAlias) {
+            this.markWeak(this.definingAlias, label);
+        }
     }
 
-    exitCustomAssembly() {
-        this.inCustomAssembly--;
-    }
-
-    closeCustomAssembly() {
-        this.inCustomAssembly = 0;
-    }
-
-    isInCustomAssembly(): boolean {
-        return this.inCustomAssembly > 0;
-    }
-
-    setVLIWPacket(inVLIWpacket: boolean) {
-        this.inVLIWpacket = inVLIWpacket;
-    }
-
-    enterNvccDef() {
-        this.inNvccDef = true;
-        this.inNvccCode = true;
-    }
-
-    exitNvccDef() {
-        this.inNvccDef = false;
-    }
-
-    shouldFilterLibraryCode(filters: {libraryCode?: boolean}): boolean {
-        const isLibraryCodeFilterEnabled = Boolean(filters.libraryCode);
-        const isNotUserFunction = !this.prevLabelIsUserFunction;
-        const hasNoLastOwnSource = !this.lastOwnSource;
-        const hasSourceFile = Boolean(this.source?.file);
-        const isNotMainSource = !this.source?.mainsource;
-
-        return (
-            isLibraryCodeFilterEnabled && isNotUserFunction && hasNoLastOwnSource && hasSourceFile && isNotMainSource
-        );
-    }
-
-    shouldRemovePreviousLabel(): boolean {
-        return this.mayRemovePreviousLabel;
-    }
-
-    setMayRemovePreviousLabel(value: boolean) {
-        this.mayRemovePreviousLabel = value;
-    }
-
-    setKeepInlineCode(value: boolean) {
-        this.keepInlineCode = value;
-    }
-
-    shouldKeepInlineCode(): boolean {
-        return this.keepInlineCode;
-    }
-
-    updatePrevLabel(label: string, isUserFunction = false) {
-        this.prevLabel = label;
-        this.prevLabelIsUserFunction = isUserFunction;
-    }
-
-    clearPrevLabel() {
-        this.prevLabel = '';
-        this.prevLabelIsUserFunction = false;
+    exitLabelGroup(): void {
+        this.inLabelGroup = false;
+        this.definingAlias = undefined;
     }
 }

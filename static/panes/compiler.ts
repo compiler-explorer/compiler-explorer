@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
 import _ from 'underscore';
@@ -37,6 +36,7 @@ import {
     CompilationResult,
     FiledataPair,
     GccDumpFlags,
+    type UpstreamOutput,
 } from '../../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../../types/compilation/compiler-overrides.interfaces.js';
 import {OptPipelineBackendOptions} from '../../types/compilation/opt-pipeline-output.interfaces.js';
@@ -59,6 +59,7 @@ import {
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
+import {SizedLruCache} from '../lru-cache.js';
 import * as monacoConfig from '../monaco-config.js';
 import {findOpcode} from '../opcode-at-position.js';
 import {LanguageLibs} from '../options.interfaces.js';
@@ -113,7 +114,7 @@ type CachedOpcode = {
     found: boolean;
     data: AssemblyInstructionInfo | string;
 };
-const OpcodeCache = new LRUCache<string, CachedOpcode>({
+const OpcodeCache = new SizedLruCache<string, CachedOpcode>({
     maxSize: 64 * 1024,
     sizeCalculation: n => JSON.stringify(n).length,
 });
@@ -144,6 +145,8 @@ type LinkedCode = {
 };
 
 type Decorations = Record<string, monaco.editor.IModelDeltaDecoration[]>;
+
+type PopularArguments = Record<string, {description: string}>;
 
 type Assembly = {
     labels?: any[];
@@ -264,6 +267,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private lineHasLinkedSourceCtxKey: monaco.editor.IContextKey<boolean>;
 
     private flagsViewOpen: boolean;
+    private lastPopularArguments?: {compilerId: string; options: string; args: PopularArguments};
     private cfgViewOpenCount: number;
     private irCfgViewOpenCount: number;
     private wantOptInfo?: boolean;
@@ -609,6 +613,9 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.addNewPaneButton(this.handoffButton, createDerivedEditor);
         this.addOnOutputButton(this.domRoot.find('.compile-output'), Components.getCompiler);
         this.addOnOutputButton(this.domRoot.find('.execute-output'), Components.getExecutor);
+        this.addNewPaneButton(this.domRoot.find('.analyse-output'), () =>
+            Components.getCompiler(this.openOutputEditor('analysis', 'displayed'), 'analysis'),
+        );
 
         this.initToolButtons();
 
@@ -1071,7 +1078,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
                 if (bypassCache) request.bypassCache = BypassCache.Compilation;
                 // Read with the upstream's request, not before the expansion: either may change meanwhile.
                 const upstreamError = sourceEditor?.getUpstreamError();
-                sourceEditor?.useUpstream(request, this.compiler);
+                sourceEditor?.useUpstream(request);
                 if (!this.compiler) {
                     this.answerNow(request, this.errorResult('<Please select a compiler>'));
                 } else if (upstreamError) {
@@ -1518,20 +1525,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     postCompilationResult(request: any, result: any): void {
-        if (result.popularArguments) {
-            this.handlePopularArgumentsResult(result.popularArguments);
-        } else if (this.compiler) {
-            this.compilerService
-                .requestPopularArguments(this.compiler.id, request.options.userArguments)
-                .then((result: any) => {
-                    if (result?.result) {
-                        this.handlePopularArgumentsResult(result.result);
-                    }
-                })
-                .catch(error => {
-                    // Log the error but don't show to user - popular arguments are optional
-                    console.warn('Failed to fetch popular arguments:', error);
-                });
+        if (this.compiler) {
+            this.updatePopularArguments(this.compiler.id, request.options.userArguments, result.popularArguments);
         }
 
         this.updateButtons();
@@ -1591,11 +1586,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     /** The id of the editor that shows this compiler's output, which opens behind this pane if it isn't open. */
-    private openOutputEditor(lang: string): number {
-        const open = this.hub.derivedEditorId(this.id);
+    private openOutputEditor(lang: string, output: UpstreamOutput = 'handoff'): number {
+        const open = this.hub.derivedEditorId(this.id, output);
         if (open !== undefined) return open;
         const id = this.hub.nextEditorId();
-        const editor = Components.getDerivedEditor(this.id, lang);
+        const editor = Components.getDerivedEditor(this.id, lang, output);
         const stack = this.container.parent.parent;
         stack.addChild({...editor, componentState: {...editor.componentState, id}});
         stack.setActiveContentItem(this.container.parent);
@@ -1673,17 +1668,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.optionsField.prop('placeholder', this.initialOptionsFieldPlacehoder);
             this.flagsButton?.prop('disabled', this.flagsViewOpen);
 
-            this.compilerService
-                .requestPopularArguments(this.compiler?.id ?? '', compilerFlags)
-                .then((result: any) => {
-                    if (result?.result) {
-                        this.handlePopularArgumentsResult(result.result);
-                    }
-                })
-                .catch(error => {
-                    // Log the error but don't show to user - popular arguments are optional
-                    console.warn('Failed to fetch popular arguments:', error);
-                });
+            this.updatePopularArguments(this.compiler?.id ?? '', compilerFlags);
 
             this.updateState();
         }
@@ -2251,6 +2236,11 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
         this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
         this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
+        // Our server takes the asm from the same request, which it can't for another environment's compiler or a project
+        // build.
+        this.domRoot
+            .find('.analyse-output')
+            .toggle(!this.compiler.remote && !this.sourceTreeId && 'analysis' in languagesService.getLanguagesOrFail());
         this.benchmarkButton.toggle(
             !!this.compiler.supportsExecute &&
                 !!languagesService.getLanguagesOrFail()[this.compiler.lang as LanguageKey]?.supportsBenchmark,
@@ -2287,7 +2277,32 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return determineAssemblySyntax(this.compiler?.supportsIntel, this.filters.isSet('intel'));
     }
 
-    handlePopularArgumentsResult(result: Record<string, {description: string}> | null): void {
+    updatePopularArguments(compilerId: string, options: string, fromResult?: PopularArguments): void {
+        if (fromResult) {
+            this.lastPopularArguments = {compilerId, options, args: fromResult};
+            this.handlePopularArgumentsResult(fromResult);
+            return;
+        }
+        const known = this.lastPopularArguments;
+        if (known && known.compilerId === compilerId && known.options === options) {
+            this.handlePopularArgumentsResult(known.args);
+            return;
+        }
+        this.compilerService
+            .requestPopularArguments(compilerId, options)
+            .then((result: any) => {
+                if (result?.result) {
+                    this.lastPopularArguments = {compilerId, options, args: result.result};
+                    this.handlePopularArgumentsResult(result.result);
+                }
+            })
+            .catch(error => {
+                // Log the error but don't show to user - popular arguments are optional
+                console.warn('Failed to fetch popular arguments:', error);
+            });
+    }
+
+    handlePopularArgumentsResult(result: PopularArguments | null): void {
         const popularArgumentsMenu = $(this.domRoot.find('div.populararguments div.dropdown-menu'));
 
         while (popularArgumentsMenu.children().length > 1) {

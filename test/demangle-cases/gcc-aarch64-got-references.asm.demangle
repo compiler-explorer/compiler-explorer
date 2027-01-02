@@ -1,0 +1,43 @@
+	.arch armv8-a
+	.file	"ext.cpp"
+	.text
+	.align	2
+	.global	run(ns::Base*, int)
+	.type	run(ns::Base*, int), %function
+run(ns::Base*, int):
+.LFB0:
+	.cfi_startproc
+	stp	x29, x30, [sp, -16]!
+	.cfi_def_cfa_offset 16
+	.cfi_offset 29, -16
+	.cfi_offset 30, -8
+	mov	x29, sp
+	adrp	x3, :got:ns::counter;ldr	x3, [x3, :got_lo12:ns::counter]
+	ldr	w2, [x3]
+	add	w2, w2, w1
+	str	w2, [x3]
+	ldr	x2, [x0]
+	ldr	x2, [x2]
+	blr	x2
+	bl	ns::bump(int)
+	ldp	x29, x30, [sp], 16
+	.cfi_restore 30
+	.cfi_restore 29
+	.cfi_def_cfa_offset 0
+	ret
+	.cfi_endproc
+.LFE0:
+	.size	run(ns::Base*, int), .-run(ns::Base*, int)
+	.align	2
+	.global	addr()
+	.type	addr(), %function
+addr():
+.LFB1:
+	.cfi_startproc
+	adrp	x0, :got:ns::counter;ldr	x0, [x0, :got_lo12:ns::counter]
+	ret
+	.cfi_endproc
+.LFE1:
+	.size	addr(), .-addr()
+	.ident	"GCC: (GNU) 14.4.0"
+	.section	.note.GNU-stack,"",@progbits

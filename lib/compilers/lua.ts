@@ -26,13 +26,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import type {AsmResultSource, ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
-import type {
-    CacheKey,
-    CompilationResult,
-    ExecutionOptionsWithEnv,
-} from '../../types/compilation/compilation.interfaces.js';
+import type {CompilationResult, ExecutionOptionsWithEnv} from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
-import type {ExecutableExecutionOptions} from '../../types/execution/execution.interfaces.js';
 import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
@@ -102,22 +97,8 @@ export class LuaCompiler extends BaseCompiler {
         };
     }
 
-    override async handleInterpreting(
-        key: CacheKey,
-        executeParameters: ExecutableExecutionOptions,
-    ): Promise<CompilationResult> {
-        if (!this.interpreterExe) {
-            return super.handleInterpreting(key, executeParameters);
-        }
-        // `compiler.exe` points at luac for compilation; swap it to the lua
-        // interpreter for the duration of the script run.
-        const originalExe = this.compiler.exe;
-        this.compiler.exe = this.interpreterExe;
-        try {
-            return await super.handleInterpreting(key, executeParameters);
-        } finally {
-            this.compiler.exe = originalExe;
-        }
+    protected override getInterpreterExe(): string {
+        return this.interpreterExe || super.getInterpreterExe();
     }
 
     override async processAsm(result: {asm: string}) {

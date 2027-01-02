@@ -388,6 +388,8 @@ export class LocalExecutionEnvironment implements IExecutionEnvironment {
         const processed = this.processUserExecutableExecutionResult(execResult, Array.from(lineParseOptions.values()));
         if (runWithGoogleBenchmark) await addGoogleBenchmarkResults(processed, homeDir);
         if (perf) {
+            // perf stops a run whose recording gets too big, and when that happens depends on how fast this host is.
+            if (execResult.code !== 0) processed.okToCache = false;
             await Promise.all([
                 addPerfAnnotation(processed, executable, homeDir, perf, annotateTimeoutMs),
                 addPerfCounters(processed, homeDir, perf, annotateTimeoutMs),
