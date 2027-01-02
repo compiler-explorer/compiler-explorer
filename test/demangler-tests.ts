@@ -34,6 +34,7 @@ import {CFG, generateStructure} from '../lib/cfg/cfg.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {CppDemangler, LLVMWin32Demangler, Win32Demangler} from '../lib/demangler/index.js';
 import {LLVMIRDemangler} from '../lib/demangler/llvm.js';
+import {NVHPCDemangler} from '../lib/demangler/nvhpc.js';
 import {PrefixTree} from '../lib/demangler/prefix-tree.js';
 import * as exec from '../lib/exec.js';
 import * as properties from '../lib/properties.js';
@@ -847,6 +848,30 @@ describe('LLVM IR demangler with Windows demanglers', () => {
             'define linkonce_odr dso_local noundef ptr @"S::S(void)"(ptr noundef nonnull returned align 8 dereferenceable(8) %0) unnamed_addr comdat align 2 {',
             '  store ptr @"const S::`vftable\'", ptr %3, align 8',
         ]);
+    });
+});
+
+describe('NVHPC demangler', () => {
+    it.each([
+        ['assembly', ['_Z3runi: # @_Z3runi', '  callq _Z3exti', '_ZN1a5valueE:']],
+        [
+            'LLVM IR',
+            [
+                'define signext i32 @_Z3runi(i32 signext %x.arg) {',
+                '  call i32 @_Z3exti(i32 1)',
+                '@_ZN1a5valueE = global i32 1',
+            ],
+        ],
+    ])('demangles the names in %s', async (_kind, lines) => {
+        const names = {_Z3runi: 'run(int)', _Z3exti: 'ext(int)', _ZN1a5valueE: 'a::value'};
+        const demangle = (text: string) => text.replaceAll(/_Z\w+/g, name => names[name]);
+        const compiler = new DummyCompiler();
+        vi.spyOn(compiler, 'exec').mockImplementation(
+            async (_exe, _args, options) => ({code: 0, stdout: demangle(options.input), stderr: ''}) as any,
+        );
+        const demangler = new NVHPCDemangler('demangler', compiler);
+        const output = await demangler.process({asm: lines.map(text => ({text}))});
+        expect(output.asm.map(line => line.text)).toEqual(lines.map(demangle));
     });
 });
 
