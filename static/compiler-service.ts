@@ -168,13 +168,17 @@ export class CompilerService {
     public async getGroupsInUse(langId: string): Promise<{value: string; label: string}[]> {
         const compilers = (await this.getCompilersForLang(langId)) ?? {};
         return _.uniq(Object.values(compilers), false, compiler => compiler.group)
-            .map(compiler => {
-                return {value: compiler.group, label: compiler.groupName || compiler.group};
-            })
-            .sort((a, b) =>
-                a.label.localeCompare(b.label, undefined /* Ignore language */, {
-                    sensitivity: 'base',
-                }),
+            .map(compiler => ({
+                value: compiler.group,
+                label: compiler.groupName || compiler.group,
+                order: compiler.groupOrder ?? 0,
+            }))
+            .sort(
+                (a, b) =>
+                    a.order - b.order ||
+                    a.label.localeCompare(b.label, undefined /* Ignore language */, {
+                        sensitivity: 'base',
+                    }),
             );
     }
 

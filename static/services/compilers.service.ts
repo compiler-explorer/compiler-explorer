@@ -53,6 +53,7 @@ export class CompilersService {
         'lang',
         'group',
         'groupName',
+        'groupOrder',
         'options',
         'tools',
         'libsArr',
