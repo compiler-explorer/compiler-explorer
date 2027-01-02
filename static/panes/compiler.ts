@@ -164,7 +164,7 @@ type Assembly = {
 
 const COMPILING_PLACEHOLDER = '<Compiling...>';
 
-/** The buttons of the Output and Filter menus, by the names in views/options-output.pug and views/options-filters.pug. */
+/** The Output and Filter menu buttons, as named in views/options-output.pug and views/options-filters.pug. */
 const filterNames = [
     'binaryObject',
     'binary',
