@@ -104,7 +104,7 @@ export class SwayCompiler extends BaseCompiler {
             asm: result.irOutput?.asm || [],
             timedOut: result.timedOut,
             execTime: result.execTime,
-            okToCache: true,
+            okToCache: result.okToCache,
             inputFilename: result.inputFilename,
             dirPath: result.dirPath,
         };
@@ -146,6 +146,8 @@ export class SwayCompiler extends BaseCompiler {
             customCwd: projectDir,
         });
 
+        let okToCache = buildResult.okToCache;
+
         // If build succeeded, parse the bytecode
         let asm: ResultLine[] = [];
         if (buildResult.code === 0) {
@@ -156,6 +158,7 @@ export class SwayCompiler extends BaseCompiler {
                     ...execOptions,
                     customCwd: projectDir,
                 });
+                okToCache &&= asmResult.okToCache && asmResult.code === 0;
                 const lines = splitLines(asmResult.stdout);
                 const startIndex = lines.findIndex(line => line.includes(';; ASM: Virtual abstract program'));
                 const endIndex = lines.findIndex(line => line.includes('[1;32mFinished'));
@@ -172,6 +175,7 @@ export class SwayCompiler extends BaseCompiler {
                     ...execOptions,
                     customCwd: projectDir,
                 });
+                okToCache &&= parseResult.okToCache && parseResult.code === 0;
                 const symbols: SymbolMap | undefined = await utils.tryReadJsonFile(symbolsPath);
 
                 // Map the bytecode lines
@@ -207,6 +211,7 @@ export class SwayCompiler extends BaseCompiler {
                 ...execOptions,
                 customCwd: projectDir,
             });
+            okToCache &&= irResult.okToCache && irResult.code === 0;
             const lastIrMarkerIndex = irResult.stdout.lastIndexOf('// IR: Final');
             if (lastIrMarkerIndex >= 0) {
                 const relevantIr =
@@ -230,7 +235,7 @@ export class SwayCompiler extends BaseCompiler {
             asm,
             inputFilename,
             execTime: buildResult.execTime,
-            okToCache: true,
+            okToCache,
             irOutput:
                 irLines.length > 0
                     ? {
