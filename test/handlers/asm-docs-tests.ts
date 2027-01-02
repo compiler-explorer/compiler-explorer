@@ -171,6 +171,7 @@ const TEST_MATRIX: Record<PropertyKey, [string, string, string, string][]> = {
             '<b>ADDI</b> rd, rs1, imm12',
             'https://five-embeddev.github.io/riscv-docs-html//riscv-user-isa-manual/Priv-v1.12/rv32.html',
         ],
+        ['neg', 'sub rd, x0, rs', '<b>ISA</b>: rv32(pseudo)', 'https://five-embeddev.github.io/riscv-docs-html/'],
         ['SGT', 'Psuedo Instruction.', '<b>SGT</b> rd, rs, rt', 'https://five-embeddev.github.io/riscv-docs-html/'],
         [
             'CZERO.EQZ',
@@ -180,6 +181,7 @@ const TEST_MATRIX: Record<PropertyKey, [string, string, string, string][]> = {
         ],
     ],
     riscv64: [
+        ['neg', 'sub rd, x0, rs', '<b>ISA</b>: rv32(pseudo)', 'https://five-embeddev.github.io/riscv-docs-html/'],
         ['SGT', 'Psuedo Instruction.', '<b>SGT</b> rd, rs, rt', 'https://five-embeddev.github.io/riscv-docs-html/'],
         ['VANDN.VV', '(ISA: Zvbb)', '<b>VANDN.VV</b> vd, vs2, vs1, vm', 'https://instructionsets.com/risc-v/vandn_vv/'],
         [

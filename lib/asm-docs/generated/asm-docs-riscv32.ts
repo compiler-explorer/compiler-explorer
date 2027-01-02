@@ -2143,9 +2143,9 @@ export function getAsmOpcode(opcode: string | undefined): AssemblyInstructionInf
 
         case "NEG":
             return {
-                "html": "<div><span class=\"opcode\"><b>NEG</b> rd, rs</span><br><div>The sign-injection instructions provide floating-point MV, ABS, and <b>NEG</b>, as well as supporting a few other operations, including the IEEE copySign operation and sign manipulation in transcendental math function libraries. Although MV, ABS, and <b>NEG</b> only need a single register operand, whereas FSGNJ instructions need two, it is unlikely most microarchitectures would add optimizations to benefit from the reduced number of register reads for these relatively infrequent instructions. Even in this case, a microarchitecture can simply detect when both source registers are the same for FSGNJ instructions and only read a single copy.</div><br><div><b>Equivalent ASM:</b><pre>sub rd, x0, rs</pre></div><br><div><b>ISA</b>: f(pseudo)</div></div>",
-                "tooltip": "The sign-injection instructions provide floating-point MV, ABS, and NEG, as well as supporting a few other operations, including the IEEE copySign operation and sign manipulation in transcendental math function libraries. Although MV, ABS, and NEG only need a single register operand, whereas FSGNJ instructions need two, it is unlikely most microarchitectures would add optimizations to benefit from the reduced number of register reads for these relatively infrequent instructions. Even in this case, a microarchitecture can simply detect when both source registers are the same for FSGNJ instructions and only read a single copy.\n\nEquivalent ASM:\n\nsub rd, x0, rs\n\n(ISA: f(pseudo))",
-                "url": "https://five-embeddev.github.io/riscv-docs-html//riscv-user-isa-manual/Priv-v1.12/f.html#single-precision-floating-point-conversion-and-move-instructions"
+                "html": "<div><span class=\"opcode\"><b>NEG</b> rd, rs</span><br><div><b>Equivalent ASM:</b><pre>sub rd, x0, rs</pre></div><br><div><b>ISA</b>: rv32(pseudo)</div></div>",
+                "tooltip": "Psuedo Instruction.\n\nEquivalent ASM:\n\nsub rd, x0, rs\n\n",
+                "url": "https://five-embeddev.github.io/riscv-docs-html/"
             };
 
         case "NOP":

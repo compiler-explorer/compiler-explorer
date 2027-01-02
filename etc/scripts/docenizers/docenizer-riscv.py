@@ -66,11 +66,31 @@ class operation:
         tool_opcode_args = opcode + " " + ', '.join(yaml_record['opcode_args']) + "\n"
         html_opcode_args = f"<span class=\"opcode\"><b>{opcode}</b> {', '.join(yaml_record['opcode_args'])}</span>"
 
+        # Upstream opcodes.yaml matches pseudoinstructions to manual text by keyword, which can attach
+        # a section from an unrelated ISA extension (e.g. NEG expands to integer SUB, yet opcodes.yaml
+        # assigns it main_desc='f' from the floating-point FSGNJ sign-injection paragraph). Discard
+        # a pseudoinstruction's scraped description when its ISA disagrees with all of its base opcodes.
+        opcodes = yaml_data.get('opcodes', {})
+        base_descs = {
+            opcodes[base.lower()]['main_desc']
+            for base in self.base_opcodes
+            if base.lower() in opcodes and 'main_desc' in opcodes[base.lower()]
+        }
+        mismatched_pseudo_desc = (
+            yaml_record['opcode_group'] == 'psuedo'
+            and 'main_desc' in yaml_record
+            and bool(base_descs)
+            and yaml_record['main_desc'] not in base_descs
+        )
+
         # What ISA does this opcode belong to?
         # Is it a psuedo opcode?
         group=""
 
-        if 'main_desc' in yaml_record:
+        if mismatched_pseudo_desc:
+            if len(base_descs) == 1:
+                group += next(iter(base_descs))
+        elif 'main_desc' in yaml_record:
             group += yaml_record['main_desc']
         if 'psuedo' == yaml_record['opcode_group']:
             group += "(pseudo)" 
@@ -85,7 +105,7 @@ class operation:
             html_code += "</pre></div>"
             text_code += "Equivalent ASM:\n\n" + "\n".join(yaml_record['psuedo_to_base'])
         
-        if 'main_url_base' in yaml_record:
+        if 'main_url_base' in yaml_record and not mismatched_pseudo_desc:
             main_url_base = yaml_record['main_url_base']
             main_desc = yaml_record['main_desc']
             main_id = yaml_record['main_id']

@@ -52,4 +52,36 @@ describe('RISC-V asm docs', () => {
     it.each(['C.JAL', 'AES32ESI', 'ZIP', 'RDCYCLEH'])('should document the RV32-only %s for RV32', opcode => {
         expect(riscv32.getInstructionInformation(opcode)).not.toBeNull();
     });
+
+    it.each([
+        ['RV32', riscv32],
+        ['RV64', riscv64],
+    ])('should document NEG as a base integer pseudoinstruction on %s (#7875)', (_name, provider) => {
+        const info = provider.getInstructionInformation('NEG');
+        expect(info).not.toBeNull();
+        expect(info?.html).toContain('<b>NEG</b> rd, rs');
+        expect(info?.html).toContain('<pre>sub rd, x0, rs</pre>');
+        expect(info?.html).toContain('<b>ISA</b>: rv32(pseudo)');
+        expect(info?.html).not.toContain('floating-point');
+        expect(info?.html).not.toContain('FSGNJ');
+        expect(info?.html).not.toContain('f(pseudo)');
+        expect(info?.tooltip).toContain('sub rd, x0, rs');
+        expect(info?.tooltip).not.toContain('floating-point');
+        expect(info?.tooltip).not.toContain('FSGNJ');
+        expect(info?.tooltip).not.toContain('f(pseudo)');
+        expect(info?.url).not.toContain('/f.html');
+    });
+
+    it.each([
+        ['RV32', riscv32],
+        ['RV64', riscv64],
+    ])('should keep floating-point negation pseudoinstructions in the F/D ISAs on %s', (_name, provider) => {
+        const fnegS = provider.getInstructionInformation('FNEG.S');
+        expect(fnegS?.html).toContain('<b>ISA</b>: f(pseudo)');
+        expect(fnegS?.html).toContain('<pre>fsgnjn.s rd, rs, rs</pre>');
+
+        const fnegD = provider.getInstructionInformation('FNEG.D');
+        expect(fnegD?.html).toContain('<b>ISA</b>: d(pseudo)');
+        expect(fnegD?.html).toContain('<pre>fsgnjn.d rd, rs, rs</pre>');
+    });
 });
