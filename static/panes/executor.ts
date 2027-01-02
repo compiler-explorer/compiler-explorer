@@ -39,7 +39,13 @@ import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {Filter as AnsiToHtml} from '../ansi-to-html.js';
 import {ArtifactHandler} from '../artifact-handler.js';
 import * as BootstrapUtils from '../bootstrap-utils.js';
-import {describeRequestStatus, executionStatusWording, RequestProgress, StatusWording} from '../compiler-service.js';
+import {
+    describeRequestStatus,
+    executionStatusWording,
+    PendingJob,
+    RequestProgress,
+    StatusWording,
+} from '../compiler-service.js';
 import {ICompilerShared} from '../compiler-shared.interfaces.js';
 import {CompilerShared} from '../compiler-shared.js';
 import {SourceAndFiles} from '../download-service.js';
@@ -91,6 +97,8 @@ export class Executor extends Pane<ExecutorState> {
     private nextRequest: CompilationRequest | null;
     // The request in flight. A response to any other request is no longer wanted.
     private pendingRequest?: CompilationRequest;
+    private pendingJob?: PendingJob;
+    private pendingBuildJob?: PendingJob;
     private nextBuildRequest: {buildSystem: BuildSystemId; request: CompilationRequest} | null;
     protected options: string;
     private lastResult: CompilationResult | null;
@@ -476,8 +484,9 @@ export class Executor extends Pane<ExecutorState> {
     }
 
     // A request whose response is no longer wanted can still be waiting, so it says whether it's still ours.
-    private requestProgress(isCurrent = () => true): RequestProgress {
+    private requestProgress(job: PendingJob, isCurrent = () => true): RequestProgress {
         return {
+            onJob: cancel => job.started(cancel),
             onStatus: status => {
                 if (!isCurrent()) return;
                 const description = describeRequestStatus(status, this.statusWording());
@@ -491,8 +500,9 @@ export class Executor extends Pane<ExecutorState> {
 
         if (this.pendingBuildRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
-            // previous request completes.
+            // previous request completes or is cancelled.
             this.nextBuildRequest = {buildSystem, request};
+            this.pendingBuildJob?.supersede();
             return;
         }
         if (this.compiler) {
@@ -501,8 +511,14 @@ export class Executor extends Pane<ExecutorState> {
         this.pendingBuildRequestSentAt = Date.now();
         // After a short delay, give the user some indication that we're working on their
         // compilation.
+        const job = new PendingJob(() => {
+            if (this.pendingBuildJob !== job) return;
+            this.pendingBuildRequestSentAt = 0;
+            this.doNextBuildRequest();
+        });
+        this.pendingBuildJob = job;
         this.hub.compilerService
-            .submitBuild(buildSystem, request, this.requestProgress())
+            .submitBuild(buildSystem, request, this.requestProgress(job))
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);
             })
@@ -527,6 +543,7 @@ export class Executor extends Pane<ExecutorState> {
         this.pendingRequest = undefined;
         this.pendingRequestSentAt = 0;
         this.nextRequest = null;
+        this.pendingJob?.supersede();
         this.onCompileResponse(request, result, false);
     }
 
@@ -539,8 +556,9 @@ export class Executor extends Pane<ExecutorState> {
 
         if (this.pendingRequestSentAt) {
             // If we have a request pending, then just store this request to do once the
-            // previous request completes.
+            // previous request completes or is cancelled.
             this.nextRequest = request;
+            this.pendingJob?.supersede();
             return;
         }
         if (this.compiler) {
@@ -548,10 +566,17 @@ export class Executor extends Pane<ExecutorState> {
         }
         this.pendingRequestSentAt = Date.now();
         this.pendingRequest = request;
+        const job = new PendingJob(() => {
+            if (request !== this.pendingRequest) return;
+            this.pendingRequest = undefined;
+            this.pendingRequestSentAt = 0;
+            this.doNextCompileRequest();
+        });
+        this.pendingJob = job;
         this.hub.compilerService
             .submit(
                 request,
-                this.requestProgress(() => request === this.pendingRequest),
+                this.requestProgress(job, () => request === this.pendingRequest),
             )
             .then((x: any) => {
                 onCompilerResponse(request, x.result, x.localCacheHit);

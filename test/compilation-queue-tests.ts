@@ -24,8 +24,9 @@
 
 import PromClient from '@prometheus-io/client';
 import {TimeoutError} from 'p-queue';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 
+import {withCancelSignal} from '../lib/cancellation.js';
 import {CompilationQueue} from '../lib/compilation-queue.js';
 import {SlotPool} from '../lib/slot-pool.js';
 
@@ -48,6 +49,21 @@ describe('CompilationQueue', () => {
             return queue.enqueue(async () => 42);
         });
         expect(result).toEqual(42);
+    });
+
+    it('drops a job cancelled before it starts', async () => {
+        const queue = new CompilationQueue(1, 1000, 1000);
+        let release: () => void = () => {};
+        const running = queue.enqueue(() => new Promise<void>(resolve => (release = resolve)));
+        const controller = new AbortController();
+        const job = vi.fn(async () => 42);
+        const cancelled = withCancelSignal(controller.signal, () => queue.enqueue(job));
+        controller.abort();
+        release();
+        await running;
+        await expect(cancelled).rejects.toBe(controller.signal.reason);
+        expect(job).not.toHaveBeenCalled();
+        await expect(queue.enqueue(async () => 'still works')).resolves.toEqual('still works');
     });
 
     it('times out a job that never settles, freeing the queue', async () => {

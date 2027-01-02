@@ -145,6 +145,7 @@ export class ApiHandler {
         this.handle //
             .route('/job/:jobId')
             .get(compileHandler.handleJob.bind(compileHandler))
+            .delete(compileHandler.handleJob.bind(compileHandler))
             .all(methodNotAllowed);
 
         if (this.compilationEnvironment.ceProps('localexecutionEndpoint', false)) {

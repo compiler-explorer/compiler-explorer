@@ -26,12 +26,14 @@ import express from 'express';
 import request from 'supertest';
 import {describe, expect, it} from 'vitest';
 
+import {currentCancelSignal} from '../../lib/cancellation.js';
 import {AsyncJobs, asyncWaitSecs, RenderedResponse} from '../../lib/handlers/async-jobs.js';
 
 function appFor(jobs: AsyncJobs, work: () => Promise<RenderedResponse>) {
     const api = express.Router();
-    api.post('/compile', (req, res, next) => jobs.respond(req, res, next, work()));
+    api.post('/compile', (req, res, next) => jobs.respond(req, res, next, work));
     api.get('/job/:jobId', jobs.handleGet.bind(jobs));
+    api.delete('/job/:jobId', jobs.handleDelete.bind(jobs));
     const app = express();
     app.use('/api', api);
     return app;
@@ -118,5 +120,30 @@ describe('Async jobs', () => {
         await new Promise(r => setTimeout(r, 50));
         await request(app).get(accepted.headers.location).expect(404);
         await request(app).get('/api/job/not-a-job').expect(404);
+    });
+
+    it('cancels a job, telling its work and forgetting it', async () => {
+        const work = deferred();
+        let signal: AbortSignal | undefined;
+        const app = appFor(new AsyncJobs(true, 0, 1000), () => {
+            signal = currentCancelSignal();
+            return work.promise;
+        });
+        const accepted = await request(app).post('/api/compile').set('Prefer', 'respond-async').expect(202);
+        expect(signal?.aborted).toBe(false);
+        await request(app).delete(accepted.headers.location).expect(204);
+        expect(signal?.aborted).toBe(true);
+        await request(app).get(accepted.headers.location).expect(404);
+        await request(app).delete(accepted.headers.location).expect(404);
+
+        // What the work comes to after that is nobody's.
+        work.resolve(done);
+        await work.promise;
+        await request(app).get(accepted.headers.location).expect(404);
+    });
+
+    it('404s cancelling an unknown job', async () => {
+        const app = appFor(new AsyncJobs(true, 0, 1000), () => Promise.resolve(done));
+        await request(app).delete('/api/job/not-a-job').expect(404);
     });
 });
