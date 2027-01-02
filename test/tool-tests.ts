@@ -42,7 +42,9 @@ import {BrontoRefactorTool} from '../lib/tooling/bronto-refactor-tool.js';
 import {ClangFormatTool} from '../lib/tooling/clang-format-tool.js';
 import {ClangQueryTool} from '../lib/tooling/clang-query-tool.js';
 import {ClangTidyTool} from '../lib/tooling/clang-tidy-tool.js';
+import {ClippyTool} from '../lib/tooling/clippy-tool.js';
 import {CompilerDropinTool} from '../lib/tooling/compiler-dropin-tool.js';
+import {LLVMCovTool} from '../lib/tooling/llvm-cov-tool.js';
 import {PvsStudioTool} from '../lib/tooling/pvs-studio-tool.js';
 import {SonarTool} from '../lib/tooling/sonar-tool.js';
 import {CompilationInfo} from '../types/compilation/compilation.interfaces.js';
@@ -725,5 +727,57 @@ describe('SonarTool keeps overlapping requests apart', () => {
         const later = await tool.runTool(info as unknown as CompilationInfo, '/tmp/b/example.cpp');
 
         expect(later.artifact).toBeUndefined();
+    });
+});
+
+describe('Single-file tools return an error result when run without inputFilepath', () => {
+    const env = {
+        ceProps: () => undefined,
+        compilerProps: (_key: string, defaultValue: unknown) => defaultValue,
+    } as unknown as ToolEnv;
+    const compilationInfo = {
+        code: 0,
+        compiler: {exe: '/opt/compiler-explorer/clang-trunk/bin/clang++', options: '', group: 'clang', lang: 'c++'},
+        libraries: [],
+        options: [],
+    } as unknown as CompilationInfo;
+
+    it('ClippyTool returns an error ToolResult instead of throwing', async () => {
+        const tool = new ClippyTool(
+            {id: 'clippy', name: 'Clippy', exe: '/bin/clippy', options: []} as unknown as ToolInfo,
+            env,
+        );
+        const result = await tool.runTool(compilationInfo, undefined, []);
+
+        expect(result.code).toBe(-1);
+        expect(result.stderr[0].text).toContain('cannot be used on a project');
+    });
+
+    it('PvsStudioTool returns an error ToolResult instead of throwing', async () => {
+        const tool = new PvsStudioTool(
+            {
+                id: 'pvsstudio',
+                name: 'PVS-Studio',
+                exe: '/opt/pvs/bin/pvs-studio-analyzer',
+                compilerLanguage: 'c++',
+                options: [],
+            } as unknown as ToolInfo,
+            env,
+        );
+        const result = await tool.runTool(compilationInfo, undefined, []);
+
+        expect(result.code).toBe(-1);
+        expect(result.stderr[0].text).toContain('cannot be used on a project');
+    });
+
+    it('LLVMCovTool returns an error ToolResult instead of throwing', async () => {
+        const tool = new LLVMCovTool(
+            {id: 'llvm-cov', name: 'llvm-cov', exe: '/bin/llvm-cov', options: []} as unknown as ToolInfo,
+            env,
+        );
+        const result = await tool.runTool(compilationInfo, undefined, []);
+
+        expect(result.code).toBe(-1);
+        expect(result.stderr[0].text).toContain('cannot be used on a project');
     });
 });

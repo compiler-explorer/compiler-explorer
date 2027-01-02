@@ -26,7 +26,6 @@ import path from 'node:path';
 
 import {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import {ToolInfo} from '../../types/tool.interfaces.js';
-import {assert} from '../assert.js';
 import * as exec from '../exec.js';
 import {logger} from '../logger.js';
 import {OptionsHandlerLibrary} from '../options-handler.js';
@@ -58,7 +57,9 @@ export class PvsStudioTool extends BaseTool {
             return this.createErrorResponse('Unable to start analysis due to compilation error.');
         }
 
-        assert(inputFilepath);
+        if (!inputFilepath) {
+            return this.createErrorResponse('This tool cannot be used on a project without a single source file');
+        }
 
         const sourceDir = path.dirname(inputFilepath);
 
