@@ -31,7 +31,7 @@ import type {CompileHandler} from '../../lib/handlers/compile.js';
 import {setupMcpEndpoint} from '../../lib/mcp/index.js';
 import {registerAsmDocsTool} from '../../lib/mcp/tools/asm-docs.js';
 import {registerBuildProjectTool} from '../../lib/mcp/tools/build-project.js';
-import {registerCompileTool} from '../../lib/mcp/tools/compile.js';
+import {filesSchema, registerCompileTool} from '../../lib/mcp/tools/compile.js';
 import {registerCompilersTool} from '../../lib/mcp/tools/compilers.js';
 import {registerLanguagesTool} from '../../lib/mcp/tools/languages.js';
 import {registerLibrariesTool} from '../../lib/mcp/tools/libraries.js';
@@ -1197,6 +1197,12 @@ describe('MCP compile tool', () => {
             source: 'main: () = {}',
             files: [{filename: 'a.h', contents: 'a'}],
         });
+    });
+
+    it('refuses two files with the same name', () => {
+        const [a, b] = ['a.h', 'b.h'].map(filename => ({filename, contents: ''}));
+        expect(filesSchema.safeParse([a, b]).success).toBe(true);
+        expect(filesSchema.safeParse([a, b, a]).success).toBe(false);
     });
 
     it('puts the other files beside the source', async () => {

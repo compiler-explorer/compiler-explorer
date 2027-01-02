@@ -264,12 +264,14 @@ export const outputCaps = {
         .describe(`Cap each stderr stream — compile and execute separately (default ${DEFAULT_MAX_STDERR_LINES}).`),
 };
 
-export const filesSchema = z.array(
-    z.object({
-        filename: z.string().describe('File name, or a path relative to the project directory (e.g. "src/util.h")'),
-        contents: z.string(),
-    }),
-);
+export const filesSchema = z
+    .array(
+        z.object({
+            filename: z.string().describe('File name, or a path relative to the project directory (e.g. "src/util.h")'),
+            contents: z.string(),
+        }),
+    )
+    .refine(files => new Set(files.map(file => file.filename)).size === files.length, 'Each file needs its own name');
 
 export function toolError(text: string) {
     return {content: [{type: 'text' as const, text}], isError: true};
