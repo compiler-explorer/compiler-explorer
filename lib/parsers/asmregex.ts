@@ -25,7 +25,8 @@
 import {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import * as utils from '../utils.js';
 
-const findQuotes = /(.*?)("(?:[^"\\]|\\.)*")(.*)/;
+const QUOTE_CODE = 34; // "
+const BACKSLASH_CODE = 92; // \
 
 export class AsmRegex {
     protected labelDef: RegExp;
@@ -35,15 +36,42 @@ export class AsmRegex {
     }
 
     static squashHorizontalWhitespace(line: string, atStart: boolean): string {
-        const quotes = line.match(findQuotes);
-        if (quotes) {
-            return (
-                AsmRegex.squashHorizontalWhitespace(quotes[1], atStart) +
-                quotes[2] +
-                AsmRegex.squashHorizontalWhitespace(quotes[3], false)
-            );
+        const parts: string[] = [];
+        let pos = 0;
+        let currentAtStart = atStart;
+
+        while (pos < line.length) {
+            const open = line.indexOf('"', pos);
+            if (open === -1) break;
+
+            let close = -1;
+            let j = open + 1;
+            while (j < line.length) {
+                const ch = line.charCodeAt(j);
+                if (ch === BACKSLASH_CODE) {
+                    j += 2;
+                } else if (ch === QUOTE_CODE) {
+                    close = j;
+                    break;
+                } else {
+                    j++;
+                }
+            }
+            // If no unescaped closing quote exists after `open`, every subsequent `"` is part of an
+            // escaped `\"` pair, so no later position can begin a valid quoted string either.
+            if (close === -1) break;
+
+            parts.push(utils.squashHorizontalWhitespace(line.slice(pos, open), currentAtStart));
+            parts.push(line.slice(open, close + 1));
+            pos = close + 1;
+            currentAtStart = false;
         }
-        return utils.squashHorizontalWhitespace(line, atStart);
+
+        if (parts.length === 0) {
+            return utils.squashHorizontalWhitespace(line, atStart);
+        }
+        parts.push(utils.squashHorizontalWhitespace(line.slice(pos), currentAtStart));
+        return parts.join('');
     }
 
     static filterAsmLine(line: string, filters: ParseFiltersAndOutputOptions): string {

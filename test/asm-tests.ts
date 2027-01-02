@@ -93,6 +93,29 @@ describe('ASM regex base class', () => {
             AsmRegex.filterAsmLine('a   "string    \'yeah', makeFakeParseFiltersAndOutputOptions({trim: true})),
         ).toEqual('a "string \'yeah');
     });
+    it('should preserve whitespace across multiple and escaped quoted strings', () => {
+        const trim = makeFakeParseFiltersAndOutputOptions({trim: true});
+        expect(AsmRegex.filterAsmLine('   "a  b"   ,   "c\\\\"   "d  e"   end', trim)).toEqual(
+            '"a  b" , "c\\\\""d  e" end',
+        );
+        expect(AsmRegex.filterAsmLine('a   "unclosed   \\"', trim)).toEqual('a "unclosed \\"');
+    });
+    it('should handle many quoted strings on one line without overflowing the stack', () => {
+        const trim = makeFakeParseFiltersAndOutputOptions({trim: true});
+        const count = 20_000;
+        const line = '     .ascii   ' + Array.from({length: count}, () => '"a  b"').join(' , ');
+        const expected = '  .ascii ' + Array.from({length: count}, () => '"a  b"').join(' , ');
+        expect(AsmRegex.filterAsmLine(line, trim)).toEqual(expected);
+    });
+    it('should handle many unmatched escaped quotes in linear time', () => {
+        const trim = makeFakeParseFiltersAndOutputOptions({trim: true});
+        const line = '     nop   #   ' + '\\"'.repeat(5_000);
+        const start = performance.now();
+        const result = AsmRegex.filterAsmLine(line, trim);
+        const elapsedMs = performance.now() - start;
+        expect(result).toEqual('  nop # ' + '\\"'.repeat(5_000));
+        expect(elapsedMs).toBeLessThan(1000);
+    });
 });
 
 describe('ASM parser base class', () => {
