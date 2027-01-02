@@ -447,6 +447,7 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         this.eventHub.on('compilerOpen', this.onCompilerOpen, this);
         this.eventHub.on('executorOpen', this.onExecutorOpen, this);
         this.eventHub.on('executorClose', this.onExecutorClose, this);
+        this.eventHub.on('treeClose', this.onTreeClose, this);
         this.eventHub.on('compiling', this.onCompiling, this);
         this.eventHub.on('executeResult', this.onExecuteResponse, this);
         this.eventHub.on('selectLine', this.onSelectLine, this);
@@ -1491,6 +1492,26 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
         }
     }
 
+    private findExecutor(executorId: number): Executor | undefined {
+        const root = this.container.layoutManager.root;
+        return [...root.getComponentsByName('executor'), ...root.getComponentsByName('benchmark')].find(
+            e => e?.id === executorId,
+        );
+    }
+
+    /** Whether the executor builds a tree that includes our file. Such an executor opens without naming an editor. */
+    private isExecutorOfOurTree(executorId: number): boolean {
+        const tree = this.hub.getTreeById(this.findExecutor(executorId)?.treeId ?? -1);
+        return !!tree?.multifileService.isEditorPartOfProject(this.id);
+    }
+
+    /** A tree's executors stay open without it, but nothing then says which file their errors are in. */
+    onTreeClose(treeId: number): void {
+        for (const executorId of Object.keys(this.ourExecutors).map(Number)) {
+            if (this.findExecutor(executorId)?.treeId === treeId) this.onExecutorClose(executorId);
+        }
+    }
+
     override onCompilerClose(compilerId: number): void {
         /*if (this.treeCompilers[treeId]) {
             delete this.treeCompilers[treeId][compilerId];
@@ -1732,7 +1753,9 @@ export class Editor extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Edit
     }
 
     onExecuteResponse(executorId: number, compiler: CompilerInfo, result: CompilationResult): void {
-        if (this.ourExecutors[executorId]) {
+        if (compiler && (this.ourExecutors[executorId] || this.isExecutorOfOurTree(executorId))) {
+            // Listed from now on, so that a later result or executorClose clears the marks even if our file left the tree.
+            this.ourExecutors[executorId] = true;
             this.setDecorationTags(
                 this.collectOutputWidgets(this.executionOutput(executorId, compiler, result)).widgets,
                 'Executor ' + executorId,

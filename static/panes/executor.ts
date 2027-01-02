@@ -244,6 +244,11 @@ export class Executor extends Pane<ExecutorState> {
         return $('#executor').html();
     }
 
+    /** The tree whose files this builds, if it isn't bound to a single editor. */
+    get treeId(): number | null {
+        return this.sourceTreeId;
+    }
+
     compilerIsVisible(compiler: CompilerInfo): boolean {
         return !!(compiler.supportsExecute || compiler.supportsBinary);
     }
