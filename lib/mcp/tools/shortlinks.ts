@@ -28,6 +28,7 @@ import {z} from 'zod';
 
 import {DEFAULT_BENCHMARK_ARGS, DEFAULT_BENCHMARK_LIB} from '../../../shared/benchmark-results.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
+import {ClientStateTree, type ClientStateTreeJson} from '../../clientstate.js';
 import {ClientStateNormalizer} from '../../clientstate-normalizer.js';
 import type {ApiHandler} from '../../handlers/api.js';
 import {logger} from '../../logger.js';
@@ -35,7 +36,9 @@ import type {StorageBase} from '../../storage/base.js';
 import {getSafeHash} from '../../storage/base.js';
 import {extractShortId} from '../../url-utils.js';
 import {normaliseRequestLibraries} from '../library-utils.js';
-import {noBenchmarkSupport} from './compile.js';
+import {mainSourceFilename, projectFromTree, treeFromProject} from '../saved-projects.js';
+import {findManifest, projectSchema} from './build-project.js';
+import {filesSchema, noBenchmarkSupport, toolError} from './compile.js';
 
 // CE shortlinks save the canonical "config" shape used by the web app, where each
 // compiler entry uses {id, options, libs:[{id, ver}]}. The MCP `compile` tool accepts
@@ -54,13 +57,15 @@ type SavedCompiler = {
     libs?: Array<{id?: string; ver?: string}>;
     downstream?: SavedSession[];
 };
-type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; benchmark?: unknown};
+type SavedExecutor = {compiler?: SavedCompiler; arguments?: string; stdin?: string; benchmark?: unknown};
 type SavedSession = {
+    id?: number | null;
     language?: string;
     source?: string;
     compilers?: SavedCompiler[];
     executors?: SavedExecutor[];
     upstreamOutput?: string;
+    conformanceview?: unknown;
 };
 
 function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
@@ -78,6 +83,40 @@ function toCompileReady(savedCompiler: SavedCompiler): CompileReadyCompiler {
     };
 }
 
+function toBenchmarks(executors: SavedExecutor[]) {
+    // Benchmark panes, in the shape compile takes with benchmark: true. A pane saved without arguments opens with the
+    // defaults, so that is what it would run.
+    const benchmarks = executors
+        .filter(e => e.benchmark)
+        .map(e => ({...toCompileReady(e.compiler ?? {}), executeArgs: e.arguments ?? DEFAULT_BENCHMARK_ARGS}));
+    return benchmarks.length > 0 ? {benchmarks} : {};
+}
+
+/** A saved tree as a session for compile, if it has no build system, or as a project for build_project. */
+function fromTree(languages: ApiHandler['languages'], tree: ClientStateTree) {
+    const project = projectFromTree(tree);
+    const language = tree.compilerLanguageId;
+    const panes = {
+        compilers: tree.compilers.map(toCompileReady),
+        ...toBenchmarks(tree.executors),
+    };
+    if (!project.buildSystem) {
+        // A tree pane nobody has put anything in.
+        if (project.files.length === 0) return {};
+        const main = project.files.find(file =>
+            language === 'pascal'
+                ? file.filename.endsWith('.dpr')
+                : file.filename === mainSourceFilename(languages, language),
+        );
+        const files = project.files.filter(file => file !== main);
+        return {session: {language, source: main?.contents, files, ...panes}};
+    }
+    const executors = tree.executors
+        .filter(e => !e.benchmark)
+        .map(e => ({...toCompileReady(e.compiler), executeArgs: e.arguments ?? '', stdin: e.stdin ?? ''}));
+    return {project: {language, ...project, ...panes, ...(executors.length > 0 && {executors})}};
+}
+
 export function registerShortlinkTools(
     server: McpServer,
     storageHandler: StorageBase,
@@ -88,9 +127,16 @@ export function registerShortlinkTools(
     server.tool(
         'generate_short_url',
         'Create a Compiler Explorer short URL for sharing code with compiler settings. With benchmark, the link ' +
-            'opens a Benchmark pane rather than a compiler, to share a benchmark run with the compile tool.',
+            'opens a Benchmark pane rather than a compiler, to share a benchmark run with the compile tool. To share ' +
+            "a project, give it as build_project takes it, with buildSystem and all the project's files and no source.",
         {
-            source: z.string().describe('Source code'),
+            source: z.string().optional().describe('Source code. Needed unless there is a buildSystem.'),
+            files: filesSchema
+                .optional()
+                .describe('With a buildSystem, the whole project. Otherwise other files to put beside the source.'),
+            buildSystem: projectSchema.buildSystem.optional().describe('The build system of a project to share.'),
+            buildSystemArgs: projectSchema.buildSystemArgs,
+            outputFilename: projectSchema.outputFilename,
             language: z.string().describe('Language ID (e.g. "c++", "c", "rust")'),
             compiler: z.string().describe('Compiler ID from list_compilers (e.g. "g161", "clang_trunk")'),
             options: z.string().optional().describe('Compiler flags (e.g. "-O2 -std=c++20")'),
@@ -122,7 +168,34 @@ export function registerShortlinkTools(
             idempotentHint: true,
             openWorldHint: false,
         },
-        async ({source, language, compiler, options, libraries, benchmark, executeArgs}) => {
+        async ({
+            source,
+            files,
+            buildSystem,
+            buildSystemArgs,
+            outputFilename,
+            language,
+            compiler,
+            options,
+            libraries,
+            benchmark,
+            executeArgs,
+        }) => {
+            if (buildSystem) {
+                if (source !== undefined) {
+                    return toolError('With a buildSystem, put every source file in files and leave out source.');
+                }
+                const project = findManifest(buildSystem, language, files ?? []);
+                if (!project.ok) return toolError(project.errorText);
+            } else if (source === undefined) {
+                return toolError('Give either source, or a buildSystem and files.');
+            } else if (buildSystemArgs !== undefined || outputFilename !== undefined) {
+                return toolError('buildSystemArgs and outputFilename need a buildSystem.');
+            } else if (files?.some(file => file.filename === mainSourceFilename(apiHandler.languages, language))) {
+                return toolError(
+                    `${mainSourceFilename(apiHandler.languages, language)} is the source itself: leave it out of files.`,
+                );
+            }
             if (benchmark && !apiHandler.languages[language as LanguageKey]?.supportsBenchmark) {
                 return {content: [{type: 'text', text: noBenchmarkSupport(language)}], isError: true};
             }
@@ -158,11 +231,8 @@ export function registerShortlinkTools(
                     storedLibs.push({id: DEFAULT_BENCHMARK_LIB.name, ver: DEFAULT_BENCHMARK_LIB.ver});
                 }
                 const savedCompiler = {id: compiler, options: options || '', libs: storedLibs};
-                const session = benchmark
+                const panes = benchmark
                     ? {
-                          id: 1,
-                          language,
-                          source,
                           executors: [
                               {
                                   compiler: savedCompiler,
@@ -174,8 +244,22 @@ export function registerShortlinkTools(
                               },
                           ],
                       }
-                    : {id: 1, language, source, compilers: [savedCompiler]};
-                const config = {sessions: [session]};
+                    : {compilers: [savedCompiler]};
+                let config: object;
+                if (files?.length) {
+                    const {languages} = apiHandler;
+                    const main = {filename: mainSourceFilename(languages, language), contents: source ?? ''};
+                    const project = {
+                        buildSystem,
+                        files: buildSystem ? files : [main, ...files],
+                        buildSystemArgs,
+                        outputFilename,
+                    };
+                    const {tree, sessions} = treeFromProject(languages, language, project);
+                    config = {sessions, trees: [{...tree, ...panes}]};
+                } else {
+                    config = {sessions: [{id: 1, language, source, ...panes}]};
+                }
 
                 const {config: configStr, configHash} = getSafeHash(config);
                 const result = await storageHandler.findUniqueSubhash(configHash);
@@ -206,9 +290,10 @@ export function registerShortlinkTools(
         'Retrieve source and compiler config from a CE short URL. Compiler entries are returned in the ' +
             "`compile` tool's shape ({compiler, options, libraries:[{id, version}]}); a compiler whose output other " +
             "compilers compile lists them as its `downstream`, each in the shape of `compile`'s `downstream`. Benchmark " +
-            'panes come back in `benchmarks`, each with its executeArgs, to compile with benchmark: true. Other multi-pane shortlinks ' +
-            '(executors, conformance views, CMake trees, per-compiler filters/tools) are flattened — only ' +
-            'the basic compile inputs survive.',
+            'panes come back in `benchmarks`, each with its executeArgs, to compile with benchmark: true (but those in a project only run on the site). Projects ' +
+            'with a build system come back in `projects`, in the shape build_project takes, and a multi-file ' +
+            'session without one has its other `files` for compile. Anything else (executors outside projects, ' +
+            'conformance views, per-compiler filters/tools) is left out.',
         {
             id: z
                 .string()
@@ -229,33 +314,41 @@ export function registerShortlinkTools(
                 const config = JSON.parse(result.config);
 
                 // Normalise old golden-layout format to modern sessions format.
-                let sessions: SavedSession[];
+                const normalizer = new ClientStateNormalizer();
                 if (config.content) {
-                    const normalizer = new ClientStateNormalizer();
                     normalizer.fromGoldenLayout(config);
-                    sessions = (normalizer.normalized as {sessions?: SavedSession[]}).sessions ?? [];
                 } else {
-                    sessions = (config as {sessions?: SavedSession[]}).sessions ?? [];
+                    const {normalized} = normalizer;
+                    normalized.sessions = config.sessions ?? [];
+                    normalized.trees = (config.trees ?? []).map((t: ClientStateTreeJson) => new ClientStateTree(t));
+                    normalizer.fixFilesInTrees();
                 }
+                const {sessions, trees} = normalizer.normalized as {sessions: SavedSession[]; trees: ClientStateTree[]};
+
+                // A tree's open files are sessions too, but are only repeats unless something else compiles them.
+                const openInTree = new Set(
+                    trees.flatMap(tree => tree.files.map(file => file.editorId).filter(id => id > 0)),
+                );
+                const isRepeat = (s: SavedSession) =>
+                    openInTree.has(s.id ?? 0) && !s.compilers?.length && !s.executors?.length && !s.conformanceview;
+                const fromTrees = trees.map(tree => fromTree(apiHandler.languages, tree));
+                const projects = fromTrees.flatMap(({project}) => project ?? []);
 
                 // Translate the saved-config compiler shape ({id, options, libs:[{id, ver}]})
                 // into the same shape `compile` accepts ({compiler, options, libraries:[{id, version}]}).
                 const friendly = {
-                    sessions: sessions.map(s => ({
-                        language: s.language,
-                        source: s.source,
-                        compilers: (s.compilers ?? []).map(toCompileReady),
-                        // Benchmark panes, in the shape compile takes with benchmark: true. A pane saved without
-                        // arguments opens with the defaults, so that is what it would run.
-                        ...(s.executors?.some(e => e.benchmark) && {
-                            benchmarks: s.executors
-                                .filter(e => e.benchmark)
-                                .map(e => ({
-                                    ...toCompileReady(e.compiler ?? {}),
-                                    executeArgs: e.arguments ?? DEFAULT_BENCHMARK_ARGS,
-                                })),
-                        }),
-                    })),
+                    sessions: [
+                        ...sessions
+                            .filter(s => !isRepeat(s))
+                            .map(s => ({
+                                language: s.language,
+                                source: s.source,
+                                compilers: (s.compilers ?? []).map(toCompileReady),
+                                ...toBenchmarks(s.executors ?? []),
+                            })),
+                        ...fromTrees.flatMap(({session}) => session ?? []),
+                    ],
+                    ...(projects.length > 0 && {projects}),
                 };
                 return {content: [{type: 'text', text: JSON.stringify(friendly, null, 2)}]};
             } catch (e) {

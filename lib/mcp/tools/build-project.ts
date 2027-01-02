@@ -26,6 +26,7 @@ import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 
 import {type BuildSystemId, BuildSystems} from '../../../shared/build-systems.js';
+import type {FiledataPair} from '../../../types/compilation/compilation.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {getBuildSystem} from '../../build-systems/index.js';
 import type {ApiHandler} from '../../handlers/api.js';
@@ -54,6 +55,44 @@ const buildSystemSummary = Object.values(BuildSystems)
     })
     .join('; ');
 
+/** What says which project to build. Short links use the same shape. */
+export const projectSchema = {
+    buildSystem: z.enum(buildSystemIds).describe('The build system to use.'),
+    files: filesSchema.describe(
+        "The whole project, including the build system's manifest (e.g. CMakeLists.txt) at the top level.",
+    ),
+    buildSystemArgs: z
+        .string()
+        .optional()
+        .describe('Arguments for the build system itself (e.g. "-DCMAKE_BUILD_TYPE=Release")'),
+    outputFilename: z
+        .string()
+        .optional()
+        .describe(
+            'The file the build produces, to disassemble and run, relative to the build directory for cmake (and ' +
+                "without Windows' .exe) or the project directory for make. Either have the project build " +
+                `${BuildSystems.cmake.defaultArtifactName}, the default, or give the name of the file here.`,
+        ),
+};
+
+/** The project's manifest, or an error saying why this build system can't build it. */
+export function findManifest(
+    buildSystem: BuildSystemId,
+    language: string,
+    files: FiledataPair[],
+): {ok: true; manifest: FiledataPair} | {ok: false; errorText: string} {
+    const {name, manifestFilename, compatibleLanguageIds} = BuildSystems[buildSystem];
+    if (compatibleLanguageIds !== 'all' && !compatibleLanguageIds.includes(language as LanguageKey)) {
+        return {
+            ok: false,
+            errorText: `${name} can't build language "${language}". It builds ${compatibleLanguageIds}.`,
+        };
+    }
+    const manifest = files.find(file => file.filename === manifestFilename);
+    if (!manifest) return {ok: false, errorText: `A ${name} project needs a ${manifestFilename} in files.`};
+    return {ok: true, manifest};
+}
+
 export function registerBuildProjectTool(
     server: McpServer,
     compileHandler: CompileHandler,
@@ -65,10 +104,7 @@ export function registerBuildProjectTool(
             `of what it built. Build systems: ${buildSystemSummary}. There is no network access, so nothing can be ` +
             'downloaded during the build: use `libraries` instead.',
         {
-            buildSystem: z.enum(buildSystemIds).describe('The build system to use.'),
-            files: filesSchema.describe(
-                "The whole project, including the build system's manifest (e.g. CMakeLists.txt) at the top level.",
-            ),
+            ...projectSchema,
             language: z.string().describe('ID of the language the project is written in (e.g. "c++", "rust")'),
             compiler: z
                 .string()
@@ -81,18 +117,6 @@ export function registerBuildProjectTool(
                 .string()
                 .optional()
                 .describe('Compiler flags (e.g. "-O2 -std=c++20"), which CMake and make get as CXXFLAGS and the like.'),
-            buildSystemArgs: z
-                .string()
-                .optional()
-                .describe('Arguments for the build system itself (e.g. "-DCMAKE_BUILD_TYPE=Release")'),
-            outputFilename: z
-                .string()
-                .optional()
-                .describe(
-                    'The file the build produces, to disassemble and run, relative to the build directory for cmake (and ' +
-                        "without Windows' .exe) or the project directory for make. Either have the project build " +
-                        `${BuildSystems.cmake.defaultArtifactName}, the default, or give the name of the file here.`,
-                ),
             libraries: librariesSchema.optional().describe('Libraries to make available to the build.'),
             execute: z
                 .boolean()
@@ -132,12 +156,9 @@ export function registerBuildProjectTool(
             if (executeArgs !== undefined && !execute) {
                 return toolError('executeArgs needs execute: nothing runs without it.');
             }
-            const {name, manifestFilename, compatibleLanguageIds} = BuildSystems[buildSystemId];
-            if (compatibleLanguageIds !== 'all' && !compatibleLanguageIds.includes(language as LanguageKey)) {
-                return toolError(`${name} can't build language "${language}". It builds ${compatibleLanguageIds}.`);
-            }
-            const manifest = files.find(file => file.filename === manifestFilename);
-            if (!manifest) return toolError(`A ${name} project needs a ${manifestFilename} in files.`);
+            const project = findManifest(buildSystemId, language, files);
+            if (!project.ok) return toolError(project.errorText);
+            const {manifest} = project;
 
             const requestedLibraries = libraryRequests(apiHandler, language, libraries);
             if (!requestedLibraries.ok) return toolError(requestedLibraries.errorText);
