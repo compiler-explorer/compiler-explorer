@@ -144,7 +144,7 @@ export type PerfScript = {
     timedThreads: Map<string, number>;
 };
 
-function parseTimeNs(token: string): number {
+export function parseTimeNs(token: string): number {
     const [seconds, fraction = ''] = token.split('.');
     return Number(seconds) * 1e9 + Number(fraction.padEnd(9, '0').slice(0, 9));
 }
@@ -284,19 +284,51 @@ function countsOf({
     return {cpuNs, activeFraction, approximate: activeFraction < MIN_ACTIVE_FRACTION, counts};
 }
 
+// A stretch of time that the thread with an index spent inside a benchmark's timing loops.
+export type TimedSpan = {thread: number; startNs: number; endNs: number};
+
+/** When each counted benchmark's timing loops ran, with the benchmark that ran first at the front. */
+export type TimedSpans = {
+    // The index of each benchmark thread, by its id. Every benchmark has a thread for each index, so several threads can
+    // have the same one, but only one after another: at any time an index is one thread's.
+    threads: ReadonlyMap<string, number>;
+    benchmarks: ReadonlyMap<string, TimedSpan[]>;
+};
+
+/** What another recording of the same run, stamped with the same clock, can be told apart by benchmark with. */
+export function timedSpansOf(
+    {timedThreads}: PerfScript,
+    timed: TimedStretches[],
+    block: PerfCountersBlock,
+): TimedSpans {
+    const spans = new Map<string, TimedSpan[]>();
+    for (const {run_name, thread, stretches} of timed) {
+        const counted = block.benchmarks && Object.hasOwn(block.benchmarks, run_name) && block.benchmarks[run_name];
+        if (!counted || 'unavailable' in counted) continue;
+        const list = spans.get(run_name) ?? [];
+        for (const [startNs, endNs] of stretches) list.push({thread, startNs, endNs});
+        if (list.length > 0) spans.set(run_name, list);
+    }
+    const beganNs = (list: TimedSpan[]) => list.reduce((first, {startNs}) => Math.min(first, startNs), Infinity);
+    const inOrder = [...spans]
+        .map(([name, list]) => ({name, list, began: beganNs(list)}))
+        .sort((a, b) => a.began - b.began);
+    return {threads: timedThreads, benchmarks: new Map(inOrder.map(({name, list}) => [name, list]))};
+}
+
 /**
  * Adds the counts to the benchmark results, reading the outer perf's recording back jailed, like the annotation does.
  * The results are still good without them, so a failure marks the run as not worth caching and leaves the counts out
- * with the reason.
+ * with the reason. Returns when each counted benchmark's timing loops ran, where that is known.
  */
 export async function addPerfCounters(
     result: CompilationResult,
     homeDir: string,
     perf: PerfSettings,
     timeoutMs: number,
-): Promise<void> {
+): Promise<TimedSpans | undefined> {
     const artifact = result.artifacts?.find(a => a.type === ArtifactType.googlebenchmarkjson);
-    if (!artifact || perf.counters.length === 0) return;
+    if (!artifact || perf.counters.length === 0) return undefined;
     let block: PerfCountersBlock;
     try {
         const {ce_timed_stretches: timed, ...benchmarkJson} = JSON.parse(
@@ -307,15 +339,18 @@ export async function addPerfCounters(
         // A rerun might well count, so don't let the cache keep a result without when it could change.
         if (read.rerunMayDiffer) result.okToCache = false;
         artifact.content = Buffer.from(JSON.stringify({...benchmarkJson, ce_perf_counters: block})).toString('base64');
+        return read.spans;
     } catch (e) {
         logger.error('Could not add the perf counters:', e);
         result.okToCache = false;
-        return;
+        return undefined;
     }
 }
 
 type ReadBack = {
     block: PerfCountersBlock;
+    // When each counted benchmark's timing loops ran, for telling the annotation's samples apart by benchmark.
+    spans?: TimedSpans;
     // Whether a rerun might give a different block: true for a timeout or a failure to run, and not for a decided outcome.
     rerunMayDiffer: boolean;
 };
@@ -373,5 +408,9 @@ async function readBack(timed: unknown, homeDir: string, perf: PerfSettings, tim
         return failed;
     }
     const block = countBenchmarks(recorded, timed, perf.counters);
-    return {block, rerunMayDiffer: block.unavailable === 'not-counted'};
+    return {
+        block,
+        spans: timedSpansOf(recorded, timed, block),
+        rerunMayDiffer: block.unavailable === 'not-counted',
+    };
 }

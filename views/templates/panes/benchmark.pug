@@ -17,9 +17,9 @@ mixin chartOption(attr, value, text, title)
         button.btn.btn-sm.btn-light(type="button" data-view="chart" title="Chart and table of the results")
           span.fas.fa-chart-column(aria-hidden="true")
           span.benchmark-label Chart
-        button.btn.btn-sm.btn-light(type="button" data-view="perf" title="Where the run spent its time: perf's samples of its hottest functions, against their disassembly")
+        button.btn.btn-sm.btn-light(type="button" data-view="perf" title="Where the run spent its time: in which functions, on which lines of the source and at which instructions")
           span.fas.fa-fire(aria-hidden="true")
-          span.benchmark-label Annotated asm
+          span.benchmark-label Profile
       .btn-group.btn-group-sm.benchmark-chart-control(role="group")
         button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-chart-menu-button(type="button" title="Chart type, scale and time measured" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false" aria-label="Chart options")
           span.fas.fa-sliders(aria-hidden="true")
@@ -54,6 +54,7 @@ mixin chartOption(attr, value, text, title)
         span.fas.fa-download(aria-hidden="true")
       select.form-select.form-select-sm.benchmark-perf-function.d-none(aria-label="Benchmark function")
       select.form-select.form-select-sm.benchmark-perf-event.d-none(aria-label="Event perf samples on" title="The event perf samples to make the annotated assembly. Changing it reruns the benchmark. On a virtual machine, sampling a timer (cpu-clock) adds less overhead than sampling a hardware counter (cycles).")
+      select.form-select.form-select-sm.benchmark-compare-pane.d-none(aria-label="Compare with another benchmark pane" title="Compare with another benchmark pane, such as another compiler's")
       .benchmark-cached.ms-auto.small.opacity-75.d-none(title="This result was reused from an earlier identical run. Use the redo button to run it again.") Cached
     .benchmark-notes
       .benchmark-note.benchmark-banner.d-none
@@ -83,6 +84,9 @@ mixin chartOption(attr, value, text, title)
       .benchmark-note.benchmark-note-info.benchmark-archive-hidden.d-none
         span.fas.fa-circle-info(aria-hidden="true")
         span.benchmark-note-text
+      .benchmark-note.benchmark-compare-note.d-none
+        span.fas.fa-triangle-exclamation(aria-hidden="true")
+        span.benchmark-note-text
     .benchmark-empty.small.opacity-75.d-none
     .benchmark-chart-view
       .benchmark-chart-container
@@ -93,8 +97,104 @@ mixin chartOption(attr, value, text, title)
           tbody
       .benchmark-footer.small.opacity-75
         span.benchmark-host
-        |  Compare results within one run, not across runs.
+        |  
+        span.benchmark-run-advice
         |  Code that works on more data than the CPU caches hold can vary between runs by much more than its ± stddev.
     .benchmark-perf.d-none
+      .benchmark-perf-controls.d-none
+        select.form-select.form-select-sm.benchmark-perf-scope(aria-label="Samples from")
+        .btn-group.btn-group-sm.benchmark-perf-view.benchmark-stacks-only(role="group" aria-label="How to show the functions")
+          button.btn.btn-light(type="button" data-perf-view="table") Table
+          button.btn.btn-light(type="button" data-perf-view="flame") Flame graph
+          button.btn.btn-light(type="button" data-perf-view="graph") Call graph
+        select.form-select.form-select-sm.benchmark-perf-compare.d-none(aria-label="Compare with")
+        .benchmark-perf-actions
+          button.btn.btn-sm.btn-light.benchmark-source-costs.d-none(type="button" aria-label="Show in source" title="Color the editor's lines by the time spent on them")
+            span.fas.fa-code(aria-hidden="true")
+            span.benchmark-label Show in source
+          .btn-group.btn-group-sm.benchmark-stacks-only(role="group")
+            button.btn.btn-sm.btn-light.dropdown-toggle.benchmark-perf-filter-button(type="button" aria-label="Filter" title="Choose which functions to show" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy": "fixed"}' aria-expanded="false")
+              span.fas.fa-filter(aria-hidden="true")
+              span.benchmark-label Filter
+            .dropdown-menu.dropdown-menu-end.benchmark-perf-filter-menu
+              label
+                span Focus
+                input.form-control.form-control-sm.benchmark-perf-focus(type="text" spellcheck="false" placeholder="e.g. std::sort")
+              label
+                span Ignore
+                input.form-control.form-control-sm.benchmark-perf-ignore(type="text" spellcheck="false")
+              label.benchmark-graph-only.d-none(title="Show calls within libraries, and each level of recursion")
+                input.form-check-input.benchmark-graph-internals(type="checkbox")
+                span Show library internals
+          .btn-group.btn-group-sm.benchmark-stacks-only(role="group")
+            button.btn.btn-sm.btn-light.dropdown-toggle(type="button" aria-label="Export" title="Open or save these call stacks" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy": "fixed"}' aria-haspopup="true" aria-expanded="false")
+              span.fas.fa-download(aria-hidden="true")
+              span.benchmark-label Export
+            .dropdown-menu.dropdown-menu-end
+              button.dropdown-item.benchmark-speedscope(type="button" title="The whole run and each benchmark, in a new tab")
+                span.dropdown-icon.fas.fa-arrow-up-right-from-square(aria-hidden="true")
+                | Open in Speedscope
+              button.dropdown-item.benchmark-perfetto(type="button" title="What is shown here, as a flame graph on ui.perfetto.dev, in a new tab")
+                span.dropdown-icon.fas.fa-arrow-up-right-from-square(aria-hidden="true")
+                | Open in Perfetto
+              button.dropdown-item.benchmark-pprof(type="button" title="What is shown here, as a file for pprof and other tools that read its format")
+                span.dropdown-icon.fas.fa-download(aria-hidden="true")
+                | Download pprof file
+      .benchmark-perf-filtered.small.d-none
+        span.fas.fa-filter(aria-hidden="true")
+        span.benchmark-perf-filtered-text
+        button.btn.btn-link.btn-sm.benchmark-perf-clear-filter(type="button") Clear filter
+      .benchmark-graph-bar.small.benchmark-graph-only.d-none
+        .benchmark-graph-detail
+        .benchmark-graph-legend
+          span.benchmark-own This program
+          span.benchmark-own.benchmark-inlined.benchmark-legend-inlined Inlined
+          span.benchmark-library Library
+        .benchmark-graph-tools
+          button.btn.btn-sm.btn-light.benchmark-flame-reset.d-none(type="button" title="Show the whole graph again") Reset zoom
+          .btn-group.btn-group-sm.benchmark-graph-zoom(role="group" aria-label="Zoom")
+            button.btn.btn-light(type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out")
+              span.fas.fa-minus(aria-hidden="true")
+            button.btn.btn-light(type="button" data-zoom="fit" title="Show the whole graph") Fit
+            button.btn.btn-light(type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in")
+              span.fas.fa-plus(aria-hidden="true")
+          button.btn.btn-sm.btn-light.benchmark-graph-expand(type="button" aria-pressed="false" title="Give the graph the whole pane")
+            span.fas.fa-expand(aria-hidden="true")
+      .benchmark-graph.d-none
+      .benchmark-perf-functions.d-none
+        table.table.table-sm.benchmark-perf-function-table
+          thead
+            tr
+              th
+                span Function
+              th.benchmark-perf-number.benchmark-perf-share Self
+              th.benchmark-perf-number.benchmark-perf-time.d-none Self time
+              th.benchmark-perf-number.benchmark-perf-with-calls.d-none Total (with calls)
+              th.benchmark-perf-number.benchmark-perf-other.d-none
+              th.benchmark-perf-number.benchmark-perf-change.d-none
+              th.benchmark-perf-number.benchmark-perf-samples Samples
+              th(title="This program, or the library the code is in") In
+          tbody
+      .benchmark-graph-divider.d-none(role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the table or graph" title="Drag to resize, double-click to reset")
+      .benchmark-perf-asm-row.small.d-none
+        .btn-group.btn-group-sm.benchmark-asm-view(role="group" aria-label="How to show the assembly")
+          button.btn.btn-light(type="button" data-asm-view="listing") Listing
+          button.btn.btn-light(type="button" data-asm-view="blocks" title="The runs of instructions between jumps, and where each can go next") Blocks
+        .benchmark-perf-asm-heading
+        .benchmark-blocks-tools.d-none
+          label.benchmark-blocks-all-label(title="Show the blocks that hardly run too")
+            input.form-check-input.benchmark-blocks-all(type="checkbox")
+            span Cold blocks
+          .benchmark-jump-legend
+            span.benchmark-jump-taken Taken
+            span.benchmark-jump-not-taken Not taken
+            span.benchmark-jump-always Always
+          .btn-group.btn-group-sm.benchmark-blocks-zoom(role="group" aria-label="Zoom the blocks")
+            button.btn.btn-light(type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out")
+              span.fas.fa-minus(aria-hidden="true")
+            button.btn.btn-light(type="button" data-zoom="fit" title="Show the whole graph") Fit
+            button.btn.btn-light(type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in")
+              span.fas.fa-plus(aria-hidden="true")
       .benchmark-perf-editor.d-none
+      .benchmark-blocks.d-none
       .benchmark-footer.small.opacity-75.benchmark-perf-status(aria-live="polite")

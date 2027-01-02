@@ -24,7 +24,15 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {describePerfFunction, formatPercent, heatLevel, parsePerfAnnotation} from '../../panes/quick-bench-perf.js';
+import {
+    describePerfFunction,
+    formatPercent,
+    functionOnShow,
+    heatLevel,
+    inBenchmark,
+    lineOfInstruction,
+    parsePerfAnnotation,
+} from '../../panes/quick-bench-perf.js';
 
 // Trimmed from the stored annotation of quick-bench.com/q/_FdZTABI5oHQ4a1sHHVtEd15SPE.
 const MEYERS = `----------- BM_LocalStatic
@@ -119,6 +127,8 @@ describe('describePerfFunction', () => {
     it('names the function and its samples', () => {
         expect(describePerfFunction({name: 'BM_A', samples: 2521, lines: []})).toBe('BM_A (2,521 samples)');
         expect(describePerfFunction({name: 'BM_A', lines: []})).toBe('BM_A');
+        const fn = {name: 'int f(int)', samples: 12, lines: []};
+        expect(describePerfFunction(fn, 'f', ' in the whole run')).toBe('f (12 samples in the whole run)');
     });
 });
 
@@ -173,5 +183,84 @@ describe('parsePerfAnnotation on a newer perf', () => {
         expect(functions.map(f => f.name)).toEqual(['StrCat(benchmark::State&)']);
         expect(functions[0].lines[0].text).toEqual('0x409370 <StrCat(benchmark::State&)>:');
         expect(functions[0].hottest).toBe(2);
+    });
+});
+
+describe('The instructions of one benchmark', () => {
+    const functions = [
+        {name: 'hot', samples: 90, hottest: 1, lines: [{text: 'f:'}, {address: 'a0', percent: 100, text: 'nop'}]},
+        {
+            name: 'both',
+            samples: 10,
+            hottest: 0,
+            lines: [
+                {address: 'c4', percent: 70, text: 'div'},
+                {address: 'c8', percent: 30, text: 'mov'},
+            ],
+        },
+    ];
+
+    it('have the shares of that benchmark, in the same places', () => {
+        const [hot, both] = inBenchmark(functions, [
+            [0xc4, 1],
+            [0xc8, 3],
+        ]);
+        expect(hot).toMatchObject({samples: 0, lines: [{text: 'f:'}, {percent: 0}]});
+        expect(hot.hottest).toBeUndefined();
+        expect(both).toMatchObject({samples: 4, hottest: 1, lines: [{percent: 25}, {percent: 75}]});
+        // The one that isn't in this benchmark is passed over, even if it was picked.
+        expect(functionOnShow([hot, both], 0, undefined)).toBe(1);
+        expect(functionOnShow([hot, both], 0, 'hot')).toBe(1);
+    });
+
+    it('are for the line where the last change before them is', () => {
+        const lines: [number, number][] = [
+            [0xa0, 5],
+            [0xc4, 0],
+            [0xc8, 7],
+        ];
+        expect(['90', 'a0', 'b2', 'c4', 'c8', 'ffff'].map(at => lineOfInstruction(lines, at))).toEqual([
+            undefined,
+            5,
+            5,
+            undefined,
+            7,
+            7,
+        ]);
+    });
+});
+
+describe('functionOnShow', () => {
+    const named = (...names: string[]) => names.map(name => ({...parsePerfAnnotation(MEYERS)[0], name}));
+
+    it('is the first, which took the most time, until another is picked', () => {
+        expect(functionOnShow(named('hot', 'count'), 1, undefined)).toBe(0);
+    });
+
+    it('is the one that was picked, wherever each run has it', () => {
+        let index = functionOnShow(named('hot', 'count'), 1, 'count');
+        expect(index).toBe(1);
+        index = functionOnShow(named('count', 'hot'), index, 'count');
+        expect(index).toBe(0);
+        // Having been the hottest makes no difference.
+        expect(functionOnShow(named('hot', 'split', 'count'), index, 'count')).toBe(2);
+    });
+
+    it('is the first in a run without the one that was picked', () => {
+        expect(functionOnShow(named('hot', 'split'), 1, 'count')).toBe(0);
+        expect(functionOnShow([], 1, 'count')).toBe(0);
+    });
+
+    it('is one without samples only where it was picked', () => {
+        const [hot, cold] = named('hot', 'cold');
+        const functions = [hot, {...cold, samples: 0}];
+        expect(functionOnShow(functions, 1, 'cold')).toBe(0);
+        expect(functionOnShow(functions, 1, 'cold', true)).toBe(1);
+        expect(functionOnShow(functions, 0, 'cold', true)).toBe(1);
+        expect(functionOnShow([...functions, cold], 0, 'cold', true)).toBe(2);
+    });
+
+    it('is the one picked of two with the same name', () => {
+        expect(functionOnShow(named('hot', 'cmp', 'cmp'), 2, 'cmp')).toBe(2);
     });
 });

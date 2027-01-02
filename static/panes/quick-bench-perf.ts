@@ -27,6 +27,8 @@
 // is, where each function starts at its `Percent |` header and is named by its label. This reads either for the
 // benchmark pane's read-only view of the annotation.
 
+import {cappedName} from '../../shared/benchmark-call-stacks.js';
+
 export type PerfLine = {
     text: string;
     // Instruction lines only: the address as perf printed it (hex, no 0x) and the share of the function's samples.
@@ -70,7 +72,7 @@ export function parsePerfAnnotation(text: string): PerfFunction[] {
     for (const raw of text.split(/\r?\n/)) {
         const section = SECTION.exec(raw);
         if (section) {
-            current = {name: section[1].trim(), lines: []};
+            current = {name: cappedName(section[1].trim()), lines: []};
             functions.push(current);
             continue;
         }
@@ -99,7 +101,7 @@ export function parsePerfAnnotation(text: string): PerfFunction[] {
         if (other) {
             const kept = otherLine(other[1]);
             if (kept === undefined) continue;
-            if (!current.name) current.name = LABEL.exec(kept)?.[1] ?? '';
+            if (!current.name) current.name = cappedName(LABEL.exec(kept)?.[1] ?? '');
             current.lines.push({text: kept});
         }
         // Anything else is the header's rule of dashes, or something perf added that isn't worth showing.
@@ -124,6 +126,66 @@ export function formatPercent(percent: number | undefined, width = 7): string {
 }
 
 /** The label for a function in the picker: its name and how many samples perf took in it. */
-export function describePerfFunction(fn: PerfFunction): string {
-    return fn.samples === undefined ? fn.name : `${fn.name} (${fn.samples.toLocaleString('en-US')} samples)`;
+export function describePerfFunction(fn: PerfFunction, label = fn.name, of = ''): string {
+    return fn.samples === undefined ? label : `${label} (${fn.samples.toLocaleString('en-US')} samples${of})`;
+}
+
+/**
+ * The functions with only the samples that one benchmark took at their instructions, by address, and shares of those.
+ * They stay where they were in the list, and one without any has 0 samples.
+ */
+export function inBenchmark(
+    functions: PerfFunction[],
+    instructions: [address: number, samples: number][],
+): PerfFunction[] {
+    const samplesAt = new Map(instructions);
+    return functions.map(fn => {
+        const counts = fn.lines.map(({address}) =>
+            address === undefined ? 0 : (samplesAt.get(Number.parseInt(address, 16)) ?? 0),
+        );
+        const samples = counts.reduce((sum, count) => sum + count, 0);
+        const most = Math.max(...counts);
+        return {
+            ...fn,
+            samples,
+            lines: fn.lines.map((line, i) =>
+                line.address === undefined ? line : {...line, percent: samples && (100 * counts[i]) / samples},
+            ),
+            hottest: most > 0 ? counts.indexOf(most) : undefined,
+        };
+    });
+}
+
+/** The line of the source that an instruction is for, by the server's list of where that changes. */
+export function lineOfInstruction(lines: [address: number, line: number][], address: string): number | undefined {
+    const at = Number.parseInt(address, 16);
+    let [low, high] = [0, lines.length];
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (lines[middle][0] <= at) low = middle + 1;
+        else high = middle;
+    }
+    return lines[low - 1]?.[1] || undefined;
+}
+
+/**
+ * Which function to show: the one that was picked, if it has samples, or else the one with the most. Two functions can
+ * have the same name, so the one at the index it had stays if that is what it is called. One that was picked among these
+ * very functions needs no samples: what another benchmark calls can be why this one is faster.
+ */
+export function functionOnShow(
+    functions: PerfFunction[],
+    index: number,
+    picked: string | undefined,
+    pickedHere = false,
+): number {
+    const isCalled = (fn?: PerfFunction) => picked !== undefined && fn?.name === picked;
+    const isPicked = (fn?: PerfFunction) => isCalled(fn) && fn?.samples !== 0;
+    if (isPicked(functions[index]) || (pickedHere && isCalled(functions[index]))) return index;
+    const at = functions.findIndex(isPicked);
+    if (at >= 0) return at;
+    const unsampled = pickedHere ? functions.findIndex(isCalled) : -1;
+    if (unsampled >= 0) return unsampled;
+    const samplesOf = (i: number) => functions[i].samples ?? 0;
+    return functions.reduce((best, _, i) => (samplesOf(i) > samplesOf(best) ? i : best), 0);
 }

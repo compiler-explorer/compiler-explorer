@@ -41,6 +41,9 @@ import {ArtifactType} from '../../types/tool.interfaces.js';
 const settings: PerfSettings = {
     recordPath: '/var/lib/ce-perf/perf',
     annotatePath: '/usr/bin/perf',
+    addr2linePath: '/usr/bin/addr2line',
+    cxxfiltPath: '/usr/bin/c++filt',
+    callGraph: '',
     annotateTimeoutMs: 2000,
     counters: [],
     countersPeriodNs: 1000000,

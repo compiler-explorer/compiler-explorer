@@ -331,4 +331,27 @@ describe('Derived editor', () => {
         editor.onDiagnosticsForEditor(2, '7 compiler 8', []);
         expect(emit).toHaveBeenLastCalledWith('diagnosticsForEditor', 5, '7 compiler 8', []);
     });
+
+    it("shows a benchmark's costs of the upstream's lines at the lines here that came from those", () => {
+        const {editor} = makeEditor();
+        editor.onCompileResult(1, cppfront, handoffResult, '', undefined, upstreamRequest);
+        const revealLineInCenterIfOutsideViewport = vi.fn();
+        Object.assign(editor, {
+            sourceCosts: new Map(),
+            costAmounts: new Map(),
+            decorations: {},
+            updateDecorations: vi.fn(),
+            editor: {
+                getModel: () => ({getLineCount: () => 4, getLineMaxColumn: () => 9}),
+                updateOptions: vi.fn(),
+                revealLineInCenterIfOutsideViewport,
+            },
+        });
+        const cost = (line: number, amount: string) => ({line, heat: 1, amount, detail: '', title: ''});
+        // Nothing here came from line 1.
+        editor.onSourceCosts(2, 3, [cost(3, '10 ns'), cost(1, '20 ns')]);
+        expect([...(editor as any).costAmounts]).toEqual([[2, '10 ns']]);
+        editor.onRevealSourceLine(2, 4);
+        expect(revealLineInCenterIfOutsideViewport).toHaveBeenCalledWith(3);
+    });
 });

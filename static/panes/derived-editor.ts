@@ -438,6 +438,11 @@ export class DerivedEditor extends Editor {
         return (this.lineSources?.lines ?? []).flatMap((line, index) => (line === sourceLine ? [index + 1] : []));
     }
 
+    // The first of them, as a cost shown at each would look like several.
+    protected override lineOfSource(sourceLine: number): number | undefined {
+        return this.lineSources ? this.linesFrom(sourceLine)[0] : sourceLine;
+    }
+
     private linkOurCompilers(sourceLine: number, colBegin: number, colEnd: number, reveal: boolean): void {
         for (const id of Object.keys(this.ourCompilers)) {
             this.eventHub.emit(

@@ -285,6 +285,8 @@ function registeredView(delayAfterChange = 0) {
         eventHub: {on: vi.fn(), emit: vi.fn(), unsubscribe: vi.fn()},
         hub: {removeEditor: vi.fn()},
         settings: {delayAfterChange},
+        sourceCosts: new Map(),
+        costAmounts: new Map(),
         resize: vi.fn(),
         updateState: vi.fn(),
         maybeEmitChange: vi.fn(),
@@ -478,5 +480,101 @@ describe('Editor close', () => {
         await sleep(30);
 
         expect(view.maybeEmitChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('Costs per line from benchmark panes', () => {
+    it('are not beside the lines while an edit may move those, and come back if the panes keep them', async () => {
+        const {view, changeContent, editorInstance} = registeredView(5);
+        Object.assign(view, {decorations: {}, updateDecorations: vi.fn()});
+        const model = {getLineCount: () => 3, getLineMaxColumn: () => 9};
+        Object.assign(editorInstance, {getModel: () => model, updateOptions: vi.fn()});
+        const shown = () => [...(view as any).costAmounts.values()];
+        const costs = [{line: 1, heat: 1, amount: '10 ns', detail: '', title: ''}];
+        view.onSourceCosts((view as any).id, 10, costs);
+        expect(shown()).toEqual(['10 ns']);
+        changeContent();
+        expect(shown()).toEqual([]);
+        await sleep(30);
+        expect(shown()).toEqual(['10 ns']);
+        vi.mocked(view.maybeEmitChange).mockImplementation(() => {
+            view.onSourceCosts((view as any).id, 10, []);
+            return true;
+        });
+        changeContent();
+        await sleep(30);
+        expect(shown()).toEqual([]);
+    });
+
+    const cost = (amount: string, title = '', line = 1) => ({line, heat: 1, amount, detail: '', title});
+    const costsView = () => {
+        const view = Object.create(Editor.prototype) as Editor;
+        Object.assign(view, {
+            id: 1,
+            sourceCosts: new Map(),
+            decorations: {},
+            costAmounts: new Map(),
+            settings: {},
+            editor: {
+                getModel: () => ({getLineCount: () => 3, getLineMaxColumn: () => 9}),
+                updateOptions: vi.fn(),
+            },
+            updateDecorations: vi.fn(),
+        });
+        const shown = () => [...(view as any).costAmounts.values()];
+        return {view, shown};
+    };
+
+    it('shows those of the pane that sent some last, and goes back to the others when it takes them away', () => {
+        const {view, shown} = costsView();
+        view.onSourceCosts(1, 10, [cost('10 ns')]);
+        view.onSourceCosts(1, 11, [cost('20 ns')]);
+        expect(shown()).toEqual(['20 ns']);
+        view.onSourceCosts(1, 11, []);
+        expect(shown()).toEqual(['10 ns']);
+        view.onSourceCosts(1, 11, [cost('30 ns')]);
+        view.onSourceCosts(1, 10, []);
+        expect(shown()).toEqual(['30 ns']);
+        view.onSourceCosts(1, 11, []);
+        expect(shown()).toEqual([]);
+    });
+
+    it('leaves out lines that are not there, and other editors', () => {
+        const {view, shown} = costsView();
+        view.onSourceCosts(1, 10, [cost('10 ns'), cost('20 ns', '', 4)]);
+        view.onSourceCosts(2, 10, []);
+        expect(shown()).toEqual(['10 ns']);
+    });
+
+    it('puts the amounts beside the line numbers, and takes them away again', () => {
+        const {view} = costsView();
+        const {updateOptions} = (view as any).editor;
+        view.onSourceCosts(1, 10, [{...cost('1.5 µs'), detail: '1 µs self'}]);
+        const {lineNumbers} = updateOptions.mock.lastCall[0];
+        expect([1, 2].map(line => lineNumbers(line).replaceAll('\u00a0', ' '))).toEqual(['1.5 µs  1', '2']);
+        expect(lineNumbers(1)).not.toContain(' ');
+        const [{options}] = (view as any).decorations.sourceCosts;
+        expect(options.after.content.trim()).toBe('1 µs self');
+        view.onSourceCosts(1, 10, []);
+        expect(updateOptions.mock.lastCall[0]).toEqual({lineNumbers: 'on', lineNumbersMinChars: 1});
+    });
+
+    it('puts them after the line for someone who has relative line numbers', () => {
+        const {view} = costsView();
+        (view as any).settings.relativeLineNumbers = true;
+        view.onSourceCosts(1, 10, [{...cost('1.5 µs'), detail: '1 µs self'}]);
+        expect((view as any).editor.updateOptions.mock.lastCall[0].lineNumbers).toBe('relative');
+        const [{options}] = (view as any).decorations.sourceCosts;
+        expect(options.after.content.trim()).toBe('1.5 µs · 1 µs self');
+        (view as any).settings.relativeLineNumbers = false;
+        (view as any).showSourceCosts();
+        expect((view as any).decorations.sourceCosts[0].options.after.content.trim()).toBe('1 µs self');
+    });
+
+    it("shows a benchmark's name as text and not as Markdown", () => {
+        const {view} = costsView();
+        view.onSourceCosts(1, 10, [cost('10 ns', '5% of [x](https://a.example) www.b.example')]);
+        const [{options}] = (view as any).decorations.sourceCosts;
+        expect(options.hoverMessage.value).toContain(String.raw`\[x\]\(https\:`);
     });
 });
