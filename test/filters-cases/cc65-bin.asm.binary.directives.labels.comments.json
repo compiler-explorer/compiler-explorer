@@ -142,27 +142,11 @@
       "text": "  inx"
     },
     {
-      "labels": [
-        {
-          "name": "L8289",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L8289"
     },
     {
-      "labels": [
-        {
-          "name": "L815D",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L815D"
     },
     {
@@ -190,39 +174,15 @@
       "text": "  stx     $03"
     },
     {
-      "labels": [
-        {
-          "name": "L813A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L813A"
     },
     {
-      "labels": [
-        {
-          "name": "L8151",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L8151"
     },
     {
-      "labels": [
-        {
-          "name": "L8000",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8000"
     },
     {
@@ -273,15 +233,7 @@
       "text": "L6044:"
     },
     {
-      "labels": [
-        {
-          "name": "L81EB",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L81EB"
     },
     {
@@ -376,51 +328,19 @@
       "text": "  lda     #$00"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  sta     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  stx     L602A"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
@@ -446,15 +366,7 @@
       "text": "L608D:"
     },
     {
-      "labels": [
-        {
-          "name": "L81B2",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L81B2"
     },
     {
@@ -470,15 +382,7 @@
       "text": "  beq     L6095"
     },
     {
-      "labels": [
-        {
-          "name": "L8098",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8098"
     },
     {
@@ -486,39 +390,15 @@
       "text": "L6095:"
     },
     {
-      "labels": [
-        {
-          "name": "L80C0",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L80C0"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
@@ -546,30 +426,14 @@
       "text": "  ldy     #$00"
     },
     {
-      "labels": [
-        {
-          "name": "L818A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L818A"
     },
     {
       "text": "  sta     $2007"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  inc     L6029"
     },
     {
@@ -585,15 +449,7 @@
       "text": "  bne     L60B7"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  inc     L602A"
     },
     {
@@ -601,39 +457,15 @@
       "text": "L60B7:"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
-      "labels": [
-        {
-          "name": "L8081",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8081"
     },
     {
@@ -661,51 +493,19 @@
       "text": "  lda     #$00"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  sta     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  stx     L602A"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
@@ -731,15 +531,7 @@
       "text": "L60E4:"
     },
     {
-      "labels": [
-        {
-          "name": "L81B2",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L81B2"
     },
     {
@@ -755,15 +547,7 @@
       "text": "  beq     L60EC"
     },
     {
-      "labels": [
-        {
-          "name": "L80EF",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L80EF"
     },
     {
@@ -771,39 +555,15 @@
       "text": "L60EC:"
     },
     {
-      "labels": [
-        {
-          "name": "L8117",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8117"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
@@ -831,30 +591,14 @@
       "text": "  ldy     #$00"
     },
     {
-      "labels": [
-        {
-          "name": "L818A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L818A"
     },
     {
       "text": "  sta     $2007"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  inc     L6029"
     },
     {
@@ -870,15 +614,7 @@
       "text": "  bne     L610E"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  inc     L602A"
     },
     {
@@ -886,39 +622,15 @@
       "text": "L610E:"
     },
     {
-      "labels": [
-        {
-          "name": "L6029",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6029"
     },
     {
-      "labels": [
-        {
-          "name": "L602A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  ldx     L602A"
     },
     {
-      "labels": [
-        {
-          "name": "L80D8",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L80D8"
     },
     {
@@ -958,27 +670,11 @@
       "text": "  sta     $2001"
     },
     {
-      "labels": [
-        {
-          "name": "L8136",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8136"
     },
     {
-      "labels": [
-        {
-          "name": "L8136",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8136"
     },
     {
@@ -1009,27 +705,11 @@
       "text": "  ldx     L6001"
     },
     {
-      "labels": [
-        {
-          "name": "L8273",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L8273"
     },
     {
-      "labels": [
-        {
-          "name": "L6002",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     L6002"
     },
     {
@@ -1045,30 +725,14 @@
       "text": "  ldx     L6003"
     },
     {
-      "labels": [
-        {
-          "name": "L8273",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L8273"
     },
     {
       "text": "  ldy     #$04"
     },
     {
-      "labels": [
-        {
-          "name": "L8069",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jmp     L8069"
     },
     {
@@ -1480,15 +1144,7 @@
       "text": "  stx     $75"
     },
     {
-      "labels": [
-        {
-          "name": "L81C4",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     L81C4"
     },
     {
@@ -1553,15 +1209,7 @@
       "text": "  lda     #$0E"
     },
     {
-      "labels": [
-        {
-          "name": "L602B",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  sta     L602B"
     },
     {
@@ -1749,15 +1397,7 @@
       "text": "  beq     L626A"
     },
     {
-      "labels": [
-        {
-          "name": "L602B",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  dec     L602B"
     },
     {
@@ -2033,15 +1673,7 @@
       "text": "  brk"
     },
     {
-      "labels": [
-        {
-          "name": "L6012",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  sta     L6012"
     },
     {
@@ -2057,27 +1689,11 @@
       "text": "  stx     L6013"
     },
     {
-      "labels": [
-        {
-          "name": "L6019",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  sta     L6019"
     },
     {
-      "labels": [
-        {
-          "name": "L601A",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  stx     L601A"
     },
     {
@@ -2088,15 +1704,7 @@
       "text": "  dey"
     },
     {
-      "labels": [
-        {
-          "name": "LFFFF",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     LFFFF,y"
     },
     {
@@ -2115,15 +1723,7 @@
       "text": "  dey"
     },
     {
-      "labels": [
-        {
-          "name": "LFFFF",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  lda     LFFFF,y"
     },
     {
@@ -2151,15 +1751,7 @@
       "text": "  sty     L6025"
     },
     {
-      "labels": [
-        {
-          "name": "LFFFF",
-          "range": {
-            "endCol": 16,
-            "startCol": 11
-          }
-        }
-      ],
+      "labels": [],
       "text": "  jsr     LFFFF"
     },
     {
@@ -15896,59 +15488,59 @@
     }
   ],
   "labelDefinitions": {
-    "L0000": 2,
-    "L0034": 3,
-    "L0038": 4,
-    "L00E6": 5,
-    "L1800": 6,
-    "L1838": 7,
-    "L2020": 8,
-    "L2144": 9,
-    "L286C": 10,
-    "L2C4F": 11,
-    "L3838": 12,
-    "L386C": 13,
-    "L3C6C": 14,
-    "L3E6E": 15,
-    "L4FD7": 16,
-    "L6000": 28,
-    "L6001": 30,
-    "L6003": 32,
-    "L6004": 34,
-    "L600F": 41,
-    "L6013": 43,
-    "L6022": 49,
-    "L6023": 51,
-    "L6025": 53,
-    "L6038": 62,
-    "L6044": 70,
-    "L6068": 89,
-    "L608D": 106,
-    "L6095": 110,
-    "L60B7": 127,
-    "L60E4": 146,
-    "L60EC": 150,
-    "L610E": 167,
-    "L615C": 199,
-    "L6175": 213,
-    "L6178": 216,
-    "L6185": 224,
-    "L6195": 234,
-    "L619B": 239,
-    "L61AC": 250,
-    "L61BF": 264,
-    "L61C6": 269,
-    "L61F0": 291,
-    "L61F7": 295,
-    "L626A": 343,
-    "L627F": 356,
-    "L6298": 372,
-    "L62A2": 379,
-    "L62AB": 385,
-    "L62CE": 402,
-    "L6460": 791,
-    "L6666": 1310,
-    "L6C6C": 2853,
-    "L707C": 3894
+    "L0000": 1,
+    "L0034": 2,
+    "L0038": 3,
+    "L00E6": 4,
+    "L1800": 5,
+    "L1838": 6,
+    "L2020": 7,
+    "L2144": 8,
+    "L286C": 9,
+    "L2C4F": 10,
+    "L3838": 11,
+    "L386C": 12,
+    "L3C6C": 13,
+    "L3E6E": 14,
+    "L4FD7": 15,
+    "L6000": 27,
+    "L6001": 29,
+    "L6003": 31,
+    "L6004": 33,
+    "L600F": 40,
+    "L6013": 42,
+    "L6022": 48,
+    "L6023": 50,
+    "L6025": 52,
+    "L6038": 61,
+    "L6044": 69,
+    "L6068": 88,
+    "L608D": 105,
+    "L6095": 109,
+    "L60B7": 126,
+    "L60E4": 145,
+    "L60EC": 149,
+    "L610E": 166,
+    "L615C": 198,
+    "L6175": 212,
+    "L6178": 215,
+    "L6185": 223,
+    "L6195": 233,
+    "L619B": 238,
+    "L61AC": 249,
+    "L61BF": 263,
+    "L61C6": 268,
+    "L61F0": 290,
+    "L61F7": 294,
+    "L626A": 342,
+    "L627F": 355,
+    "L6298": 371,
+    "L62A2": 378,
+    "L62AB": 384,
+    "L62CE": 401,
+    "L6460": 790,
+    "L6666": 1309,
+    "L6C6C": 2852,
+    "L707C": 3893
   }
 }
