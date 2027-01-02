@@ -686,6 +686,17 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         monacoDisassembly: null,
         digitSeparator: '_',
     },
+    koji: {
+        name: 'Koji',
+        monaco: 'koji',
+        extensions: ['.kj'],
+        alias: [],
+        logoFilename: 'koji.svg',
+        logoFilenameDark: null,
+        formatter: null,
+        previewFilter: null,
+        monacoDisassembly: null,
+    },
     koka: {
         name: 'Koka',
         monaco: 'koka',
