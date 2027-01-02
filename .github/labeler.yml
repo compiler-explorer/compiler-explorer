@@ -184,6 +184,13 @@
           - 'lib/compilers/dart.ts'
           - 'etc/config/dart.*.properties'
 
+'lang-doolang':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/doolang.ts'
+          - 'etc/config/doolang.*.properties'
+          - 'static/modes/doolang-mode.ts'
+
 'lang-duckling':
   - changed-files:
       - any-glob-to-any-file:
