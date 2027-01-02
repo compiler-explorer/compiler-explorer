@@ -4354,7 +4354,7 @@ export class BaseCompiler {
                                 Number.parseInt(result.objdumpTime, 10) + Number.parseInt(result.parsingTime, 10);
                             BaseCompiler.objdumpAndParseCounter.inc(dumpAndParseTime);
                         }
-                    } else {
+                    } else if (!Array.isArray(result.asm)) {
                         result.asm = [{text: result.asm}];
                     }
                 }
