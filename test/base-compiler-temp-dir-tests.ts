@@ -35,11 +35,12 @@ import {NvccCompiler} from '../lib/compilers/nvcc.js';
 import {LocalExecutionEnvironment} from '../lib/execution/base-execution-env.js';
 import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
+import {Packager} from '../lib/packager.js';
 import * as temp from '../lib/temp.js';
 import * as utils from '../lib/utils.js';
 import {BypassCache, CompilationResult} from '../types/compilation/compilation.interfaces.js';
 import {BasicExecutionResult} from '../types/execution/execution.interfaces.js';
-import {makeCompilationEnvironment, makeFakeCompilerInfo} from './utils.js';
+import {makeCompilationEnvironment, makeFakeCompilerInfo, newTempDir} from './utils.js';
 
 const languages = {'c++': {id: 'c++'}, javascript: {id: 'javascript'}};
 
@@ -52,6 +53,16 @@ const executedFine: BasicExecutionResult = {
     execTime: 1,
     timedOut: false,
 };
+
+async function cachedPackage(result?: CompilationResult) {
+    const dir = newTempDir();
+    await fs.mkdir(path.join(dir, 'build'));
+    await fs.writeFile(path.join(dir, 'build', 'output.s'), 'old build');
+    if (result) await fs.writeFile(path.join(dir, 'compilation-result.json'), JSON.stringify(result));
+    const archive = path.join(newTempDir(), 'package.tgz');
+    await new Packager().package(dir, archive);
+    return fs.readFile(archive);
+}
 
 function compiledResult(dirPath: string): CompilationResult {
     return {code: 0, okToCache: false, stdout: [], stderr: [], asm: '', timedOut: false, dirPath};
@@ -203,6 +214,38 @@ describe('Per-request temp directory cleanup', () => {
         const executeParameters = () => ({args: [], stdin: '', ldPath: [], env: {}});
         const key = () => compiler.getCacheKey('int main() {}', [], {}, {}, [], [], []);
 
+        it('keeps a truncated cache entry out of the rebuilt package', async () => {
+            const dirs = trackTempDirs(compiler);
+            const archive = await cachedPackage(compiledResult('previous'));
+            vi.spyOn(compiler, 'fetchExecutablePackage').mockResolvedValue(archive.subarray(0, -8));
+            vi.spyOn(compiler, 'buildExecutableInFolder').mockImplementation(async (_key, dirPath) => {
+                // An entry from the failed unpack can still be opened once the rebuild has started.
+                await fs.mkdir(dirs[0], {recursive: true});
+                await fs.writeFile(path.join(dirs[0], 'late.o'), 'old build');
+                const executableFilename = path.join(dirPath, 'output.s');
+                await fs.writeFile(executableFilename, 'new build');
+                return {
+                    ...compiledResult(dirPath),
+                    okToCache: true,
+                    downloads: [],
+                    executableFilename,
+                    compilationOptions: [],
+                };
+            });
+            const rebuilt = newTempDir();
+            vi.spyOn(ce, 'executablePut').mockImplementation(async (_hash, file) => {
+                await new Packager().unpack(file, rebuilt);
+                return true;
+            });
+
+            const result = await compiler.getOrBuildExecutable(key(), BypassCache.None, 'hash_exec');
+
+            expect((await fs.readdir(rebuilt)).sort()).toEqual(['compilation-result.json', 'output.s']);
+            expect(result.dirPath).toBe(dirs[1]);
+            await compiler.removeTempDir(dirs[0]);
+            await compiler.removeTempDir(dirs[1]);
+        });
+
         it('hands back the directory of a failed build so the caller can remove it', async () => {
             const dirs = trackTempDirs(compiler);
             vi.spyOn(compiler, 'buildExecutableInFolder').mockResolvedValue({
@@ -347,6 +390,41 @@ describe('Per-request temp directory cleanup', () => {
             stderr: [],
             buildsteps: [],
             result: compiledResult(dirPath),
+        });
+
+        it('rebuilds in an empty directory when the package has no compilation result', async () => {
+            const dirs = trackTempDirs(compiler);
+            vi.spyOn(compiler, 'fetchExecutablePackage').mockResolvedValue(await cachedPackage());
+            vi.spyOn(compiler as any, 'runProjectBuild').mockImplementation(async (build: any) => {
+                expect(await fs.readdir(build.dirPath)).toEqual([]);
+                return builtOk(build.dirPath);
+            });
+
+            const result = await compiler.cmake(files, parsedRequest(), BypassCache.None);
+
+            expect(result.code).toBe(0);
+            for (const dir of dirs) expect(await utils.dirExists(dir)).toBe(false);
+        });
+
+        it('uses the unpacked project for post-processing on a cache hit', async () => {
+            const dirs = trackTempDirs(compiler);
+            vi.spyOn(compiler, 'fetchExecutablePackage').mockResolvedValue(await cachedPackage(builtOk('previous')));
+            const build = vi.spyOn(compiler as any, 'runProjectBuild');
+            const postProcess = vi.spyOn(compiler, 'afterCmakeCompilation').mockImplementation(async result => {
+                const executable = path.join(dirs[0], 'build', 'output.s');
+                expect(result.executableFilename).toBe(executable);
+                expect(await fs.readFile(executable, 'utf8')).toBe('old build');
+                expect(result.result?.dirPath).toBe(dirs[0]);
+                return result;
+            });
+
+            const result = await compiler.cmake(files, parsedRequest(), BypassCache.None);
+
+            expect(result.retreivedFromCache).toBe(true);
+            expect(build).not.toHaveBeenCalled();
+            expect(postProcess).toHaveBeenCalledOnce();
+            expect(dirs).toHaveLength(1);
+            expect(await utils.dirExists(dirs[0])).toBe(false);
         });
 
         it('removes the project directory once the build has been post-processed', async () => {
