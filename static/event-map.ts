@@ -193,7 +193,6 @@ export type EventMap = {
     selectLine: (editorId: number, lineNumber: number) => void;
     settingsChange: (newSettings: SiteSettings) => void;
     setToolInput: (compilerId: number, toolId: string, value: string) => void;
-    shown: () => void;
     themeChange: (newTheme: Theme | null) => void;
     toolClosed: (compilerId: number, toolState: ToolState) => void;
     toolInputChange: (compilerId: number, toolId: string, input: string) => void;

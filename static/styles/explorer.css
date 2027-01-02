@@ -31,6 +31,11 @@
     font-family: var(--user-selected-font-stack);
 }
 
+:root {
+    /* trackDevicePixel in device-pixel.ts keeps this at the length of one device pixel */
+    --device-pixel: 1px;
+}
+
 body {
     overflow: hidden;
 }
@@ -602,6 +607,22 @@ input.vim-check {
 .execution-stdoutstderr {
     overflow: unset;
     line-height: 1;
+}
+
+/* As in a terminal, the character cells of output are a whole number of device pixels wide and high. Otherwise each */
+/* cell falls differently on the pixels, and in Chromium a change of colour can move the rest of its row a little. */
+@supports (width: round(1lh, 1px)) {
+    pre.output-content,
+    .execution-stdoutstderr {
+        letter-spacing: calc(round(1ch, var(--device-pixel)) - 1ch);
+        /* Browsers drop ligatures from text with letter spacing, unless asked for them by name. */
+        font-feature-settings: "liga", "clig", "calt";
+
+        > div {
+            /* In `lh`, as that follows a minimum font size set in the browser. `em` doesn't. */
+            line-height: round(1lh, var(--device-pixel));
+        }
+    }
 }
 
 .lib-arrow {

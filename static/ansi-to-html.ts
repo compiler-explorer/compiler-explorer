@@ -30,6 +30,7 @@ import _ from 'underscore';
 import {assert, unwrap} from '../shared/assert.js';
 import {escapeHTML, isString} from '../shared/common-utils.js';
 import {AnsiToHtmlOptions, ColorCodes} from './ansi-to-html.interfaces.js';
+import {markUpBoxDrawing} from './box-drawing.js';
 
 const defaults: AnsiToHtmlOptions = {
     fg: '#FFF',
@@ -211,7 +212,7 @@ function handleDisplay(stack: string[], code: string | number, options: AnsiToHt
 
 function handleUrl(stack: string[], data: string, options: AnsiToHtmlOptions): string {
     const [url, text] = data.split(/\x1b\\|\x07/);
-    return `<a class="diagnostic-url" target="_blank" rel="noreferrer" href=${encodeURI(url)}>${escapeHTML(text)}</a>`;
+    return `<a class="diagnostic-url" target="_blank" rel="noreferrer" href=${encodeURI(url)}>${markUpBoxDrawing(escapeHTML(text))}</a>`;
 }
 
 /**
@@ -291,10 +292,10 @@ function categoryForCode(code: string | number): string {
 
 function pushText(text: string, options: AnsiToHtmlOptions): string {
     if (options.escapeXML) {
-        return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    return text;
+    return markUpBoxDrawing(text);
 }
 
 function pushTag(stack: string[], tag: string, style?: string): string {

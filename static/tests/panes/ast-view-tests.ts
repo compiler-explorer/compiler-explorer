@@ -53,4 +53,14 @@ describe('AST view pane', () => {
         expect(repeatedEvents(view.container.on as unknown as Mock)).toEqual([]);
         expect(repeatedEvents(view.fontScale.on as unknown as Mock)).toEqual([]);
     });
+
+    it('is laid out again when its tab is shown', () => {
+        const view = astView();
+        const resize = vi.spyOn(view, 'resize').mockReturnValue();
+        (view as unknown as {registerStandardCallbacks(): void}).registerStandardCallbacks();
+
+        const {calls} = (view.container.on as unknown as Mock).mock;
+        for (const [event, callback] of calls) if (event === 'shown') callback();
+        expect(resize).toHaveBeenCalledTimes(1);
+    });
 });
