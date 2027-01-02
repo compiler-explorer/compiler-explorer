@@ -24,233 +24,73 @@
 
 import * as monaco from 'monaco-editor';
 
-function definition(): monaco.languages.IMonarchLanguage {
-    return {
-        defaultToken: '',
+import {definition} from './lapila-mode.js';
 
-        keywords: [
-            'routine',
-            'entity',
-            'record',
-            'choice',
-            'flags',
-            'crashable',
-            'variant',
-            'protocol',
-            'var',
-            'preset',
-            'global',
-            'lateinit',
-            'secret',
-            'posted',
-            'common',
-            'me',
-            'Me',
-            'obeys',
-            'needs',
-            'relates',
-            'everywhere',
-            'if',
-            'elseif',
-            'else',
-            'then',
-            'when',
-            'is',
-            'isnot',
-            'until',
-            'loop',
-            'for',
-            'with',
-            'break',
-            'continue',
-            'return',
-            'throw',
-            'todo',
-            'becomes',
-            'in',
-            'to',
-            'til',
-            'by',
-            'import',
-            'module',
-            'using',
-            'as',
-            'define',
-            'nothing',
-            'given',
-            'infallible',
-            'try',
-            'check',
-            'and',
-            'or',
-            'not',
-            'true',
-            'false',
-            'None',
-            'none',
-            'danger',
-            'dangerous',
-            'inf',
-            'nan',
-        ],
-
-        operators: [
-            // Comparison
-            '==',
-            '!=',
-            '<',
-            '<=',
-            '>',
-            '>=',
-            '<=>',
-            // Arithmetic (checked by default)
-            '+',
-            '-',
-            '*',
-            '/',
-            '//',
-            '%',
-            '**',
-            // Wrapping variants
-            '+%',
-            '-%',
-            '*%',
-            '**%',
-            // Clamping variants
-            '+^',
-            '-^',
-            '*^',
-            '**^',
-            // Unchecked variants
-            '+!',
-            '-!',
-            '*!',
-            '/!',
-            '//!',
-            '%!',
-            '**!',
-            // Bitwise and shifts
-            '&',
-            '|',
-            '^',
-            '~',
-            '<<',
-            '>>',
-            '>>>',
-            // Assignment
-            '=',
-            '+=',
-            '-=',
-            '*=',
-            '/=',
-            '//=',
-            '%=',
-            '**=',
-            '+%=',
-            '-%=',
-            '*%=',
-            '**%=',
-            '+^=',
-            '-^=',
-            '*^=',
-            '/^=',
-            '**^=',
-            '&=',
-            '|=',
-            '^=',
-            '<<=',
-            '>>=',
-            '>>>=',
-            '??=',
-            // Failure and optionals
-            '!',
-            '!!',
-            '?',
-            '??',
-            // Arrows
-            '->',
-            '=>',
-        ],
-
-        symbols: /[=><!~?&|+\-*/^%]+/,
-        escapes: /\\(?:[abfnrtv\\"'0]|x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f]+\})/,
-
-        tokenizer: {
-            root: [
-                // Annotations: @inline, @readonly, @[readonly, innate]
-                [/@\[[^\]]*\]/, 'annotation'],
-                [/@[a-zA-Z_]\w*/, 'annotation'],
-
-                // Compiler-special members like $create, $destroy, $eq
-                [/\$[a-z_]\w*/, 'identifier.special'],
-
-                // Capitalized keywords first, then types (S64, Text, user types)
-                [/Me\b/, 'keyword'],
-                [/None\b/, 'keyword'],
-                [/[A-Z]\w*/, 'type.identifier'],
-
-                // Identifiers and keywords
-                [
-                    /[a-z_]\w*/,
-                    {
-                        cases: {
-                            '@keywords': 'keyword',
-                            '@default': 'identifier',
-                        },
-                    },
-                ],
-
-                // Whitespace and comments
-                {include: '@whitespace'},
-
-                // Delimiters and brackets
-                [/[{}()[\]]/, '@brackets'],
-                [/[<>](?!@symbols)/, '@brackets'],
-                [
-                    /@symbols/,
-                    {
-                        cases: {
-                            '@operators': 'operator',
-                            '@default': '',
-                        },
-                    },
-                ],
-
-                // Numbers: base-prefixed, floats, then integers. A unit suffix (100ms, 4kib) rides along with \w*
-                [/0[xX][0-9a-fA-F_]+\w*/, 'number.hex'],
-                [/0[oO][0-7_]+\w*/, 'number.octal'],
-                [/0[bB][01_]+\w*/, 'number.binary'],
-                [/\d[\d_]*\.\d[\d_]*([eE][-+]?\d+)?\w*/, 'number.float'],
-                [/\d[\d_]*\w*/, 'number'],
-
-                [/[;,.:]/, 'delimiter'],
-
-                // Strings: plain plus r/f/rf/b/br prefixes
-                [/(?:rf|br|[rfb])?"([^"\\]|\\.)*$/, 'string.invalid'],
-                [/(?:rf|br|[rfb])?"/, 'string', '@string'],
-
-                // Character literals
-                [/'[^\\']'/, 'string'],
-                [/(')(@escapes)(')/, ['string', 'string.escape', 'string']],
-                [/'/, 'string.invalid'],
-            ],
-
-            whitespace: [
-                [/[ \r\n]+/, 'white'],
-                [/###.*$/, 'comment.doc'],
-                [/#.*$/, 'comment'],
-            ],
-
-            string: [
-                [/[^\\"{}]+/, 'string'],
-                [/@escapes/, 'string.escape'],
-                [/\\./, 'string.escape.invalid'],
-                [/\{[^}]*\}/, 'variable'],
-                [/"/, 'string', '@pop'],
-            ],
-        },
-    };
-}
+const keywords = [
+    'routine',
+    'entity',
+    'record',
+    'choice',
+    'flags',
+    'crashable',
+    'variant',
+    'protocol',
+    'var',
+    'preset',
+    'global',
+    'lateinit',
+    'secret',
+    'posted',
+    'common',
+    'me',
+    'Me',
+    'obeys',
+    'needs',
+    'relates',
+    'everywhere',
+    'if',
+    'elseif',
+    'else',
+    'then',
+    'when',
+    'is',
+    'isnot',
+    'until',
+    'loop',
+    'for',
+    'with',
+    'break',
+    'continue',
+    'return',
+    'throw',
+    'todo',
+    'becomes',
+    'in',
+    'to',
+    'til',
+    'by',
+    'import',
+    'module',
+    'using',
+    'as',
+    'define',
+    'nothing',
+    'given',
+    'infallible',
+    'try',
+    'check',
+    'and',
+    'or',
+    'not',
+    'true',
+    'false',
+    'None',
+    'none',
+    'danger',
+    'dangerous',
+    'inf',
+    'nan',
+];
 
 monaco.languages.register({id: 'mielia'});
-monaco.languages.setMonarchTokensProvider('mielia', definition());
+monaco.languages.setMonarchTokensProvider('mielia', definition(keywords));
