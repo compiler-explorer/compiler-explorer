@@ -28,7 +28,12 @@ import GoldenLayout from 'golden-layout';
 import {parse} from '../shared/stacktrace.js';
 import {serialiseState} from '../shared/url-serialization.js';
 import {options} from './options.js';
-import {isUnactionableFetchError, isWorkerErrorNoise, restoreRethrownFrames} from './sentry-filters.js';
+import {
+    isInjectedFetchError,
+    isUnactionableFetchError,
+    isWorkerErrorNoise,
+    restoreRethrownFrames,
+} from './sentry-filters.js';
 import {SiteSettings} from './settings.js';
 
 let layout: GoldenLayout | undefined;
@@ -97,7 +102,7 @@ export function initSentryRuntime() {
                     return null;
                 }
             }
-            if (isWorkerErrorNoise(event)) {
+            if (isWorkerErrorNoise(event) || isInjectedFetchError(event)) {
                 return null;
             }
             restoreRethrownFrames(event);

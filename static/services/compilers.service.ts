@@ -104,7 +104,6 @@ export class CompilersService {
         'supportsIrViewOptToggleOption',
         'supportsDemangle',
         'supportsVerboseDemangling',
-        'supportsFiltersInBinary',
         'supportsDarkBackgroundColours',
         'handoffLanguage',
         'handoffFromOptions',

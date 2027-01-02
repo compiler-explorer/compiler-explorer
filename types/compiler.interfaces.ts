@@ -108,7 +108,6 @@ export type CompilerInfo = {
     // (interpreted || supportsBinary) && supportsExecute
     supportsExecute?: boolean;
     supportsGccDump?: boolean;
-    supportsFiltersInBinary?: boolean;
     supportsOptOutput?: boolean;
     supportsVerboseAsm?: boolean;
     supportsStackUsageOutput?: boolean;

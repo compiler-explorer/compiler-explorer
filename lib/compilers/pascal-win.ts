@@ -49,7 +49,6 @@ export class PascalWinCompiler extends BaseCompiler {
 
     constructor(info: PreliminaryCompilerInfo, env: CompilationEnvironment) {
         super(info, env);
-        info.supportsFiltersInBinary = true;
 
         this.compileFilename = 'output.pas';
         this.dprFilename = 'prog.dpr';
