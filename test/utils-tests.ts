@@ -138,6 +138,19 @@ describe('Parses compiler output', () => {
             },
         ]);
     });
+    it.each([
+        'remark: vectorized loop (vectorization width: 4, interleaved count: 2) [-Rpass=loop-vectorize]',
+        'optimized: loop vectorized using 16 byte vectors and unroll factor 4',
+        "missed: couldn't vectorize loop",
+    ])('treats an optimisation remark as a note: %s', text => {
+        expect(utils.parseOutput(`bob.cpp:1:5: ${text}`, 'bob.cpp')[0].tag).toEqual({
+            column: 5,
+            line: 1,
+            text,
+            severity: 1,
+            file: 'bob.cpp',
+        });
+    });
     it('treats <stdin> as if it were the compiler source', () => {
         expect(
             utils.parseOutput("<stdin>:120:25: error: variable or field 'transform_data' declared void", 'bob.cpp'),
