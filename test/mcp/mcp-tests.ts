@@ -36,6 +36,7 @@ import {registerCompilersTool} from '../../lib/mcp/tools/compilers.js';
 import {registerLanguagesTool} from '../../lib/mcp/tools/languages.js';
 import {registerLibrariesTool} from '../../lib/mcp/tools/libraries.js';
 import {registerShortlinkTools} from '../../lib/mcp/tools/shortlinks.js';
+import {registerToolsTool} from '../../lib/mcp/tools/tools.js';
 import type {StorageBase, StoredObject} from '../../lib/storage/base.js';
 import type {ParsedAsmResultLine} from '../../types/asmresult/asmresult.interfaces.js';
 import type {CompilerInfo} from '../../types/compiler.interfaces.js';
@@ -145,6 +146,7 @@ describe('MCP endpoint', () => {
             'list_compilers',
             'list_languages',
             'list_libraries',
+            'list_tools',
             'lookup_asm_instruction',
         ]);
     });
@@ -293,6 +295,23 @@ describe('MCP shortlink tool', () => {
             {id: 'boost', version: '188'},
             {id: 'range-v3', version: 'trunk'},
         ]);
+    });
+
+    it('saves and returns tools and the binary filter, and refuses them for a benchmark', async () => {
+        const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
+        const api = {...fakeApiHandler, languages: {'c++': {supportsBenchmark: true}}} as unknown as ApiHandler;
+        registerShortlinkTools(fakeServer, storageHandler, api, 'https://example.org', req);
+        const wanted = {filters: {binary: true}, tools: [{id: 'readelf', args: '-h'}]};
+        const args = {source: 'int main(){}', language: 'c++', compiler: 'g161', ...wanted};
+        await toolHandlers.generate_short_url(args);
+        const {config} = (storageHandler.storeItem as any).mock.calls[0][0];
+        expect(JSON.parse(config).sessions[0].compilers[0]).toMatchObject(wanted);
+
+        (storageHandler.expandId as any).mockResolvedValue({config});
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].compilers[0]).toMatchObject(wanted);
+
+        expect((await toolHandlers.generate_short_url({...args, benchmark: true})).isError).toBe(true);
     });
 
     it('normalises library version to id when generating a short url', async () => {
@@ -1880,6 +1899,128 @@ describe('MCP build_project tool', () => {
         expect(response.isError).toBe(true);
         expect(response.content[0].text).toContain(message);
         expect(buildHere).not.toHaveBeenCalled();
+    });
+});
+
+describe('MCP compiler tools', () => {
+    const api = {
+        getDefaultCompilerFor: () => 'g161',
+        getLibrariesAsArray: () => [],
+        getToolsAsArray: () => [
+            {id: 'tidy', name: 'clang-tidy', type: 'independent', allowStdin: false, stdinHint: 'disabled'},
+            {id: 'query', name: 'clang-query', type: 'independent', allowStdin: true, stdinHint: 'Query commands'},
+            {id: 'readelf', name: 'readelf', type: 'postcompilation', allowStdin: false, stdinHint: 'disabled'},
+            {id: 'excluded', name: 'excluded', type: 'postcompilation', allowStdin: true},
+        ],
+    } as unknown as ApiHandler;
+
+    async function call(
+        name: string,
+        args: object,
+        result: object = {},
+        tools: object = {tidy: {}, query: {}, readelf: {}},
+    ) {
+        const {fakeServer, toolHandlers} = makeFakeServer();
+        const run = vi.fn().mockResolvedValue({code: 0, stdout: [], stderr: [], asm: [], ...result});
+        const compiler = {
+            getInfo: () => ({id: 'g161', lang: 'c++', tools}),
+            getDefaultFilters: () => ({}),
+            fixFiltersForCompiler: () => {},
+        };
+        const compileHandler = {
+            findCompiler: () => compiler,
+            compileHere: run,
+            buildHere: run,
+        } as unknown as CompileHandler;
+        registerToolsTool(fakeServer, compileHandler, api);
+        registerCompileTool(fakeServer, compileHandler, api);
+        registerBuildProjectTool(fakeServer, compileHandler, api);
+        const response = await toolHandlers[name]({language: 'c++', ...args}, {});
+        const {text} = response.content[0];
+        return {
+            run,
+            error: response.isError ? text : undefined,
+            output: response.isError ? undefined : JSON.parse(text),
+        };
+    }
+
+    it("lists a compiler's own tools", async () => {
+        const {output} = await call('list_tools', {});
+        expect(output).toEqual({
+            compiler: 'g161',
+            tools: [
+                {id: 'tidy', name: 'clang-tidy', takesStdin: false, compileOnly: true},
+                {
+                    id: 'query',
+                    name: 'clang-query',
+                    takesStdin: true,
+                    stdinHint: 'Query commands',
+                    compileOnly: true,
+                },
+                {id: 'readelf', name: 'readelf', takesStdin: false},
+            ],
+        });
+    });
+
+    it('lists the tools of a compiler on another server, which are only ids', async () => {
+        const {output} = await call('list_tools', {}, {}, ['readelf', 'elsewhere']);
+        expect(output.tools).toEqual([{id: 'readelf', name: 'readelf', takesStdin: false}, {id: 'elsewhere'}]);
+    });
+
+    it('runs tools with a compile, and returns their capped output and suggested source', async () => {
+        const {run, output} = await call(
+            'compile',
+            {source: 'int *f(){return 0;}', tools: [{id: 'tidy', args: '--fix "--checks=a b"'}], maxStdoutLines: 1},
+            {
+                tools: [
+                    {
+                        id: 'tidy',
+                        code: 1,
+                        stdout: [{text: 'one'}, {text: 'two'}],
+                        stderr: [],
+                        sourcechanged: true,
+                        newsource: 'int *f(){return nullptr;}',
+                    },
+                ],
+            },
+        );
+        expect(run.mock.calls[0][1].tools).toEqual([{id: 'tidy', args: ['--fix', '--checks=a b'], stdin: ''}]);
+        expect(output.tools).toEqual([
+            {
+                id: 'tidy',
+                code: 1,
+                stdout: 'one',
+                stderr: '',
+                stdoutTruncated: true,
+                stdoutTotalLines: 2,
+                newSource: 'int *f(){return nullptr;}',
+            },
+        ]);
+        expect(output.hint).toBeDefined();
+    });
+
+    it('runs tools on what a project built', async () => {
+        const project = {buildSystem: 'cmake', files: [{filename: 'CMakeLists.txt', contents: ''}]};
+        const {run, output} = await call(
+            'build_project',
+            {...project, tools: [{id: 'readelf', args: '-h'}]},
+            {result: {code: 0, asm: [], tools: [{id: 'readelf', code: 0, stdout: [{text: 'ELF'}], stderr: []}]}},
+        );
+        expect(run.mock.calls[0][2].tools).toEqual([{id: 'readelf', args: ['-h'], stdin: ''}]);
+        expect(output.tools).toEqual([{id: 'readelf', code: 0, stdout: 'ELF', stderr: ''}]);
+
+        const {error} = await call('build_project', {...project, tools: [{id: 'tidy'}]});
+        expect(error).toContain('single source file');
+    });
+
+    it.each([
+        ['a tool the compiler lacks', {tools: [{id: 'excluded'}]}, 'no tool "excluded"'],
+        ['stdin a tool does not read', {tools: [{id: 'readelf', stdin: 'x'}]}, "doesn't read standard input"],
+        ['tools with execute', {tools: [{id: 'tidy'}], execute: true}, "don't run with execute"],
+    ])('refuses %s', async (_name, args, message) => {
+        const {run, error} = await call('compile', {source: '', ...args});
+        expect(error).toContain(message);
+        expect(run).not.toHaveBeenCalled();
     });
 });
 

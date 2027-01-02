@@ -50,12 +50,13 @@ import {RuntimeToolType} from '../../../types/execution/execution.interfaces.js'
 import type {ParseFiltersAndOutputOptions} from '../../../types/features/filters.interfaces.js';
 import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {libraryBuildTypes} from '../../../types/libraries/libraries.interfaces.js';
-import {ArtifactType} from '../../../types/tool.interfaces.js';
+import {ArtifactType, type ToolResult} from '../../../types/tool.interfaces.js';
 import type {BaseCompiler, OnWaiting} from '../../base-compiler.js';
 import {parseUserArguments} from '../../compilation/compilation-request-parser.js';
 import type {ApiHandler} from '../../handlers/api.js';
 import {CompileHandler, parseCompilerOptions} from '../../handlers/compile.js';
 import {type LibraryRequest, normaliseRequestLibraries} from '../library-utils.js';
+import {checkTools, toolsSchema} from '../tool-utils.js';
 import {formatDisassemblyLine, truncateLines} from '../utils.js';
 
 export const DEFAULT_MAX_ASM_LINES = 500;
@@ -243,6 +244,24 @@ export const asmFilters = {
     trim: z.boolean().optional().describe('Trim whitespace (default: false)'),
 };
 
+/** The filters for disassembling what was compiled, which a project build always does. */
+export const disassemblyFilters = {
+    binary: z
+        .boolean()
+        .optional()
+        .describe(
+            'Link to an executable and disassemble it; asm lines become `address: opcode bytes  ' +
+                'instruction` (default: false). Needs `supportsBinary` from list_compilers.',
+        ),
+    binaryObject: z
+        .boolean()
+        .optional()
+        .describe(
+            'Compile to an object file (no link) and disassemble it; same line format as `binary` ' +
+                '(default: false). Needs `supportsBinaryObject` from list_compilers.',
+        ),
+};
+
 export const outputCaps = {
     maxAsmLines: z
         .number()
@@ -307,6 +326,19 @@ export function cappedStreams(
             ...(stdout.truncated && {stdoutTruncated: true, stdoutTotalLines: stdout.totalLines}),
             ...(stderr.truncated && {stderrTruncated: true, stderrTotalLines: stderr.totalLines}),
         },
+    };
+}
+
+/** What each tool printed, capped like the other output, and the source it suggests if it changed any. */
+export function toolOutputs(results: ToolResult[] | undefined, caps: OutputCaps) {
+    const tools = (results ?? []).map(result => ({result, ...cappedStreams(result, caps)}));
+    return {
+        truncated: tools.some(tool => tool.truncated),
+        output: tools.map(({result: {id, sourcechanged, newsource}, output}) => ({
+            id,
+            ...output,
+            ...(sourcechanged && {newSource: newsource}),
+        })),
     };
 }
 
@@ -398,20 +430,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
             filters: z
                 .object({
                     ...asmFilters,
-                    binary: z
-                        .boolean()
-                        .optional()
-                        .describe(
-                            'Link to an executable and disassemble it; asm lines become `address: opcode bytes  ' +
-                                'instruction` (default: false). Needs `supportsBinary` from list_compilers.',
-                        ),
-                    binaryObject: z
-                        .boolean()
-                        .optional()
-                        .describe(
-                            'Compile to an object file (no link) and disassemble it; same line format as `binary` ' +
-                                '(default: false). Needs `supportsBinaryObject` from list_compilers.',
-                        ),
+                    ...disassemblyFilters,
                 })
                 .optional()
                 .describe('Output filters'),
@@ -438,6 +457,13 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         'executeArgs, filters and the caps then apply to the second compile, and its result is ' +
                         'returned; if the first compile fails, its errors are returned instead.',
                 ),
+            tools: toolsSchema
+                .optional()
+                .describe(
+                    "Tools to run too, such as clang-tidy or llvm-mca: list_tools gives the compiler's. Their output " +
+                        'comes back in `tools`. With a downstream, they run on the second compile. Not with execute ' +
+                        'or benchmark.',
+                ),
             ...outputCaps,
         },
         {
@@ -463,6 +489,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 filters,
                 libraries,
                 downstream,
+                tools = [],
                 maxAsmLines,
                 maxStdoutLines,
                 maxStderrLines,
@@ -479,6 +506,9 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     ],
                     isError: true,
                 };
+            }
+            if (tools.length > 0 && (execute || benchmark)) {
+                return toolError("Tools don't run with execute or benchmark. Make a separate call for them.");
             }
             // With a downstream, benchmarking is the second compile's business.
             if (benchmark && !downstream) {
@@ -562,6 +592,9 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 };
             }
 
+            const toolsError = checkTools(apiHandler, target.compiler, tools, false);
+            if (toolsError) return toolError(toolsError);
+
             const body = {
                 source: target.upstream ? '' : source,
                 options: {
@@ -571,7 +604,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                         ...(target.upstream && {upstream: target.upstream}),
                     },
                     filters: filters || {},
-                    tools: [],
+                    tools,
                     libraries: target.libraries,
                     executeParameters: {
                         args: executeArgs ?? (benchmark ? DEFAULT_BENCHMARK_ARGS : ''),
@@ -661,6 +694,12 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                     const exec = cappedStreams(result.execResult, caps);
                     truncated ||= exec.truncated;
                     output.execResult = {...exec.output, didExecute: result.execResult.didExecute};
+                }
+
+                if (tools.length > 0) {
+                    const ran = toolOutputs(result.tools, caps);
+                    truncated ||= ran.truncated;
+                    output.tools = ran.output;
                 }
 
                 if (benchmark) {

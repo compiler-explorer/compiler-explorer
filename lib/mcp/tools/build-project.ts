@@ -31,6 +31,7 @@ import type {LanguageKey} from '../../../types/languages.interfaces.js';
 import {getBuildSystem} from '../../build-systems/index.js';
 import type {ApiHandler} from '../../handlers/api.js';
 import {CompileHandler} from '../../handlers/compile.js';
+import {checkTools, toolsSchema} from '../tool-utils.js';
 import {formatDisassemblyLine, truncateLines} from '../utils.js';
 import {
     asmFilters,
@@ -43,6 +44,7 @@ import {
     outputCaps,
     resolveCompiler,
     toolError,
+    toolOutputs,
     withProgress,
 } from './compile.js';
 
@@ -125,6 +127,12 @@ export function registerBuildProjectTool(
             stdin: z.string().optional().describe('Standard input for execution (requires execute=true)'),
             executeArgs: z.string().optional().describe('Command-line arguments for the program when it runs.'),
             filters: z.object(asmFilters).optional().describe('Disassembly filters'),
+            tools: toolsSchema
+                .optional()
+                .describe(
+                    "Tools to run on what was built, such as readelf: list_tools gives the compiler's. Their output " +
+                        'comes back in `tools`.',
+                ),
             ...outputCaps,
         },
         {
@@ -148,6 +156,7 @@ export function registerBuildProjectTool(
                 stdin,
                 executeArgs,
                 filters,
+                tools = [],
                 maxAsmLines,
                 ...caps
             },
@@ -164,6 +173,8 @@ export function registerBuildProjectTool(
             if (!requestedLibraries.ok) return toolError(requestedLibraries.errorText);
             const resolved = resolveCompiler(compileHandler, apiHandler, language, compilerId);
             if (!resolved.ok) return toolError(resolved.errorText);
+            const toolsError = checkTools(apiHandler, resolved.compiler, tools, true);
+            if (toolsError) return toolError(toolsError);
 
             const body = {
                 source: manifest.contents,
@@ -175,7 +186,7 @@ export function registerBuildProjectTool(
                         customOutputFilename: outputFilename || '',
                     },
                     filters: {...filters, execute: !!execute},
-                    tools: [],
+                    tools,
                     libraries: requestedLibraries.libraries,
                     executeParameters: {args: executeArgs || '', stdin: stdin || '', runtimeTools: []},
                 },
@@ -206,7 +217,8 @@ export function registerBuildProjectTool(
                     formatDisassemblyLine,
                 );
 
-                const truncated = [...steps, overall, asm, exec].some(part => part?.truncated);
+                const ran = toolOutputs(result.result?.tools, caps);
+                const truncated = [...steps, overall, asm, exec, ran].some(part => part?.truncated);
                 const output = {
                     ...overall.output,
                     // A step that fails leaves its exit code on the inner result only.
@@ -215,6 +227,7 @@ export function registerBuildProjectTool(
                     asm: asm.text,
                     ...(asm.truncated && {asmTruncated: true, asmTotalLines: asm.totalLines}),
                     ...(exec && {execResult: {...exec.output, didExecute: !!result.didExecute}}),
+                    ...(tools.length > 0 && {tools: ran.output}),
                     ...(truncated && {hint: CAPPED_HINT}),
                 };
                 return {content: [{type: 'text', text: JSON.stringify(output, null, 2)}]};
