@@ -838,6 +838,13 @@ export class CompileHandler implements ICompileHandler {
         } catch (error) {
             return failedResult(`<Bad upstream request: ${error instanceof Error ? error.message : String(error)}>`);
         }
+        if (
+            parsed.backendOptions.cmakeArgs !== undefined ||
+            parsed.backendOptions.customOutputFilename !== undefined ||
+            parsed.backendOptions.buildSystemArgs !== undefined
+        ) {
+            return failedResult('<A project build cannot be used as an upstream compile>');
+        }
         // The request the upstream's pane sent, and any compiler's asm will do. But not demangled: demangled names aren't
         // labels an assembler or analyser can read. So with demangling on, as it usually is, it's not a cache hit.
         if (displayed) {
