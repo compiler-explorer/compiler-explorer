@@ -438,6 +438,25 @@ describe('Per-request temp directory cleanup', () => {
             expect(execSpy).toHaveBeenCalledOnce();
         });
 
+        it('returns a cached exit code 255 with empty stderr without running again', async () => {
+            (compiler as any).mtime = new Date();
+            const result = {code: 255, okToCache: true, stdout: '', stderr: ''} as any;
+            const cache = new Map<string, any>();
+            const env = (compiler as any).env;
+            vi.spyOn(env, 'compilerCacheGet').mockImplementation(async key => cache.get(JSON.stringify(key)));
+            const putSpy = vi.spyOn(env, 'compilerCachePut').mockImplementation(async (key, value) => {
+                cache.set(JSON.stringify(key), value);
+            });
+            const execSpy = vi.spyOn(compiler, 'exec').mockResolvedValue(result);
+            const probe = () =>
+                compiler.execCompilerCached('fake-compiler', ['--version'], compiler.getDefaultExecOptions());
+
+            expect(await probe()).toEqual(result);
+            expect(await probe()).toEqual(result);
+            expect(execSpy).toHaveBeenCalledOnce();
+            expect(putSpy).toHaveBeenCalledOnce();
+        });
+
         it('runs a probe again after it failed', async () => {
             (compiler as any).mtime = new Date();
             const execSpy = vi.spyOn(compiler, 'exec').mockRejectedValue(new Error('cannot spawn'));
