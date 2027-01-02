@@ -70,7 +70,7 @@ export class SPIRVAsmParser extends AsmParser {
             }
         }
 
-        const switchMatches = line.match(/OpSwitch\s+%\w+\s+(%\w+)((?:\s+\d+\s+%\w+)*)/);
+        const switchMatches = line.match(/OpSwitch\s+%\w+\s+(%\w+)((?:\s+-?\d+\s+%\w+)*)/);
         if (switchMatches) {
             // default case
             labels.push(switchMatches[1]);

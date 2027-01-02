@@ -86,6 +86,17 @@ describe('SPIRVAsmParser', () => {
             expect(labels[2].name).toBe('%case2');
         });
 
+        it('should detect every label in OpSwitch when some cases are negative', () => {
+            const line = '               OpSwitch %13 %17 1 %14 -7000000000 %15 7 %16';
+            const labels = parser.getUsedLabelsInLine(line);
+
+            expect(labels.map(l => l.name)).toEqual(['%17', '%14', '%15', '%16']);
+            for (const {name, range} of labels) {
+                const startCol = line.indexOf(name) + 1;
+                expect(range).toEqual({startCol, endCol: startCol + 3});
+            }
+        });
+
         it('should point the label range at the label, not at a longer id it prefixes', () => {
             const line = '               OpBranchConditional %105 %10 %11';
             const labels = parser.getUsedLabelsInLine(line);
