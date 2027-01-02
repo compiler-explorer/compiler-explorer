@@ -115,7 +115,10 @@ describe('isInjectedFetchError', () => {
     const wrapper = 'https://static.ce-cdn.net/vendor.17d5c2c4c0254fa82610.js';
     const main = 'https://static.ce-cdn.net/main.e6982e2ff269ee661bef.js';
 
-    function makeRejection(filenames: string[], overrides: {type?: string; value?: string; mechanism?: string} = {}) {
+    function makeRejection(
+        filenames: (string | undefined)[],
+        overrides: {type?: string; value?: string; mechanism?: string} = {},
+    ) {
         return {
             type: undefined,
             exception: {
@@ -155,6 +158,12 @@ describe('isInjectedFetchError', () => {
         expect(isInjectedFetchError(makeRejection([wrapper]))).toBe(false);
         expect(isInjectedFetchError(makeRejection([]))).toBe(false);
         expect(isInjectedFetchError({type: undefined})).toBe(false);
+    });
+
+    it('keeps a fetch whose innermost frame is not a script file', () => {
+        expect(isInjectedFetchError(makeRejection([page, undefined]))).toBe(false);
+        expect(isInjectedFetchError(makeRejection([page, '[native code]']))).toBe(false);
+        expect(isInjectedFetchError(makeRejection([page, '<anonymous>']))).toBe(false);
     });
 
     it('keeps other errors from page frames', () => {

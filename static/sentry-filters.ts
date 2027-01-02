@@ -44,8 +44,16 @@ export function isUnactionableFetchError(value: unknown): boolean {
     return isFetchNetworkError(value) || isRateLimited(value);
 }
 
+function isUrlFrame(frame: Sentry.StackFrame): boolean {
+    return /^https?:\/\//.test(frame.filename ?? '');
+}
+
+function isScriptFileFrame(frame: Sentry.StackFrame): boolean {
+    return isUrlFrame(frame) && /\.m?js(\?.*)?$/.test(frame.filename ?? '');
+}
+
 function isPageFrame(frame: Sentry.StackFrame): boolean {
-    return /^https?:\/\//.test(frame.filename ?? '') && !/\.m?js(\?.*)?$/.test(frame.filename ?? '');
+    return isUrlFrame(frame) && !isScriptFileFrame(frame);
 }
 
 // Browser extensions and adware inject scripts whose frames are attributed to the page itself. None of our own inline
@@ -62,7 +70,7 @@ export function isInjectedFetchError(event: Sentry.ErrorEvent): boolean {
     }
     const frames = exception.stacktrace?.frames ?? [];
     const innermost = frames.at(-1);
-    const callers = innermost && !isPageFrame(innermost) ? frames.slice(0, -1) : frames;
+    const callers = innermost && isScriptFileFrame(innermost) ? frames.slice(0, -1) : frames;
     return callers.length > 0 && callers.every(isPageFrame);
 }
 
