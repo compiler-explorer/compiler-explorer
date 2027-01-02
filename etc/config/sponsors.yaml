@@ -101,8 +101,6 @@ levels:
         url: https://www.3db-labs.com/
       - name: Doug Patti
       - name: Guillaume Morin
-      - name: pganalyze
-        url: https://pganalyze.com/
   - name: Patreons
     description: 'Thanks to all my patrons:'
     sponsors:
@@ -557,10 +555,3 @@ levels:
       - Gašper Ažman
       - Airman09
       - Daniil Botnarenku
-      - llvm-beanz
-      - ZacSweers
-      - Bjorn
-      - Bennie
-      - Albert
-      - stackpointer
-      - kromych
