@@ -32,7 +32,10 @@ export class LLVMCovTool extends BaseTool {
         return 'llvm-cov-tool';
     }
 
-    override async runTool(compilationInfo: CompilationInfo, inputFilepath: string, args: string[], stdin?: string) {
+    override async runTool(compilationInfo: CompilationInfo, inputFilepath?: string, args?: string[], stdin?: string) {
+        if (!inputFilepath) {
+            return this.createErrorResponse('This tool cannot be used on a project without a single source file');
+        }
         const compilationExecOptions = this.getDefaultExecOptions();
         compilationExecOptions.customCwd = path.dirname(inputFilepath);
         compilationExecOptions.input = stdin;
@@ -115,7 +118,7 @@ export class LLVMCovTool extends BaseTool {
                     'text',
                     '-use-color',
                     '-compilation-dir=./',
-                    ...args,
+                    ...(args || []),
                 ],
                 runExecOptions,
             );

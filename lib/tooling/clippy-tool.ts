@@ -26,7 +26,6 @@ import path from 'node:path';
 
 import type {CompilationInfo} from '../../types/compilation/compilation.interfaces.js';
 import type {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import {assert} from '../assert.js';
 import type {OptionsHandlerLibrary} from '../options-handler.js';
 import {parseRustOutput} from '../utils.js';
 import {BaseTool} from './base-tool.js';
@@ -47,7 +46,9 @@ export class ClippyTool extends BaseTool {
         stdin?: string,
         supportedLibraries?: Record<string, OptionsHandlerLibrary>,
     ) {
-        assert(inputFilepath);
+        if (!inputFilepath) {
+            return this.createErrorResponse('This tool cannot be used on a project without a single source file');
+        }
         const clippyArgs = [...(args || []), ...(compilationInfo.compilationOptions || [])];
         const idxOutput = clippyArgs.indexOf('-o');
         if (idxOutput !== -1 && idxOutput + 1 < clippyArgs.length) {
