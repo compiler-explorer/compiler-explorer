@@ -73,6 +73,8 @@ export const data: Record<string, string[]> = {
         '*',
         'https://*.godbolt.org',
         'localhost:*',
+        'http://localhost:*',
+        'http://127.0.0.1:*',
         'https://*.compiler-explorer.com',
         'https://api.github.com',
     ],

@@ -26,6 +26,7 @@ import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {optionsHash} from '../options.js';
 import {SentryCapture} from '../sentry.js';
 import {fetchJson} from './fetch-json.js';
+import {localCompilersService} from './local-compilers.service.js';
 
 export class CompilersService {
     private readonly loadPromises = new Map<string, Promise<Record<string, CompilerInfo>>>();
@@ -40,7 +41,10 @@ export class CompilersService {
                 this.loadPromises.delete(langId);
             });
         }
-        return promise;
+        const remote = await promise;
+        const local = localCompilersService.getCompilersForLang(langId);
+        if (Object.keys(local).length === 0) return remote;
+        return {...local, ...remote};
     }
 
     private static readonly compilerFields: (keyof CompilerInfo)[] = [
