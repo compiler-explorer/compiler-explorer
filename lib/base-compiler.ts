@@ -4747,7 +4747,10 @@ export class BaseCompiler {
             if (!(e instanceof utils.OutputFileTooLargeError)) throw e;
             return [];
         }
-        const output = StackUsage.parse(raw);
+        // The pane only shows the main source, so it has nowhere to put functions from headers
+        const output = StackUsage.parse(raw).filter(
+            usage => path.basename(usage.DebugLoc.File) === this.compileFilename,
+        );
 
         if (this.compiler.demangler) {
             const result = JSON.stringify(output, null, 4);

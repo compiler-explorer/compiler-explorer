@@ -36,17 +36,21 @@ type DebugLoc = {
     Column: number;
 };
 
+// GCC writes `file:line:column:function`, and clang `file:line:function`
+const locationRe = /^(?<file>.+?):(?<line>\d+):(?:\d+:)?(?<func>.*)$/;
+
 export function parse(suText: string): StackUsageInfo[] {
     const output: StackUsageInfo[] = [];
     for (const line of suText.split('\n').filter(Boolean)) {
         const c = line.split('\t');
-        const pathLocName = c[0].split(':');
-        const lineNumber = +pathLocName[1];
+        // Clang leaves the line out for functions it makes up, such as __clang_call_terminate
+        const location = c[0].match(locationRe)?.groups;
+        if (!location) continue;
         const qualifier = c.at(-1);
         const bytesUsed = c.at(-2);
         const su = {
-            DebugLoc: {File: pathLocName[0], Line: lineNumber, Column: 0},
-            Function: pathLocName.at(-1),
+            DebugLoc: {File: location.file, Line: Number.parseInt(location.line, 10), Column: 0},
+            Function: location.func,
             Qualifier: qualifier,
             BytesUsed: Number.parseInt(bytesUsed!, 10),
             displayString: `${bytesUsed} bytes, ${qualifier}`,
