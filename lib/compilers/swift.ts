@@ -24,10 +24,13 @@
 
 import path from 'node:path';
 
+import type {LLVMIrBackendOptions} from '../../types/compilation/ir.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
+import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import type {AstResultLine, ResultLine} from '../../types/resultline/resultline.interfaces.js';
 import {BaseCompiler, removeOption} from '../base-compiler.js';
 import {CompilationEnvironment} from '../compilation-env.js';
+import * as utils from '../utils.js';
 import {SwiftParser} from './argument-parsers.js';
 
 // A node of the user's own file, as in `range=[<source>:2:1 - line:4:1]`
@@ -68,10 +71,6 @@ export class SwiftCompiler extends BaseCompiler {
         return SwiftParser;
     }
 
-    override isCfgCompiler() {
-        return true;
-    }
-
     override couldSupportASTDump() {
         return true;
     }
@@ -92,6 +91,23 @@ export class SwiftCompiler extends BaseCompiler {
     }
 
     override getIrOutputFilename(inputFilename: string): string {
-        return this.getOutputFilename(path.dirname(inputFilename), this.outputFilebase).replace('.o', '.ll');
+        // swiftc names the module after the output file, so the IR's has to differ only in its extension.
+        const outputFilename = this.getOutputFilename(path.dirname(inputFilename), this.outputFilebase);
+        return utils.changeExtension(outputFilename, '.ll');
+    }
+
+    override async generateIR(
+        inputFilename: string,
+        options: string[],
+        irOptions: LLVMIrBackendOptions,
+        produceCfg: boolean,
+        filters: ParseFiltersAndOutputOptions,
+    ) {
+        // swiftc writes the IR to the -o path. The main compilation runs at the same time, so the IR needs a file of
+        // its own.
+        const newOptions = [...options];
+        removeOption(newOptions, '-o');
+        newOptions.push('-o', this.getIrOutputFilename(inputFilename));
+        return super.generateIR(inputFilename, newOptions, irOptions, produceCfg, filters);
     }
 }

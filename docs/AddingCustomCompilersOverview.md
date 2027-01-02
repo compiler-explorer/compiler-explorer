@@ -3,9 +3,11 @@ that the process is similar for all other types of compilers.
 
 - Build GCC versions with the relevant magic. We build all our own GCCs using Docker from
   [this repo](https://github.com/compiler-explorer/gcc-builder)
-- For non-trunk builds we manually run the docker image. For trunk dailies we have a
-  [cron job](https://github.com/compiler-explorer/infra/blob/main/crontab.admin#L8) that runs a
-  [script](https://github.com/compiler-explorer/infra/blob/main/admin-daily-builds.sh) to build them.
+- For non-trunk builds we manually start a
+  [workflow](https://github.com/compiler-explorer/infra/blob/main/.github/workflows/bespoke-build.yaml) that runs the
+  docker image. For trunk dailies we have a
+  [cron job](https://github.com/compiler-explorer/infra/blob/main/crontab.admin) that starts a
+  [workflow](https://github.com/compiler-explorer/compiler-workflows/blob/main/.github/workflows/nightly.yml) to build them.
 - Built tarballs are uploaded to S3, and installed by our
   [custom tool](https://github.com/compiler-explorer/infra/blob/main/bin/lib/ce_install.py) from a
   [YAML configuration file](https://github.com/compiler-explorer/infra/blob/main/bin/yaml/cpp.yaml)
@@ -22,4 +24,4 @@ that the process is similar for all other types of compilers.
 More info still in
 [Adding a Compiler](https://github.com/compiler-explorer/compiler-explorer/blob/main/docs/AddingACompiler.md), and if
 you can bear listening to Matt, here's [a talk](https://www.youtube.com/watch?v=kIoZDUd5DKw) about some behind the
-scenes stuff, with [slides online](https://www.youtube.com/watch?v=kIoZDUd5DKw).
+scenes stuff.

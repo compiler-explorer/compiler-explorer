@@ -63,14 +63,14 @@ export type RemoteExecution = {
 };
 
 export class RemoteExecutionEnvironment implements IExecutionEnvironment {
-    private packageHash: string;
-    private triple: BaseExecutionTriple;
-    private execQueue: SqsExecuteRequester;
-    private guid: string;
-    private environment: CompilationEnvironment;
-    private timeoutMs: number;
-    private queueWaitMs = 0;
-    private maxQueued = 0;
+    private readonly packageHash: string;
+    private readonly triple: BaseExecutionTriple;
+    private readonly execQueue: SqsExecuteRequester;
+    private readonly guid: string;
+    private readonly environment: CompilationEnvironment;
+    private readonly timeoutMs: number;
+    private readonly queueWaitMs: number;
+    private readonly maxQueued: number;
 
     constructor(environment: CompilationEnvironment, triple: BaseExecutionTriple, executablePackageHash: string) {
         this.environment = environment;
@@ -81,10 +81,8 @@ export class RemoteExecutionEnvironment implements IExecutionEnvironment {
         this.timeoutMs = isBenchmark
             ? ceProps<number>('benchmarkExecTimeoutMs', binaryExecTimeoutMs)
             : binaryExecTimeoutMs;
-        if (isBenchmark) {
-            this.queueWaitMs = ceProps<number>('benchmarkQueueWaitMs', 0);
-            this.maxQueued = ceProps<number>('benchmarkMaxQueued', 0);
-        }
+        this.queueWaitMs = isBenchmark ? ceProps<number>('benchmarkQueueWaitMs', 0) : 0;
+        this.maxQueued = isBenchmark ? ceProps<number>('benchmarkMaxQueued', 0) : 0;
         this.guid = crypto.randomUUID();
         this.packageHash = executablePackageHash;
         this.execQueue = new SqsExecuteRequester(environment.ceProps, environment.awsProps);

@@ -27,8 +27,8 @@ shell. But this interop capability has some limitations.
   between systems. Code in CE currently does the conversion between the standard conventions using string manipulation.
 - Environment variables: While the Windows path is available in bash, Windows environment variables are not. CE uses
   `cmd.exe /c echo %TEMP%` to determine the Windows temporary directory.
-- Execution environment: The execution environment cannot currently be set when doing `childprocess.spawn`. This is a
-  serious issue for the MSVC compiler, which is highly environment-dependent (e.g., `%INCLUDE%`, `%LIBPATH%`, etc.)
+- Execution environment: Environment variables only reach a Windows process if they are named in `WSLENV`. The MSVC
+  compiler is highly environment-dependent, so `lib/compilers/wsl-vc.ts` names `INCLUDE` and `LIB` there.
 
 ## Configuration
 
@@ -44,8 +44,7 @@ following commands from a bash shell:
 - Check https://github.com/creationix/nvm/releases for the latest NVM release, substituting it in the next command.
 - `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash` to install NVM
 - `source ~/.profile` to reload your profile, bringing NVM into your environment
-- `nvm ls-remote --lts` to show the latest long-term supported (LTS) version of node.js
-- `nvm install 10.15.3`, substituting the latest LTS version, to install node.js
+- `nvm install "$(cat .node-version)"` in the directory where you cloned CE, to install the version of node.js CE uses
 
 At this point you can change into the directory where you cloned CE and `make`. `make` will install a bunch of node
 packages and will finish with a message similar to this:
@@ -64,28 +63,23 @@ Now you can point your favorite web browser at http://localhost:10240 and see yo
 
 CE only required a few changes in order to run properly under WSL. Those changes are listed here:
 
-- `app.ts`:
-  - `process.env.wsl` is set if CE if the string "Microsoft" in found in the output of `uname -a`. This works for all
-    WSL distros as they all run on the base Microsoft Linux kernel.
-  - If the `-tmpDir` option is specified on the command line, os.tmpdir()'s return value is set to the specified value.
+- `app.ts`, `lib/app/cli.ts` and `lib/app/temp-dir.ts`:
+  - `process.env.wsl` is set if the string "microsoft" (in any case) is found in the output of `uname -a`. This works
+    for all WSL distros as they all run on the base Microsoft Linux kernel.
+  - If the `--tmp-dir` option is specified on the command line, os.tmpdir()'s return value is set to the specified value.
     Note that if this is specified as a non-Windows volume, Windows executables will fail to run properly. Otherwise,
     os.tmpdir() is set to the value of the Windows `%TEMP%` directory if CE can get the temp path from invoking
     `cmd.exe` from WSL. Creating files on a Windows volume from WSL is slow, so anything that writes many of them,
     such as unpacking a library package with thousands of headers (Boost), can take minutes there. If you only use
     Linux compilers, pass `--tmp-dir` with a Linux path.
-- `lib/exec.ts`: Execute the compiler in the temporary directory.
+- `lib/exec.ts`: Execute compilers under `/mnt` in the temporary directory.
 - `lib/compilers/wsl-vc.ts`: See also `wine-vc.ts`, the Wine version of this compiler-specific file. These files provide
-  custom behaviors for a compiler. This file does two interesting things:
-  - The `CompileCl` function translates from Linux-style directories to Windows-style directories (`/mnt/c/tmp` to
+  custom behaviors for a compiler.
+  - The `filename` function translates from Linux-style directories to Windows-style directories (`/mnt/c/tmp` to
     `c:/tmp`) so that `CL.exe` can find its input files.
-- `etc/config/c++.defaults.properties`: Add a configuration (`&cl19`) for MSVC compilers. For details on the configuration system, see [Configuration.md](Configuration.md). The edits in here are
-  currently wrong in two ways, but it doesn't affect the main CE instance as it uses `amazon` properties files, and it
-  doesn't affect anyone running a local copy of CE because CE will just fail silently when it can't find a compiler.
-  - The locations of these are hardcoded to a particular install location. See **MSVC setup** below for more
-    information.
-  - Setting of the `%INCLUDE%` path is done with the `/I` switch. This is very clunky and will fall over when
-    command-line limits are hit, but it's the only option currently as environments aren't passed through when starting
-    a Windows process from WSL.
+
+For an example configuration for MSVC compilers, see [`docs/WSL.properties`](WSL.properties). For details on the
+configuration system, see [Configuration.md](Configuration.md).
 
 ## Debugging
 

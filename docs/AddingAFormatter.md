@@ -13,9 +13,9 @@
   - Add a `lib/formatters/<formatter>.ts` file using the template below, replacing `Type` and `type` as appropriate
 
     ```js
-    import {UnprocessedExecResult} from '../../types/execution/execution.interfaces';
-    import {BaseFormatter} from './base';
-    import {FormatOptions} from './base.interfaces';
+    import {UnprocessedExecResult} from '../../types/execution/execution.interfaces.js';
+    import {BaseFormatter} from './base.js';
+    import {FormatOptions} from './base.interfaces.js';
 
     export class TypeFormatter extends BaseFormatter {
       static get key() {
@@ -31,6 +31,10 @@
     formatters to get a further understanding of how to implement `format(source, options)`.
 
 - Add your `TypeFormatter` to `lib/formatters/_all.ts` in alphabetical order
+
+- Set `formatter` to the new formatter's id (its entry in the `formatters` property, not its `type`) for each language it
+  formats in `lib/languages.ts`, and add a `register` call for each language's Monaco mode at the end of
+  `static/formatter-registry.ts`
 
 - You can check the output of http://localhost:10240/api/formats to be sure your formatter is there.
 

@@ -6,6 +6,9 @@ on:
       - 'etc/config/*.amazon.properties'
       - 'etc/config/*.amazonwin.properties'
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -13,6 +16,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
