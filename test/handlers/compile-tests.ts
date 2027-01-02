@@ -849,11 +849,14 @@ describe('Compiler tests', () => {
         });
 
         it('asks the upstream for the asm syntax the downstream reads', async () => {
-            for (const [supportsIntel, intel, expected] of [
-                [true, true, true],
-                [true, false, false],
+            for (const [supportsIntel, defaultIntel, intel, expected] of [
+                [true, false, true, true],
+                [true, true, false, false],
                 // Like OSACA: no Intel option, so the pane's intel filter means nothing, and it gets AT&T.
-                [false, true, false],
+                [false, true, true, false],
+                // A request that leaves the filter out gets the downstream's default, as llvm-mca's is Intel.
+                [true, true, undefined, true],
+                [true, false, undefined, false],
             ]) {
                 await compileHandler.setCompilers(
                     [
@@ -864,13 +867,19 @@ describe('Compiler tests', () => {
                 );
                 compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
                 const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+                vi.spyOn(unwrap(compileHandler.findCompiler('analysis', 'down')), 'getDefaultFilters').mockReturnValue({
+                    intel: defaultIntel,
+                } as any);
                 await request(app)
                     .post('/down/compile')
                     .set('Accept', 'application/json')
                     .send({
                         lang: 'analysis',
                         source: '',
-                        options: {filters: {intel}, compilerOptions: {upstream: {...upstream, output: 'displayed'}}},
+                        options: {
+                            filters: intel === undefined ? {} : {intel},
+                            compilerOptions: {upstream: {...upstream, output: 'displayed'}},
+                        },
                     })
                     .expect(200);
                 expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({intel: expected});
