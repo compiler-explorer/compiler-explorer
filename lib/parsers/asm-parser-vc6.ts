@@ -30,6 +30,8 @@ export class Vc6AsmParser extends VcAsmParser {
         super(compilerProps);
         this.miscDirective =
             /^\s*(include|INCLUDELIB|TITLE|\.|else$|endif$|if @Version|FLAT|ASSUME|THUMB|ARM64|TTL|END$)/;
+        // the listings keep the exception handling tables, so this is set to an impossible regex
+        this.metadataSegment = /a^/;
         this.beginSegment =
             /^(CONST|_BSS|_DATA|_TLS|\.?[prx]?data(\$[A-Za-z]+)?|CRT(\$[A-Za-z]+)?|_TEXT|\.?text(\$[A-Za-z]+)?)\s+SEGMENT|\s*AREA/;
         this.endSegment =

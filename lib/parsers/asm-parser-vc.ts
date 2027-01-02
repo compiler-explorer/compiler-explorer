@@ -48,7 +48,7 @@ type ResultObject = {
 
 export class VcAsmParser extends AsmParser {
     private readonly filenameComment = /^; File (.+)/;
-    protected miscDirective = /^\s*(include|INCLUDELIB|TITLE|\.|THUMB|ARM64|TTL|DD|voltbl|_volmd|END$)/;
+    protected miscDirective = /^\s*(include|INCLUDELIB|TITLE|\.|THUMB|ARM64|TTL|DDSymXIndex|voltbl|_volmd|END$)/;
     private readonly postfixComment = /; (.*)/;
     private readonly stdData = /^`?[?_0-9$A-Z_a-z']+@std@@.* DC?[BWDQT] /;
     private readonly localLabelDef = /^([$A-Z_a-z]+) (?:=|EQU)/;
@@ -56,6 +56,8 @@ export class VcAsmParser extends AsmParser {
     protected beginSegment =
         /^(CONST|_BSS|\.?[prx]?data(\$[A-Za-z]+)?|CRT(\$[A-Za-z]+)?|_TEXT|\.?text(\$[A-Za-z]+)?)\s+SEGMENT|\s*AREA/;
     protected endSegment = /^(CONST|_BSS|[prx]?data(\$[A-Za-z]+)?|CRT(\$[A-Za-z]+)?|_TEXT|text(\$[A-Za-z]+)?)\s+ENDS/;
+    // The segments that hold unwind, exception handling and RTTI tables
+    protected metadataSegment = /^(?:pdata|xdata(?:\$x)?|rdata\$r)\s+SEGMENT/;
     private readonly beginFunction = /^; Function compile flags: /;
     private readonly endProc = /^([$?@A-Z_a-z][\w$<>?@]*)?\s+ENDP/;
     private readonly labelFind = /[$?@A-Z_a-z][\w$<>?@]*/g;
@@ -152,6 +154,8 @@ export class VcAsmParser extends AsmParser {
         let currentLine: number | null = null;
 
         let seenEnd = false;
+        let inMetadataSegment = false;
+        let inStdData = false;
 
         const datadefLabelsUsed = new Set<string>();
 
@@ -257,9 +261,18 @@ export class VcAsmParser extends AsmParser {
 
             if (filters.commentOnly && this.commentOnly.test(line)) continue;
 
+            if (this.beginSegment.test(line)) inMetadataSegment = this.metadataSegment.test(line);
+            else if (this.endSegment.test(line)) inMetadataSegment = false;
+
+            // Only the first line of a data definition has the name, the lines with the rest of its values don't
+            const dataMatch = line.match(this.dataDefn);
+            const isDataContinuation = dataMatch !== null && !dataMatch[1];
+            if (!isDataContinuation) inStdData = this.stdData.test(line);
+
             const shouldSkipDirective =
                 filters.directives &&
-                (this.endSegment.test(line) ||
+                ((isDataContinuation && inMetadataSegment) ||
+                    this.endSegment.test(line) ||
                     this.definesGlobal.test(line) ||
                     this.miscDirective.test(line) ||
                     this.beginSegment.test(line));
@@ -267,7 +280,7 @@ export class VcAsmParser extends AsmParser {
             const shouldSkipLibraryCode = filters.libraryCode && currentFunction?.name?.trim().startsWith('std::');
             // Filter out lines like
             // const std::bad_alloc::`RTTI Complete Object Locator' DD 01H
-            const shouldSkipLibOrDirective = (filters.directives || filters.libraryCode) && this.stdData.test(line);
+            const shouldSkipLibOrDirective = (filters.directives || filters.libraryCode) && inStdData;
 
             if (shouldSkipDirective || shouldSkipLibraryCode || shouldSkipLibOrDirective) {
                 continue;

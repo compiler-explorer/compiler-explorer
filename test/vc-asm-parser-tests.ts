@@ -189,4 +189,92 @@ describe('VcAsmParser', () => {
             expect(text).not.toContainEqual(expect.stringMatching(/^\$SG4 DB/));
         });
     });
+
+    describe('data definitions of more than one line', () => {
+        const filters = {directives: true, labels: true, commentOnly: true};
+
+        it('should keep every value of the tables the code uses', () => {
+            const table = ['?table@@3QBHB DD 0aH', '        DD      014H', '        DD      01eH'];
+            const vtable = ['??_7Shape@@6B@ DD FLAT:??_R4Shape@@6B@', '        DD      FLAT:?sides@Shape@@UBEHXZ'];
+            const jumpTable = ['$LN8@pick:', '        DD      $LN4@pick', '        DD      $LN5@pick'];
+            const asm = [
+                'CONST\tSEGMENT',
+                '?table@@3QBHB DD 0aH',
+                '\tDD\t014H',
+                '\tDD\t01eH',
+                '??_7Shape@@6B@ DD FLAT:??_R4Shape@@6B@',
+                '\tDD\tFLAT:?sides@Shape@@UBEHXZ',
+                'CONST\tENDS',
+                '; Function compile flags: /Ogtp',
+                '_TEXT\tSEGMENT',
+                '?pick@@YAHH@Z PROC',
+                '\tmov\teax, DWORD PTR ?table@@3QBHB[ecx*4]',
+                '\tmov\tDWORD PTR [edx], OFFSET ??_7Shape@@6B@',
+                '\tjmp\tDWORD PTR $LN8@pick[ecx*4]',
+                '$LN8@pick:',
+                '\tDD\t$LN4@pick',
+                '\tDD\t$LN5@pick',
+                '?pick@@YAHH@Z ENDP',
+                '_TEXT\tENDS',
+                'END',
+            ].join('\n');
+
+            const text = parser.processAsm(asm, filters).asm.map(line => line.text);
+
+            expect(text.slice(0, 5)).toEqual([...table, ...vtable]);
+            expect(text.slice(-4, -1)).toEqual(jumpTable);
+        });
+
+        it('should hide the values of unwind and RTTI tables', () => {
+            const asm = [
+                'pdata\tSEGMENT',
+                '$pdata$main DD imagerel $LN3',
+                '\tDD\timagerel $unwind$main',
+                'pdata\tENDS',
+                'xdata\tSEGMENT',
+                '$unwind$main DD 010401H',
+                '\tDD\t04204H',
+                'xdata\tENDS',
+                '_DATA\tSEGMENT',
+                '?counters@@3PAHA DD 07H',
+                '\tDD\t08H',
+                '_DATA\tENDS',
+                'rdata$r\tSEGMENT',
+                '??_R4Shape@@6B@ DD 01H',
+                '\tDD\timagerel ??_R0?AUShape@@@8',
+                'rdata$r\tENDS',
+                'END',
+            ].join('\n');
+
+            const text = parser.processAsm(asm, {...filters, labels: false}).asm.map(line => line.text);
+
+            expect(text.filter(line => /\sD[BDQW]\s/.test(line))).toEqual([
+                '$pdata$main DD imagerel $LN3',
+                '$unwind$main DD 010401H',
+                '?counters@@3PAHA DD 07H',
+                '        DD      08H',
+                '??_R4Shape@@6B@ DD 01H',
+            ]);
+        });
+
+        it('should hide every line of the data of the standard library', () => {
+            const asm = [
+                'CONST\tSEGMENT',
+                '??_7Shape@@6B@ DQ FLAT:??_R4Shape@@6B@',
+                '\tDQ\tFLAT:?sides@Shape@@UEBAHXZ',
+                '??_7bad_alloc@std@@6B@ DQ FLAT:??_R4bad_alloc@std@@6B@',
+                '\tDQ\tFLAT:??_Ebad_alloc@std@@UEAAPEAXI@Z',
+                '\tDQ\tFLAT:?what@exception@std@@UEBAPEBDXZ',
+                'CONST\tENDS',
+                'END',
+            ].join('\n');
+
+            const text = parser.processAsm(asm, {...filters, labels: false}).asm.map(line => line.text);
+
+            expect(text.filter(Boolean)).toEqual([
+                '??_7Shape@@6B@ DQ FLAT:??_R4Shape@@6B@',
+                '        DQ      FLAT:?sides@Shape@@UEBAHXZ',
+            ]);
+        });
+    });
 });
