@@ -267,6 +267,100 @@ describe('Cfg test cases', () => {
                 ['_f:', '_f:@3', 'red'],
             ]);
         });
+
+        it('strips comments immediately after a label colon while preserving ARM immediates', async () => {
+            const info = makeFakeCompilerInfo({version: 'clang', compilerType: '', instructionSet: 'aarch64'});
+            const code = [
+                {text: 'f:'},
+                {text: '        cmp     w0, #0', source: {file: null, line: 2}},
+                {text: '        b.eq    .LBB0_2', source: {file: null, line: 2}},
+                {text: '        b.lt    .LBB0_3', source: {file: null, line: 3}},
+                {text: '        b       .LBB0_4', source: {file: null, line: 4}},
+                {text: '.LBB0_2:'},
+                {text: '        mov     r0, #1', source: {file: null, line: 5}},
+                {text: '        add     sp, sp, #16', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 5}},
+                {text: '.LBB0_3:'},
+                {text: '        add     w0, w0, #-4', source: {file: null, line: 6}},
+                {text: '        mov     r0, #$10', source: {file: null, line: 6}},
+                {text: '        add     x0, x0, #:lo12:foo', source: {file: null, line: 6}},
+                {text: '        ret', source: {file: null, line: 6}},
+                {text: '.LBB0_4:'},
+                {text: '        mov     x0, #1', source: {file: null, line: 7}},
+                {text: '        ret', source: {file: null, line: 7}},
+            ];
+            const withComments = [
+                {text: 'f:; @f'},
+                code[1],
+                code[2],
+                code[3],
+                code[4],
+                {text: '.LBB0_2:# block'},
+                code[6],
+                code[7],
+                code[8],
+                {text: '.LBB0_3:// block'},
+                code[10],
+                code[11],
+                code[12],
+                code[13],
+                {text: '.LBB0_4:## macOS comment'},
+                {text: '        mov     x0, #1 ## macOS comment', source: {file: null, line: 7}},
+                code[16],
+            ];
+            const expected = await generateStructure(info, code, false);
+            const actual = await generateStructure(info, withComments, false);
+            expect(Object.keys(actual)).toEqual(['f:']);
+            expect(actual).toEqual(expected);
+            expect(actual['f:'].nodes.map(node => node.id)).toEqual([
+                'f:',
+                'f:@3',
+                'f:@4',
+                '.LBB0_2:',
+                '.LBB0_3:',
+                '.LBB0_4:',
+            ]);
+            expect(actual['f:'].edges.map(({from, to, color}) => [from, to, color])).toEqual([
+                ['f:', '.LBB0_2:', 'green'],
+                ['f:', 'f:@3', 'red'],
+                ['f:@3', '.LBB0_3:', 'green'],
+                ['f:@3', 'f:@4', 'red'],
+                ['f:@4', '.LBB0_4:', 'blue'],
+            ]);
+            const labels = actual['f:'].nodes.map(node => node.label).join('\n');
+            expect(labels).toContain('mov     r0, #1');
+            expect(labels).toContain('add     sp, sp, #16');
+            expect(labels).toContain('add     w0, w0, #-4');
+            expect(labels).toContain('mov     r0, #$10');
+            expect(labels).toContain('add     x0, x0, #:lo12:foo');
+            expect(labels).toContain('mov     x0, #1');
+            expect(labels).not.toContain('macOS comment');
+        });
+
+        it('preserves Hexagon extended immediates (##) while stripping ## comments', async () => {
+            const info = makeFakeCompilerInfo({
+                version: 'clang',
+                compilerType: '',
+                instructionSet: 'hexagon',
+            });
+            const asm = [
+                {text: 'f:                                      // @f'},
+                {text: '## standalone comment'},
+                {text: '        r0 = ##123456', source: {file: null, line: 2}},
+                {text: '        r1 = ##-4                       // extended immediate', source: {file: null, line: 3}},
+                {text: '        r2 = ##foo                      ## macOS comment', source: {file: null, line: 4}},
+                {text: '        r3 = ##0x10                     ##', source: {file: null, line: 5}},
+                {text: '        ret', source: {file: null, line: 6}},
+            ];
+            const actual = await generateStructure(info, asm, false);
+            expect(Object.keys(actual)).toEqual(['f:']);
+            expect(actual['f:'].nodes).toEqual([
+                {
+                    id: 'f:',
+                    label: 'f:\n        r0 = ##123456\n        r1 = ##-4\n        r2 = ##foo\n        r3 = ##0x10\n        ret',
+                },
+            ]);
+        });
     });
 
     describe('icc', () => {
