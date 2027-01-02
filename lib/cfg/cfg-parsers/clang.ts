@@ -30,6 +30,10 @@ import {AssemblyLine, BaseCFGParser} from './base.js';
 // LLVM's name for a basic block: `.LBB0_2`, without the dot on macOS and 32-bit Windows, or `$BB0_2` on MIPS o32
 const blockLabel = /(?:\.?L|\$)BB\d+_\d+/;
 const blockLabelDefinition = new RegExp(`^${blockLabel.source}:`);
+// Comment-only lines and comments after a label colon start with `#`, `//` or `;`; other inline comments
+// follow whitespace and require whitespace or end-of-line after `#`/`##` so ARM immediates (`#0`, `#0x10`,
+// `#:lo12:`), Hexagon extended immediates (`##123456`), and PTX statement-ending `;` are kept.
+const commentStart = /(?:(?:^|(?<=:))\s*(?:#|\/\/|;)|(?<=\s)(?:##?(?=\s|$)|\/\/|;)).*$/;
 
 export class ClangCFGParser extends BaseCFGParser {
     static override get key() {
@@ -49,10 +53,7 @@ export class ClangCFGParser extends BaseCFGParser {
             x?.text && (x.source !== null || blockLabelDefinition.test(x.text) || this.isFunctionName(x));
 
         const removeComments = (x: ResultLine) => {
-            const pos_x86 = x.text.indexOf('# ');
-            const pos_arm = x.text.indexOf('// ');
-            if (pos_x86 !== -1) x.text = x.text.substring(0, pos_x86).trimEnd();
-            if (pos_arm !== -1) x.text = x.text.substring(0, pos_arm).trimEnd();
+            x.text = x.text.replace(commentStart, '').trimEnd();
             return x;
         };
 
