@@ -387,7 +387,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 // Check whether there is a method following the text block
                 if (i < parsed.methods.length) {
                     for (const {text, sourceLine} of parsed.methods[i].instructions) {
-                        segments.push({text: text, source: {file: null, line: sourceLine}});
+                        segments.push({text: text, source: sourceLine ? {file: null, line: sourceLine} : null});
                     }
                 }
             }
@@ -401,7 +401,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         // javap output puts `    Code:` after every signature. (Line will not be shown to user)
         // We use this to find the individual methods.
         // Before the first `Code:` occurrence, there is the method signature as well as the name of the class.
-        // Subsequent matches are always followed by lists of assembly instructions as well as line info mappings
+        // Subsequent matches are always followed by lists of assembly instructions. Line info mappings are optional.
 
         // Regex idea: make sure `Code:` is the only thing on the line. Also consume trailing line ending!
         const [classNameAndFirstMethodSignature, ...codeAndLineNumberTables] = javapOut.split(/^\s+Code:\s*$\r?\n/m);
@@ -413,7 +413,8 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
             } as (typeof methods)[0];
             methods.push(method);
 
-            for (const codeLineCandidate of utils.splitLines(codeAndLineNumberTable)) {
+            const lines = utils.splitLines(codeAndLineNumberTable);
+            for (const codeLineCandidate of lines) {
                 // Match
                 //       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
                 // Or match lines inside inside a lookupswitch instruction like:
@@ -444,17 +445,15 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                 }
             }
 
-            const lineRegex = /line\s*(\d+):\s*(\d+)/g;
-            let m;
+            // After the code javap prints the exception table, the line number table and the local variable table, each
+            // only if the method has one, and then the header of the next method/tail of file. The line numbers become
+            // the source of the instructions, all the rest is shown below an empty line.
+            const linesAfterCode = [''];
             let currentInstr = 0;
             let currentSourceLine = -1;
-            let lastIndex = -1;
-            do {
-                m = lineRegex.exec(codeAndLineNumberTable);
+            for (const line of lines.slice(method.instructions.length)) {
+                const m = line.match(/line\s*(\d+):\s*(\d+)/);
                 if (m) {
-                    // If exec doesn't find a match anymore, lineRegex.lastIndex will be reset to 0
-                    // therefore, cache value here on match
-                    lastIndex = lineRegex.lastIndex;
                     const [, sourceLineS, instructionS] = m;
                     logger.verbose('Found source mapping: ', sourceLineS, 'to instruction', instructionS);
                     const instrOffset = Number.parseInt(instructionS, 10);
@@ -485,13 +484,11 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                         method.startLine = sourceLine;
                     }
                     // method.instructions.push({sourceLine: instrOffset});
+                } else if (line.trim() !== 'LineNumberTable:') {
+                    linesAfterCode.push(line);
                 }
-            } while (m);
-            if (lastIndex !== -1) {
-                // Get "interesting" text after the LineNumbers table (header of next method/tail of file)
-                // trimRight() because of trailing \r on Windows
-                textsBeforeMethod.push(codeAndLineNumberTable.substring(lastIndex).trimEnd());
             }
+            textsBeforeMethod.push(linesAfterCode.join('\n').trimEnd());
 
             if (currentSourceLine !== -1) {
                 // Assign remaining instructions to the same source line
