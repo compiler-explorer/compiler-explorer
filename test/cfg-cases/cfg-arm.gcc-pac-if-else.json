@@ -1,0 +1,185 @@
+{
+    "asm": [
+        {
+            "text": "f(int, int):",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        hint    25 // paciasp",
+            "source": {
+                "file": null,
+                "line": 2,
+                "column": 21
+            },
+            "labels": []
+        },
+        {
+            "text": "        stp     x29, x30, [sp, -16]!",
+            "source": {
+                "file": null,
+                "line": 2,
+                "column": 21
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov     x29, sp",
+            "source": {
+                "file": null,
+                "line": 2,
+                "column": 21
+            },
+            "labels": []
+        },
+        {
+            "text": "        cmp     w0, w1",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        ble     .L2",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 5
+            },
+            "labels": [
+                {
+                    "name": ".L2",
+                    "range": {
+                        "startCol": 17,
+                        "endCol": 20
+                    }
+                }
+            ]
+        },
+        {
+            "text": "        bl      ext(int)",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 26
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     w0, w0, 1",
+            "source": {
+                "file": null,
+                "line": 3,
+                "column": 32
+            },
+            "labels": []
+        },
+        {
+            "text": "        ldp     x29, x30, [sp], 16",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "        retaa",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": ".L2:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov     w0, w1",
+            "source": {
+                "file": null,
+                "line": 4,
+                "column": 15
+            },
+            "labels": []
+        },
+        {
+            "text": "        bl      ext(int)",
+            "source": {
+                "file": null,
+                "line": 4,
+                "column": 15
+            },
+            "labels": []
+        },
+        {
+            "text": "        ldp     x29, x30, [sp], 16",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "        add     w0, w0, 2",
+            "source": {
+                "file": null,
+                "line": 4,
+                "column": 21
+            },
+            "labels": []
+        },
+        {
+            "text": "        retaa",
+            "source": {
+                "file": null,
+                "line": 5,
+                "column": 1
+            },
+            "labels": []
+        },
+        {
+            "text": "",
+            "source": null,
+            "labels": []
+        }
+    ],
+    "cfg": {
+        "f(int, int):": {
+            "nodes": [
+                {
+                    "id": "f(int, int):",
+                    "label": "f(int, int):\n        hint    25 // paciasp\n        stp     x29, x30, [sp, -16]!\n        mov     x29, sp\n        cmp     w0, w1\n        ble     .L2"
+                },
+                {
+                    "id": "f(int, int):@6",
+                    "label": "f(int, int):@6\n        bl      ext(int)\n        add     w0, w0, 1\n        ldp     x29, x30, [sp], 16\n        retaa"
+                },
+                {
+                    "id": ".L2:",
+                    "label": ".L2:\n        mov     w0, w1\n        bl      ext(int)\n        ldp     x29, x30, [sp], 16\n        add     w0, w0, 2\n        retaa"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "f(int, int):",
+                    "to": ".L2:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "f(int, int):",
+                    "to": "f(int, int):@6",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        }
+    }
+}
