@@ -134,6 +134,73 @@ describe('Retrying an acknowledgement across reconnections', () => {
     });
 });
 
+describe('An acknowledgement wait that runs out while the socket is closing', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    function sendThenStartClosing(expiresAtMs?: number) {
+        const {sender, sent} = makeSender();
+        sender.requireAcknowledgments = true;
+        sender.maxRetries = 3;
+        sender.ackTimeoutMs = 3000;
+        sender.maxReconnectAttempts = 5;
+        sender.reconnectAttempts = 0;
+        sender.reconnectDelay = 1000;
+        sender.messageQueue = [];
+        const resolved = vi.fn();
+        const rejected = vi.fn();
+        sender.send('guid', {code: 0}, expiresAtMs).then(resolved, rejected);
+        sender.ws.readyState = 2;
+        return {sender, sent, resolved, rejected};
+    }
+
+    it('leaves the result to be delivered after reconnecting', async () => {
+        const {sender, sent, resolved, rejected} = sendThenStartClosing();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(rejected).not.toHaveBeenCalled();
+
+        sender.ws.readyState = 1;
+        sender.retryPendingAcknowledgments();
+        expect(sent).toHaveLength(2);
+        sender.handleAcknowledgment('guid');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(resolved).toHaveBeenCalledOnce();
+        expect(rejected).not.toHaveBeenCalled();
+    });
+
+    it('rejects if the deadline has passed by the time it reconnects', async () => {
+        const {sender, sent, rejected} = sendThenStartClosing(Date.now() + 4000);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(rejected).not.toHaveBeenCalled();
+
+        sender.ws.readyState = 1;
+        sender.retryPendingAcknowledgments();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent).toHaveLength(1);
+        expect(rejected).toHaveBeenCalledOnce();
+    });
+
+    it('rejects if reconnecting fails for good', async () => {
+        const {sender, rejected} = sendThenStartClosing();
+        await vi.advanceTimersByTimeAsync(3000);
+        sender.reconnectAttempts = sender.maxReconnectAttempts;
+        sender.scheduleReconnect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rejected).toHaveBeenCalledOnce();
+        expect(sender.pendingAcks.size).toBe(0);
+    });
+
+    it('rejects if the sender is closed', async () => {
+        const {sender, rejected} = sendThenStartClosing();
+        await vi.advanceTimersByTimeAsync(3000);
+        sender.ws.close = vi.fn();
+        await sender.close();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rejected).toHaveBeenCalledOnce();
+        expect(sender.pendingAcks.size).toBe(0);
+    });
+});
+
 describe('Results queued while the socket was down', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
