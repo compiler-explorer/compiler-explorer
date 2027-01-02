@@ -165,7 +165,7 @@ describe('PersistentEventsSender permanent failure', () => {
         }
     });
 
-    it('stops reporting permanent failure once a replacement connection stays up', () => {
+    it('stops reporting permanent failure once a replacement connection answers a ping', () => {
         const random = vi.spyOn(Math, 'random').mockReturnValue(0);
         try {
             const sender = new PersistentEventsSender(props);
@@ -175,6 +175,9 @@ describe('PersistentEventsSender permanent failure', () => {
             vi.advanceTimersByTime(60_000);
             latestSocket().emit('open');
             vi.advanceTimersByTime(30_000);
+            expect(latestSocket().sent).toEqual(['ping']);
+            expect(sender.hasFailedPermanently()).toBe(true);
+            latestSocket().emit('message', 'pong');
 
             expect(sender.hasFailedPermanently()).toBe(false);
             expect(sender.isReadyForNewMessages()).toBe(true);
@@ -198,6 +201,39 @@ describe('PersistentEventsSender permanent failure', () => {
         } finally {
             random.mockRestore();
         }
+    });
+
+    it('ignores a failed socket closing after its replacement has opened', () => {
+        const sender = new PersistentEventsSender(props);
+        const failedSocket = latestSocket();
+        failedSocket.emit('error', new Error('read ECONNRESET'));
+        vi.advanceTimersByTime(1000);
+        expect(latestSocket()).not.toBe(failedSocket);
+        latestSocket().emit('open');
+
+        failedSocket.emit('close');
+
+        expect(sender.isReadyForNewMessages()).toBe(true);
+    });
+
+    it('rejects a result in flight when a replacement connection is lost before proving itself', async () => {
+        const sender = new PersistentEventsSender(props);
+        failPermanently();
+        vi.advanceTimersByTime(60_000);
+        latestSocket().emit('open');
+        const sent = sender.send('some-guid', emptyResult);
+
+        latestSocket().emit('close');
+
+        await expect(sent).rejects.toThrow('WebSocket connection failed permanently');
+        expect(sender.getPendingAckCount()).toBe(0);
+    });
+
+    it('rejects a result sent after the retry budget has been spent', async () => {
+        const sender = new PersistentEventsSender(props);
+        failPermanently();
+
+        await expect(sender.send('late', emptyResult)).rejects.toThrow('WebSocket connection failed permanently');
     });
 });
 

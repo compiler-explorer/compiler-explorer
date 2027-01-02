@@ -137,13 +137,12 @@ export class PersistentEventsSender extends EventsWsBase {
     private reconnectAttempts = 0;
     private readonly maxReconnectAttempts = 5;
     private reconnectDelay = 1000; // Start with 1 second
-    private maxReconnectDelay = 30000;
+    private readonly maxReconnectDelay = 30000;
     private reconnectTimer: NodeJS.Timeout | undefined;
     private hasPermanentlyFailed = false;
     private heartbeatInterval: NodeJS.Timeout | undefined;
     private readonly heartbeatIntervalMs = 30000; // 30 seconds
     private pongTimer: NodeJS.Timeout | undefined;
-    private stableConnectionTimer: NodeJS.Timeout | undefined;
     /** A connection shorter than this did not really work, so it earns no backoff reset. */
     private readonly stableConnectionMs = 30000;
     private lastOpenedAt = 0;
@@ -182,14 +181,16 @@ export class PersistentEventsSender extends EventsWsBase {
         }
 
         this.isConnecting = true;
-        this.ws = withoutRequestId(() => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}));
+        const socket = withoutRequestId(
+            () => new WebSocket(this.events_url, {handshakeTimeout: this.handshakeTimeoutMs}),
+        );
+        this.ws = socket;
 
         this.ws.on('open', () => {
             this.isConnected = true;
             this.isConnecting = false;
             this.recordActivity();
             this.noteConnectionOpened(Date.now());
-            this.startStableConnectionTimer();
             logger.info(`Persistent WebSocket connection established to ${this.events_url}`);
 
             this.startHeartbeat();
@@ -198,42 +199,32 @@ export class PersistentEventsSender extends EventsWsBase {
             this.processQueuedMessages();
         });
 
-        let reconnectScheduledForSocket = false;
-        const scheduleReconnectForSocket = () => {
-            if (reconnectScheduledForSocket) return;
-            reconnectScheduledForSocket = true;
-            this.scheduleReconnect();
-        };
-
         this.ws.on('error', (error: any) => {
             this.got_error = true;
-            this.isConnected = false;
-            this.isConnecting = false;
-            this.stopStableConnectionTimer();
             logger.error(`Persistent WebSocket error for URL ${this.events_url}:`, error);
-            scheduleReconnectForSocket();
+            this.handleDisconnection();
         });
 
         this.ws.on('close', (code: number, reason: Buffer) => {
-            this.isConnected = false;
-            this.isConnecting = false;
-            this.stopHeartbeat();
-            this.stopStableConnectionTimer();
+            // A socket that failed can report its close after its replacement has opened, which is still connected.
+            if (this.ws && this.ws !== socket) return;
 
             if (!this.expectClose) {
                 logger.warn(
                     `Persistent WebSocket closed unexpectedly for ${this.events_url}: ` +
                         `code ${code}${reason?.length ? `, reason "${reason.toString()}"` : ''}`,
                 );
-                this.pauseAckTimeouts();
-                scheduleReconnectForSocket();
             }
+            this.handleDisconnection();
         });
 
         this.ws.on('message', (data: any) => {
             const text = data.toString();
             this.recordActivity();
-            if (text.trim() === 'pong') return;
+            if (text.trim() === 'pong') {
+                this.noteHeartbeatAnswered();
+                return;
+            }
             try {
                 const message = JSON.parse(text);
                 if (message.type === 'ack' && message.guid) {
@@ -315,21 +306,19 @@ export class PersistentEventsSender extends EventsWsBase {
         }
     }
 
-    private startStableConnectionTimer(): void {
-        this.stopStableConnectionTimer();
-        this.stableConnectionTimer = setTimeout(() => {
-            this.stableConnectionTimer = undefined;
-            this.hasPermanentlyFailed = false;
-            this.reconnectAttempts = 0;
-            this.reconnectDelay = 1000;
-        }, this.stableConnectionMs);
+    /** The first ping goes out heartbeatIntervalMs after opening, so this connection has lasted and its backend works. */
+    private noteHeartbeatAnswered(): void {
+        this.hasPermanentlyFailed = false;
+        this.reconnectAttempts = 0;
+        this.reconnectDelay = 1000;
     }
 
-    private stopStableConnectionTimer(): void {
-        if (this.stableConnectionTimer) {
-            clearTimeout(this.stableConnectionTimer);
-            this.stableConnectionTimer = undefined;
-        }
+    private handleDisconnection(): void {
+        this.isConnected = false;
+        this.isConnecting = false;
+        this.stopHeartbeat();
+        this.pauseAckTimeouts();
+        this.scheduleReconnect();
     }
 
     private scheduleReconnect(): void {
@@ -340,6 +329,10 @@ export class PersistentEventsSender extends EventsWsBase {
                 `Max websocket reconnection attempts (${this.maxReconnectAttempts}) reached for ${this.events_url}`,
             );
             this.hasPermanentlyFailed = true;
+        }
+        // Also when a connection made after that is lost before proving itself: results sent on it must not wait for
+        // a server that may never return.
+        if (this.hasPermanentlyFailed) {
             const error = new Error('WebSocket connection failed permanently');
             this.rejectQueuedMessages(error);
             // Their timeouts were cleared when the socket closed and nothing will reschedule them, so without
@@ -509,6 +502,8 @@ export class PersistentEventsSender extends EventsWsBase {
                         reject(error);
                     }
                 }
+            } else if (this.hasPermanentlyFailed) {
+                reject(new Error('WebSocket connection failed permanently'));
             } else {
                 // Queue the message for when connection is available
                 this.messageQueue.push({guid, result, resolve, reject, expiresAtMs});
@@ -539,7 +534,6 @@ export class PersistentEventsSender extends EventsWsBase {
     override async close(): Promise<void> {
         this.expectClose = true;
         this.stopHeartbeat();
-        this.stopStableConnectionTimer();
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = undefined;
