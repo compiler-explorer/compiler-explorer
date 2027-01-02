@@ -204,6 +204,21 @@ describe('The browser cache', () => {
         expect(await requestsForTwoSubmits(result)).toEqual(1);
     });
 
+    it('keeps what a bypassing request got for the next request without it', async () => {
+        options.doCache = true;
+        const ajax = vi.spyOn($, 'ajax').mockImplementation(((settings: any) => {
+            settings.success({okToCache: true, asm: [{text: `answer ${ajax.mock.calls.length}`}]}, 'success', {
+                status: 200,
+            });
+        }) as any);
+        const service = new CompilerService({on: () => {}} as any);
+        await service.submit({compiler: 'g', source: 'x'});
+        await service.submit({compiler: 'g', source: 'x', bypassCache: 1});
+        const again: any = await service.submit({compiler: 'g', source: 'x', bypassCache: 0});
+        expect(ajax.mock.calls.length).toEqual(2);
+        expect(again.result.asm).toEqual([{text: 'answer 2'}]);
+    });
+
     it.each([
         ['run', {execResult: {okToCache: false}}],
         ["run's build", {execResult: {buildResult: {okToCache: false}}}],
