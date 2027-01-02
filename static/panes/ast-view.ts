@@ -50,8 +50,6 @@ export class Ast extends SourceLinkedView<AstResultLine, AstState> {
         super.registerCallbacks();
         this.eventHub.emit('astViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
-
-        this.container.on('shown', this.resize, this);
     }
 
     override createEditor(editorRoot: HTMLElement): void {
