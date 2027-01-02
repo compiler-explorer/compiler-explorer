@@ -6,6 +6,7 @@ This file provides guidance to AI Agents when working with code in this reposito
 - Before opening or updating a PR, read and follow `.claude/skills/open-pr/SKILL.md`, whichever agent you are
 - One topic per PR, with all versions of a library or compiler together
 - Never remove or rename a compiler ID on the public site without an `alias`: saved links refer to it
+- Never link to a private AI session, project or thread (such as `claude.ai/code/session_...` or `claude.ai/code/project/...`) in a PR, commit, issue or comment: nobody else can open it. Leave out any attribution line or trailer that contains one, even if your tool adds it by default
 
 ## Documentation
 - `docs/` has guides for common tasks, such as adding a compiler, language, library or tool, and `docs/internal/` covers how the site itself runs, such as worker mode and slot metrics. Look there for a relevant page before starting

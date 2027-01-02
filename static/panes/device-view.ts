@@ -32,7 +32,6 @@ import {CompilationResult} from '../../types/compilation/compilation.interfaces.
 import {CompilerInfo} from '../../types/compiler.interfaces.js';
 import {InstructionSet} from '../../types/instructionsets.js';
 import {ResultLine} from '../../types/resultline/resultline.interfaces.js';
-import * as colour from '../colour.js';
 import * as monacoConfig from '../monaco-config.js';
 import {highlightBestMatchOnSearch} from '../tom-select-utils.js';
 import * as utils from '../utils.js';
@@ -40,33 +39,20 @@ import {Alert} from '../widgets/alert.js';
 import {Compiler} from './compiler.js';
 import {DeviceAsmState} from './device-view.interfaces.js';
 import {MonacoPaneState} from './pane.interfaces.js';
-import {MonacoPane} from './pane.js';
+import {SourceLinkedView, SourceSpan, spanOfPoint} from './source-linked-view.js';
 
-export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, DeviceAsmState> {
-    private decorations: Record<string, monaco.editor.IModelDeltaDecoration[]>;
-    private prevDecorations: string[];
+export class DeviceAsm extends SourceLinkedView<ResultLine, DeviceAsmState> {
     private selectedDevice: string;
     private devices: Record<string, CompilationResult> | null;
-    private deviceCode: ResultLine[];
-    private srcColours?: Record<number, number> = undefined;
-    private colourScheme?: string = undefined;
     private selectize: TomSelect;
-    private linkedFadeTimeoutId: NodeJS.Timeout | null;
     private alertSystem: Alert;
 
     override initialize(state: DeviceAsmState & MonacoPaneState): void {
         super.initialize(state);
 
-        this.prevDecorations = [];
-        this.decorations = {
-            linkedCode: [],
-        };
-
         this.selection = state.selection;
         this.selectedDevice = state.device || '';
         this.devices = null;
-
-        this.deviceCode = [];
 
         if (state.devices) {
             this.devices = state.devices;
@@ -101,25 +87,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
     }
 
     override registerEditorActions(): void {
-        this.editor.addAction({
-            id: 'viewsource',
-            label: 'Scroll to source',
-            keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.F10],
-            keybindingContext: undefined,
-            contextMenuGroupId: 'navigation',
-            contextMenuOrder: 1.5,
-            run: ed => {
-                const position = ed.getPosition();
-                if (position != null) {
-                    const desiredLine = position.lineNumber - 1;
-                    const source = this.deviceCode[desiredLine]?.source;
-                    if (source && (source.file == null || source.mainsource) && this.compilerInfo.editorId != null) {
-                        // a null file or mainsource means it was the user's source
-                        this.eventHub.emit('editorLinkLine', this.compilerInfo.editorId, source.line, -1, -1, true);
-                    }
-                }
-            },
-        });
+        this.addScrollToSourceAction();
         this.editor.addAction({
             id: 'viewasmdoc',
             label: 'View assembly documentation',
@@ -211,12 +179,7 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
     }
 
     override registerCallbacks(): void {
-        this.linkedFadeTimeoutId = null;
-        const mouseMoveThrottledFunction = _.throttle(this.onMouseMove.bind(this), 50);
-        this.editor.onMouseMove(e => mouseMoveThrottledFunction(e));
-
-        const cursorSelectionThrottledFunction = _.throttle(this.onDidChangeCursorSelection.bind(this), 500);
-        this.editor.onDidChangeCursorSelection(e => cursorSelectionThrottledFunction(e));
+        super.registerCallbacks();
 
         this.selectize.on('change', this.onDeviceSelect.bind(this));
         this.selectize.on('dropdown_close', () => {
@@ -224,8 +187,6 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             const selection = this.selectize.getOption(this.selectedDevice);
             this.selectize.setActiveOption(selection);
         });
-        this.eventHub.on('colours', this.onColours, this);
-        this.eventHub.on('panesLinkLine', this.onPanesLinkLine, this);
         this.eventHub.emit('deviceViewOpened', this.compilerInfo.compilerId);
         this.eventHub.emit('requestSettings');
     }
@@ -317,20 +278,14 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
     }
 
     showDeviceAsmResults(deviceCode: ResultLine[], languageId?: string): void {
-        this.deviceCode = deviceCode;
-
         if (!languageId) {
             languageId = 'asm';
         }
 
         const model = this.editor.getModel();
-        if (model) {
-            monaco.editor.setModelLanguage(model, languageId);
-            model.setValue(deviceCode.length ? deviceCode.map(d => d.text).join('\n') : '<No device code>');
-        }
+        if (model) monaco.editor.setModelLanguage(model, languageId);
 
-        this.restoreSelectionOnFirstResults();
-        this.tryApplyDeviceColours();
+        this.showListing(deviceCode, '<No device code>');
     }
 
     override onCompiler(
@@ -346,38 +301,21 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
             this.compilerInfo.treeId = treeId;
             this.updateTitle();
             if (compiler && !compiler.supportsDeviceAsmView) {
-                this.deviceCode = [];
+                this.listing = [];
                 this.editorDecorations.clear();
                 this.editor.setValue('<Device output is not supported for this compiler>');
             }
         }
     }
 
-    // Colours can arrive before the device code they belong to, and setting new code drops the existing
-    // decorations, so this runs both when colours arrive and after the editor's value is set.
-    private tryApplyDeviceColours(): void {
-        if (!this.srcColours || !this.colourScheme || !this.deviceCode?.length) return;
-
-        const deviceColours: Record<number, number> = {};
-        this.deviceCode.forEach((x: ResultLine, index: number) => {
-            if (
-                x.source &&
-                (x.source.file == null || x.source.mainsource) &&
-                x.source.line > 0 &&
-                this.srcColours?.[x.source.line - 1] !== undefined
-            ) {
-                deviceColours[index] = this.srcColours[x.source.line - 1];
-            }
-        });
-        colour.applyColours(deviceColours, this.colourScheme, this.editorDecorations);
+    protected override sourceSpan({source}: ResultLine): SourceSpan | undefined {
+        // a null file or mainsource means it was the user's source
+        return source && (source.file == null || source.mainsource) ? spanOfPoint(source.line) : undefined;
     }
 
-    onColours(editorId: number, colours: Record<number, number>, scheme: string): void {
-        if (editorId !== this.compilerInfo.editorId) return;
-        this.srcColours = colours;
-        this.colourScheme = scheme;
-
-        this.tryApplyDeviceColours();
+    protected override linkHoveredSource(span: SourceSpan | undefined): void {
+        // Unlike the other panes, this leaves the highlights alone for a line that isn't from the user's source.
+        if (span) super.linkHoveredSource(span, this.compilerInfo.editorId);
     }
 
     override onCompilerClose(id: number): void {
@@ -391,37 +329,9 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         }
     }
 
-    async onMouseMove(e: any) {
-        if (e === null || e.target === null || e.target.position === null) return;
-        const hoverShowSource = this.settings.hoverShowSource === true;
-        const hoverDeviceCode = this.deviceCode[e.target.position.lineNumber - 1];
-
-        if (hoverShowSource && hoverDeviceCode) {
-            this.clearLinkedLines();
-            const source = hoverDeviceCode.source;
-            if (source && (source.file == null || source.mainsource) && this.compilerInfo.editorId != null) {
-                const sourceColBegin = -1;
-                const sourceColEnd = -1;
-                this.eventHub.emit(
-                    'editorLinkLine',
-                    this.compilerInfo.editorId,
-                    source.line,
-                    sourceColBegin,
-                    sourceColEnd,
-                    false,
-                );
-                this.eventHub.emit(
-                    'panesLinkLine',
-                    this.compilerInfo.compilerId,
-                    source.line,
-                    sourceColBegin,
-                    sourceColEnd,
-                    false,
-                    this.getPaneName(),
-                    this.compilerInfo.editorId,
-                );
-            }
-        }
+    override async onMouseMove(e: monaco.editor.IEditorMouseEvent): Promise<void> {
+        super.onMouseMove(e);
+        if (e.target.position === null) return;
 
         const currentWord = this.editor.getModel()?.getWordAtPosition(e.target.position);
         if (currentWord?.word) {
@@ -500,70 +410,21 @@ export class DeviceAsm extends MonacoPane<monaco.editor.IStandaloneCodeEditor, D
         return tokens.length > 0 ? tokens[0] : [];
     }
 
-    updateDecorations(): void {
-        this.prevDecorations = this.editor.deltaDecorations(
-            this.prevDecorations,
-            Object.values(this.decorations).flat(),
-        );
-    }
-
-    clearLinkedLines(): void {
-        this.decorations.linkedCode = [];
-        this.updateDecorations();
-    }
-
-    onPanesLinkLine(
+    override onPanesLinkLine(
         compilerId: number,
-        lineNumber: number,
-        _colBegin: number,
-        _colEnd: number,
+        sourceLine: number,
+        colBegin: number,
+        colEnd: number,
         revealLine: boolean,
         sender: string,
         editorId?: number,
     ): void {
-        if (
-            Number(compilerId) === this.compilerInfo.compilerId &&
-            (editorId == null || editorId === this.compilerInfo.editorId) &&
-            this.deviceCode
-        ) {
-            const lineNums: number[] = [];
-            this.deviceCode.forEach((line: ResultLine, i: number) => {
-                if (
-                    line.source &&
-                    (line.source.file == null || line.source.mainsource) &&
-                    line.source.line === lineNumber
-                ) {
-                    const line = i + 1;
-                    lineNums.push(line);
-                }
-            });
-            if (revealLine && lineNums[0]) this.editor.revealLineInCenter(lineNums[0]);
-            const lineClass = sender !== this.getPaneName() ? 'linked-code-decoration-line' : '';
-            this.decorations.linkedCode = lineNums.map(line => ({
-                range: new monaco.Range(line, 1, line, 1),
-                options: {
-                    isWholeLine: true,
-                    linesDecorationsClassName: 'linked-code-decoration-margin',
-                    className: lineClass,
-                },
-            }));
-
-            if (!this.settings.indefiniteLineHighlight) {
-                if (this.linkedFadeTimeoutId !== null) {
-                    clearTimeout(this.linkedFadeTimeoutId);
-                }
-                this.linkedFadeTimeoutId = setTimeout(() => {
-                    this.clearLinkedLines();
-                    this.linkedFadeTimeoutId = null;
-                }, 5000);
-            }
-            this.updateDecorations();
-        }
+        if (editorId != null && editorId !== this.compilerInfo.editorId) return;
+        super.onPanesLinkLine(compilerId, sourceLine, colBegin, colEnd, revealLine, sender);
     }
 
     override close(): void {
-        this.eventHub.unsubscribe();
+        super.close();
         this.eventHub.emit('deviceViewClosed', this.compilerInfo.compilerId);
-        this.editor.dispose();
     }
 }

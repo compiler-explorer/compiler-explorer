@@ -289,6 +289,15 @@
           - 'lib/compilers/julia.ts'
           - 'etc/config/julia.*.properties'
 
+'lang-koji':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'lib/compilers/koji.ts'
+          - 'etc/config/koji.*.properties'
+          - 'examples/koji/**'
+          - 'static/modes/koji-mode.ts'
+          - 'test/koji-tests.ts'
+
 'lang-koka':
   - changed-files:
       - any-glob-to-any-file:

@@ -95,6 +95,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
     protected stdInLooking: RegExp;
     protected startBlock: RegExp;
     protected endBlock: RegExp;
+    protected machODebugSection: RegExp;
     protected blockComments: RegExp;
 
     /** How a line changes the nesting of inline asm blocks: 1 if it starts one, -1 if it ends one, otherwise 0. */
@@ -120,7 +121,11 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         if (resetPrevLabel) state.prevLabel = '';
         if (state.source?.file === null || state.source?.mainsource) state.seenOwnSource = true;
 
-        if (this.endBlock.test(line) || (state.inNvccCode && /}/.test(line))) state.endBlock();
+        if (this.endBlock.test(line) || (state.inNvccCode && /}/.test(line))) {
+            state.endBlock();
+            // `endBlock` matches every section change, so this also notices when the debug info ends.
+            state.inMachODebugInfo = this.machODebugSection.test(line);
+        }
     }
 
     private shouldSkipDirective(
@@ -228,6 +233,9 @@ export class AsmParser extends AsmRegex implements IAsmParser {
             }
 
             this.updateParsingState(line, state);
+
+            // Its label arithmetic, e.g. `Lset0 = Ltmp3-Lfunc_begin0`, would pass for the start of data that's in use
+            if (filters.directives && state.inMachODebugInfo) continue;
 
             if (this.shouldSkipLibraryCode(filters, state)) {
                 continue;
@@ -392,6 +400,7 @@ export class AsmParser extends AsmRegex implements IAsmParser {
         this.stdInLooking = /<stdin>|^-$|example\.[^/]+$|<source>/;
         this.startBlock = /\.cfi_startproc\b/;
         this.endBlock = /\.(cfi_endproc|data|text|section)\b/;
+        this.machODebugSection = /^\s*\.section\s+__DWARF,/;
         this.blockComments = /^[\t ]*\/\*(\*(?!\/)|[^*])*\*\/\s*/gm;
     }
 

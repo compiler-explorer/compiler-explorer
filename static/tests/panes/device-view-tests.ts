@@ -46,7 +46,7 @@ function deviceView() {
     const view = Object.create(DeviceAsm.prototype) as DeviceAsm;
     Object.assign(view, {
         compilerInfo: {compilerId, editorId},
-        deviceCode: [],
+        listing: [],
         editor: {getModel: () => null, setValue: vi.fn()},
         editorDecorations,
         isAwaitingInitialResults: true,

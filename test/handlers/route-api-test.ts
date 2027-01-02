@@ -26,9 +26,13 @@ import zlib from 'node:zlib';
 
 import express from 'express';
 import request from 'supertest';
-import {beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, beforeEach, describe, expect, it} from 'vitest';
 
-import {extractJsonFromBufferAndInflateIfRequired, GoldenLayoutRootStruct} from '../../lib/clientstate-normalizer.js';
+import {
+    configToClientState,
+    extractJsonFromBufferAndInflateIfRequired,
+    GoldenLayoutRootStruct,
+} from '../../lib/clientstate-normalizer.js';
 import {HandlerConfig, ShortLinkMetaData} from '../../lib/handlers/handler.interfaces.js';
 import {RouteAPI} from '../../lib/handlers/route-api.js';
 import {getSiteTemplates} from '../../lib/site-templates.js';
@@ -234,5 +238,70 @@ describe('siteTemplateHandler', () => {
     it('returns 404 for an unknown template id', async () => {
         const response = await request(app).get('/template/No-Such-Template');
         expect(response.status).toBe(404);
+    });
+});
+
+describe('simpleLayoutHandler', () => {
+    let app: express.Express;
+    const rendered: GoldenLayoutRootStruct[] = [];
+    const required = {lang: 'c++', code: 'int x;', compiler: 'g132'};
+
+    beforeAll(() => {
+        app = express();
+        const routeApi = new RouteAPI(app, {
+            renderGoldenLayout: (
+                config: GoldenLayoutRootStruct,
+                metadata: ShortLinkMetaData,
+                req: express.Request,
+                res: express.Response,
+            ) => {
+                rendered.push(config);
+                res.send('This is ok');
+            },
+        } as unknown as HandlerConfig);
+        routeApi.initializeRoutes();
+        app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+            res.status(err.statusCode || 500).send(err.message);
+        });
+    });
+
+    beforeEach(() => {
+        rendered.length = 0;
+    });
+
+    it('renders the source, compiler and flags it is given', async () => {
+        const response = await request(app)
+            .get('/fromsimplelayout')
+            .query({...required, compiler_flags: '-O2'});
+        expect(response.status).toBe(200);
+        const {sessions} = configToClientState(rendered[0]);
+        expect(sessions).toHaveLength(1);
+        expect(sessions[0]).toMatchObject({
+            language: 'c++',
+            source: 'int x;',
+            compilers: [{id: 'g132', options: '-O2'}],
+        });
+    });
+
+    it('treats compiler_flags as optional', async () => {
+        const response = await request(app).get('/fromsimplelayout').query(required);
+        expect(response.status).toBe(200);
+        expect(configToClientState(rendered[0]).sessions[0].compilers[0].options).toBe('');
+    });
+
+    it.each(['lang', 'code', 'compiler'])('returns 400 when %s is missing', async name => {
+        const response = await request(app)
+            .get('/fromsimplelayout')
+            .query({...required, [name]: undefined});
+        expect(response.status).toBe(400);
+        expect(response.text).toBe(`Missing or repeated query parameters: ${name}`);
+    });
+
+    it('returns 400 when a parameter is repeated', async () => {
+        const response = await request(app)
+            .get('/fromsimplelayout')
+            .query({...required, compiler_flags: ['-O2', '-g']});
+        expect(response.status).toBe(400);
+        expect(response.text).toBe('Missing or repeated query parameters: compiler_flags');
     });
 });

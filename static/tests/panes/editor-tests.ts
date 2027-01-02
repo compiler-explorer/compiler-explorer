@@ -28,7 +28,8 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 // the editor module builds one of these at import time, and its constructor asks the server for the builtin sources
 vi.mock('../../widgets/load-save.js', () => ({LoadSave: class {}}));
-vi.mock('monaco-vim', () => ({initVimMode: () => undefined}));
+const initVimMode = vi.hoisted(() => vi.fn(() => ({dispose: () => undefined})));
+vi.mock('monaco-vim', () => ({initVimMode}));
 
 import {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import {DiagnosticSeverity, ResultLine} from '../../../types/resultline/resultline.interfaces.js';
@@ -180,6 +181,34 @@ describe('Editor diagnostics', () => {
             [5, monaco.MarkerSeverity.Error],
             [6, monaco.MarkerSeverity.Error],
         ]);
+    });
+});
+
+describe('vim button', () => {
+    function makeView() {
+        initVimMode.mockClear();
+        return Object.assign(Object.create(Editor.prototype), {
+            domRoot: {find: () => ({html: () => undefined})},
+            vimFlag: {prop: () => undefined},
+            editor: {},
+            settings: {useVim: false},
+        });
+    }
+
+    it('starts vim when the setting is off', async () => {
+        const view = makeView();
+        view.enableVim();
+        await vi.waitFor(() => expect(view.vimMode).toBeDefined());
+    });
+
+    it('starts vim once when turned off and on again while it loads', async () => {
+        const view = makeView();
+        view.enableVim();
+        view.disableVim();
+        view.enableVim();
+        await vi.waitFor(() => expect(view.vimMode).toBeDefined());
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(initVimMode).toHaveBeenCalledTimes(1);
     });
 });
 
