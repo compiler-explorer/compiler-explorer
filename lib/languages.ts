@@ -693,7 +693,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         alias: [],
         logoFilename: 'koji.svg',
         logoFilenameDark: null,
-        formatter: null,
+        formatter: 'kojifmt',
         previewFilter: null,
         monacoDisassembly: null,
     },

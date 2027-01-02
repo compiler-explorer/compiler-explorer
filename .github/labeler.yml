@@ -293,10 +293,12 @@
   - changed-files:
       - any-glob-to-any-file:
           - 'lib/compilers/koji.ts'
+          - 'lib/formatters/kojifmt.ts'
           - 'etc/config/koji.*.properties'
           - 'examples/koji/**'
           - 'static/modes/koji-mode.ts'
           - 'test/koji-tests.ts'
+          - 'test/kojifmt-tests.ts'
 
 'lang-koka':
   - changed-files:
