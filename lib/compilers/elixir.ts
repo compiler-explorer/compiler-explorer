@@ -62,6 +62,11 @@ export class ElixirCompiler extends BaseCompiler {
         return path.join(dirPath, `${outputFilebase}`);
     }
 
+    // inspect() elides all but the first 50 terms, so hardly any function is there in full
+    override isCfgCompiler() {
+        return false;
+    }
+
     override getArgumentParserClass() {
         return ElixirParser;
     }

@@ -1,0 +1,470 @@
+{
+    "asm": [
+        {
+            "text": "f:",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "..B1.1:                         # Preds ..B1.0",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        push      r12                                           #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push      r13                                           #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push      r14                                           #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push      r15                                           #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        push      rbx                                           #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov       r14d, edi                                     #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        xor       r13d, r13d                                    #4.11",
+            "source": {
+                "file": null,
+                "line": 4
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov       r15d, esi                                     #3.21",
+            "source": {
+                "file": null,
+                "line": 3
+            },
+            "labels": []
+        },
+        {
+            "text": "        xor       r12d, r12d                                    #5.16",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        xor       ebx, ebx                                      #5.16",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        test      r14d, r14d                                    #5.25",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        jle       ..B1.9        # Prob 10%                      #5.25",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": [
+                {
+                    "name": "..B1.9",
+                    "range": {
+                        "startCol": 19,
+                        "endCol": 25
+                    }
+                }
+            ]
+        },
+        {
+            "text": "..B1.3:                         # Preds ..B1.1 ..B1.7",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov       eax, 1431655766                               #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        mov       ecx, r12d                                     #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        imul      r12d                                          #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        sar       ecx, 31                                       #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        sub       edx, ecx                                      #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        lea       esi, DWORD PTR [rdx+rdx*2]                    #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        neg       esi                                           #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        add       esi, r12d                                     #6.17",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        cmp       esi, r15d                                     #6.22",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        je        ..B1.5        # Prob 22%                      #6.22",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": [
+                {
+                    "name": "..B1.5",
+                    "range": {
+                        "startCol": 19,
+                        "endCol": 25
+                    }
+                }
+            ]
+        },
+        {
+            "text": "..B1.4:                         # Preds ..B1.3",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        add       r13d, ebx                                     #6.9",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": []
+        },
+        {
+            "text": "        jmp       ..B1.7        # Prob 100%                     #6.9",
+            "source": {
+                "file": null,
+                "line": 6
+            },
+            "labels": [
+                {
+                    "name": "..B1.7",
+                    "range": {
+                        "startCol": 19,
+                        "endCol": 25
+                    }
+                }
+            ]
+        },
+        {
+            "text": "..B1.5:                         # Preds ..B1.3",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov       edi, r12d                                     #7.18",
+            "source": {
+                "file": null,
+                "line": 7
+            },
+            "labels": []
+        },
+        {
+            "text": "        call      g                                             #7.18",
+            "source": {
+                "file": null,
+                "line": 7
+            },
+            "labels": []
+        },
+        {
+            "text": "..B1.6:                         # Preds ..B1.5",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        add       r13d, eax                                     #7.13",
+            "source": {
+                "file": null,
+                "line": 7
+            },
+            "labels": []
+        },
+        {
+            "text": "..B1.7:                         # Preds ..B1.6 ..B1.4",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        inc       r12d                                          #5.28",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        dec       ebx                                           #5.28",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        cmp       r12d, r14d                                    #5.25",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": []
+        },
+        {
+            "text": "        jl        ..B1.3        # Prob 82%                      #5.25",
+            "source": {
+                "file": null,
+                "line": 5
+            },
+            "labels": [
+                {
+                    "name": "..B1.3",
+                    "range": {
+                        "startCol": 19,
+                        "endCol": 25
+                    }
+                }
+            ]
+        },
+        {
+            "text": "..B1.9:                         # Preds ..B1.7 ..B1.1",
+            "source": null,
+            "labels": []
+        },
+        {
+            "text": "        mov       eax, r13d                                     #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop       rbx                                           #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop       r15                                           #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop       r14                                           #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop       r13                                           #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        pop       r12                                           #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        },
+        {
+            "text": "        ret                                                     #11.12",
+            "source": {
+                "file": null,
+                "line": 11
+            },
+            "labels": []
+        }
+    ],
+    "cfg": {
+        "f:": {
+            "nodes": [
+                {
+                    "id": "f:",
+                    "label": "f:\n        push      r12\n        push      r13\n        push      r14\n        push      r15\n        push      rbx\n        mov       r14d, edi\n        xor       r13d, r13d\n        mov       r15d, esi\n        xor       r12d, r12d\n        xor       ebx, ebx\n        test      r14d, r14d\n        jle       ..B1.9"
+                },
+                {
+                    "id": "..B1.3:",
+                    "label": "..B1.3:\n        mov       eax, 1431655766\n        mov       ecx, r12d\n        imul      r12d\n        sar       ecx, 31\n        sub       edx, ecx\n        lea       esi, DWORD PTR [rdx+rdx*2]\n        neg       esi\n        add       esi, r12d\n        cmp       esi, r15d\n        je        ..B1.5"
+                },
+                {
+                    "id": "..B1.4:",
+                    "label": "..B1.4:\n        add       r13d, ebx\n        jmp       ..B1.7"
+                },
+                {
+                    "id": "..B1.5:",
+                    "label": "..B1.5:\n        mov       edi, r12d\n        call      g"
+                },
+                {
+                    "id": "..B1.6:",
+                    "label": "..B1.6:\n        add       r13d, eax"
+                },
+                {
+                    "id": "..B1.7:",
+                    "label": "..B1.7:\n        inc       r12d\n        dec       ebx\n        cmp       r12d, r14d\n        jl        ..B1.3"
+                },
+                {
+                    "id": "..B1.9:",
+                    "label": "..B1.9:\n        mov       eax, r13d\n        pop       rbx\n        pop       r15\n        pop       r14\n        pop       r13\n        pop       r12\n        ret"
+                }
+            ],
+            "edges": [
+                {
+                    "from": "f:",
+                    "to": "..B1.9:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "f:",
+                    "to": "..B1.3:",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "..B1.3:",
+                    "to": "..B1.5:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "..B1.3:",
+                    "to": "..B1.4:",
+                    "arrows": "to",
+                    "color": "red"
+                },
+                {
+                    "from": "..B1.4:",
+                    "to": "..B1.7:",
+                    "arrows": "to",
+                    "color": "blue"
+                },
+                {
+                    "from": "..B1.5:",
+                    "to": "..B1.6:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "..B1.6:",
+                    "to": "..B1.7:",
+                    "arrows": "to",
+                    "color": "grey"
+                },
+                {
+                    "from": "..B1.7:",
+                    "to": "..B1.3:",
+                    "arrows": "to",
+                    "color": "green"
+                },
+                {
+                    "from": "..B1.7:",
+                    "to": "..B1.9:",
+                    "arrows": "to",
+                    "color": "red"
+                }
+            ]
+        }
+    }
+}

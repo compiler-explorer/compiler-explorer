@@ -380,25 +380,26 @@ describe('perf counters in the run', () => {
         recordWithPerf(options, settings, '/tmp/home');
         expect(options.wrapper).toEqual('/var/lib/ce-perf/perf');
         const args = options.wrapperArgs!;
-        expect(args.slice(0, 7)).toEqual([
+        expect(args.slice(0, 8)).toEqual([
             'record',
             '-q',
             '-k',
             'CLOCK_MONOTONIC',
             '--no-buildid',
             '--no-buildid-cache',
+            '--max-size=256M',
             '-o',
         ]);
-        expect(args[7]).toEqual(path.join('/tmp/home', 'perf-counters.data'));
-        expect(args.slice(8, 12)).toEqual([
+        expect(args[8]).toEqual(path.join('/tmp/home', 'perf-counters.data'));
+        expect(args.slice(9, 13)).toEqual([
             '-e',
             '{task-clock/period=1000000/u,instructions:u,l1d.replacement:u}:S',
             '--',
             '/var/lib/ce-perf/perf',
         ]);
         // The annotating perf is the rest, as it is without counters.
-        expect(args.slice(12, 15)).toEqual(['record', '-q', '-e']);
-        expect(args.slice(-3)).toEqual(['-o', path.join('/tmp/home', 'perf.data'), '--']);
+        expect(args.slice(13, 16)).toEqual(['record', '-q', '-e']);
+        expect(args.slice(-4)).toEqual(['--max-size=256M', '-o', path.join('/tmp/home', 'perf.data'), '--']);
     });
 
     it('puts the modifier of an event that is named through its PMU after the slash', () => {

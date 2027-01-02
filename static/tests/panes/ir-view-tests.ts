@@ -47,7 +47,7 @@ function scrollToSource(lineNumber: number) {
     const actions: editor.IActionDescriptor[] = [];
     const view = Object.create(Ir.prototype) as Ir;
     Object.assign(view, {
-        irCode,
+        listing: irCode,
         compilerInfo: {compilerId: 1, editorId: 2, treeId: 0},
         eventHub: {emit: vi.fn()},
         editor: {

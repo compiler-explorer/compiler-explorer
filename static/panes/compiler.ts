@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import $ from 'jquery';
-import {LRUCache} from 'lru-cache';
 import * as monaco from 'monaco-editor';
 import {editor} from 'monaco-editor';
 import _ from 'underscore';
@@ -60,6 +59,7 @@ import {
 import * as Components from '../components.js';
 import {createDragSource} from '../components.js';
 import * as LibUtils from '../lib-utils.js';
+import {SizedLruCache} from '../lru-cache.js';
 import * as monacoConfig from '../monaco-config.js';
 import {findOpcode} from '../opcode-at-position.js';
 import {LanguageLibs} from '../options.interfaces.js';
@@ -114,7 +114,7 @@ type CachedOpcode = {
     found: boolean;
     data: AssemblyInstructionInfo | string;
 };
-const OpcodeCache = new LRUCache<string, CachedOpcode>({
+const OpcodeCache = new SizedLruCache<string, CachedOpcode>({
     maxSize: 64 * 1024,
     sizeCalculation: n => JSON.stringify(n).length,
 });
@@ -145,6 +145,8 @@ type LinkedCode = {
 };
 
 type Decorations = Record<string, monaco.editor.IModelDeltaDecoration[]>;
+
+type PopularArguments = Record<string, {description: string}>;
 
 type Assembly = {
     labels?: any[];
@@ -265,6 +267,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     private lineHasLinkedSourceCtxKey: monaco.editor.IContextKey<boolean>;
 
     private flagsViewOpen: boolean;
+    private lastPopularArguments?: {compilerId: string; options: string; args: PopularArguments};
     private cfgViewOpenCount: number;
     private irCfgViewOpenCount: number;
     private wantOptInfo?: boolean;
@@ -855,7 +858,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         if (filters.binary && !this.compiler.supportsBinary) {
             delete filters.binary;
         }
-        if (filters.execute && !this.compiler.supportsExecute && !this.compiler.supportsBinary) {
+        if (filters.execute && !this.compiler.supportsExecute) {
             delete filters.execute;
         }
         if (filters.libraryCode && !this.compiler.supportsLibraryCodeFilter) {
@@ -1522,20 +1525,8 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
     }
 
     postCompilationResult(request: any, result: any): void {
-        if (result.popularArguments) {
-            this.handlePopularArgumentsResult(result.popularArguments);
-        } else if (this.compiler) {
-            this.compilerService
-                .requestPopularArguments(this.compiler.id, request.options.userArguments)
-                .then((result: any) => {
-                    if (result?.result) {
-                        this.handlePopularArgumentsResult(result.result);
-                    }
-                })
-                .catch(error => {
-                    // Log the error but don't show to user - popular arguments are optional
-                    console.warn('Failed to fetch popular arguments:', error);
-                });
+        if (this.compiler) {
+            this.updatePopularArguments(this.compiler.id, request.options.userArguments, result.popularArguments);
         }
 
         this.updateButtons();
@@ -1677,17 +1668,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
             this.optionsField.prop('placeholder', this.initialOptionsFieldPlacehoder);
             this.flagsButton?.prop('disabled', this.flagsViewOpen);
 
-            this.compilerService
-                .requestPopularArguments(this.compiler?.id ?? '', compilerFlags)
-                .then((result: any) => {
-                    if (result?.result) {
-                        this.handlePopularArgumentsResult(result.result);
-                    }
-                })
-                .catch(error => {
-                    // Log the error but don't show to user - popular arguments are optional
-                    console.warn('Failed to fetch popular arguments:', error);
-                });
+            this.updatePopularArguments(this.compiler?.id ?? '', compilerFlags);
 
             this.updateState();
         }
@@ -2202,7 +2183,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         this.filterBinaryButton.prop('disabled', !this.compiler.supportsBinary);
         formatFilterTitle(this.filterBinaryButton, this.filterBinaryTitle);
 
-        this.filterExecuteButton.prop('disabled', !this.compiler.supportsBinary && !this.compiler.supportsExecute);
+        this.filterExecuteButton.prop('disabled', !this.compiler.supportsExecute);
         formatFilterTitle(this.filterExecuteButton, this.filterExecuteTitle);
         // Disable demangle for compilers where we can't access it
         this.filterDemangleButton.prop('disabled', !this.compiler.supportsDemangle);
@@ -2253,7 +2234,7 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         // TODO(jeremy-rifkin): Disable cfg button when binary mode is set?
         this.cfgButton.toggle(!!this.compiler.supportsCfg);
         this.gccDumpButton.toggle(!!this.compiler.supportsGccDump);
-        this.executorButton.toggle(this.compiler.supportsBinary || this.compiler.supportsExecute);
+        this.executorButton.toggle(!!this.compiler.supportsExecute);
         this.domRoot.find('.compile-output, .execute-output, .create-derived-editor').toggle(canHandOn(this.compiler));
         // Our server takes the asm from the same request, which it can't for another environment's compiler or a project
         // build.
@@ -2296,7 +2277,32 @@ export class Compiler extends MonacoPane<monaco.editor.IStandaloneCodeEditor, Co
         return determineAssemblySyntax(this.compiler?.supportsIntel, this.filters.isSet('intel'));
     }
 
-    handlePopularArgumentsResult(result: Record<string, {description: string}> | null): void {
+    updatePopularArguments(compilerId: string, options: string, fromResult?: PopularArguments): void {
+        if (fromResult) {
+            this.lastPopularArguments = {compilerId, options, args: fromResult};
+            this.handlePopularArgumentsResult(fromResult);
+            return;
+        }
+        const known = this.lastPopularArguments;
+        if (known && known.compilerId === compilerId && known.options === options) {
+            this.handlePopularArgumentsResult(known.args);
+            return;
+        }
+        this.compilerService
+            .requestPopularArguments(compilerId, options)
+            .then((result: any) => {
+                if (result?.result) {
+                    this.lastPopularArguments = {compilerId, options, args: result.result};
+                    this.handlePopularArgumentsResult(result.result);
+                }
+            })
+            .catch(error => {
+                // Log the error but don't show to user - popular arguments are optional
+                console.warn('Failed to fetch popular arguments:', error);
+            });
+    }
+
+    handlePopularArgumentsResult(result: PopularArguments | null): void {
         const popularArgumentsMenu = $(this.domRoot.find('div.populararguments div.dropdown-menu'));
 
         while (popularArgumentsMenu.children().length > 1) {

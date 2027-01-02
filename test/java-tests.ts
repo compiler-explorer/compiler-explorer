@@ -28,6 +28,7 @@ import path from 'node:path';
 
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {JavaCompiler} from '../lib/compilers/index.js';
 import * as utils from '../lib/utils.js';
@@ -407,6 +408,22 @@ describe('JVM execution flags', () => {
     it('does not pass -XX:UseAVX=2 on non-x86 architectures', async () => {
         const args = await runWithVersion('10.0.2', 'arm64');
         expect(args).not.toContain('-XX:UseAVX=2');
+    });
+
+    it.each([
+        ['javac', '10.0.2', ['-J-XX:UseAVX=2', 'x']],
+        ['javap', '10.0.2', ['-J-XX:UseAVX=2', 'x']],
+        ['mvn', '10.0.2', ['x']],
+        ['javac', '11.0.2', ['x']],
+    ])('runs %s of JDK %s with %j', async (tool, semver, expected) => {
+        vi.spyOn(os, 'arch').mockReturnValue('x64');
+        const exec = vi.spyOn(BaseCompiler.prototype, 'exec').mockResolvedValue({code: 0} as UnprocessedExecResult);
+        const compiler = new JavaCompiler(
+            {...info, lang: 'java', semver, exe: 'javac', objdumper: 'javap'} as unknown as CompilerInfo,
+            env,
+        );
+        await compiler.exec(tool, ['x'], {});
+        expect(exec).toHaveBeenCalledWith(tool, expected, {});
     });
 
     it('does not treat a non-Java language semver 10.x as JDK 10', async () => {

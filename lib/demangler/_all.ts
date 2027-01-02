@@ -22,6 +22,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+export {BloodDemangler} from './blood.js';
 export {CppDemangler} from './cpp.js';
 export {DefaultDemangler} from './default.js';
 export {NVHPCDemangler} from './nvhpc.js';

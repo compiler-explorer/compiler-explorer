@@ -24,4 +24,4 @@ that the process is similar for all other types of compilers.
 More info still in
 [Adding a Compiler](https://github.com/compiler-explorer/compiler-explorer/blob/main/docs/AddingACompiler.md), and if
 you can bear listening to Matt, here's [a talk](https://www.youtube.com/watch?v=kIoZDUd5DKw) about some behind the
-scenes stuff, with [slides online](https://www.youtube.com/watch?v=kIoZDUd5DKw).
+scenes stuff.
