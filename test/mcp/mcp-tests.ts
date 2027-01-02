@@ -278,6 +278,23 @@ describe('MCP shortlink tool', () => {
         expect(JSON.parse(result.content[0].text)).toEqual({url: 'https://example.org/z/cached'});
     });
 
+    it('returns libraries however the link saved them', async () => {
+        const libs = [
+            {name: 'fmt', ver: '1111'},
+            {id: 'boost', ver: '188'},
+            {id: 'range-v3', version: 'trunk'},
+        ];
+        const config = {sessions: [{language: 'c++', source: '', compilers: [{id: 'g161', libs}]}]};
+        (storageHandler.expandId as any).mockResolvedValue({config: JSON.stringify(config)});
+        registerShortlinkTools(fakeServer, storageHandler, fakeApiHandler, 'https://example.org', {} as any);
+        const info = await toolHandlers.get_shortlink_info({id: 'abc123'});
+        expect(JSON.parse(info.content[0].text).sessions[0].compilers[0].libraries).toEqual([
+            {id: 'fmt', version: '1111'},
+            {id: 'boost', version: '188'},
+            {id: 'range-v3', version: 'trunk'},
+        ]);
+    });
+
     it('normalises library version to id when generating a short url', async () => {
         const req = {ip: '127.0.0.1', get: vi.fn()} as unknown as express.Request;
         const apiWithLibs = {
@@ -388,6 +405,170 @@ describe('MCP shortlink tool', () => {
             options: '-O2',
             libraries: [{id: 'boost', version: '188'}],
             downstream: [{compiler: 'clang', options: '-O1', libraries: []}],
+        });
+    });
+
+    describe('projects', () => {
+        const api = {
+            languages: {
+                'c++': {id: 'c++', extensions: ['.cpp', '.h', '.cc']},
+                c: {id: 'c', extensions: ['.c', '.h']},
+                pascal: {id: 'pascal', extensions: ['.pas', '.dpr']},
+            },
+            getLibrariesAsArray: () => [],
+        } as unknown as ApiHandler;
+        const cmakeProject = {
+            language: 'c++',
+            buildSystem: 'cmake',
+            files: [
+                {filename: 'CMakeLists.txt', contents: 'project(p)'},
+                {filename: 'src/util.h', contents: 'int util();'},
+                {filename: 'src/main.cpp', contents: 'int main() {}'},
+            ],
+            buildSystemArgs: '-DA=1',
+            outputFilename: 'prog',
+        };
+
+        beforeEach(() => registerShortlinkTools(fakeServer, storageHandler, api, 'https://example.org', {} as any));
+
+        async function save(args: object) {
+            const result = await toolHandlers.generate_short_url({compiler: 'g161', options: '-O2', ...args});
+            expect(result.isError).toBeUndefined();
+            return JSON.parse((storageHandler.storeItem as any).mock.lastCall[0].config);
+        }
+
+        async function read(config: object) {
+            (storageHandler.expandId as any).mockResolvedValue({config: JSON.stringify(config)});
+            return JSON.parse((await toolHandlers.get_shortlink_info({id: 'abc123'})).content[0].text);
+        }
+
+        const compilers = [{compiler: 'g161', options: '-O2', libraries: []}];
+
+        it('saves a project as a tree with its source open, and reads it back as build_project takes it', async () => {
+            const config = await save(cmakeProject);
+            expect(config.trees[0]).toMatchObject({
+                buildSystem: 'cmake',
+                isCMakeProject: true,
+                compilerLanguageId: 'c++',
+                cmakeArgs: '-DA=1',
+                customOutputFilename: 'prog',
+                compilers: [{id: 'g161', options: '-O2'}],
+            });
+            expect(
+                config.trees[0].files.map((f: any) => [f.filename, f.langId, f.isMainSource, f.isOpen, f.editorId]),
+            ).toEqual([
+                ['CMakeLists.txt', 'cmake', true, false, -1],
+                ['src/util.h', 'c++', false, false, -1],
+                ['src/main.cpp', 'c++', false, true, 1],
+            ]);
+            expect(await read(config)).toEqual({sessions: [], projects: [{...cmakeProject, compilers}]});
+        });
+
+        it('saves a source with other files as a tree without a build system, and reads it back for compile', async () => {
+            const files = [{filename: 'a.h', contents: 'a'}];
+            const config = await save({language: 'c++', source: 'main', files});
+            expect(config.trees[0]).toMatchObject({
+                buildSystem: 'none',
+                files: [{filename: 'example.cpp', content: 'main', isMainSource: true, isOpen: true}, {}],
+            });
+            expect(await read(config)).toEqual({sessions: [{language: 'c++', source: 'main', files, compilers}]});
+        });
+
+        it('opens the source, not another file with the same extension', async () => {
+            const files = [{filename: 'u.pas', contents: 'unit u;'}];
+            const config = await save({language: 'pascal', source: 'program p;', files});
+            expect(config.sessions).toMatchObject([{source: 'program p;', filename: 'example.dpr'}]);
+        });
+
+        it('leaves out an empty tree pane', async () => {
+            const sessions = [{id: 1, language: 'c++', source: 'x', compilers: []}];
+            const trees = [{id: 1, compilerLanguageId: 'c++', files: []}];
+            expect((await read({sessions, trees})).sessions).toEqual([{language: 'c++', source: 'x', compilers: []}]);
+        });
+
+        it('saves a project to open in a benchmark pane', async () => {
+            (api as any).languages['c++'].supportsBenchmark = true;
+            const config = await save({...cmakeProject, benchmark: true});
+            expect(config.trees[0].compilers).toBeUndefined();
+            expect(config.trees[0].executors[0].benchmark).toEqual({});
+        });
+
+        it("reads a saved layout's project, taking open files from their editors", async () => {
+            const pane = (componentName: string, componentState: object) => ({
+                type: 'component',
+                componentName,
+                componentState,
+            });
+            const file = {isIncluded: true, isOpen: false, isMainSource: false, editorId: -1, langId: 'c++'};
+            const parsed = await read({
+                content: [
+                    {
+                        type: 'row',
+                        content: [
+                            pane('tree', {
+                                id: 1,
+                                cmakeArgs: '',
+                                customOutputFilename: '',
+                                isCMakeProject: true,
+                                compilerLanguageId: 'c++',
+                                files: [
+                                    {...file, fileId: 1, filename: 'CMakeLists.txt', content: 'project(p)'},
+                                    {...file, fileId: 2, filename: 'm.cpp', content: 'old', isOpen: true, editorId: 1},
+                                    {...file, fileId: 3, filename: 'x.cpp', content: 'x', isIncluded: false},
+                                ],
+                            }),
+                            pane('codeEditor', {id: 1, lang: 'c++', source: 'new'}),
+                            pane('executor', {
+                                tree: 1,
+                                compiler: 'g161',
+                                options: '-O1',
+                                libs: [],
+                                execArgs: 'a',
+                                execStdin: 'in',
+                            }),
+                        ],
+                    },
+                ],
+            });
+            expect(parsed).toEqual({
+                sessions: [],
+                projects: [
+                    {
+                        language: 'c++',
+                        buildSystem: 'cmake',
+                        files: [
+                            {filename: 'CMakeLists.txt', contents: 'project(p)'},
+                            {filename: 'm.cpp', contents: 'new'},
+                        ],
+                        compilers: [],
+                        executors: [{compiler: 'g161', options: '-O1', libraries: [], executeArgs: 'a', stdin: 'in'}],
+                    },
+                ],
+            });
+        });
+
+        it("opens a source file whichever of the language's extensions it has, rather than a header", async () => {
+            const [manifest, header] = cmakeProject.files;
+            const source = {filename: 'main.cc', contents: 'int main() {}'};
+            const config = await save({...cmakeProject, files: [manifest, header, source]});
+            expect(config.sessions[0].filename).toBe('main.cc');
+        });
+
+        it.each([
+            ['a source beside a build system', {...cmakeProject, source: 'x'}, 'leave out source'],
+            ['a project with no manifest', {...cmakeProject, files: []}, 'needs a CMakeLists.txt'],
+            ['neither a source nor a project', {language: 'c++'}, 'Give either source'],
+            ['an output file with no build system', {language: 'c++', source: 'x', outputFilename: 'a'}, 'need a'],
+            [
+                'the source in files too',
+                {language: 'c++', source: '', files: [{filename: 'example.cpp', contents: ''}]},
+                'example.cpp is the source itself',
+            ],
+        ])('refuses %s', async (_what, args, message) => {
+            const result = await toolHandlers.generate_short_url({compiler: 'g161', ...args});
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain(message);
+            expect(storageHandler.storeItem).not.toHaveBeenCalled();
         });
     });
 });

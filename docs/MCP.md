@@ -141,16 +141,24 @@ hash). Marked as a write tool with `idempotentHint: true`.
 With `benchmark: true` the link opens a Benchmark pane instead of a compiler, with
 `executeArgs` as its arguments.
 
+To share a project, give `buildSystem`, `files`, `buildSystemArgs` and `outputFilename` as
+`build_project` takes them, and no `source`. Without a `buildSystem`, `files` are put beside the
+`source`, as `compile` puts them. Either way the link opens in a Tree pane.
+
 ### `get_shortlink_info`
 
 Resolve an `https://godbolt.org/z/<id>` URL (or just the id) back into source plus
 compiler config. The returned compiler entries use the same shape `compile` accepts
 (`{compiler, options, libraries:[{id, version}]}`), so a shortlink can be re-compiled
 without translation. A compiler whose output other compilers compile lists them as its
-`downstream`, in the shape `compile`'s `downstream` takes. Multi-pane shortlinks (executors,
-conformance views, CMake trees) are flattened to the basic compile inputs, except that
-Benchmark panes come back in `benchmarks`, each with its `executeArgs`, ready for `compile`
-with `benchmark: true`. Read-only.
+`downstream`, in the shape `compile`'s `downstream` takes. Benchmark panes come back in
+`benchmarks`, each with its `executeArgs`, ready for `compile` with `benchmark: true`.
+
+Projects with a build system come back in `projects`, each with its `compilers` and `executors`, and
+otherwise in the shape `build_project` takes. Their `benchmarks` can only be run on the site. A multi-file session without a build system has its other
+files in `files`, as `compile` takes them, and no `source` if none of them has the name the site
+compiles, such as `example.cpp`. Anything else (executors outside projects, conformance views,
+per-compiler filters and tools) is left out. Read-only.
 
 ## Notes for tool authors
 
