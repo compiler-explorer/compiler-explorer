@@ -25,6 +25,7 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import type {CompilerInfo} from '../../../types/compiler.interfaces.js';
 import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import {Executor} from '../../panes/executor.js';
@@ -170,5 +171,18 @@ describe('Executor libraries', () => {
         await executor.updateLibraries();
 
         expect((executor as any).libsWidget.get()).toEqual([{name: 'fmt', ver: '1'}]);
+    });
+});
+
+describe('Executor compiler visibility', () => {
+    const executor = Object.create(Executor.prototype) as Executor;
+
+    it.each([
+        [{supportsExecute: true, supportsBinary: true}, true],
+        [{supportsExecute: true, supportsBinary: false}, true],
+        [{supportsExecute: false, supportsBinary: true}, false],
+        [{supportsExecute: false, supportsBinary: false}, false],
+    ])('shows compiler %o: %s', (compilerInfo, expected) => {
+        expect(executor.compilerIsVisible(compilerInfo as CompilerInfo)).toBe(expected);
     });
 });

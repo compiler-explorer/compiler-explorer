@@ -133,8 +133,4 @@ export class BeebAsmCompiler extends BaseCompiler {
             // Build directory may not exist if compilation failed
         }
     }
-
-    override isCfgCompiler(): boolean {
-        return true;
-    }
 }

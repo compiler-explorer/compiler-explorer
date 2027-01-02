@@ -23,16 +23,19 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
+import {BaseCompiler} from '../lib/base-compiler.js';
 import {CompilationEnvironment} from '../lib/compilation-env.js';
 import {JavaCompiler} from '../lib/compilers/index.js';
 import * as utils from '../lib/utils.js';
 import {ParsedAsmResultLine} from '../types/asmresult/asmresult.interfaces.js';
+import type {BuildResult} from '../types/compilation/compilation.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
-import type {UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
+import type {BasicExecutionResult, UnprocessedExecResult} from '../types/execution/execution.interfaces.js';
 import {makeCompilationEnvironment, newTempDir} from './utils.js';
 
 const languages = {
@@ -361,5 +364,70 @@ describe('javap invocation', () => {
         vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Program');
 
         await expect(compiler.getExecutionArguments('/some/dir', ['a', 'b'])).resolves.toEqual(['Program', 'a', 'b']);
+    });
+});
+
+describe('JVM execution flags', () => {
+    const jvmLanguages = {java: {id: 'java'}, scala: {id: 'scala'}};
+    const env = makeCompilationEnvironment({languages: jvmLanguages});
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    async function runWithVersion(
+        semver: string,
+        arch: ReturnType<typeof os.arch>,
+        langId = 'java',
+    ): Promise<string[]> {
+        vi.spyOn(os, 'arch').mockReturnValue(arch);
+        const compiler = new JavaCompiler({...info, lang: langId, semver} as unknown as CompilerInfo, env);
+        const dirPath = newTempDir();
+        vi.spyOn(compiler, 'getOrBuildExecutable').mockResolvedValue({code: 0, dirPath} as BuildResult);
+        vi.spyOn(compiler, 'getMainClassName').mockResolvedValue('Main');
+        const runExecutable = vi.spyOn(compiler, 'runExecutable').mockResolvedValue({code: 0} as BasicExecutionResult);
+
+        const key = compiler.getCacheKey('class Main {}', [], {}, {}, [], [], []);
+        await compiler.handleInterpreting(key, {args: ['arg1'], stdin: '', ldPath: [], env: {}});
+
+        return runExecutable.mock.calls[0][1].args as string[];
+    }
+
+    it('passes -XX:UseAVX=2 for JDK 10 on x86-64', async () => {
+        const args = await runWithVersion('10.0.2', 'x64');
+        expect(args).toContain('-XX:UseAVX=2');
+        expect(args).not.toContain('-XX:-UseDynamicNumberOfCompilerThreads');
+        expect(args.slice(-2)).toEqual(['Main', 'arg1']);
+    });
+
+    it.each(['8.402.6', '9.0.4', '11.0.2', '21.0.2'])('does not pass -XX:UseAVX=2 for JDK %s on x86-64', async ver => {
+        const args = await runWithVersion(ver, 'x64');
+        expect(args).not.toContain('-XX:UseAVX=2');
+    });
+
+    it('does not pass -XX:UseAVX=2 on non-x86 architectures', async () => {
+        const args = await runWithVersion('10.0.2', 'arm64');
+        expect(args).not.toContain('-XX:UseAVX=2');
+    });
+
+    it.each([
+        ['javac', '10.0.2', ['-J-XX:UseAVX=2', 'x']],
+        ['javap', '10.0.2', ['-J-XX:UseAVX=2', 'x']],
+        ['mvn', '10.0.2', ['x']],
+        ['javac', '11.0.2', ['x']],
+    ])('runs %s of JDK %s with %j', async (tool, semver, expected) => {
+        vi.spyOn(os, 'arch').mockReturnValue('x64');
+        const exec = vi.spyOn(BaseCompiler.prototype, 'exec').mockResolvedValue({code: 0} as UnprocessedExecResult);
+        const compiler = new JavaCompiler(
+            {...info, lang: 'java', semver, exe: 'javac', objdumper: 'javap'} as unknown as CompilerInfo,
+            env,
+        );
+        await compiler.exec(tool, ['x'], {});
+        expect(exec).toHaveBeenCalledWith(tool, expected, {});
+    });
+
+    it('does not treat a non-Java language semver 10.x as JDK 10', async () => {
+        const args = await runWithVersion('10.0.0', 'x64', 'scala');
+        expect(args).not.toContain('-XX:UseAVX=2');
     });
 });

@@ -29,7 +29,7 @@ import {CompilationEnvironment} from '../compilation-env.js';
 import {FortranCompiler} from './fortran.js';
 
 export class LFortranCompiler extends FortranCompiler {
-    private clang: string;
+    private readonly clang: string;
 
     static override get key() {
         return 'lfortran';

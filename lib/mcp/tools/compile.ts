@@ -41,6 +41,7 @@ import {
 import {splitArguments} from '../../../shared/common-utils.js';
 import type {
     CompilationResult,
+    CompilerBackendOptions,
     RequestStatus,
     UpstreamRequest,
 } from '../../../types/compilation/compilation.interfaces.js';
@@ -127,7 +128,7 @@ export function effectiveBinaryFilters(
     compiler: Pick<BaseCompiler, 'fixFiltersForCompiler'>,
     filters: Partial<Record<BinaryFilter, boolean>> | undefined,
     options: string[],
-    backendOptions: Record<string, any>,
+    backendOptions: CompilerBackendOptions,
 ): {applied: Record<BinaryFilter, boolean>; dropped: BinaryFilter | undefined; droppedByOptions: boolean} {
     const applyTo = (args: string[]) => {
         const probe: ParseFiltersAndOutputOptions = {...filters};
@@ -344,7 +345,7 @@ export function registerCompileTool(server: McpServer, compileHandler: CompileHa
                 .describe(
                     "Compile the output of the first compiler (e.g. cppfront's C++) with a second one, in the " +
                         "first compiler's `handoffLanguage` from list_compilers (or, for one with `handoffFromOptions`, " +
-                        "the language its options pick: -E's source language, or -emit-llvm's LLVM IR). execute, benchmark, stdin, " +
+                        "the language its options pick: -E's source language, -emit-llvm's LLVM IR, or a WASI SDK clang's WebAssembly otherwise). execute, benchmark, stdin, " +
                         'executeArgs, filters and the caps then apply to the second compile, and its result is ' +
                         'returned; if the first compile fails, its errors are returned instead.',
                 ),

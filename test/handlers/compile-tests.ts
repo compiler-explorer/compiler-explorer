@@ -22,8 +22,12 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import {once} from 'node:events';
 import fs from 'node:fs/promises';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import path from 'node:path';
+import {json} from 'node:stream/consumers';
 
 import express, {Express} from 'express';
 import request from 'supertest';
@@ -551,6 +555,16 @@ describe('Compiler tests', () => {
             expect(res.body.input.options.options).toEqual(['-O1']);
         });
 
+        it.each(['cmake', 'build/cmake'])('rejects a %s request not sent as JSON with 400', async endpoint => {
+            await setFakeResult();
+            const res = await request(app)
+                .post(`/fake-for-test/${endpoint}`)
+                .type('text/plain')
+                .send(JSON.stringify({options: {}, source: '', files: []}))
+                .expect(400);
+            expect(res.body).toEqual({error: true, message: 'Missing files property'});
+        });
+
         it('rejects unknown build systems', async () => {
             await setFakeResult();
             await request(app)
@@ -574,6 +588,25 @@ describe('Compiler tests', () => {
             await setFakeResult();
             const res = await request(app).post('/fake-for-test/compile').set('Accept', 'application/json').expect(400);
             expect(res.body).toEqual({error: true, message: 'No source found in request'});
+        });
+
+        it('error on a request without a body', async () => {
+            await setFakeResult();
+            const server = app.listen(0, '127.0.0.1');
+            try {
+                await once(server, 'listening');
+                const {port} = server.address() as AddressInfo;
+                const req = http.request({port, host: '127.0.0.1', method: 'POST', path: '/fake-for-test/compile'});
+                // Like `curl -X POST`: without either header the body parsers don't run, unlike with a zero length.
+                req.removeHeader('Content-Length');
+                req.removeHeader('Transfer-Encoding');
+                req.end();
+                const [res] = (await once(req, 'response')) as [http.IncomingMessage];
+                expect(res.statusCode).toBe(400);
+                expect(await json(res)).toEqual({error: true, message: 'No source found in request'});
+            } finally {
+                server.close();
+            }
         });
 
         it('handles filters set directly', async () => {
@@ -784,6 +817,35 @@ describe('Compiler tests', () => {
             ]);
             // As an upstream, which isn't run.
             expect(upstreamCompile.mock.lastCall?.at(-1)).toEqual({});
+        });
+
+        it("takes the upstream's displayed asm, from any compiler, with no hand-off", async () => {
+            await compileHandler.setCompilers(
+                [
+                    {
+                        compilerType: 'fake-for-test',
+                        id: 'up',
+                        lang: 'a',
+                        fakeResult: {code: 0, asm: [{text: 'square:'}, {text: '  ret'}]},
+                    },
+                    {compilerType: 'fake-for-test', id: 'down', lang: 'analysis', fakeResult: {code: 0}},
+                ],
+                null,
+            );
+            compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+            const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+            const res = await request(app)
+                .post('/down/compile')
+                .set('Accept', 'application/json')
+                .send({
+                    lang: 'analysis',
+                    source: '',
+                    options: {compilerOptions: {upstream: {...upstream, output: 'displayed'}}},
+                })
+                .expect(200);
+            expect(res.body.input.source).toEqual('square:\n  ret');
+            expect(upstreamCompile.mock.lastCall?.[2]).not.toHaveProperty('produceHandoff');
+            expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({demangle: false});
         });
 
         it('resolves the upstream for a remote compiler, and sends it the result', async () => {

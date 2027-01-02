@@ -1,0 +1,26 @@
+# Worker mode configuration
+
+- **Compilation Workers**: Offload compilation tasks to dedicated worker instances
+  - `compilequeue.is_worker=true`: Enables compilation worker mode (similar to execution workers)
+  - `compilequeue.queue_url`: SQS queue URL for compilation requests (both regular and project builds)
+  - `compilequeue.events_url`: WebSocket URL for sending compilation results
+  - `compilequeue.worker_threads=2`: Number of concurrent worker threads
+  - `execqueue.worker_threads=2`: Number of executions an execution worker runs at once
+  - `execqueue.host_specialty`: What an execution worker offers beyond a plain CPU (`nvgpu`, `amdgpu`, `profile`), and so which queue it takes work from. Unset means `cpu`; nothing is detected from the hardware
+  - `execqueue.benchmark_specialty`: Where to send benchmarks. When set (amazon sets `profile`), any execution using the googlebenchmark runtime tool and built for linux amd64 or x86 goes to `amd64-linux-<specialty>`, and every benchmark gets its own execution cache key. It never runs locally instead: if the triple is missing from the remote execution archs read at startup the run fails with "No execution available", and if nothing is consuming the queue it times out. Unset means benchmarks run wherever other executions do. The profile hosts are documented in the infra repo's `docs/profile_execution.md`
+  - A queued compilation carries `resultWaitMs`, how long ce-router waits for its result from the SQS SentTimestamp (60s, or longer for an asynchronous request). A result finished after that reaches nobody, so the worker doesn't start a request whose deadline has passed (counted in `ce_sqs_compilations_skipped_total`), doesn't send a late result, and stops retrying an unacknowledged one once that time has passed: a worker takes no new work while a result waits for its acknowledgement. Execution results have no such deadline: their requester's wait starts only once the request is queued
+  - `compilequeue.poll_interval_ms`: Idle time between finishing one message and polling for the next. 50 on AWS, 1000 elsewhere. It costs nothing on an empty queue, where `WaitTimeSeconds=20` long polling blocks regardless, so it is purely per-message latency while work is waiting: at 1000ms a thread spends a second idle between messages, which capped a prod instance near 44 pickups a minute however much compile capacity it had spare
+  - `--instance-color <color>`: Optional command-line parameter to differentiate deployment instances. When specified (blue or green), modifies the queue URL by appending the color to the queue name (e.g., `staging-compilation-queue-blue.fifo`)
+- **Implementation**: Located in `/lib/compilation/sqs-compilation-queue.ts` with shared parsing utilities in `/lib/compilation/compilation-request-parser.ts`
+- **Queue Architecture**: Uses single AWS SQS FIFO queue for reliable message delivery. A message's `buildSystem` field says which build system to use, if any (`isCMake` is the older form)
+- **S3 Overflow Support**: Large compilation requests exceeding SQS message size limits (256KB) are automatically stored in S3
+  - Messages exceeding the limit are stored in S3 bucket `temp-storage.godbolt.org`
+  - SQS receives a lightweight reference message with type `s3-overflow` containing S3 location
+  - Workers automatically detect overflow messages and fetch the full request from S3
+  - S3 objects are automatically deleted after 1 day via lifecycle policy
+- **Result Delivery**: Uses WebSocket-based communication via `PersistentEventsSender` for improved performance with persistent connections
+- **Message Production**: Queue messages are produced by [ce-router](https://github.com/compiler-explorer/ce-router), not by the main Compiler Explorer server
+- **Shared Parsing**: Common request parsing logic is shared between web handlers and SQS workers for consistency
+- **Remote Compiler Support**: Workers automatically detect and proxy requests to remote compilers using HTTP, maintaining compatibility with existing remote compiler infrastructure
+- **S3 Storage Integration**: Compilation results include an `s3Key` property containing the cache key hash for S3 storage reference. Results over `WEBSOCKET_SIZE_THRESHOLD` can be stored in S3 and referenced by this key. The s3Key is removed from API responses before sending to users.
+- **Metrics & Statistics**: SQS workers track separate Prometheus metrics (`ce_sqs_compilations_total`, `ce_sqs_executions_total`, `ce_sqs_cmake_compilations_total`, `ce_sqs_cmake_executions_total`) and record compilation statistics via `statsNoter.noteCompilation` for Grafana monitoring, mirroring the regular API route behavior.

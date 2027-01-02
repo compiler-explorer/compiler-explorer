@@ -53,4 +53,30 @@ describe('AST view pane', () => {
         expect(repeatedEvents(view.container.on as unknown as Mock)).toEqual([]);
         expect(repeatedEvents(view.fontScale.on as unknown as Mock)).toEqual([]);
     });
+
+    it('links a node to every line it spans, and to columns only if it fits on one line', () => {
+        const view = astView();
+        const deltaDecorations = vi.fn().mockReturnValue([]);
+        Object.assign(view, {
+            listing: [
+                {text: 'FunctionDecl', source: {from: {line: 2, col: 1}, to: {line: 4, col: 1}}},
+                {text: 'ReturnStmt', source: {from: {line: 3, col: 5}, to: {line: 3, col: 12}}},
+                {text: 'invalid', source: {from: {line: null, col: null}, to: {line: null, col: null}}},
+            ],
+            decorations: {},
+            editor: {deltaDecorations},
+            settings: {hoverShowSource: true, indefiniteLineHighlight: true},
+        });
+
+        view.onPanesLinkLine(1, 3, 5, 11, false, 'editor');
+        const marked = deltaDecorations.mock.calls[0][1];
+        expect(marked.map((d: any) => [d.range.startLineNumber, d.options.inlineClassName])).toEqual([
+            [1, undefined],
+            [2, undefined],
+            [2, 'linked-code-decoration-column'],
+        ]);
+
+        view.onMouseMove({target: {position: {lineNumber: 1}}} as any);
+        expect(view.eventHub.emit).toHaveBeenCalledWith('editorLinkLine', 2, 2, -1, -1, false);
+    });
 });

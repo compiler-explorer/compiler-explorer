@@ -25,7 +25,6 @@
 import _ from 'underscore';
 
 import {EdgeColor} from '../../../types/compilation/cfg.interfaces.js';
-import {CompilationResult} from '../../../types/compilation/compilation.interfaces.js';
 import type {ResultLineSource} from '../../../types/resultline/resultline.interfaces.js';
 import {logger} from '../../logger.js';
 import {BaseInstructionSetInfo, InstructionType} from '../instruction-sets/base.js';
@@ -176,10 +175,6 @@ export class BaseCFGParser {
 
     protected isLocalLabelOrDirective(text: string) {
         return this.instructionSetInfo.localLabelPrefixes.some(prefix => text.startsWith(prefix));
-    }
-
-    public async processFuncNames(code: AssemblyLine[], fullRes?: CompilationResult): Promise<AssemblyLine[]> {
-        return code;
     }
 
     protected getAsmDirective(txt: string) {

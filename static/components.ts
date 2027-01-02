@@ -25,7 +25,7 @@
 import GoldenLayout from 'golden-layout';
 
 import {DEFAULT_BENCHMARK_LIB} from '../shared/benchmark-results.js';
-import {GccDumpOutput} from '../types/compilation/compilation.interfaces.js';
+import {GccDumpOutput, type UpstreamOutput} from '../types/compilation/compilation.interfaces.js';
 import {ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {ConfiguredRuntimeTools} from '../types/execution/execution.interfaces.js';
 import {ParseFiltersAndOutputOptions} from '../types/features/filters.interfaces.js';
@@ -279,13 +279,14 @@ export function getEditor(langId: LanguageKey, id?: number): ComponentConfig<typ
 export function getDerivedEditor(
     compilerId: number,
     langId: string,
+    output: UpstreamOutput = 'handoff',
 ): ComponentConfig<typeof DERIVED_EDITOR_COMPONENT_NAME> {
     return {
         type: 'component',
         componentName: DERIVED_EDITOR_COMPONENT_NAME,
         componentState: {
             lang: langId,
-            upstream: {compiler: compilerId, output: 'handoff'},
+            upstream: {compiler: compilerId, output},
         },
     };
 }

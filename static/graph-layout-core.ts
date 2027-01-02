@@ -23,7 +23,6 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import IntervalTree from '@flatten-js/interval-tree';
-import cloneDeep from 'lodash.clonedeep';
 
 import {AnnotatedCfgDescriptor, AnnotatedNodeDescriptor, EdgeColor} from '../types/compilation/cfg.interfaces.js';
 import {zip} from './utils.js';
@@ -187,7 +186,7 @@ function combineRowBounds(left: RowBound[], right: RowBound[]) {
         leftBound.end = Math.max(leftBound.end, rightBound.end);
     }
     if (left.length < right.length) {
-        return [...left, ...right.slice(left.length).map(bound => cloneDeep(bound))];
+        return [...left, ...right.slice(left.length).map(bound => ({...bound}))];
     } else {
         return left;
     }
@@ -392,10 +391,7 @@ export class GraphLayoutCore {
             block.boundingBox = {
                 width: child.boundingBox.width,
                 height: child.boundingBox.height + 1,
-                rows: [
-                    {start: child.col, end: child.col + 2},
-                    ...child.boundingBox.rows.map(bound => cloneDeep(bound)),
-                ],
+                rows: [{start: child.col, end: child.col + 2}, ...child.boundingBox.rows.map(bound => ({...bound}))],
             };
             this.adjustSubtree(childIndex, 1, 0);
         } else {

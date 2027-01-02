@@ -33,6 +33,7 @@ import {
     BypassCache,
     CacheKey,
     CompilationResult,
+    ExecutionOptions,
     ExecutionOptionsWithEnv,
 } from '../../types/compilation/compilation.interfaces.js';
 import type {PreliminaryCompilerInfo} from '../../types/compiler.interfaces.js';
@@ -72,6 +73,15 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
 
     override getSharedLibraryPathsAsArguments() {
         return [];
+    }
+
+    override async exec(filepath: string, args: string[], execOptions: ExecutionOptions) {
+        // javac and javap are Java programs themselves, and pass what follows a -J to the JVM they run on
+        if (filepath === this.compiler.exe || filepath === this.compiler.objdumper) {
+            const jvmFlags = utils.jdk10RuntimeWorkaroundFlags(this.lang.id, this.compiler.semver);
+            args = [...jvmFlags.map(flag => `-J${flag}`), ...args];
+        }
+        return super.exec(filepath, args, execOptions);
     }
 
     override async runCompiler(
@@ -210,7 +220,9 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         const executionPackageHash = this.getExecutablePackageHash(key);
         return await this.withBuiltExecutable(key, BypassCache.None, executionPackageHash, async compileResult => {
             if (compileResult.code === 0) {
-                const extraXXFlags: string[] = [];
+                const extraXXFlags: string[] = [
+                    ...utils.jdk10RuntimeWorkaroundFlags(this.lang.id, this.compiler.semver),
+                ];
                 if (Semver.gte(utils.asSafeVer(this.compiler.semver), '11.0.0', true)) {
                     extraXXFlags.push('-XX:-UseDynamicNumberOfCompilerThreads');
                 }
@@ -260,7 +272,7 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
         return !/\babstract\b/.test(classHeader) && javapClass.includes(` ${className}()`);
     }
 
-    async getMainClassName(dirPath: string) {
+    async findMainClass(dirPath: string): Promise<string | undefined> {
         const maxSize = this.env.ceProps('max-asm-size', 64 * 1024 * 1024);
         const classFiles = (await this.readdir(dirPath)).filter(f => f.endsWith('.class'));
         if (classFiles.length > 0) {
@@ -279,10 +291,14 @@ export class JavaCompiler extends BaseCompiler implements SimpleOutputFilenameCo
                     relaxedMainClass = className;
                 }
             }
-            if (relaxedMainClass) return relaxedMainClass;
+            return relaxedMainClass;
         }
-        // We were unable to find a main method, let's error out assuming "Main"
-        return 'Main';
+        return undefined;
+    }
+
+    async getMainClassName(dirPath: string) {
+        // If we're unable to find a main method, let's error out assuming "Main"
+        return (await this.findMainClass(dirPath)) ?? 'Main';
     }
 
     override getArgumentParserClass() {

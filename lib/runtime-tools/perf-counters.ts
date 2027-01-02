@@ -40,6 +40,10 @@ import type {PerfSettings} from './perf.js';
 // Beside perf.data, in the program's home directory, so that the read-back can run jailed like the annotation does.
 export const PerfCountersDataFilename = 'perf-counters.data';
 
+// Each perf stops the run when its recording gets this big, so that the recordings can't fill the disk. The samples of
+// a busy benchmark that runs for two minutes take up well under half of this.
+export const MAX_RECORDING_ARG = '--max-size=256M';
+
 const MAX_SCRIPT_OUTPUT = 32 * 1024 * 1024;
 
 // A benchmark with less timed CPU time than this has too few events to say anything about.
@@ -96,6 +100,7 @@ export function countersWrapperArgs(perf: PerfSettings, homeDir: string): string
         'CLOCK_MONOTONIC',
         '--no-buildid',
         '--no-buildid-cache',
+        MAX_RECORDING_ARG,
         '-o',
         path.join(homeDir, PerfCountersDataFilename),
         '-e',

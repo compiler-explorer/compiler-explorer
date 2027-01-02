@@ -128,12 +128,12 @@ describe('LocalExecutionEnvironment', () => {
         describe('a benchmark that names the event perf samples on', () => {
             const ran = {...utils.getEmptyExecutionResult(), code: 0, stdout: '', stderr: ''};
 
-            async function runBenchmark(hostProps: Record<string, unknown>, options: unknown) {
+            async function runBenchmark(hostProps: Record<string, unknown>, options: unknown, code = 0) {
                 const environment = {
                     ceProps: (key: string, defaultValue: any) => hostProps[key] ?? defaultValue,
                 } as CompilationEnvironment;
                 const execEnv = new LocalExecutionEnvironment(environment);
-                const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue(ran as any);
+                const sandbox = vi.spyOn(exec, 'sandbox').mockResolvedValue({...ran, okToCache: true, code} as any);
                 // perf annotate, which finds no recording to read.
                 vi.spyOn(exec, 'execute').mockResolvedValue(ran as any);
                 const result = await execEnv.execBinary(
@@ -167,6 +167,12 @@ describe('LocalExecutionEnvironment', () => {
                 expect(result.okToCache).toBe(false);
                 expect(result.stderr[0].text).toContain('Available events: cycles, cpu-clock.');
                 expect(result.stderr[0].text).not.toContain('instructions');
+            });
+
+            it("doesn't cache a run that perf could have stopped", async () => {
+                expect((await runBenchmark(perfHost, [], -1)).result.okToCache).toBe(false);
+                expect((await runBenchmark({}, [], -1)).result.okToCache).toBe(true);
+                expect((await runBenchmark(perfHost, [])).result.okToCache).toBe(true);
             });
 
             it('runs as ever on a host that records nothing with perf', async () => {

@@ -42,7 +42,12 @@ import {RemoteExecutionQuery} from '../lib/execution/execution-query.js';
 import {getExecutionTriplesForCurrentHost} from '../lib/execution/execution-triple.js';
 import * as props from '../lib/properties.js';
 import {splitArguments} from '../shared/common-utils.js';
-import {BypassCache, CompilationResult, WEBSOCKET_SIZE_THRESHOLD} from '../types/compilation/compilation.interfaces.js';
+import {
+    BypassCache,
+    CompilationResult,
+    CompilerBackendOptions,
+    WEBSOCKET_SIZE_THRESHOLD,
+} from '../types/compilation/compilation.interfaces.js';
 import {CompilerOverrideType, ConfiguredOverrides} from '../types/compilation/compiler-overrides.interfaces.js';
 import {CompilerInfo} from '../types/compiler.interfaces.js';
 import {RuntimeToolType} from '../types/execution/execution.interfaces.js';
@@ -399,6 +404,21 @@ describe('Compiler execution', () => {
             'MAGIC=magic 8bit',
             'example.cpp',
         ]);
+    });
+
+    it('should not execute on compilers with execution turned off', () => {
+        const noExecCompiler = new BaseCompiler(
+            makeFakeCompilerInfo({...noExecuteSupportCompilerInfo, supportsBinary: true, supportsExecute: false}),
+            ce,
+        );
+        const filters = makeFakeParseFiltersAndOutputOptions({binary: true, execute: true});
+        noExecCompiler.fixFiltersForCompiler(filters, [], [], {});
+        expect(filters.binary).toBe(true);
+        expect(filters.execute).toBeUndefined();
+
+        const execFilters = makeFakeParseFiltersAndOutputOptions({binary: true, execute: true});
+        compiler.fixFiltersForCompiler(execFilters, [], [], {});
+        expect(execFilters.execute).toBe(true);
     });
 
     it('buildenv should handle spaces correctly', () => {
@@ -1419,7 +1439,7 @@ describe('Execution results', () => {
 });
 
 describe('Dark background colours given to the compiler', () => {
-    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: Record<string, any>) {
+    function adapted(supportsDarkBackgroundColours: boolean, backendOptions: CompilerBackendOptions) {
         const compiler = new BaseCompiler(
             makeFakeCompilerInfo({exe: '/dev/null', lang: 'c++', options: '', supportsDarkBackgroundColours}),
             makeCompilationEnvironment({languages}),

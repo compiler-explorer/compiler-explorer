@@ -46,7 +46,7 @@ import {allSettledOrThrow, parseOutput, readOutputFile, resolvePathFromAppRoot} 
 import {BaseParser} from './argument-parsers.js';
 
 export class TritonCompiler extends BaseCompiler {
-    private compilerWrapperPath: string;
+    private readonly compilerWrapperPath: string;
 
     static get key() {
         return 'triton';
