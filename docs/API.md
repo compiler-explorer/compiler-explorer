@@ -219,8 +219,9 @@ as its `upstream`, which it links with the main file.
 
 To analyse a compile's assembly rather than recompile it (for instance with llvm-mca, in the `analysis` language), set
 `output` to `"displayed"` in `upstream`. The source is then the upstream's `asm` as its own request shows it, with its
-`filters` applied except `demangle` (demangled names aren't labels an assembler can read): any compiler's output will
-do, and there's no hand-off. Filtered assembly usually doesn't
+`filters` applied except two: never `demangle` (demangled names aren't labels an assembler can read), and `intel` only
+if the downstream compiler has an Intel syntax option and its own `intel` filter is on, as llvm-mca's is by default
+(OSACA can't read all of clang's Intel syntax). Any compiler's output will do, and there's no hand-off. Filtered assembly usually doesn't
 reassemble, so a downstream that compiles the code should take the hand-off.
 
 Set `compilerOptions.extraUnits` (experimental, like the hand-off) to names of `files` to compile as translation units

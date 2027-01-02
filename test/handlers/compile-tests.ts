@@ -848,6 +848,44 @@ describe('Compiler tests', () => {
             expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({demangle: false});
         });
 
+        it('asks the upstream for the asm syntax the downstream reads', async () => {
+            for (const [supportsIntel, defaultIntel, intel, expected] of [
+                [true, false, true, true],
+                [true, true, false, false],
+                // Like OSACA: no Intel option, so the pane's intel filter means nothing, and it gets AT&T.
+                [false, true, true, false],
+                // A request that leaves the filter out gets the downstream's default, as llvm-mca's is Intel.
+                [true, true, undefined, true],
+                [true, false, undefined, false],
+            ]) {
+                await compileHandler.setCompilers(
+                    [
+                        {compilerType: 'fake-for-test', id: 'up', lang: 'a', fakeResult: {code: 0, asm: []}},
+                        {compilerType: 'fake-for-test', id: 'down', lang: 'analysis', supportsIntel},
+                    ],
+                    null,
+                );
+                compileHandler.compilerEnv.setCompilerFinder(compileHandler.findCompiler.bind(compileHandler));
+                const upstreamCompile = vi.spyOn(unwrap(compileHandler.findCompiler('a', 'up')), 'compile');
+                vi.spyOn(unwrap(compileHandler.findCompiler('analysis', 'down')), 'getDefaultFilters').mockReturnValue({
+                    intel: defaultIntel,
+                } as any);
+                await request(app)
+                    .post('/down/compile')
+                    .set('Accept', 'application/json')
+                    .send({
+                        lang: 'analysis',
+                        source: '',
+                        options: {
+                            filters: intel === undefined ? {} : {intel},
+                            compilerOptions: {upstream: {...upstream, output: 'displayed'}},
+                        },
+                    })
+                    .expect(200);
+                expect(upstreamCompile.mock.lastCall?.[3]).toMatchObject({intel: expected});
+            }
+        });
+
         it('resolves the upstream for a remote compiler, and sends it the result', async () => {
             vi.spyOn(compileHandler.compilerEnv, 'cacheGet').mockResolvedValue([{filename: 'out.c', contents: 'unit'}]);
             vi.spyOn(FakeCompiler.prototype, 'getRemote').mockImplementation(function (this: FakeCompiler) {
