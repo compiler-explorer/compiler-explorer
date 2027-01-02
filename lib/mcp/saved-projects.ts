@@ -65,7 +65,12 @@ export function treeFromProject(languages: Languages, language: string, project:
     const mainFilename =
         buildSystem === 'none' ? mainSourceFilename(languages, language) : BuildSystems[buildSystem].manifestFilename;
     const mainFile = files.find(file => file.filename === mainFilename);
-    const firstSource = files.find(file => file.filename.endsWith(sourceExtension(languages, language)));
+    const sources = files.filter(
+        file =>
+            file !== mainFile &&
+            languages[language as LanguageKey]?.extensions.some(ext => file.filename.endsWith(ext)),
+    );
+    const firstSource = sources.find(file => !/\.h(pp|xx)?$/.test(file.filename)) ?? sources[0];
     const openFile = buildSystem === 'none' ? mainFile : (firstSource ?? mainFile);
     const editorId = 1;
 

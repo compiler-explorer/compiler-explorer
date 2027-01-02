@@ -394,7 +394,7 @@ describe('MCP shortlink tool', () => {
     describe('projects', () => {
         const api = {
             languages: {
-                'c++': {id: 'c++', extensions: ['.cpp', '.h']},
+                'c++': {id: 'c++', extensions: ['.cpp', '.h', '.cc']},
                 c: {id: 'c', extensions: ['.c', '.h']},
                 pascal: {id: 'pascal', extensions: ['.pas', '.dpr']},
             },
@@ -528,6 +528,13 @@ describe('MCP shortlink tool', () => {
                     },
                 ],
             });
+        });
+
+        it("opens a source file whichever of the language's extensions it has, rather than a header", async () => {
+            const [manifest, header] = cmakeProject.files;
+            const source = {filename: 'main.cc', contents: 'int main() {}'};
+            const config = await save({...cmakeProject, files: [manifest, header, source]});
+            expect(config.sessions[0].filename).toBe('main.cc');
         });
 
         it.each([
