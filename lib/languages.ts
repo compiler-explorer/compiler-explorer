@@ -489,7 +489,7 @@ const definitions: Record<LanguageKey, LanguageDefinition> = {
         extensions: ['.doo'],
         alias: ['doo'],
         logoFilename: 'doolang.svg',
-        logoFilenameDark: null,
+        logoFilenameDark: 'doolang-dark.svg',
         formatter: null,
         previewFilter: null,
         monacoDisassembly: 'llvm-ir',

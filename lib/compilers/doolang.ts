@@ -22,6 +22,9 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+import path from 'node:path';
+
+import type {ParseFiltersAndOutputOptions} from '../../types/features/filters.interfaces.js';
 import {BaseCompiler} from '../base-compiler.js';
 
 export class DoolangCompiler extends BaseCompiler {
@@ -29,11 +32,15 @@ export class DoolangCompiler extends BaseCompiler {
         return 'doolang';
     }
 
-    override optionsForFilter(filters, outputFilename, userOptions) {
-        return ['build', '--emit-llvm'].concat(userOptions || []);
+    override optionsForFilter(filters: ParseFiltersAndOutputOptions, outputFilename: string): string[] {
+        return ['build', '--emit-llvm'];
     }
 
-    override getOutputFilename(dirPath, outputFilebase) {
-        return dirPath + '/output.ll';
+    override getOutputFilename(dirPath: string, outputFilebase: string): string {
+        return path.join(dirPath, 'output.ll');
+    }
+
+    override getCompilerResultLanguageId(filters?: ParseFiltersAndOutputOptions): string | undefined {
+        return 'llvm-ir';
     }
 }
