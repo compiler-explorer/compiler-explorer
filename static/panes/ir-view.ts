@@ -303,6 +303,7 @@ export class Ir extends SourceLinkedView<ParsedAsmResultLine, IrState> {
         this.compilerInfo.treeId = treeId;
         this.updateTitle();
         if (compiler && !compiler.supportsIrView) {
+            this.listing = [];
             this.editor.setValue('<LLVM IR output is not supported for this compiler>');
         }
 

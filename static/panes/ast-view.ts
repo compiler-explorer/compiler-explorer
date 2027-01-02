@@ -117,6 +117,7 @@ export class Ast extends SourceLinkedView<AstResultLine, AstState> {
             this.compilerInfo.treeId = treeid;
             this.updateTitle();
             if (compiler && !compiler.supportsAstView) {
+                this.listing = [];
                 this.editor.setValue('<AST output is not supported for this compiler>');
             }
         }
