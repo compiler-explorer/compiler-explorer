@@ -68,6 +68,7 @@ export class Hub {
     /** The tree last closed, with editors closed since then taken out of it: opening a tree again carries on with it. */
     private closedTree: {state: TreeState; multifileService: MultifileService} | undefined;
     public editors: any[] = []; // typeof Editor
+    private compilers: Compiler[] = [];
 
     public readonly compilerService: CompilerService;
 
@@ -294,6 +295,14 @@ export class Hub {
 
     public removeEditor(id: number) {
         this.editors = this.editors.filter(e => e.id !== id);
+    }
+
+    public getCompilers(): readonly Compiler[] {
+        return this.compilers;
+    }
+
+    public removeCompiler(id: number): void {
+        this.compilers = this.compilers.filter(c => c.id !== id);
     }
 
     // Layout getters
@@ -530,7 +539,9 @@ export class Hub {
     }
 
     public compilerFactory(container: GoldenLayout.Container, state: InferComponentState<Compiler>): Compiler {
-        return this.createPane(Compiler, container, state);
+        const compiler = this.createPane(Compiler, container, state);
+        this.compilers.push(compiler);
+        return compiler;
     }
 
     public executorFactory(container: GoldenLayout.Container, state: InferComponentState<Executor>): Executor {

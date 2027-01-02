@@ -374,6 +374,29 @@ pre.content.wrap :not(.monaco-editor, .monaco-editor *, .benchmark-results, .ben
     width: 300px;
 }
 
+#exportDialog .text-muted {
+    color: var(--ce-text-muted) !important;
+}
+
+#exportDialog .btn-outline-secondary {
+    --bs-btn-color: var(--ce-text);
+    --bs-btn-border-color: color-mix(in oklab, var(--ce-text), transparent 70%);
+    --bs-btn-hover-color: var(--ce-text);
+    --bs-btn-hover-bg: var(--ce-surface-hover);
+    --bs-btn-hover-border-color: color-mix(in oklab, var(--ce-text), transparent 50%);
+    --bs-btn-active-color: var(--ce-text);
+    --bs-btn-active-bg: var(--ce-surface-hover);
+    --bs-btn-active-border-color: color-mix(in oklab, var(--ce-text), transparent 50%);
+    --bs-btn-disabled-color: var(--ce-text-muted);
+    --bs-btn-disabled-border-color: color-mix(in oklab, var(--ce-text), transparent 85%);
+}
+
+#exportItems .list-group-item {
+    background-color: var(--ce-surface-elevated);
+    color: var(--ce-text);
+    border-color: color-mix(in oklab, var(--ce-text), transparent 80%);
+}
+
 .modal-content .well {
     border: 1px solid;
     border-radius: 3px;

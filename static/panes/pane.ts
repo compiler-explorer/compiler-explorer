@@ -398,25 +398,27 @@ export abstract class MonacoPane<E extends monaco.editor.IEditor, S> extends Pan
      */
     abstract getPrintName(): string;
 
+    protected getColorizedLines(): string[] | undefined {
+        const editor = this.editor;
+        if (!this.isStandaloneEditor(editor)) return undefined;
+        const model = (editor as monaco.editor.IStandaloneCodeEditor).getModel();
+        if (!model) return undefined;
+        return [...new Array(model.getLineCount()).keys()].map(i => monaco.editor.colorizeModelLine(model, i + 1));
+    }
+
     /**
      * Send any printable content to the print view when requested
      */
     protected sendPrintData() {
-        const editor = this.editor;
-        if (this.isStandaloneEditor(editor)) {
-            const model = (editor as monaco.editor.IStandaloneCodeEditor).getModel();
-            if (model) {
-                const lines = [...new Array(model.getLineCount()).keys()].map(i =>
-                    monaco.editor.colorizeModelLine(model, i + 1),
-                );
-                const extra = this.getExtraPrintData();
-                this.eventHub.emit(
-                    'printdata',
-                    `<h1>${this.getPrintName()}: ${escapeHTML(this.getPaneName())}</h1>` +
-                        (extra ?? '') +
-                        `<code>${lines.join('<br/>\n')}</code>`,
-                );
-            }
+        const lines = this.getColorizedLines();
+        if (lines) {
+            const extra = this.getExtraPrintData();
+            this.eventHub.emit(
+                'printdata',
+                `<h1>${this.getPrintName()}: ${escapeHTML(this.getPaneName())}</h1>` +
+                    (extra ?? '') +
+                    `<code>${lines.join('<br/>\n')}</code>`,
+            );
         }
     }
 

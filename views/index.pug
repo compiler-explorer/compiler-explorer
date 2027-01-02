@@ -96,6 +96,9 @@ block prepend content
                 // This is not an oversight, there is in fact a .float-end missing here that's there in the other 2
                 button.btn.btn-sm.copy-link-btn.clip-icon(data-bs-toggle="none")
                   span.dropdown-icon.fa.fa-clipboard
+              button.dropdown-item#shareExport(type="button")
+                span.dropdown-icon.fas.fa-file-export.d-inline
+                | Export...
           if policies.cookies.enabled || policies.privacy.enabled
             li.nav-item.dropdown
               button.btn.btn-light.nav-link.dropdown-toggle#policiesDropdown(role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false")
