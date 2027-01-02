@@ -25,6 +25,7 @@
 import $ from 'jquery';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {BypassCache} from '../../../types/compilation/compilation.interfaces.js';
 import type {NewPaneStart} from '../../components.interfaces.js';
 import type {Library} from '../../options.interfaces.js';
 import {Executor} from '../../panes/executor.js';
@@ -38,8 +39,11 @@ describe('Executor language change', () => {
         vi.restoreAllMocks();
     });
 
-    const executorForEditor = () => {
-        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({'c++': {}, c: {}} as any);
+    const executorForEditor = (compileOnChange = true) => {
+        vi.spyOn(languagesService, 'getLanguagesOrFail').mockReturnValue({
+            'c++': {},
+            c: {defaultOptions: '-O2'},
+        } as any);
         const executor = Object.create(Executor.prototype) as Executor;
         const compiled: string[] = [];
         const state = {compilerOf: 'g++', compiled};
@@ -56,18 +60,20 @@ describe('Executor language change', () => {
             currentLangId: 'c++',
             deferCompiles: false,
             infoByLang: {},
-            settings: {compileOnChange: true},
+            settings: {compileOnChange},
             compilerShared: {getOverrides: () => []},
             hub: {getEditorById: () => editor},
             initLangAndCompiler: vi.fn(async () => {
                 await Promise.resolve();
                 state.compilerOf = 'gcc';
+                // The libraries widget reports a change once it has the new language
+                executor.onLibsChanged();
             }),
             updateCompilersSelector: vi.fn(),
             updateCompilerUI: vi.fn(),
             updateState: vi.fn(),
-            compile: function (this: any) {
-                if (this.deferCompiles) this.needsCompile = true;
+            compile: function (this: any, bypassCache?: BypassCache) {
+                if (this.deferCompiles) Executor.prototype.compile.call(this, bypassCache);
                 else compiled.push(state.compilerOf);
             },
         });
@@ -80,6 +86,36 @@ describe('Executor language change', () => {
         executor.onLanguageChange(1, 'c');
         executor.onEditorChange(1, 'int main() {}', 'c');
         await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+
+    it('does not compile after a language change with compileOnChange off', async () => {
+        const {executor, compiled} = executorForEditor(false);
+        executor.onLanguageChange(1, 'c');
+        executor.onEditorChange(1, 'int main() {}', 'c');
+        await Reflect.get(executor, 'queueSetup').call(executor, async () => {});
+        expect(executor.initLangAndCompiler).toHaveBeenCalled();
+        expect(compiled).toEqual([]);
+    });
+
+    it.each([
+        ['a compilation request', (executor: Executor) => executor.onRequestCompilation(1, false)],
+        ['a rerun', (executor: Executor) => executor.compile(BypassCache.Execution)],
+    ])('still compiles for %s while switching, whatever compileOnChange says', async (_name, ask) => {
+        const {executor, compiled} = executorForEditor(false);
+        executor.onLanguageChange(1, 'c');
+        ask(executor);
+        await vi.waitFor(() => expect(compiled).toEqual(['gcc']));
+    });
+
+    it.each([
+        [undefined, '-O2'],
+        ['', ''],
+        ['-w', '-w'],
+    ])("given options %s by its editor, starts a language it hasn't had with %s", async (options, expected) => {
+        const {executor, editor} = executorForEditor();
+        editor.newPaneStart = () => ({options});
+        executor.onLanguageChange(1, 'c');
+        await vi.waitFor(() => expect(executor.updateCompilersSelector).toHaveBeenCalledWith({options: expected}));
     });
 
     it('changes language only once its own state has loaded, keeping the libraries its editor starts panes with', async () => {

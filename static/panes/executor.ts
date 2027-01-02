@@ -81,6 +81,8 @@ export class Executor extends Pane<ExecutorState> {
     private id: number;
     private deferCompiles: boolean;
     private needsCompile: boolean;
+    // Whether a deferred compile was asked for by name (requestCompilation or a rerun), rather than as a side effect.
+    private compileRequested = false;
     private darkBackgroundColours = false;
     private executionArguments: string;
     private executionStdin: string;
@@ -310,9 +312,11 @@ export class Executor extends Pane<ExecutorState> {
     compile(bypassCache?: BypassCache): void {
         if (this.deferCompiles) {
             this.needsCompile = true;
+            if (bypassCache) this.compileRequested = true;
             return;
         }
         this.needsCompile = false;
+        this.compileRequested = false;
         this.compileTimeLabel.text(' - Compiling...');
         const options: CompilationRequestOptions = {
             userArguments: this.options,
@@ -1151,6 +1155,7 @@ export class Executor extends Pane<ExecutorState> {
 
     onRequestCompilation(editorId: number | boolean, treeId: number | boolean): void {
         if (editorId === this.sourceEditorId || (treeId && treeId === this.sourceTreeId)) {
+            if (this.deferCompiles) this.compileRequested = true;
             this.compile();
         }
     }
@@ -1376,7 +1381,7 @@ export class Executor extends Pane<ExecutorState> {
             execStdin: this.executionStdin,
         };
         // Like a new pane on its editor, it takes the libraries the editor starts panes with (e.g. what a hand-off
-        // needs), on top of its own, and their options for a language it hasn't had.
+        // needs), on top of its own, and their options, or else the language's defaults, for a language it hasn't had.
         const remembered = this.infoByLang[this.currentLangId];
         const start = editor?.newPaneStart();
         await this.initLangAndCompiler({
@@ -1386,9 +1391,13 @@ export class Executor extends Pane<ExecutorState> {
             compiler: remembered?.compiler ?? '',
         });
         if (start?.libs) this.libsWidget?.addLibs(start.libs);
-        this.updateCompilersSelector(remembered ?? {options: start?.options});
+        this.updateCompilersSelector(
+            remembered ?? {options: start?.options ?? languages[newLangId as LanguageKey]?.defaultOptions},
+        );
         this.updateCompilerUI();
         this.updateState();
+        // As for a compiler: the libraries widget asks for a compile whatever compileOnChange says.
+        if (!this.settings.compileOnChange && !this.compileRequested) this.needsCompile = false;
         // Its text in the new language came while we had the old one, which ignored it, so take it now.
         if (editor && this.sourceEditorId && !this.sourceTreeId) {
             this.onEditorChange(this.sourceEditorId, editor.getSource() ?? '', editor.currentLanguage?.id ?? '');
