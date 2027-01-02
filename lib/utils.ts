@@ -106,9 +106,14 @@ export function eachLine(text: string, func: (line: string) => void): void {
     }
 }
 
+// An encoding prefix in the opcode column, e.g. LLVM's `\t{nf}\tshr\t...` for APX.
+const instructionPrefixRe = /^\t(\{\w{1,5}\})\t/;
+
 export function expandTabs(line: string): string {
     let extraChars = 0;
-    return line.replaceAll(tabsRe, (match, offset) => {
+    // Put the prefix in the indent, so the opcode lines up with those of the other instructions.
+    const outdented = line.replace(instructionPrefixRe, (_, prefix) => `${prefix.padStart(7)} `);
+    return outdented.replaceAll(tabsRe, (match, offset) => {
         const total = offset + extraChars;
         const spacesNeeded = (total + 8) & 7;
         extraChars += spacesNeeded - 1;
