@@ -35,8 +35,9 @@ export function registerToolsTool(server: McpServer, compileHandler: CompileHand
         'list_tools',
         'List the tools, such as clang-tidy, include-what-you-use, llvm-mca and readelf, which compile and ' +
             'build_project can run with a compiler (their `tools` option). Those that are `compileOnly` ' +
-            "can't be used with build_project. llvm-mca and OSACA read the compiler's assembly output, but tools for object files, " +
-            'such as readelf, need filters.binary or filters.binaryObject.',
+            "can't be used with build_project. llvm-mca and OSACA read the compiler's assembly output, so only work with " +
+            'compile. Tools for object files, such as readelf, need filters.binary or filters.binaryObject with ' +
+            'compile, and work with build_project as it is, since it always makes a binary.',
         {
             language: z.string().describe('Language ID (e.g. "c++", "rust")'),
             compiler: z

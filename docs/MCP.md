@@ -138,7 +138,8 @@ and its output is in `execResult`. CMake and make projects must either build a f
 CMake (and without Windows' `.exe`) or the project directory for make. The output is
 capped as `compile`'s is, for each step
 separately, and long builds report progress in the same way. `tools` runs tools on what was built, as in
-`compile`, but not those marked `compileOnly` in `list_tools`, such as clang-tidy. Builds have no network access. Read-only.
+`compile`, but not those marked `compileOnly` in `list_tools`, such as clang-tidy.
+A project build always makes a binary, so readelf needs no filter, and llvm-mca doesn't work. Builds have no network access. Read-only.
 
 ### `lookup_asm_instruction`
 
