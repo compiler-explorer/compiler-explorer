@@ -120,7 +120,7 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
         };
 
         const srcLines: string[] = source ? splitLines(source) : [];
-        const srcAsSuLines: SuViewLine[] = srcLines.map((line, i) => ({text: line, srcLine: i, suClass: 'None'}));
+        const srcAsSuLines: SuViewLine[] = srcLines.map((line, i) => ({text: line, srcLine: i + 1, suClass: 'None'}));
 
         const groupedResults = _.groupBy(suEntries, x => x.DebugLoc.Line);
 
@@ -128,12 +128,13 @@ export class StackUsage extends MonacoPane<monaco.editor.IStandaloneCodeEditor, 
         for (const [key, value] of Object.entries(groupedResults)) {
             const origLineNum = Number(key);
             const curLineNum = resLines.findIndex(line => line.srcLine === origLineNum);
+            if (curLineNum === -1) continue;
             const contents = value.map(rem => ({
                 text: rem.displayString,
                 srcLine: -1,
                 suClass: rem.Qualifier,
             }));
-            resLines.splice(curLineNum, 0, ...contents);
+            resLines.splice(curLineNum + 1, 0, ...contents);
         }
 
         const newText: string = resLines.reduce((accText, curSrcLine) => {

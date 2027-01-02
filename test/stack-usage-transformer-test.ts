@@ -81,4 +81,18 @@ example.cpp:7:5:int h()\t64\tdynamic,bounded
             },
         ]);
     });
+
+    it('keeps the whole name of a function with a scope in it', () => {
+        const output = parse(`/app/example.cpp:5:5:int ns::len(std::string)\t32\tstatic
+example.cpp:8:ns::sum(std::span<int>)\t8\tstatic
+`);
+        expect(output.map(usage => [usage.DebugLoc.File, usage.DebugLoc.Line, usage.Function])).toEqual([
+            ['/app/example.cpp', 5, 'int ns::len(std::string)'],
+            ['example.cpp', 8, 'ns::sum(std::span<int>)'],
+        ]);
+    });
+
+    it('leaves out functions without a line', () => {
+        expect(parse('/app/example.cpp:__clang_call_terminate\t8\tstatic\n')).toEqual([]);
+    });
 });

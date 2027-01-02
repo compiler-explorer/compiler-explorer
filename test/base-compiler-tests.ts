@@ -1519,6 +1519,28 @@ describe('Rust MIR opt pipeline output cap', () => {
     });
 });
 
+describe('Stack usage output', () => {
+    it('leaves out functions from headers', async () => {
+        const suPath = path.join(newTempDir(), 'output.su');
+        fs.writeFileSync(
+            suPath,
+            [
+                '/app/example.cpp:2:5:int square(int)\t16\tstatic',
+                '/usr/include/c++/16/bits/basic_string.h:3:7:size_type std::string::size() const\t32\tstatic',
+                '',
+            ].join('\n'),
+        );
+        const compiler = new BaseCompiler(
+            makeFakeCompilerInfo({exe: '/dev/null', remote: undefined, lang: 'c++', ldPath: []}),
+            makeCompilationEnvironment({languages}),
+        );
+
+        const output = await compiler.processStackUsageOutput(suPath);
+
+        expect(output.map(usage => usage.Function)).toEqual(['int square(int)']);
+    });
+});
+
 describe('Flat ClangIR', () => {
     const header = '// -----// IR Dump After CIRFlattenCFG: cir-flatten-cfg //----- //';
     const module = ['!s32i = !cir.int<s, 32>', 'module @"<source>" {', '  cir.func @f() {', '  }', '}'];
